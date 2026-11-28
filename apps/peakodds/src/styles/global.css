@@ -106,7 +106,7 @@ svg {
   stroke-width: 7px;
   stroke-linejoin: round;
   paint-order: stroke;
-  font: 500 11px var(--font-mono);
+  font: 500 var(--text-art-label) var(--font-mono);
   letter-spacing: 0.06em;
 }
 

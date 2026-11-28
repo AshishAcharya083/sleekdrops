@@ -111,7 +111,7 @@ const hasReasoning = Astro.slots.has('default');
     align-items: center;
     min-height: 96px;
     margin: 0;
-    padding: var(--space-4) 18px;
+    padding: var(--space-4) var(--space-4-5);
     border: var(--border-width) dashed var(--color-border-strong);
     border-radius: var(--radius-chip);
     color: var(--color-text-muted);
@@ -133,7 +133,7 @@ const hasReasoning = Astro.slots.has('default');
   }
 
   .reasoning :global(p) {
-    margin: 6px 0 0;
+    margin: var(--space-1-5) 0 0;
     color: var(--color-text-2);
     font-size: var(--text-md);
     line-height: 1.6;
@@ -141,7 +141,7 @@ const hasReasoning = Astro.slots.has('default');
   }
 
   .reasoning :global(p + p) {
-    margin-top: 10px;
+    margin-top: var(--space-2-5);
   }
 
   @container (min-width: 620px) {

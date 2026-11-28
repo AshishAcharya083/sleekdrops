@@ -92,7 +92,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-5);
     max-width: 880px;
-    padding: 22px var(--space-6);
+    padding: var(--space-5-5) var(--space-6);
     border: 1.5px solid var(--color-text);
     border-radius: var(--radius-md);
     background: var(--color-surface);
@@ -111,15 +111,15 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
 
   .notice-text p,
   .notice-text li {
-    margin: 0 0 10px;
+    margin: 0 0 var(--space-2-5);
     color: var(--color-text-2);
     font-size: var(--text-sm);
     line-height: 1.6;
   }
 
   .notice-text ul {
-    margin: 0 0 10px;
-    padding-left: 18px;
+    margin: 0 0 var(--space-2-5);
+    padding-left: var(--space-4-5);
   }
 
   .notice-text li {
@@ -127,7 +127,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
   }
 
   .notice-text .odds-note {
-    margin: 14px 0 0;
+    margin: var(--space-3-5) 0 0;
     padding-top: var(--space-3);
     border-top: var(--border-width) solid var(--color-border);
     color: var(--color-text-muted);
@@ -165,7 +165,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
     justify-content: space-between;
     gap: var(--space-3);
     margin-top: var(--space-8);
-    padding-top: 18px;
+    padding-top: var(--space-4-5);
     border-top: var(--border-width) solid var(--color-border-strong);
     color: var(--color-text-muted);
     font-size: var(--text-caption);

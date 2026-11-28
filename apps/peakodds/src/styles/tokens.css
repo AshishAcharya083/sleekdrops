@@ -52,6 +52,8 @@
   --text-display: 5.5rem; /* 88 */
   --text-price: 2rem; /* 32, a price in an odds chip */
   --text-as-at: 0.78125rem; /* 12.5, an as-at time */
+  --text-art-label: 0.6875rem; /* 11, team codes on artwork */
+  --leading-badge: 18px; /* the 18+ badge's line box */
 
   /* Space: a 4px scale */
   --space-1: 4px;
@@ -65,6 +67,19 @@
   --space-12: 48px;
   --space-16: 64px;
   --space-20: 80px;
+  /* Half steps */
+  --space-0-5: 2px;
+  --space-1-5: 6px;
+  --space-2-5: 10px;
+  --space-3-5: 14px;
+  --space-4-5: 18px;
+  --space-5-5: 22px;
+  /* Off-scale insets the header's pills are drawn to */
+  --space-strip-block: 9px; /* the 18+ strip owns this, so gutters cannot reset it */
+  --space-strip-link: 3px; /* clears a strip link's focus ring from the words beside it */
+  --space-age-badge: 7px;
+  --space-segment-inset: 3px; /* edition switcher track around its segments */
+  --space-segment-gap: 7px; /* current-edition dot to its label */
 
   /* Shape */
   --border-width: 1px;
