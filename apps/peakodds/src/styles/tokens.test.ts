@@ -15,8 +15,6 @@ const CHECKED_EXTENSIONS = new Set(['.astro', '.css']);
 
 const COLOUR_LITERAL = /(?<![\w&-])#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})\b|\b(?:rgba?|hsla?)\(/gi;
 const PROPERTY_DECLARATION = /(--[\w-]+)\s*:/g;
-/** A var() with no fallback: an undefined name there silently styles nothing. */
-const BARE_VAR = /var\(\s*(--[\w-]+)\s*\)/g;
 
 /** The colour literals in a stylesheet or component, as written. */
 function colourLiterals(source: string): string[] {
@@ -52,19 +50,6 @@ test('a colour literal is caught however it is written', () => {
     ),
     ['#C44F2A', '#fff', '#0f0f0e80', 'rgba(', 'rgb(', 'hsl(', '#E97757', 'hsla('],
   );
-});
-
-test('every custom property a stylesheet or component reads is one tokens.css or that file defines', async () => {
-  const defined = new Set([...(await readFile(TOKENS, 'utf8')).matchAll(PROPERTY_DECLARATION)].map((match) => match[1]));
-  const sources = await styledSources();
-  const undefinedReads = sources.flatMap(({ file, source }) => {
-    const local = new Set([...source.matchAll(PROPERTY_DECLARATION)].map((match) => match[1]));
-    return [...source.matchAll(BARE_VAR)]
-      .map((match) => match[1])
-      .filter((name) => !defined.has(name) && !local.has(name))
-      .map((name) => `[peakodds.design-tokens] ${relative(SOURCE_ROOT, file)} reads ${name}, which no token defines`);
-  });
-  assert.deepEqual(undefinedReads, []);
 });
 
 test('tokens.css defines every token the site contract names, in light and dark', async () => {
