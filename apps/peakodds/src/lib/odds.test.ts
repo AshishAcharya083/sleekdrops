@@ -25,3 +25,13 @@ test('odds at or below 1 and non-numbers are refused, never shown', () => {
   }
   assert.equal(isDecimalOdds(1.01), true);
 });
+
+test('odds that would show as 1.00 are refused rather than shown as a certainty', () => {
+  for (const odds of [1.004, 1.005]) {
+    assert.equal(isDecimalOdds(odds), false, String(odds));
+    assert.throws(() => formatDecimalOdds(odds), RangeError, String(odds));
+    assert.throws(() => impliedChance(odds), RangeError, String(odds));
+  }
+  assert.equal(formatDecimalOdds(1.006), '1.01');
+  assert.equal(impliedChance(1.006), 99);
+});
