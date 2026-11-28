@@ -3,6 +3,9 @@
 // and the optional reasoning in the default slot. It greys when `expired` is
 // set or when it sits inside a [data-expired] scope. A price that is not a
 // decimal above 1 is never drawn: the card says 'Price unavailable' instead.
+// Picks are numbered by the po-pick counter, which global.css resets once per
+// page; a page with more than one picks list sets `counter-reset: po-pick` on
+// each list so every list starts at Pick 1.
 import type { Edition } from '@data/editions';
 import { isDecimalOdds } from '@lib/odds';
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
