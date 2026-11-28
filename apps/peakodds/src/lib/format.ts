@@ -1,0 +1,105 @@
+// The site's one display-date formatter ([repo.date-format]) and its one
+// plural helper ([code.plurals]). Every date is shown in the edition's locale
+// and time zone, and every time names its zone: no relative times, no
+// countdowns.
+import type { Edition } from '../data/editions.ts';
+
+type Zone = Pick<Edition, 'locale' | 'timeZone'>;
+
+interface DayParts {
+  weekday: string;
+  day: string;
+  month: string;
+  year: string;
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(zone: Zone, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${zone.locale}|${zone.timeZone}|${JSON.stringify(options)}`;
+  let cached = formatters.get(key);
+  if (!cached) {
+    cached = new Intl.DateTimeFormat(zone.locale, { ...options, timeZone: zone.timeZone });
+    formatters.set(key, cached);
+  }
+  return cached;
+}
+
+function parts(at: Date, zone: Zone, options: Intl.DateTimeFormatOptions): Record<string, string> {
+  if (Number.isNaN(at.getTime())) throw new RangeError('Cannot format an invalid date');
+  return Object.fromEntries(
+    formatter(zone, options)
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+}
+
+function dayParts(at: Date, zone: Zone): DayParts {
+  const { weekday, day, month, year } = parts(at, zone, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return { weekday, day, month, year };
+}
+
+/** 'Sat 14 Nov 2026, 19:35 AEDT': weekday, date, 24-hour time and zone name. */
+function formatInstant(at: Date, zone: Zone): string {
+  const { weekday, day, month, year } = dayParts(at, zone);
+  const { hour, minute } = parts(at, zone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return `${weekday} ${day} ${month} ${year}, ${hour}:${minute} ${formatZoneName(at, zone)}`;
+}
+
+/** A fixed kick-off with weekday, date, time and zone name: 'Sat 14 Nov 2026, 19:35 AEDT' or 'Sun 15 Nov 2026, 03:00 UTC'. */
+export function formatKickOff(at: Date, edition: Zone): string {
+  return formatInstant(at, edition);
+}
+
+/** When a price was seen, with date, time and zone name: 'Sat 14 Nov 2026, 13:40 AEDT'. */
+export function formatAsAt(at: Date, edition: Zone): string {
+  return formatInstant(at, edition);
+}
+
+/** A 'YYYY-MM-DD' calendar day shown as that same day, never shifted by a zone: '14 Nov 2026'. */
+export function formatPubDate(day: string, edition: Zone): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const [year, month, date] = (match ?? []).slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, date));
+  if (!match || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== date) {
+    throw new RangeError(`'${day}' is not a YYYY-MM-DD calendar day`);
+  }
+  const shown = dayParts(at, { locale: edition.locale, timeZone: 'UTC' });
+  return `${shown.day} ${shown.month} ${shown.year}`;
+}
+
+/**
+ * The calendar days from..to as seen in the edition's zone, month and year
+ * written once when shared: 'Fri 27 – Sun 29 Nov 2026', 'Fri 30 Oct – Sun 1 Nov 2026',
+ * 'Fri 31 Dec 2027 – Sun 2 Jan 2028', or 'Sat 28 Nov 2026' when both fall on the same day.
+ */
+export function formatDayRange(from: Date, to: Date, edition: Zone): string {
+  if (to.getTime() < from.getTime()) throw new RangeError('A day range cannot end before it starts');
+  const start = dayParts(from, edition);
+  const end = dayParts(to, edition);
+  const endText = `${end.weekday} ${end.day} ${end.month} ${end.year}`;
+  if (start.year !== end.year) return `${start.weekday} ${start.day} ${start.month} ${start.year} – ${endText}`;
+  if (start.month !== end.month) return `${start.weekday} ${start.day} ${start.month} – ${endText}`;
+  if (start.day !== end.day) return `${start.weekday} ${start.day} – ${endText}`;
+  return endText;
+}
+
+/** The short zone name in effect at that instant: 'AEDT' or 'AEST' for Australia/Sydney, 'UTC' for UTC. */
+export function formatZoneName(at: Date, edition: Zone): string {
+  return parts(at, edition, { timeZoneName: 'short' }).timeZoneName;
+}
+
+/** The year in the edition's zone, for a copyright line: '2026'. */
+export function formatYear(at: Date, edition: Zone): string {
+  return parts(at, edition, { year: 'numeric' }).year;
+}
+
+/** `${n} ${n === 1 ? one : many}`; many defaults to one + 's'. '14 expired previews', '1 guide'. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
