@@ -12,6 +12,11 @@ interface Props {
 }
 
 const { edition } = Astro.props;
+// The current edition's segment links to its home: on that home it is the
+// current page, anywhere else in the edition it is only the current choice.
+// A built page's pathname ends in .html (build.format 'file').
+const pagePath = Astro.url.pathname.replace(/(?:\.html|\/)$/, '');
+const currentEditionAria = pagePath === editionHref(edition.id) ? 'page' : 'true';
 ---
 
 <a class="skip" href="#main">Skip to content</a>
@@ -32,7 +37,7 @@ const { edition } = Astro.props;
             <a
               href={editionHref(option.id)}
               hreflang={option.locale}
-              aria-current={option.id === edition.id ? 'true' : undefined}
+              aria-current={option.id === edition.id ? currentEditionAria : undefined}
               data-edition-choice={option.id}
             >
               {option.id === edition.id && <i aria-hidden="true" />}
