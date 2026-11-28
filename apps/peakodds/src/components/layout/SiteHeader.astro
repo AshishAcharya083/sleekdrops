@@ -95,11 +95,12 @@ const { edition } = Astro.props;
     margin: 0;
   }
 
-  .strip b {
+  .strip :global(b) {
     font-weight: 800;
   }
 
-  .strip a {
+  /* The strip's bold and links come from NoticeText, outside this scope. */
+  .strip :global(a) {
     margin: 0 3px;
     padding: 0 2px;
     border-radius: var(--radius-xs);
@@ -109,7 +110,7 @@ const { edition } = Astro.props;
     text-underline-offset: 3px;
   }
 
-  .strip a.phone {
+  .strip :global(a.phone) {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     white-space: nowrap;
