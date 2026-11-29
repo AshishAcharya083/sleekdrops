@@ -1,0 +1,38 @@
+---
+// The layout of every edition page: BaseLayout with the PeakOdds header and
+// footer, the brand's styles and fonts, and the expiry script that greys
+// previews whose event has started since the page was built.
+import '@fontsource-variable/lora';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/jetbrains-mono';
+import '@styles/global.css';
+import BaseLayout from '@layouts/BaseLayout.astro';
+import SiteFooter from '@components/layout/SiteFooter.astro';
+import SiteHeader from '@components/layout/SiteHeader.astro';
+import type { Edition } from '@data/editions';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Site-relative, such as '/au/afl'. */
+  canonicalPath: string;
+  edition: Edition;
+}
+
+const { title, description, canonicalPath, edition } = Astro.props;
+---
+
+<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale}>
+  <meta slot="head" name="color-scheme" content="light dark" />
+  <link slot="head" rel="icon" href="/brand/peakodds-favicon.svg" type="image/svg+xml" />
+  <slot name="head" slot="head" />
+  <SiteHeader slot="header" edition={edition} />
+  <slot />
+  <SiteFooter slot="footer" edition={edition} />
+</BaseLayout>
+
+<script>
+  import { markExpired } from '~/scripts/expiry.ts';
+
+  markExpired(document, new Date());
+</script>

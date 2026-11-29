@@ -1,0 +1,30 @@
+---
+// The 'Expired' tag. It is an expiry notice, so inside an expiry scope it
+// appears once the scope expires, even on a page built before kick-off.
+interface Props {
+  expired: boolean;
+}
+
+const { expired } = Astro.props;
+---
+
+<span class="tag" data-expiry-notice hidden={!expired}>Expired</span>
+
+<style>
+  .tag:not([hidden]),
+  :global([data-expired]) .tag[hidden] {
+    display: inline-flex;
+  }
+
+  .tag {
+    align-items: center;
+    min-height: 26px;
+    padding: 0 var(--space-2-5);
+    border: 1.5px solid var(--color-expired);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-expired);
+    font: 700 var(--text-xs) / 1 var(--font-body);
+    white-space: nowrap;
+  }
+</style>

@@ -1,6 +1,6 @@
 ---
 import type { GetStaticPaths } from 'astro';
-import BaseLayout from '@layouts/BaseLayout.astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 import { renderMarkdown } from '@lib/markdown';
@@ -29,11 +29,11 @@ const isPreview = post.postType === 'preview';
 const bodyHtml = isPreview ? '' : await renderMarkdown(post.body);
 ---
 
-<BaseLayout
+<SiteLayout
   title={`${post.title} | PeakOdds ${edition.name}`}
   description={post.description || `${post.title}, from the PeakOdds ${edition.name} edition.`}
   canonicalPath={editionHref(edition.id, post.slug)}
-  locale={edition.locale}
+  edition={edition}
 >
   <ArticleHead slot="head" edition={edition} post={post} />
   {
@@ -53,4 +53,4 @@ const bodyHtml = isPreview ? '' : await renderMarkdown(post.body);
       </article>
     )
   }
-</BaseLayout>
+</SiteLayout>

@@ -1,0 +1,224 @@
+---
+// The edition's 18+ help strip, the logo and the AU / Global edition switcher.
+// Picking an edition is remembered in the edition cookie (lib/edition-choice.ts).
+import Logo from '@components/ui/Logo.astro';
+import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { NOTICE_STRIPS } from '@data/footers';
+import NoticeText from '@components/layout/NoticeText.astro';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+// The current edition's segment links to its home: on that home it is the
+// current page, anywhere else in the edition it is only the current choice.
+// A built page's pathname ends in .html (build.format 'file').
+const pagePath = Astro.url.pathname.replace(/(?:\.html|\/)$/, '');
+const currentEditionAria = pagePath === editionHref(edition.id) ? 'page' : 'true';
+---
+
+<a class="skip" href="#main">Skip to content</a>
+<div class="strip">
+  <div class="strip-in">
+    <span class="age">18+</span>
+    <p><NoticeText content={NOTICE_STRIPS[edition.id]} /></p>
+  </div>
+</div>
+<header class="header">
+  <div class="header-in">
+    <Logo href={editionHref(edition.id)} label={`PeakOdds, ${EDITION_SHORT_NAMES[edition.id]} edition home`} />
+    <nav class="editions" aria-label="Edition">
+      <span class="editions-label" aria-hidden="true">Edition</span>
+      <div class="segments">
+        {
+          EDITIONS.map((option) => (
+            <a
+              href={editionHref(option.id)}
+              hreflang={option.locale}
+              aria-current={option.id === edition.id ? currentEditionAria : undefined}
+              data-edition-choice={option.id}
+            >
+              {option.id === edition.id && <i aria-hidden="true" />}
+              {EDITION_SHORT_NAMES[option.id]}
+              <span class="visually-hidden"> edition</span>
+            </a>
+          ))
+        }
+      </div>
+    </nav>
+  </div>
+</header>
+
+<script>
+  import '~/scripts/edition-choice.ts';
+</script>
+
+<style>
+  .skip {
+    position: absolute;
+    top: var(--space-2);
+    left: var(--space-2);
+    z-index: 1;
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-weight: 700;
+    transform: translateY(-200%);
+  }
+
+  .skip:focus-visible {
+    transform: none;
+  }
+
+  /* The strip owns its vertical padding, so the column's responsive
+     padding never collapses it. */
+  .strip {
+    padding: var(--space-strip-block) 0;
+    background: var(--color-strip-bg);
+    color: var(--color-strip-text);
+    font-size: var(--text-caption);
+    line-height: 1.45;
+  }
+
+  .strip-in,
+  .header-in {
+    max-width: var(--max-content);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .strip-in {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .strip p {
+    margin: 0;
+  }
+
+  .strip :global(b) {
+    font-weight: 800;
+  }
+
+  /* The strip's bold and links come from NoticeText, outside this scope. */
+  .strip :global(a) {
+    margin: 0 var(--space-strip-link);
+    padding: 0 var(--space-0-5);
+    border-radius: var(--radius-xs);
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .strip :global(a.phone) {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .age {
+    flex: none;
+    padding: 0 var(--space-age-badge);
+    border: 1.5px solid currentColor;
+    border-radius: var(--radius-full);
+    font-size: var(--text-xs);
+    font-weight: 800;
+    line-height: var(--leading-badge);
+  }
+
+  .header {
+    height: var(--header-height);
+    border-bottom: var(--border-width) solid var(--color-border);
+    background: var(--color-bg);
+  }
+
+  .header-in {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    height: 100%;
+  }
+
+  .editions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .editions-label {
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) var(--font-body);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .segments {
+    display: inline-flex;
+    padding: var(--space-segment-inset);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+  }
+
+  .segments a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-segment-gap);
+    min-width: 56px;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-full);
+    color: var(--color-text-2);
+    font: 700 var(--text-sm) / 1 var(--font-body);
+    text-decoration: none;
+    transition:
+      background-color var(--motion-duration) var(--motion-ease),
+      color var(--motion-duration) var(--motion-ease);
+  }
+
+  .segments a:hover {
+    background: var(--color-surface-2);
+    color: var(--color-text);
+  }
+
+  .segments a[aria-current] {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  .segments a:active {
+    transform: translateY(1px);
+  }
+
+  .segments i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+
+  @media (max-width: 640px) {
+    .strip {
+      font-size: var(--text-xs);
+    }
+
+    .strip-in {
+      align-items: flex-start;
+    }
+
+    .editions-label {
+      display: none;
+    }
+
+    .segments a {
+      padding: 0 var(--space-3);
+    }
+  }
+</style>

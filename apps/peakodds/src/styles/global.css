@@ -1,0 +1,131 @@
+/* Resets and base element styles for every PeakOdds page. SiteLayout imports
+   this file once; components keep their own styles scoped. */
+@import './tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  /* Numbers the PickCards on a page: Pick 1, Pick 2, ... */
+  counter-reset: po-pick;
+}
+
+main {
+  display: block;
+  max-width: var(--max-content);
+  margin-inline: auto;
+  padding: var(--space-10) var(--gutter) var(--space-16);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+a {
+  color: inherit;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Contour artwork from lib/artwork.ts. Its SVG arrives as a string, so these
+   rules are global; nothing outside this file styles the art-* classes. */
+.art-svg {
+  display: block;
+  fill: none;
+  stroke: var(--color-contour);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  animation: po-draw var(--motion-draw-duration) var(--motion-ease) both;
+}
+
+.art-ln {
+  vector-effect: non-scaling-stroke;
+}
+
+.art-ix {
+  stroke: var(--color-contour-index);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.art-tick {
+  stroke: var(--color-text-faint);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.art-pip {
+  fill: var(--color-accent);
+  stroke: var(--art-halo, var(--color-surface));
+  stroke-width: 2;
+}
+
+.art-l {
+  fill: var(--color-text);
+  stroke: var(--art-halo, var(--color-surface));
+  stroke-width: 7px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: 500 var(--text-art-label) var(--font-mono);
+  letter-spacing: 0.06em;
+}
+
+@keyframes po-draw {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+}
+
+@keyframes po-rise {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}

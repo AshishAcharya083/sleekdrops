@@ -1,0 +1,56 @@
+---
+// A post's generated contour-map artwork, purely decorative. The wide shape
+// falls back to the card shape on phones, where 21:8 would be a sliver.
+import { postArtwork, type ArtworkShape } from '@lib/artwork';
+import type { PeakOddsPost } from '@lib/posts';
+
+interface Props {
+  post: Pick<PeakOddsPost, 'sport' | 'title' | 'slug'>;
+  shape?: ArtworkShape;
+}
+
+const { post, shape = 'card' } = Astro.props;
+const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post, 'card') : postArtwork(post, 'card');
+---
+
+<figure class="art" data-shape={shape} aria-hidden="true" set:html={artwork} />
+
+<style>
+  .art {
+    --art-halo: var(--color-surface-2);
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+    aspect-ratio: 5 / 3;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-2);
+  }
+
+  .art :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+
+  .art[data-shape='wide'] {
+    aspect-ratio: 21 / 8;
+  }
+
+  .art[data-shape='wide'] :global(svg[data-art-shape='card']) {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .art[data-shape='wide'] {
+      aspect-ratio: 5 / 3;
+    }
+
+    .art[data-shape='wide'] :global(svg[data-art-shape='wide']) {
+      display: none;
+    }
+
+    .art[data-shape='wide'] :global(svg[data-art-shape='card']) {
+      display: block;
+    }
+  }
+</style>

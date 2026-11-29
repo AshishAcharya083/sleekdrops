@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
+
+// The same literals as apps/peakodds/src/data/footers.test.ts, so the footer
+// the agent appends to every post and the site's footer cannot drift apart.
+const AU_FOOTER_LITERAL = [
+  "**18+ only. Chances are you're about to lose.** For free and confidential support call 1800 858 858 or visit gamblinghelponline.org.au.",
+  'To block yourself from every licensed Australian online and phone gambling provider, register with [BetStop - the National Self-Exclusion Register](https://www.betstop.gov.au).',
+  'Any odds quoted are indicative, in decimal format, as at the time shown, and subject to change. Nothing here is a guarantee of any result.',
+].join('\n\n');
+
+const GLOBAL_FOOTER_LITERAL = [
+  '**18+ (21+ where local law requires).** Betting is illegal or restricted in some places, check your local law before you bet.',
+  [
+    'If gambling is causing you or someone close to you harm, free and confidential help is available:',
+    '- UK: [GamCare](https://www.gamcare.org.uk), 0808 8020 133',
+    '- US: [National Problem Gambling Helpline](https://www.ncpgambling.org/help-treatment/), 1-800-MY-RESET (1-800-697-3738), or [1-800-GAMBLER](https://800gambler.org)',
+    '- New Zealand: [Gambling Helpline](https://gamblinghelpline.co.nz), 0800 654 655',
+    '- Anywhere else: contact your local gambling support service.',
+  ].join('\n'),
+  'Any odds quoted are indicative, in decimal format, as at the time shown, and subject to change. Nothing here is a guarantee of any result.',
+].join('\n\n');
+
+test('the appended footers say word for word what the PeakOdds site footer shows', () => {
+  assert.equal(AU_FOOTER, AU_FOOTER_LITERAL);
+  assert.equal(GLOBAL_FOOTER, GLOBAL_FOOTER_LITERAL);
+});
