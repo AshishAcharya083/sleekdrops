@@ -1,0 +1,135 @@
+---
+// A sport's page: its upcoming previews, guides and articles, and expired
+// previews, beside the trail of its rounds.
+import EmptyPanel from '@components/listing/EmptyPanel.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingColumns from '@components/listing/ListingColumns.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import PostGrid from '@components/listing/PostGrid.astro';
+import RoundsRail from '@components/listing/RoundsRail.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import SportChips from '@components/listing/SportChips.astro';
+import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import { editionHref, type Edition } from '@data/editions';
+import { sportMastheadArtwork } from '@lib/artwork';
+import { formatZoneName, plural } from '@lib/format';
+import { hasPosts, type EditionListing, type SportListing } from '@lib/listing';
+
+interface Props {
+  edition: Edition;
+  listing: EditionListing;
+  sport: SportListing;
+  /** The build time every expiry on the page is decided at. */
+  now: Date;
+}
+
+/** The newest expired previews the page shows; the rounds rail reaches the rest. */
+const EXPIRED_PREVIEW_COUNT = 6;
+
+const { edition, listing, sport, now } = Astro.props;
+const editionLabel = `${EDITION_SHORT_NAMES[edition.id]} edition`;
+// A sport with nothing published leads the chips, so the page's own chip is always in view.
+const switcher = [...(hasPosts(sport) ? [] : [sport]), ...listing.sports.filter(hasPosts)];
+const guides = sport.reading.filter((post) => post.postType === 'guide').length;
+const articles = sport.reading.length - guides;
+const expired = sport.expired.slice(0, EXPIRED_PREVIEW_COUNT);
+const latestExpiredRound = expired[0] ? listing.roundOf.get(expired[0].slug) : undefined;
+const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.slug && hasPosts(candidate));
+---
+
+<ListingPage>
+  <Masthead artwork={sportMastheadArtwork(sport.name)} eyebrow={[editionLabel, 'Sport']} title={sport.name}>
+    {sport.upcoming.length > 0 && <Fact slot="facts" term="Upcoming">{plural(sport.upcoming.length, 'preview')}</Fact>}
+    {guides > 0 && <Fact slot="facts" term="Guides">{guides}</Fact>}
+    {articles > 0 && <Fact slot="facts" term="Articles">{articles}</Fact>}
+    {sport.expired.length > 0 && <Fact slot="facts" term="Expired">{plural(sport.expired.length, 'preview')}</Fact>}
+    <Fact slot="facts" term="Times">{formatZoneName(now, edition)}</Fact>
+    <nav class="switcher" aria-label="Sports">
+      <SportChips sports={switcher} edition={edition} current={sport.slug} />
+    </nav>
+  </Masthead>
+  <div class="wrap">
+    {
+      hasPosts(sport) ? (
+        <ListingColumns railFirstOnTablet>
+          {sport.upcoming.length > 0 && (
+            <>
+              <SectionHeading title="Upcoming previews" note="By start time" />
+              <PostGrid posts={sport.upcoming} edition={edition} listing={listing} columns={2} />
+            </>
+          )}
+          {sport.reading.length > 0 && (
+            <>
+              <SectionHeading title="Guides and articles" />
+              <PostGrid posts={sport.reading} edition={edition} listing={listing} columns={2} />
+            </>
+          )}
+          {expired.length > 0 && (
+            <>
+              <SectionHeading title="Expired previews" note="Most recent first" />
+              <PostGrid posts={expired} edition={edition} listing={listing} columns={2} />
+              {latestExpiredRound && (
+                <p class="more">
+                  <a href={editionHref(edition.id, sport.slug, latestExpiredRound.slug)}>
+                    All of {latestExpiredRound.name}
+                  </a>
+                </p>
+              )}
+            </>
+          )}
+          {sport.rounds.length > 0 && <RoundsRail slot="rail" sport={sport} edition={edition} />}
+        </ListingColumns>
+      ) : (
+        <div class="empty">
+          <EmptyPanel
+            title={`No ${sport.name} previews or guides yet`}
+            actions={[
+              { label: 'See upcoming previews', href: editionHref(edition.id), primary: true },
+              ...(otherSport
+                ? [{ label: `Browse ${otherSport.name}`, href: editionHref(edition.id, otherSport.slug) }]
+                : []),
+            ]}
+          >
+            {sport.name} posts for the {editionLabel} will be listed here once they're published.
+          </EmptyPanel>
+        </div>
+      )
+    }
+  </div>
+</ListingPage>
+
+<style>
+  .switcher {
+    margin-top: var(--space-6);
+  }
+
+  .more {
+    margin: var(--space-6) 0 0;
+    font-size: var(--text-sm);
+  }
+
+  .more a {
+    border-radius: var(--radius-xs);
+    color: var(--color-accent-text);
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+    transition: color var(--motion-duration) var(--motion-ease);
+  }
+
+  .more a:hover {
+    color: var(--color-text);
+  }
+
+  .empty {
+    padding-top: var(--space-10);
+  }
+
+  @media (max-width: 640px) {
+    .empty {
+      padding-top: var(--space-6);
+    }
+  }
+</style>

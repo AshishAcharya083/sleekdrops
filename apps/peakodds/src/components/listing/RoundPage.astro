@@ -1,0 +1,98 @@
+---
+// One round of a sport: its previews in start order, any guides and articles
+// about it, and the sport's rounds with this one marked.
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import EmptyPanel from '@components/listing/EmptyPanel.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingColumns from '@components/listing/ListingColumns.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import PostGrid from '@components/listing/PostGrid.astro';
+import RoundsRail from '@components/listing/RoundsRail.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import { editionHref, type Edition } from '@data/editions';
+import { sportMastheadArtwork } from '@lib/artwork';
+import { formatDayRange, formatZoneName } from '@lib/format';
+import { sportInSentence, type EditionListing, type RoundListing, type SportListing } from '@lib/listing';
+
+interface Props {
+  edition: Edition;
+  listing: EditionListing;
+  sport: SportListing;
+  round: RoundListing;
+  /** The build time every expiry on the page is decided at. */
+  now: Date;
+}
+
+const { edition, listing, sport, round, now } = Astro.props;
+const sportHref = editionHref(edition.id, sport.slug);
+const previewCount = round.previews.length;
+const newestOtherRound = sport.rounds.find((candidate) => candidate.slug !== round.slug && candidate.previews.length > 0);
+const firstAction = newestOtherRound
+  ? { label: `See ${newestOtherRound.name}`, href: editionHref(edition.id, sport.slug, newestOtherRound.slug), primary: true }
+  : { label: 'See upcoming previews', href: editionHref(edition.id), primary: true };
+---
+
+<ListingPage>
+  <Masthead
+    artwork={sportMastheadArtwork(sport.name)}
+    eyebrow={[sport.name, `${EDITION_SHORT_NAMES[edition.id]} edition`]}
+    title={`${sport.name}, ${round.name}`}
+  >
+    <Breadcrumbs slot="crumbs" parent={{ label: sport.name, href: sportHref }} current={round.name} />
+    {
+      round.startsBetween && (
+        <Fact slot="facts" term="Dates">
+          {formatDayRange(round.startsBetween.first, round.startsBetween.last, edition)}
+        </Fact>
+      )
+    }
+    <Fact slot="facts" term="Previews">
+      {
+        previewCount === 0 ? (
+          'None yet'
+        ) : (
+          <span
+            data-event-starts-at={round.lastPreviewStartsAt?.toISOString()}
+            data-expired={round.expired ? '' : undefined}
+          >
+            {previewCount}{round.lastPreviewStartsAt && <span data-expiry-notice hidden={!round.expired}>, all expired</span>}
+          </span>
+        )
+      }
+    </Fact>
+    <Fact slot="facts" term="Times">{formatZoneName(round.startsBetween?.first ?? now, edition)}</Fact>
+  </Masthead>
+  <div class="wrap">
+    <ListingColumns>
+      <SectionHeading
+        title={round.expired ? 'Expired previews' : 'Previews'}
+        note={previewCount > 0 ? 'By start time' : undefined}
+      />
+      {
+        previewCount > 0 ? (
+          <PostGrid posts={round.previews} edition={edition} listing={listing} columns={2} />
+        ) : (
+          <EmptyPanel
+            title={`Nothing in ${round.name} yet`}
+            actions={[firstAction, { label: `All ${sportInSentence(sport.name)}`, href: sportHref }]}
+            headingLevel={3}
+            compact
+          >
+            {sport.name} previews for {round.name} will be listed here once they're published.
+          </EmptyPanel>
+        )
+      }
+      {
+        round.reading.length > 0 && (
+          <>
+            <SectionHeading title="Guides and articles" />
+            <PostGrid posts={round.reading} edition={edition} listing={listing} columns={2} />
+          </>
+        )
+      }
+      <RoundsRail slot="rail" sport={sport} edition={edition} current={round.slug} />
+    </ListingColumns>
+  </div>
+</ListingPage>
