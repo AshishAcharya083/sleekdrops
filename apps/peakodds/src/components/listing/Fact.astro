@@ -1,0 +1,32 @@
+---
+// One term and value in a masthead's facts: 'Times AEDT'.
+interface Props {
+  term: string;
+}
+
+const { term } = Astro.props;
+---
+
+<div class="fact">
+  <dt>{term}</dt>
+  <dd><slot /></dd>
+</div>
+
+<style>
+  .fact {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  dt {
+    font: 600 var(--text-caption) var(--font-body);
+    color: var(--color-text-muted);
+  }
+
+  dd {
+    margin: 0;
+    font: 500 var(--text-caption) var(--font-mono);
+    color: var(--color-text-2);
+  }
+</style>

@@ -1,0 +1,36 @@
+---
+// The way back up from a round to its sport.
+interface Props {
+  parent: { label: string; href: string };
+  current: string;
+}
+
+const { parent, current } = Astro.props;
+---
+
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href={parent.href}>{parent.label}</a>
+  <span aria-hidden="true">/</span>
+  <span aria-current="page">{current}</span>
+</nav>
+
+<style>
+  .crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+    font-size: var(--text-caption);
+    color: var(--color-text-muted);
+  }
+
+  a {
+    text-decoration: underline;
+    text-decoration-color: var(--color-border-strong);
+    text-underline-offset: 3px;
+  }
+
+  [aria-current] {
+    color: var(--color-text-2);
+  }
+</style>

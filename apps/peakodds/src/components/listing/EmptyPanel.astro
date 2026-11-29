@@ -1,0 +1,160 @@
+---
+// An honest empty state: flat, peakless contours, what is missing, and two
+// ways on. The default slot is the one-line explanation.
+interface Action {
+  label: string;
+  href: string;
+  /** Drawn filled; the rest are outlined. */
+  primary?: boolean;
+}
+
+interface Props {
+  title: string;
+  actions: readonly Action[];
+  /** h3 when the panel sits under its own section heading. */
+  headingLevel?: 2 | 3;
+  compact?: boolean;
+}
+
+const { title, actions, headingLevel = 2, compact = false } = Astro.props;
+const Heading = headingLevel === 2 ? 'h2' : 'h3';
+---
+
+<section class="empty" data-compact={compact ? '' : undefined}>
+  <svg class="flat" viewBox="0 0 240 150" aria-hidden="true" focusable="false">
+    <path class="tick" d="M12 18H24M18 12V24M216 132H228M222 126V138"></path>
+    <path d="M-10 38C40 30 80 44 128 36S200 30 250 40"></path>
+    <path class="index" d="M-10 62C30 56 76 70 124 62S204 54 250 64"></path>
+    <path d="M-10 86C44 80 88 94 132 86S206 80 250 88"></path>
+    <path d="M-10 110C36 104 84 118 126 110S200 104 250 112"></path>
+    <path class="index" d="M-10 134C40 128 82 142 130 134S204 128 250 136"></path>
+  </svg>
+  <div class="text">
+    <Heading class="title">{title}</Heading>
+    <p><slot /></p>
+    {
+      actions.length > 0 && (
+        <div class="actions">
+          {actions.map((action) => (
+            <a class="button" href={action.href} data-primary={action.primary ? '' : undefined}>
+              {action.label}
+            </a>
+          ))}
+        </div>
+      )
+    }
+  </div>
+</section>
+
+<style>
+  .empty {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: center;
+    padding: var(--space-8);
+    border: var(--border-width) dashed var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+
+  .empty[data-compact] {
+    grid-template-columns: 160px minmax(0, 1fr);
+    padding: var(--space-6) var(--space-8);
+  }
+
+  .flat {
+    display: block;
+    width: 100%;
+    height: auto;
+    fill: none;
+    stroke: var(--color-contour);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+  }
+
+  .flat path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .flat .index {
+    stroke: var(--color-contour-index);
+    stroke-width: 1.5;
+  }
+
+  .flat .tick {
+    stroke: var(--color-text-faint);
+    stroke-width: 1;
+  }
+
+  .title {
+    margin: 0;
+    font: 600 var(--text-3xl) / 1.15 var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  p {
+    max-width: 52ch;
+    margin: var(--space-2) 0 0;
+    color: var(--color-text-2);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-5);
+    border: 1.5px solid var(--color-text);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: 700 var(--text-sm) / 1 var(--font-body);
+    text-decoration: none;
+    transition:
+      background-color var(--motion-duration) var(--motion-ease),
+      color var(--motion-duration) var(--motion-ease);
+  }
+
+  .button:hover {
+    background: var(--color-surface-2);
+  }
+
+  .button[data-primary] {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  .button[data-primary]:hover {
+    background: var(--color-text-2);
+  }
+
+  .button:active {
+    transform: translateY(1px);
+  }
+
+  @media (max-width: 640px) {
+    .empty,
+    .empty[data-compact] {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-4);
+      padding: var(--space-5);
+    }
+
+    .flat {
+      max-width: 180px;
+    }
+
+    .button {
+      flex: 1 1 auto;
+    }
+  }
+</style>

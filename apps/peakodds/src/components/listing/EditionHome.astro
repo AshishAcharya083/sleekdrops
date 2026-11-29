@@ -1,0 +1,76 @@
+---
+// An edition's home page: upcoming previews first, grouped by day, then the
+// newest guides and articles, then the sports.
+import EmptyPanel from '@components/listing/EmptyPanel.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import PostGrid from '@components/listing/PostGrid.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import SportsIndex from '@components/listing/SportsIndex.astro';
+import UpcomingDays from '@components/listing/UpcomingDays.astro';
+import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import type { Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { sportMastheadArtwork } from '@lib/artwork';
+import { formatZoneDetail, plural } from '@lib/format';
+import { editionListing, hasPosts } from '@lib/listing';
+import type { PeakOddsPost } from '@lib/posts';
+
+interface Props {
+  edition: Edition;
+  posts: readonly PeakOddsPost[];
+  /** The build time every expiry on the page is decided at. */
+  now: Date;
+}
+
+/** Two full rows at three columns, three at two. */
+const RECENT_READING_COUNT = 6;
+
+const { edition, posts, now } = Astro.props;
+const listing = editionListing(posts, now);
+const published = listing.sports.filter(hasPosts);
+const unpublished = listing.sports.filter((sport) => !hasPosts(sport));
+const reading = listing.reading.slice(0, RECENT_READING_COUNT);
+const upcomingCount = listing.upcoming.length;
+const emptyActions = [
+  ...(listing.sports.length > 0 ? [{ label: 'Browse sports', href: '#sports' }] : []),
+  ...(reading.length > 0 ? [{ label: 'Read the guides', href: '#guides' }] : []),
+];
+---
+
+<ListingPage>
+  <Masthead
+    artwork={sportMastheadArtwork(published[0]?.name ?? SITE_NAME)}
+    eyebrow={[SITE_NAME, `${EDITION_SHORT_NAMES[edition.id]} edition`]}
+    title="Previews and guides for the week ahead"
+  >
+    <Fact slot="facts" term="Times">{formatZoneDetail(now, edition)}</Fact>
+  </Masthead>
+  <div class="wrap">
+    <SectionHeading
+      title="Upcoming previews"
+      note={upcomingCount > 0 ? `${plural(upcomingCount, 'preview')} · by start time` : undefined}
+    />
+    {
+      upcomingCount > 0 ? (
+        <UpcomingDays listing={listing} edition={edition} />
+      ) : (
+        <EmptyPanel title="No upcoming previews right now" actions={emptyActions} headingLevel={3} compact>
+          {listing.expiredSlugs.size > 0
+            ? "Earlier previews, with their picks and reasoning, stay on each sport's page."
+            : "New previews will be listed here once they're published."}
+        </EmptyPanel>
+      )
+    }
+    {
+      reading.length > 0 && (
+        <>
+          <SectionHeading title="Guides and articles" note="Most recent" id="guides" />
+          <PostGrid posts={reading} edition={edition} listing={listing} columns={3} />
+        </>
+      )
+    }
+    {listing.sports.length > 0 && <SportsIndex published={published} unpublished={unpublished} edition={edition} />}
+  </div>
+</ListingPage>

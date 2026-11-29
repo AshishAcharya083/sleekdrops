@@ -1,0 +1,43 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import SportHub from '@components/listing/SportHub.astro';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { assertNoSportSlugClash, editionListing, type EditionListing, type SportListing } from '@lib/listing';
+import { pageMeta } from '@lib/page-meta';
+import { getEditionPosts } from '@lib/posts';
+
+export const getStaticPaths = (async () => {
+  const now = new Date();
+  const paths = await Promise.all(
+    EDITIONS.map(async (edition) => {
+      const listing = editionListing(await getEditionPosts(edition.id), now);
+      assertNoSportSlugClash(edition.id, listing);
+      return listing.sports.map((sport) => ({
+        params: { edition: edition.id, sport: sport.slug },
+        props: { edition, listing, sport, now },
+      }));
+    }),
+  );
+  return paths.flat();
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  listing: EditionListing;
+  sport: SportListing;
+  now: Date;
+}
+
+const { edition, listing, sport, now } = Astro.props;
+const meta = pageMeta(edition, { heading: sport.name, summary: `${sport.name} previews, guides and articles` });
+---
+
+<SiteLayout
+  title={meta.title}
+  description={meta.description}
+  canonicalPath={editionHref(edition.id, sport.slug)}
+  edition={edition}
+>
+  <SportHub edition={edition} listing={listing} sport={sport} now={now} />
+</SiteLayout>

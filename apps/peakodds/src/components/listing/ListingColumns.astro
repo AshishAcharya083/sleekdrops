@@ -1,0 +1,47 @@
+---
+// A listing beside its rounds rail. Below 1021px the rail drops under the
+// listing, or moves above it on a sport page at tablet width, where it is the
+// way into the sport's older rounds.
+interface Props {
+  railFirstOnTablet?: boolean;
+}
+
+const { railFirstOnTablet = false } = Astro.props;
+const hasRail = Astro.slots.has('rail');
+---
+
+<div class="columns" data-rail={hasRail ? '' : undefined} data-rail-first={railFirstOnTablet ? '' : undefined}>
+  <div class="main"><slot /></div>
+  <slot name="rail" />
+</div>
+
+<style>
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .columns[data-rail] {
+    grid-template-columns: minmax(0, 1fr) 288px;
+    gap: var(--space-12);
+    align-items: start;
+  }
+
+  .main {
+    min-width: 0;
+  }
+
+  @media (max-width: 1020px) {
+    .columns[data-rail] {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+  }
+
+  @media (min-width: 641px) and (max-width: 1020px) {
+    .columns[data-rail-first] > :global(aside) {
+      order: -1;
+      margin-top: var(--space-10);
+    }
+  }
+</style>
