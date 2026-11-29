@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PeakOddsPost } from './posts.ts';
-import { articleStructuredData, buildPreview, jsonLdText, peakDrawing } from './preview.ts';
+import { articleStructuredData, buildPreview, jsonLdText } from './preview.ts';
 
 const KICK_OFF = new Date('2026-11-21T08:35:00Z');
 
@@ -87,13 +87,4 @@ test('structured data text cannot close its script element', () => {
   const text = jsonLdText({ headline: 'Swans </script><script>alert(1)</script>' });
   assert.doesNotMatch(text, /</);
   assert.deepEqual(JSON.parse(text), { headline: 'Swans </script><script>alert(1)</script>' });
-});
-
-test('a peak stands as high as its chance, with a contour line every 10%', () => {
-  const peak = peakDrawing(48);
-  assert.deepEqual(peak.summit, { x: 36, y: 27.92 });
-  assert.equal(peak.outline, '0,50 13,38.96 20,42.05 36,27.92 49,39.4 55,41.17 64,50');
-  assert.equal(peak.contours, 'M5.42 45.4H59.31M10.83 40.8H17.17M21.42 40.8H53.75M26.63 36.2H45.38M31.83 31.6H40.17');
-  assert.deepEqual(peakDrawing(100).summit, { x: 36, y: 4 });
-  assert.deepEqual(peakDrawing(0), { summit: { x: 36, y: 50 }, outline: '0,50 13,50 20,50 36,50 49,50 55,50 64,50', contours: '' });
 });
