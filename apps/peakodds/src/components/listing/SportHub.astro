@@ -78,7 +78,7 @@ const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.s
               )}
             </>
           )}
-          {sport.rounds.length > 0 && <RoundsRail slot="rail" sport={sport} edition={edition} />}
+          {sport.rounds.length > 0 && <RoundsRail slot="rail" sport={sport} edition={edition} now={now} />}
         </ListingColumns>
       ) : (
         <div class="empty">

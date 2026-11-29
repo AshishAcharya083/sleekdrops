@@ -12,9 +12,11 @@ interface Props {
   edition: Edition;
   /** The slug of the round this page lists. */
   current?: string;
+  /** The build time, so dates in its year leave the year out. */
+  now: Date;
 }
 
-const { sport, edition, current } = Astro.props;
+const { sport, edition, current, now } = Astro.props;
 const headingId = `rounds-${sport.slug}`;
 ---
 
@@ -32,7 +34,7 @@ const headingId = `rounds-${sport.slug}`;
             <span class="detail">
               {round.startsBetween && (
                 <>
-                  {formatDayRange(round.startsBetween.first, round.startsBetween.last, edition)}
+                  {formatDayRange(round.startsBetween.first, round.startsBetween.last, edition, now)}
                   <br />
                 </>
               )}

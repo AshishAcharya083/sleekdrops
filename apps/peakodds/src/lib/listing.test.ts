@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   assertNoSportSlugClash,
   editionListing,
+  emptyRoundTitle,
   groupByDay,
   postRound,
   sportCounts,
@@ -94,7 +95,7 @@ test('the edition lists upcoming previews by kick-off, and a preview expires the
   assert.deepEqual(slugs(listing.reading), ['guide']);
 });
 
-test('sports with posts come first, most posts first, then sports only another edition has, each with an empty page', () => {
+test('sports with posts come first, most posts first, then the other sports the site covers, each with an empty page', () => {
   const listing = editionListing(
     [
       preview('a', '2026-11-20T08:00:00Z', { sport: 'Tennis' }),
@@ -114,8 +115,16 @@ test('sports with posts come first, most posts first, then sports only another e
   assert.deepEqual([afl.upcoming, afl.expired, afl.reading, afl.rounds], [[], [], [], []]);
 });
 
-test('an edition with no posts and no other edition\'s sports lists no sports', () => {
-  assert.deepEqual(editionListing([], NOW).sports, []);
+test('an edition with no posts and no other sports lists no sports', () => {
+  assert.deepEqual(editionListing([], NOW, []).sports, []);
+});
+
+test('every sport the site covers gets a page, even one no edition has published', () => {
+  const listing = editionListing([post('a', { sport: 'Cricket', postType: 'guide' })], NOW);
+  assert.deepEqual(
+    listing.sports.map((item) => item.name),
+    ['Cricket', 'AFL', 'Basketball', 'Combat Sports', 'Football', 'Golf', 'NFL', 'NRL', 'Rugby Union', 'Tennis'],
+  );
 });
 
 test('a sports-index card counts what its pages list: upcoming first, expired only when nothing is upcoming', () => {
@@ -155,12 +164,12 @@ test('rounds run newest first, and a round expires only once every preview has s
   assert.deepEqual(
     rounds.map(({ slug, expired }) => ({ slug, expired })),
     [
-      { slug: 'round-5', expired: false },
       { slug: 'round-6', expired: false },
+      { slug: 'round-5', expired: false },
       { slug: 'round-4', expired: true },
     ],
   );
-  const [round5, round6, round4] = rounds;
+  const [round6, round5, round4] = rounds;
   assert.deepEqual(slugs(round5.previews), ['r5-a', 'r5-b']);
   assert.deepEqual(round5.lastPreviewStartsAt, new Date('2026-11-20T08:35:00Z'));
   assert.deepEqual(round4.startsBetween, {
@@ -170,6 +179,33 @@ test('rounds run newest first, and a round expires only once every preview has s
   assert.deepEqual([round6.previews, slugs(round6.reading), round6.startsBetween], [[], ['r6-talk'], null]);
   assert.equal(listing.roundOf.get('r4-b'), round4);
   assert.equal(listing.roundOf.has('round-guide'), false);
+});
+
+test('rounds with no start yet sit in round order above or below the dated rounds of their series', () => {
+  const listing = editionListing(
+    [
+      preview('r4', '2026-11-13T08:35:00Z', { tags: ['Round 4'] }),
+      preview('r5', '2026-11-20T08:35:00Z', { tags: ['Round 5'] }),
+      post('r7-talk', { postType: 'article', tags: ['Round 7'], pubDate: '2026-11-10' }),
+      post('r6-talk', { postType: 'article', tags: ['Round 6'], pubDate: '2026-11-12' }),
+      post('r3-talk', { postType: 'article', tags: ['Round 3'], pubDate: '2026-11-17' }),
+    ],
+    NOW,
+  );
+  assert.deepEqual(
+    sport(listing, 'Football').rounds.map(({ slug }) => slug),
+    ['round-7', 'round-6', 'round-5', 'round-4', 'round-3'],
+  );
+});
+
+test('a round page with articles but no previews says no previews yet, not nothing at all', () => {
+  const listing = editionListing(
+    [post('r6-talk', { postType: 'article', tags: ['Round 6'] })],
+    NOW,
+  );
+  const [round6] = sport(listing, 'Football').rounds;
+  assert.equal(emptyRoundTitle(round6), 'No Round 6 previews yet');
+  assert.equal(emptyRoundTitle({ name: 'Round 6', reading: [] }), 'Nothing in Round 6 yet');
 });
 
 test('next season\'s round of the same name gets its own page, and the earlier one keeps its URL', () => {
@@ -215,8 +251,8 @@ test('upcoming previews are grouped by the day they start in the edition zone, n
   assert.deepEqual(
     days.map(({ day, previews }) => ({ day, previews: slugs(previews) })),
     [
-      { day: 'Thu 19 Nov 2026', previews: ['thu-evening'] },
-      { day: 'Fri 20 Nov 2026', previews: ['fri-morning', 'fri-evening'] },
+      { day: { weekday: 'Thursday', date: '19 Nov 2026' }, previews: ['thu-evening'] },
+      { day: { weekday: 'Friday', date: '20 Nov 2026' }, previews: ['fri-morning', 'fri-evening'] },
       { day: null, previews: ['unscheduled'] },
     ],
   );

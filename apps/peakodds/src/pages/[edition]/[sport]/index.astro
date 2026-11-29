@@ -9,19 +9,17 @@ import { getEditionPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
   const now = new Date();
-  const editions = await Promise.all(
-    EDITIONS.map(async (edition) => ({ edition, posts: await getEditionPosts(edition.id) })),
+  const paths = await Promise.all(
+    EDITIONS.map(async (edition) => {
+      const listing = editionListing(await getEditionPosts(edition.id), now);
+      assertNoSportSlugClash(edition.id, listing);
+      return listing.sports.map((sport) => ({
+        params: { edition: edition.id, sport: sport.slug },
+        props: { edition, listing, sport, now },
+      }));
+    }),
   );
-  // A sport published in one edition gets an honest empty page in the other.
-  const siteSports = editions.flatMap(({ posts }) => posts.map((post) => post.sport));
-  return editions.flatMap(({ edition, posts }) => {
-    const listing = editionListing(posts, now, siteSports);
-    assertNoSportSlugClash(edition.id, listing);
-    return listing.sports.map((sport) => ({
-      params: { edition: edition.id, sport: sport.slug },
-      props: { edition, listing, sport, now },
-    }));
-  });
+  return paths.flat();
 }) satisfies GetStaticPaths;
 
 interface Props {

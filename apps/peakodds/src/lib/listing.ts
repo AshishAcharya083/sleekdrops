@@ -3,8 +3,9 @@
 // the counts the pages print. Pure: pages pass in the posts and one build-time
 // `now`, and every expiry decision goes through isEventExpired.
 import type { Edition, EditionId } from '../data/editions.ts';
+import { SITE_SPORTS } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
-import { formatDayRange, plural } from './format.ts';
+import { formatDayHeading, plural } from './format.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export interface RoundRef {
@@ -52,8 +53,8 @@ export interface EditionListing {
 }
 
 export interface DayGroup {
-  /** 'Thu 19 Nov 2026' in the edition's zone; null for previews with no start. */
-  readonly day: string | null;
+  /** 'Thursday' and '19 Nov 2026' in the edition's zone; null for previews with no start. */
+  readonly day: { readonly weekday: string; readonly date: string } | null;
   readonly previews: readonly PeakOddsPost[];
 }
 
@@ -64,6 +65,17 @@ const ROUND_GAP_MS = 6 * 24 * 60 * 60 * 1000;
 const STARTING_SPORTS = new Set(['cricket', 'tennis', 'golf', 'combat sports']);
 
 const ORDINAL_TESTS = 'first|second|third|fourth|fifth|sixth';
+
+/** Where each finals stage falls in a finals series. */
+const FINAL_STAGES: ReadonlyMap<string, number> = new Map([
+  ['Elimination Final', 1],
+  ['Qualifying Final', 1],
+  ['Quarter-final', 2],
+  ['Semi-final', 3],
+  ['Preliminary Final', 4],
+  ['Grand Final', 5],
+  ['Final', 5],
+]);
 
 /** Round names a title or tag can carry, each with its display form. Checked in order. */
 const ROUND_PATTERNS: readonly { pattern: RegExp; name: (match: RegExpExecArray) => string }[] = [
@@ -103,13 +115,13 @@ export function postRound(post: Pick<PeakOddsPost, 'title' | 'tags'>): RoundRef 
 
 /**
  * The edition's posts grouped by sport and round, with expiry decided at `now`.
- * `siteSports` names every sport the site has published in any edition; those
- * with no posts in this edition are listed with an empty page.
+ * `siteSports` names every sport the site covers; those with no posts in this
+ * edition are listed with an empty page.
  */
 export function editionListing(
   posts: readonly PeakOddsPost[],
   now: Date,
-  siteSports: readonly string[] = [],
+  siteSports: readonly string[] = SITE_SPORTS,
 ): EditionListing {
   const bySport = groupBy(posts, (post) => sportSlug(post.sport));
   const roundOf = new Map<string, RoundListing>();
@@ -161,11 +173,11 @@ export function assertNoSportSlugClash(editionId: EditionId, listing: EditionLis
 
 /** Upcoming previews grouped by the day they start in the edition's zone, in start order. */
 export function groupByDay(previews: readonly PeakOddsPost[], edition: Pick<Edition, 'locale' | 'timeZone'>): DayGroup[] {
-  const groups: { day: string | null; previews: PeakOddsPost[] }[] = [];
+  const groups: { day: DayGroup['day']; previews: PeakOddsPost[] }[] = [];
   for (const preview of previews) {
-    const day = preview.eventStartsAt ? formatDayRange(preview.eventStartsAt, preview.eventStartsAt, edition) : null;
+    const day = preview.eventStartsAt ? formatDayHeading(preview.eventStartsAt, edition) : null;
     const last = groups.at(-1);
-    if (last && last.day === day) last.previews.push(preview);
+    if (last && last.day?.date === day?.date) last.previews.push(preview);
     else groups.push({ day, previews: [preview] });
   }
   return groups;
@@ -187,6 +199,11 @@ export function sportCounts(sport: SportListing): string[] {
     guides > 0 ? plural(guides, 'guide') : null,
     articles > 0 ? plural(articles, 'article') : null,
   ].filter((count): count is string => count !== null);
+}
+
+/** A round page's empty-state title: no previews yet when the round has articles, otherwise nothing at all. */
+export function emptyRoundTitle(round: Pick<RoundListing, 'name' | 'reading'>): string {
+  return round.reading.length > 0 ? `No ${round.name} previews yet` : `Nothing in ${round.name} yet`;
 }
 
 /** The words before a preview's start time: 'Kick-off' and 'Kicked off', or 'Start' and 'Started'. */
@@ -214,11 +231,11 @@ function sportListing(slug: string, posts: readonly PeakOddsPost[], now: Date, n
 }
 
 /**
- * The sport's rounds, from its previews and articles; guides are evergreen and
- * belong to no round. Posts naming the same round are one round unless their
- * starts are more than ROUND_GAP_MS apart, which makes them a later playing
- * (next season's Round 5, another tournament's Final): the first keeps the
- * plain slug and each later one adds its year.
+ * The sport's rounds, newest first, from its previews and articles; guides are
+ * evergreen and belong to no round. Posts naming the same round are one round
+ * unless their starts are more than ROUND_GAP_MS apart, which makes them a
+ * later playing (next season's Round 5, another tournament's Final): the first
+ * keeps the plain slug and each later one adds its year.
  */
 function sportRounds(posts: readonly PeakOddsPost[], now: Date): RoundListing[] {
   const byRound = new Map<string, { ref: RoundRef; posts: PeakOddsPost[] }>();
@@ -231,22 +248,88 @@ function sportRounds(posts: readonly PeakOddsPost[], now: Date): RoundListing[] 
     byRound.set(ref.slug, group);
   }
 
-  const rounds: { round: RoundListing; latest: number }[] = [];
+  const placed: PlacedRound[] = [];
   const taken = new Set<string>();
   for (const { ref, posts: roundPosts } of byRound.values()) {
     for (const [index, playing] of playings(roundPosts).entries()) {
       const slug = index === 0 ? ref.slug : uniqueSlug(`${ref.slug}-${new Date(playing.first).getUTCFullYear()}`, taken);
       taken.add(slug);
-      rounds.push({ round: roundListing({ slug, name: ref.name }, playing.posts, now), latest: playing.last });
+      placed.push({
+        round: roundListing({ slug, name: ref.name }, playing.posts, now),
+        latest: playing.last,
+        dated: playing.dated,
+        sequence: roundSequence(ref.name),
+      });
     }
   }
-  return rounds.sort((a, b) => b.latest - a.latest || compareText(a.round.slug, b.round.slug)).map(({ round }) => round);
+  return placed
+    .map((round) => ({ round: round.round, at: trailTime(round, placed) }))
+    .sort((a, b) => b.at - a.at || compareText(a.round.slug, b.round.slug))
+    .map(({ round }) => round);
 }
 
 interface Playing {
   first: number;
   last: number;
+  /** Whether first and last are starts; otherwise they are published days. */
+  dated: boolean;
   posts: PeakOddsPost[];
+}
+
+interface RoundSequence {
+  /** 'Round', 'Matchday', 'Test', 'Finals'. */
+  readonly series: string;
+  readonly number: number;
+}
+
+interface PlacedRound {
+  readonly round: RoundListing;
+  readonly latest: number;
+  readonly dated: boolean;
+  readonly sequence: RoundSequence | null;
+}
+
+/**
+ * When a round sits in the newest-first trail. A round with starts sits at its
+ * last one. A round with none, such as one only an article names so far, sits
+ * just after the highest-numbered dated round of its series below it, or just
+ * before the lowest-numbered one above it, so it stays in round order; with
+ * neither it sits at its newest published day.
+ */
+function trailTime(round: PlacedRound, rounds: readonly PlacedRound[]): number {
+  if (round.dated || !round.sequence) return round.latest;
+  const { series, number } = round.sequence;
+  const siblings = rounds.flatMap((other) =>
+    other.dated && other.sequence?.series === series ? [{ latest: other.latest, number: other.sequence.number }] : [],
+  );
+  const below = nearestOfNumber(siblings.filter((other) => other.number < number), Math.max, round.latest);
+  if (below) return below.latest + (number - below.number);
+  const above = nearestOfNumber(siblings.filter((other) => other.number > number), Math.min, round.latest);
+  if (above) return above.latest - (above.number - number);
+  return round.latest;
+}
+
+/** The round numbered `pick` of them all; of several playings with that number, the one nearest `at`. */
+function nearestOfNumber<T extends { readonly latest: number; readonly number: number }>(
+  rounds: readonly T[],
+  pick: (...numbers: number[]) => number,
+  at: number,
+): T | undefined {
+  if (rounds.length === 0) return undefined;
+  const number = pick(...rounds.map((round) => round.number));
+  return rounds
+    .filter((round) => round.number === number)
+    .reduce((best, round) => (Math.abs(round.latest - at) < Math.abs(best.latest - at) ? round : best));
+}
+
+/** A round name's place in its series: 'Round 6' is Round number 6, 'Second Test' is Test number 2. */
+function roundSequence(name: string): RoundSequence | null {
+  const numbered = /^(Round|Matchday|Week|Game) (\d+)$/.exec(name);
+  if (numbered) return { series: numbered[1], number: Number(numbered[2]) };
+  const test = /^(\w+) Test$/.exec(name);
+  if (test) return { series: 'Test', number: ORDINAL_TESTS.split('|').indexOf(test[1].toLowerCase()) + 1 };
+  const stage = FINAL_STAGES.get(name);
+  return stage === undefined ? null : { series: 'Finals', number: stage };
 }
 
 /**
@@ -264,14 +347,14 @@ function playings(posts: readonly PeakOddsPost[]): Playing[] {
       current.last = at;
       current.posts.push(post);
     } else {
-      result.push({ first: at, last: at, posts: [post] });
+      result.push({ first: at, last: at, dated: true, posts: [post] });
     }
   }
 
   const undated = posts.filter((post) => post.eventStartsAt === null);
   if (result.length === 0 && undated.length > 0) {
     const days = undated.map(publishedTime);
-    return [{ first: Math.min(...days), last: Math.max(...days), posts: [...undated] }];
+    return [{ first: Math.min(...days), last: Math.max(...days), dated: false, posts: [...undated] }];
   }
   for (const post of undated) {
     const day = publishedTime(post);

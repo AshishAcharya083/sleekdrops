@@ -19,7 +19,6 @@ interface Props {
 }
 
 const { edition, posts } = Astro.props;
-const siteSports = (await Promise.all(EDITIONS.map(({ id }) => getEditionPosts(id)))).flat().map((post) => post.sport);
 ---
 
 <SiteLayout
@@ -28,5 +27,5 @@ const siteSports = (await Promise.all(EDITIONS.map(({ id }) => getEditionPosts(i
   canonicalPath={editionHref(edition.id)}
   edition={edition}
 >
-  <EditionHome edition={edition} posts={posts} siteSports={siteSports} now={new Date()} />
+  <EditionHome edition={edition} posts={posts} now={new Date()} />
 </SiteLayout>

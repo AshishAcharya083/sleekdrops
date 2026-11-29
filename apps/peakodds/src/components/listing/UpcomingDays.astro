@@ -18,16 +18,21 @@ const days = groupByDay(listing.upcoming, edition);
 <div class="route">
   {
     days.map(({ day, previews }) => {
-      const heading = day ?? 'Start to be confirmed';
+      const heading = day?.weekday ?? 'Start to be confirmed';
       return (
-        <section class="day" aria-label={heading}>
+        <section class="day" aria-label={day ? `${day.weekday} ${day.date}` : heading}>
           <div class="waypoint">
             <h3>{heading}</h3>
             <p>
-              <span class="separator" aria-hidden="true">
-                {'· '}
-              </span>
-              {plural(previews.length, 'preview')}
+              {day && (
+                <>
+                  {day.date}
+                  <span class="separator" aria-hidden="true">
+                    {' · '}
+                  </span>
+                </>
+              )}
+              <span class="count">{plural(previews.length, 'preview')}</span>
             </p>
           </div>
           <PostGrid posts={previews} edition={edition} listing={listing} columns={3} />
@@ -102,6 +107,10 @@ const days = groupByDay(listing.upcoming, edition);
     color: var(--color-text-muted);
   }
 
+  .count {
+    display: block;
+  }
+
   .separator {
     display: none;
   }
@@ -135,6 +144,7 @@ const days = groupByDay(listing.upcoming, edition);
       margin: 0;
     }
 
+    .count,
     .separator {
       display: inline;
     }

@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatAsAt,
+  formatDayHeading,
   formatDayRange,
   formatKickOff,
   formatPubDate,
   formatYear,
+  formatZoneDetail,
   formatZoneName,
   plural,
 } from './format.ts';
@@ -56,6 +58,35 @@ test('a day range writes a shared month and year once', () => {
     formatDayRange(new Date('2026-11-27T22:00:00Z'), new Date('2026-11-28T08:00:00Z'), SYDNEY),
     'Sat 28 Nov 2026',
   );
+});
+
+test('a day range in the current year leaves the year out, and one in another year keeps it', () => {
+  const now = new Date('2026-11-29T17:00:00Z');
+  assert.equal(
+    formatDayRange(new Date('2026-10-30T09:00:00Z'), new Date('2026-11-01T05:00:00Z'), SYDNEY, now),
+    'Fri 30 Oct – Sun 1 Nov',
+  );
+  assert.equal(
+    formatDayRange(new Date('2027-03-12T09:00:00Z'), new Date('2027-03-14T05:00:00Z'), SYDNEY, now),
+    'Fri 12 – Sun 14 Mar 2027',
+  );
+  assert.equal(
+    formatDayRange(new Date('2026-12-31T09:00:00Z'), new Date('2027-01-02T05:00:00Z'), SYDNEY, now),
+    'Thu 31 Dec 2026 – Sat 2 Jan 2027',
+  );
+});
+
+test('a day heading is the full weekday and the date of the edition day', () => {
+  assert.deepEqual(formatDayHeading(new Date('2026-11-18T14:00:00Z'), SYDNEY), {
+    weekday: 'Thursday',
+    date: '19 Nov 2026',
+  });
+});
+
+test('the full zone names its city and offset in effect that day, and UTC is just UTC', () => {
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney (UTC+11)');
+  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney (UTC+10)');
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), UTC), 'UTC');
 });
 
 test('a day range that ends before it starts is refused', () => {

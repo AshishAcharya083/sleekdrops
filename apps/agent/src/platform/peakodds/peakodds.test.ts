@@ -54,6 +54,22 @@ test('the editions match the PeakOdds site: Australia in Sydney time, and Global
   );
 });
 
+test('the categories match the sports the PeakOdds site gives a page', () => {
+  // The same literals as apps/peakodds/src/data/site.test.ts.
+  assert.deepEqual(platform.categories, [
+    'AFL',
+    'NRL',
+    'Cricket',
+    'Football',
+    'Rugby Union',
+    'Basketball',
+    'Tennis',
+    'Golf',
+    'NFL',
+    'Combat Sports',
+  ]);
+});
+
 test('no scout query, platform or edition, goes looking for racing', () => {
   for (const query of [...platform.scoutQueries, ...editions.flatMap((e) => e.scoutQueries)]) {
     assert.ok(!RACING.test(query), `racing scout query: ${query}`);

@@ -14,7 +14,7 @@ import { EDITION_SHORT_NAMES } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { sportMastheadArtwork } from '@lib/artwork';
 import { formatDayRange, formatZoneName } from '@lib/format';
-import { sportInSentence, type EditionListing, type RoundListing, type SportListing } from '@lib/listing';
+import { emptyRoundTitle, sportInSentence, type EditionListing, type RoundListing, type SportListing } from '@lib/listing';
 
 interface Props {
   edition: Edition;
@@ -75,7 +75,7 @@ const firstAction = newestOtherRound
           <PostGrid posts={round.previews} edition={edition} listing={listing} columns={2} />
         ) : (
           <EmptyPanel
-            title={`Nothing in ${round.name} yet`}
+            title={emptyRoundTitle(round)}
             actions={[firstAction, { label: `All ${sportInSentence(sport.name)}`, href: sportHref }]}
             headingLevel={3}
             compact
@@ -92,7 +92,7 @@ const firstAction = newestOtherRound
           </>
         )
       }
-      <RoundsRail slot="rail" sport={sport} edition={edition} current={round.slug} />
+      <RoundsRail slot="rail" sport={sport} edition={edition} current={round.slug} now={now} />
     </ListingColumns>
   </div>
 </ListingPage>

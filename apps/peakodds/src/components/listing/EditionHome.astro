@@ -13,15 +13,13 @@ import { EDITION_SHORT_NAMES } from '@data/edition-labels';
 import type { Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
 import { sportMastheadArtwork } from '@lib/artwork';
-import { formatZoneName, plural } from '@lib/format';
+import { formatZoneDetail, plural } from '@lib/format';
 import { editionListing, hasPosts } from '@lib/listing';
 import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
   edition: Edition;
   posts: readonly PeakOddsPost[];
-  /** Every sport published in any edition, so the index links each one's page. */
-  siteSports: readonly string[];
   /** The build time every expiry on the page is decided at. */
   now: Date;
 }
@@ -29,8 +27,8 @@ interface Props {
 /** Two full rows at three columns, three at two. */
 const RECENT_READING_COUNT = 6;
 
-const { edition, posts, siteSports, now } = Astro.props;
-const listing = editionListing(posts, now, siteSports);
+const { edition, posts, now } = Astro.props;
+const listing = editionListing(posts, now);
 const published = listing.sports.filter(hasPosts);
 const unpublished = listing.sports.filter((sport) => !hasPosts(sport));
 const reading = listing.reading.slice(0, RECENT_READING_COUNT);
@@ -47,7 +45,7 @@ const emptyActions = [
     eyebrow={[SITE_NAME, `${EDITION_SHORT_NAMES[edition.id]} edition`]}
     title="Previews and guides for the week ahead"
   >
-    <Fact slot="facts" term="Times">{formatZoneName(now, edition)}</Fact>
+    <Fact slot="facts" term="Times">{formatZoneDetail(now, edition)}</Fact>
   </Masthead>
   <div class="wrap">
     <SectionHeading
