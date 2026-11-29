@@ -22,4 +22,4 @@ const structuredData = jsonLdText(articleStructuredData(post, edition, canonical
 <meta property="og:description" content={post.description || post.title} />
 <meta property="og:url" content={canonicalUrl} />
 <meta property="og:site_name" content="PeakOdds" />
-<script type="application/ld+json" set:html={structuredData} />
+<script is:inline type="application/ld+json" set:html={structuredData} />

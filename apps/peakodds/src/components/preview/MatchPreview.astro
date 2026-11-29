@@ -73,7 +73,7 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
     )
   }
   <div class="page-art">
-    <PostArtwork post={post} />
+    <PostArtwork post={post} shape="wide" />
   </div>
   <div class:list={['pv', { solo: !oddsAsAt }]}>
     {
@@ -93,26 +93,26 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    margin-bottom: var(--space-4);
-    font-size: var(--text-sm);
+    margin-bottom: var(--space-2);
     color: var(--color-text-muted);
+    font-size: var(--text-caption);
   }
 
   .crumbs a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--tap-target);
     text-decoration: underline;
-    text-decoration-color: var(--color-contour);
+    text-decoration-color: var(--color-border-strong);
     text-underline-offset: 3px;
   }
 
   .eyebrow {
     margin: 0;
-    font: 700 var(--text-sm) / 1.4 var(--font-body);
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) / 1.4 var(--font-body);
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--color-text-muted);
   }
 
   .dot {
@@ -121,56 +121,56 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
 
   .title {
     max-width: 24ch;
-    margin: var(--space-3) 0 0;
-    font: 600 clamp(var(--text-2xl), 4.4vw, calc(var(--text-2xl) * 1.5)) / 1.08 var(--font-display);
+    margin: var(--space-3-5) 0 0;
+    color: var(--color-text);
+    font: 600 clamp(var(--text-price), 4.4vw, var(--text-5xl)) / 1.08 var(--font-display);
     letter-spacing: -0.025em;
     text-wrap: balance;
-    color: var(--color-text);
   }
 
   .lede {
     max-width: 62ch;
     margin: var(--space-4) 0 0;
+    color: var(--color-text-2);
     font-size: var(--text-xl);
     line-height: 1.5;
-    color: var(--color-text);
   }
 
   .facts {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-5);
-    margin: var(--space-5) 0 0;
-    font-size: var(--text-sm);
+    gap: var(--space-2) var(--space-6);
+    margin: var(--space-5-5) 0 0;
   }
 
   .facts div {
     display: flex;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-1-5);
   }
 
   .facts dt {
-    font-weight: 600;
     color: var(--color-text-muted);
+    font: 600 var(--text-caption) var(--font-body);
   }
 
   .facts dd {
     margin: 0;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-text);
+    color: var(--color-text-2);
+    font: 500 var(--text-caption) var(--font-mono);
   }
 
   .page-art {
-    margin-top: var(--space-6);
+    margin-top: var(--space-8);
   }
 
   .pv {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
-    gap: var(--space-6);
+    gap: calc(var(--space-12) + var(--space-2));
     align-items: start;
-    margin-top: var(--space-6);
+    margin-top: var(--space-12);
   }
 
   .pv.solo {
@@ -179,7 +179,7 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
 
   .pv-aside {
     position: sticky;
-    top: var(--space-5);
+    top: var(--space-6);
     grid-column: 2;
     grid-row: 1;
   }
@@ -192,6 +192,8 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
   @media (max-width: 1020px) {
     .pv {
       grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-10);
+      margin-top: var(--space-10);
     }
 
     .pv-aside,
@@ -209,6 +211,11 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
   @media (max-width: 640px) {
     .lede {
       font-size: var(--text-lg);
+    }
+
+    .pv {
+      gap: var(--space-8);
+      margin-top: var(--space-8);
     }
 
     .pv-aside {
