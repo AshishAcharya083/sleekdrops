@@ -7,6 +7,7 @@
 // records when its prices were seen. Anything less stays in the markdown, where
 // it renders as the plain table the writer wrote, so a misread price is never
 // drawn as a pick.
+import { isDecimalOdds } from './odds.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export interface RecognisedPick {
@@ -157,7 +158,7 @@ function picksRows(header: readonly string[], rows: ReadonlyArray<readonly strin
     const [market, selection, oddsCell] = row;
     if (!market || !selection || !DECIMAL_ODDS.test(oddsCell)) return null;
     const odds = Number(oddsCell);
-    return odds > 1 ? { market, selection, odds } : null;
+    return isDecimalOdds(odds) ? { market, selection, odds } : null;
   });
   return picks.every((pick) => pick !== null) ? picks : null;
 }
