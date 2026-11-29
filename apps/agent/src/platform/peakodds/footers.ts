@@ -2,6 +2,10 @@
 // article. The model never writes these: they are data, appended by code, so a
 // draft cannot drop, soften or misquote a helpline.
 //
+// Mirrors apps/peakodds/src/data/footers.ts, which shows the same words in
+// the PeakOdds site footer. footers.test.ts here and the site's
+// footers.test.ts assert the same literals, so change both copies together.
+//
 // Every contact below was checked against the service's own site on the date
 // in `verified`. Re-check them before changing a footer - a wrong helpline
 // number on a gambling page is worse than none.

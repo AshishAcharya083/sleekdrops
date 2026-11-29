@@ -1,0 +1,148 @@
+/* PeakOdds design tokens: summit topography.
+   The only file in apps/peakodds allowed to hold colour literals
+   ([peakodds.design-tokens]); every other stylesheet and component uses these
+   custom properties. Warm paper, near-black ink and one summit orange, which
+   marks the summit dot, pick numbers, links and the focus ring.
+
+   Contrast (WCAG 2.2 AA), light / dark:
+   text on bg 18.3 / 17.5, text-2 on bg 13.8 / 14.5, text-muted on surface-2
+   4.8 / 5.8, accent-text on bg 6.2 / 8.3. accent on bg is 4.5 / 6.7, used for
+   the focus ring and the summit dot. text-faint is decoration only, never text. */
+
+:root {
+  color-scheme: light dark;
+
+  /* Colour */
+  --color-bg: #fafaf7;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f3ee;
+  --color-border: #e8e7e1;
+  --color-border-strong: #d5d3cb;
+  --color-text: #0f0f0e;
+  --color-text-2: #2a2a28;
+  --color-text-muted: #6b6b66;
+  --color-text-faint: #9a9a93;
+  --color-accent: #c44f2a;
+  --color-accent-text: #a23e1f;
+  --color-accent-soft: #f7ebe3;
+  --color-focus: var(--color-accent);
+  --color-contour: #d5d3cb;
+  --color-contour-index: #8c8c85;
+  --color-expired: var(--color-text-2);
+  --color-strip-bg: #0f0f0e;
+  --color-strip-text: #fafaf7;
+
+  /* Type */
+  --font-display: 'Lora Variable', 'Iowan Old Style', 'Apple Garamond', Georgia, serif;
+  --font-body: 'Manrope Variable', 'Helvetica Neue', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  --text-xs: 0.75rem; /* 12, eyebrows and small caps */
+  --text-caption: 0.8125rem; /* 13 */
+  --text-sm: 0.875rem; /* 14 */
+  --text-md: 0.9375rem; /* 15, pick reasoning */
+  --text-base: 1rem; /* 16 */
+  --text-lg: 1.125rem; /* 18 */
+  --text-xl: 1.25rem; /* 20, lede */
+  --text-2xl: 1.375rem; /* 22, implied chance */
+  --text-title-sm: 1.5rem; /* 24, the wordmark, a pick selection on phones */
+  --text-3xl: 1.75rem; /* 28, pick selection */
+  --text-4xl: 2.25rem; /* 36 */
+  --text-5xl: 3rem; /* 48 */
+  --text-6xl: 4rem; /* 64 */
+  --text-display: 5.5rem; /* 88 */
+  --text-price: 2rem; /* 32, a price in an odds chip */
+  --text-as-at: 0.78125rem; /* 12.5, an as-at time */
+  --text-art-label: 0.6875rem; /* 11, team codes on artwork */
+  --leading-badge: 18px; /* the 18+ badge's line box */
+
+  /* Space: a 4px scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  /* Half steps */
+  --space-0-5: 2px;
+  --space-1-5: 6px;
+  --space-2-5: 10px;
+  --space-3-5: 14px;
+  --space-4-5: 18px;
+  --space-5-5: 22px;
+  /* Off-scale insets the header's pills are drawn to */
+  --space-strip-block: 9px; /* the 18+ strip owns this, so gutters cannot reset it */
+  --space-strip-link: 3px; /* clears a strip link's focus ring from the words beside it */
+  --space-age-badge: 7px;
+  --space-segment-inset: 3px; /* edition switcher track around its segments */
+  --space-segment-gap: 7px; /* current-edition dot to its label */
+
+  /* Shape */
+  --border-width: 1px;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 10px; /* notices */
+  --radius-chip: 12px; /* odds chips */
+  --radius-lg: 16px; /* cards and artwork */
+  --radius-full: 999px; /* pills */
+
+  /* Layout */
+  --max-content: 1240px;
+  --gutter: 40px;
+  --header-height: 72px;
+  --tap-target: 44px;
+
+  /* Motion: quiet, and each happens once */
+  --motion-duration: 120ms; /* colour fades on hover and current state */
+  --motion-rise-duration: 400ms; /* a peak rises from its baseline */
+  --motion-draw-duration: 600ms; /* artwork contours reveal */
+  --motion-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0e0e0c;
+    --color-surface: #18181a;
+    --color-surface-2: #1f1f20;
+    --color-border: #2a2a28;
+    --color-border-strong: #3a3a38;
+    --color-text: #f5f4ee;
+    --color-text-2: #e0dfd8;
+    --color-text-muted: #9a9a93;
+    --color-text-faint: #6b6b66;
+    --color-accent: #e97757;
+    --color-accent-text: #f2906e;
+    --color-accent-soft: #2a1812;
+    --color-contour: #34342f;
+    --color-contour-index: #6b6b66;
+    --color-strip-bg: #1f1f20;
+    --color-strip-text: #f5f4ee;
+  }
+}
+
+@media (max-width: 1020px) {
+  :root {
+    --gutter: 28px;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --gutter: var(--space-4);
+    --header-height: 64px;
+  }
+}
+
+/* Every element shows its final state at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0ms;
+    --motion-rise-duration: 0ms;
+    --motion-draw-duration: 0ms;
+    --motion-ease: linear;
+  }
+}

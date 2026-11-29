@@ -1,6 +1,6 @@
 ---
 import type { GetStaticPaths } from 'astro';
-import BaseLayout from '@layouts/BaseLayout.astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 
@@ -20,11 +20,11 @@ interface Props {
 const { edition, posts } = Astro.props;
 ---
 
-<BaseLayout
+<SiteLayout
   title={`PeakOdds ${edition.name}`}
   description={`Match previews, guides and articles from the PeakOdds ${edition.name} edition.`}
   canonicalPath={editionHref(edition.id)}
-  locale={edition.locale}
+  edition={edition}
 >
   <h1>PeakOdds {edition.name}</h1>
   {
@@ -48,4 +48,4 @@ const { edition, posts } = Astro.props;
       </ul>
     )
   }
-</BaseLayout>
+</SiteLayout>
