@@ -63,7 +63,7 @@ const { artwork, eyebrow, title } = Astro.props;
   }
 
   h1 {
-    margin: 14px 0 0;
+    margin: var(--space-3-5) 0 0;
     font: 600 clamp(2.5rem, 5.2vw, var(--text-6xl)) / 1.04 var(--font-display);
     letter-spacing: -0.03em;
     text-wrap: balance;
@@ -73,7 +73,7 @@ const { artwork, eyebrow, title } = Astro.props;
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-6);
-    margin: 22px 0 0;
+    margin: var(--space-5-5) 0 0;
   }
 
   .facts:empty {
