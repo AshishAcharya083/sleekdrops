@@ -2,6 +2,7 @@
 // A post's Open Graph tags and Article JSON-LD, for the layout's head slot.
 // Expired previews get exactly the same head: they stay indexed.
 import { editionHref, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
 import type { PeakOddsPost } from '@lib/posts';
 import { articleStructuredData, jsonLdText } from '@lib/preview';
 
@@ -21,5 +22,5 @@ const structuredData = jsonLdText(articleStructuredData(post, edition, canonical
 <meta property="og:title" content={post.title} />
 <meta property="og:description" content={post.description || post.title} />
 <meta property="og:url" content={canonicalUrl} />
-<meta property="og:site_name" content="PeakOdds" />
+<meta property="og:site_name" content={SITE_NAME} />
 <script is:inline type="application/ld+json" set:html={structuredData} />

@@ -3,6 +3,7 @@
 // clock and tests with a fixed one; the browser re-checks pages built before
 // kick-off through the expiry markup SiteLayout's script reads.
 import type { Edition } from '../data/editions.ts';
+import { SITE_NAME } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
 import { sportInSentence, sportSlug, startWords, type StartWords } from './listing.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
@@ -51,7 +52,7 @@ export function articleStructuredData(
     dateModified: post.updatedDate ?? post.pubDate,
     inLanguage: edition.locale,
     mainEntityOfPage: canonicalUrl,
-    publisher: { '@type': 'Organization', name: 'PeakOdds' },
+    publisher: { '@type': 'Organization', name: SITE_NAME },
   };
 }
 
