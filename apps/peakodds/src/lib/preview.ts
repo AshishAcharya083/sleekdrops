@@ -4,7 +4,7 @@
 // kick-off through the expiry markup SiteLayout's script reads.
 import type { Edition } from '../data/editions.ts';
 import { isEventExpired } from './expiry.ts';
-import { sportInSentence, startWords, type StartWords } from './listing.ts';
+import { sportInSentence, sportSlug, startWords, type StartWords } from './listing.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
 import type { PeakOddsPost } from './posts.ts';
 
@@ -19,6 +19,8 @@ export interface PreviewModel {
   readonly picks: readonly RecognisedPick[];
   /** The sport as it reads mid-sentence: 'football', 'rugby union', 'AFL'. */
   readonly sportInSentence: string;
+  /** The post's sport page slug, where its current previews are listed. */
+  readonly sportSlug: string;
 }
 
 export function buildPreview(post: PeakOddsPost, now: Date): PreviewModel {
@@ -29,6 +31,7 @@ export function buildPreview(post: PeakOddsPost, now: Date): PreviewModel {
     segments,
     picks: picksIn(segments),
     sportInSentence: sportInSentence(post.sport),
+    sportSlug: sportSlug(post.sport),
   };
 }
 

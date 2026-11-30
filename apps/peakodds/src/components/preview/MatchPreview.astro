@@ -23,6 +23,7 @@ const { edition, post, now } = Astro.props;
 const preview = buildPreview(post, now);
 const { eventStartsAt } = post;
 const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
+const sportHref = editionHref(edition.id, preview.sportSlug);
 ---
 
 <article
@@ -38,6 +39,7 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
         startsAt={eventStartsAt}
         startLabel={preview.startLabel}
         sport={preview.sportInSentence}
+        sportHref={sportHref}
         expired={preview.expired}
       />
     )
@@ -45,7 +47,7 @@ const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
   <nav class="crumbs" aria-label="Breadcrumb">
     <a href={editionHref(edition.id)}>{edition.name}</a>
     <span aria-hidden="true">/</span>
-    <span>{post.sport}</span>
+    <a href={sportHref}>{post.sport}</a>
   </nav>
   <p class="eyebrow">Match preview <span class="dot" aria-hidden="true">·</span> {post.sport}</p>
   <h1 class="title" id="preview-title">{post.title}</h1>

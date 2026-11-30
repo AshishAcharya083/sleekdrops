@@ -2,7 +2,7 @@
 // The bordered notice an expired preview opens with. It is always rendered,
 // hidden until expired, so SiteLayout's expiry script can reveal it on a page
 // built before the start without building anything in the browser.
-import { editionHref, type Edition } from '@data/editions';
+import type { Edition } from '@data/editions';
 import { formatKickOff } from '@lib/format';
 import type { StartLabel } from '@lib/preview';
 
@@ -12,10 +12,12 @@ interface Props {
   startLabel: StartLabel;
   /** The sport as it reads mid-sentence, e.g. 'football'. */
   sport: string;
+  /** The sport's listing page, where its current previews are. */
+  sportHref: string;
   expired: boolean;
 }
 
-const { edition, startsAt, startLabel, sport, expired } = Astro.props;
+const { edition, startsAt, startLabel, sport, sportHref, expired } = Astro.props;
 ---
 
 <section class="expired" aria-labelledby="expired-title" data-expiry-notice hidden={!expired}>
@@ -31,7 +33,7 @@ const { edition, startsAt, startLabel, sport, expired } = Astro.props;
       are from before the start and are no longer current.
     </p>
   </div>
-  <a class="link" href={editionHref(edition.id)}>Current {sport} previews</a>
+  <a class="link" href={sportHref}>Current {sport} previews</a>
 </section>
 
 <style>

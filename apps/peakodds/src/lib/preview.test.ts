@@ -49,10 +49,11 @@ test('the page model carries the recognised picks, or none when the table falls 
   assert.deepEqual(buildPreview(preview({ oddsAsAt: null }), KICK_OFF).picks, []);
 });
 
-test('the page model names the start the way the listings do', () => {
+test('the page model names the start the way the listings do and links the sport\'s own page', () => {
   const model = buildPreview(preview({ sport: 'Rugby Union' }), KICK_OFF);
   assert.equal(model.startLabel, 'Kick-off');
   assert.equal(model.sportInSentence, 'rugby union');
+  assert.equal(model.sportSlug, 'rugby-union');
   assert.equal(buildPreview(preview({ sport: 'Basketball' }), KICK_OFF).startLabel, 'Start');
 });
 
