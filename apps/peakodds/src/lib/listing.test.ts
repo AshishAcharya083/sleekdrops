@@ -7,7 +7,9 @@ import {
   groupByDay,
   postRound,
   sportCounts,
+  sportInSentence,
   sportSlug,
+  startWords,
   type EditionListing,
   type SportListing,
 } from './listing.ts';
@@ -256,4 +258,18 @@ test('upcoming previews are grouped by the day they start in the edition zone, n
       { day: null, previews: ['unscheduled'] },
     ],
   );
+});
+
+test('football codes kick off and every other sport starts', () => {
+  for (const sport of ['Football', 'AFL', 'NRL', 'Rugby Union', 'NFL', 'Soccer']) {
+    assert.deepEqual(startWords(sport), { upcoming: 'Kick-off', started: 'Kicked off' }, sport);
+  }
+  for (const sport of ['Tennis', 'Cricket', 'Golf', 'Combat Sports', 'Basketball', 'Horse Racing']) {
+    assert.deepEqual(startWords(sport), { upcoming: 'Start', started: 'Started' }, sport);
+  }
+});
+
+test('a sport reads in lower case mid-sentence, except an abbreviation', () => {
+  assert.equal(sportInSentence('Rugby Union'), 'rugby union');
+  assert.equal(sportInSentence('AFL'), 'AFL');
 });
