@@ -61,8 +61,9 @@ export interface DayGroup {
 /** Within one round, previews this far apart are a later playing of a round with the same name. */
 const ROUND_GAP_MS = 6 * 24 * 60 * 60 * 1000;
 
-/** Sports whose events start rather than kick off. */
-const STARTING_SPORTS = new Set(['cricket', 'tennis', 'golf', 'combat sports']);
+/** The football codes, whose events kick off; every other sport's events start. */
+const FOOTBALL_CODES =
+  /\b(?:football|soccer|futsal|afl|aflw|nrl|nrlw|rugby|a-league|premier league|epl|la liga|serie a|bundesliga|ligue 1|nfl|uefa|fifa|gaelic)\b/i;
 
 const ORDINAL_TESTS = 'first|second|third|fourth|fifth|sixth';
 
@@ -206,11 +207,16 @@ export function emptyRoundTitle(round: Pick<RoundListing, 'name' | 'reading'>): 
   return round.reading.length > 0 ? `No ${round.name} previews yet` : `Nothing in ${round.name} yet`;
 }
 
+export interface StartWords {
+  readonly upcoming: 'Kick-off' | 'Start';
+  readonly started: 'Kicked off' | 'Started';
+}
+
 /** The words before a preview's start time: 'Kick-off' and 'Kicked off', or 'Start' and 'Started'. */
-export function startWords(sport: string): { upcoming: string; started: string } {
-  return STARTING_SPORTS.has(sport.trim().toLowerCase())
-    ? { upcoming: 'Start', started: 'Started' }
-    : { upcoming: 'Kick-off', started: 'Kicked off' };
+export function startWords(sport: string): StartWords {
+  return FOOTBALL_CODES.test(sport)
+    ? { upcoming: 'Kick-off', started: 'Kicked off' }
+    : { upcoming: 'Start', started: 'Started' };
 }
 
 /** A sport's name inside a sentence: 'all football', but 'all AFL'. */

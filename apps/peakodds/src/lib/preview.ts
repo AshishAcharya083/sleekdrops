@@ -4,10 +4,11 @@
 // kick-off through the expiry markup SiteLayout's script reads.
 import type { Edition } from '../data/editions.ts';
 import { isEventExpired } from './expiry.ts';
+import { sportInSentence, startWords, type StartWords } from './listing.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
 import type { PeakOddsPost } from './posts.ts';
 
-export type StartLabel = 'Kick-off' | 'Start';
+export type StartLabel = StartWords['upcoming'];
 
 export interface PreviewModel {
   readonly expired: boolean;
@@ -20,20 +21,14 @@ export interface PreviewModel {
   readonly sportInSentence: string;
 }
 
-const FOOTBALL_CODES =
-  /\b(?:football|soccer|futsal|afl|aflw|nrl|nrlw|rugby|a-league|premier league|epl|la liga|serie a|bundesliga|ligue 1|nfl|uefa|fifa|gaelic)\b/i;
-
 export function buildPreview(post: PeakOddsPost, now: Date): PreviewModel {
   const segments = splitPreviewBody(post);
   return {
     expired: isEventExpired(post.eventStartsAt, now),
-    startLabel: FOOTBALL_CODES.test(post.sport) ? 'Kick-off' : 'Start',
+    startLabel: startWords(post.sport).upcoming,
     segments,
     picks: picksIn(segments),
-    sportInSentence: post.sport
-      .split(' ')
-      .map((word) => (/^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word))
-      .join(' '),
+    sportInSentence: sportInSentence(post.sport),
   };
 }
 

@@ -49,18 +49,11 @@ test('the page model carries the recognised picks, or none when the table falls 
   assert.deepEqual(buildPreview(preview({ oddsAsAt: null }), KICK_OFF).picks, []);
 });
 
-test('football codes kick off and every other sport starts', () => {
-  for (const sport of ['Football', 'AFL', 'NRL', 'Rugby Union', 'Soccer']) {
-    assert.equal(buildPreview(preview({ sport }), KICK_OFF).startLabel, 'Kick-off', sport);
-  }
-  for (const sport of ['Tennis', 'Cricket', 'Horse Racing', 'Basketball']) {
-    assert.equal(buildPreview(preview({ sport }), KICK_OFF).startLabel, 'Start', sport);
-  }
-});
-
-test('the sport reads in lower case mid-sentence, except an abbreviation', () => {
-  assert.equal(buildPreview(preview({ sport: 'Rugby Union' }), KICK_OFF).sportInSentence, 'rugby union');
-  assert.equal(buildPreview(preview({ sport: 'AFL' }), KICK_OFF).sportInSentence, 'AFL');
+test('the page model names the start the way the listings do', () => {
+  const model = buildPreview(preview({ sport: 'Rugby Union' }), KICK_OFF);
+  assert.equal(model.startLabel, 'Kick-off');
+  assert.equal(model.sportInSentence, 'rugby union');
+  assert.equal(buildPreview(preview({ sport: 'Basketball' }), KICK_OFF).startLabel, 'Start');
 });
 
 test('article structured data comes from the post, with its edition language and PeakOdds as publisher', () => {
