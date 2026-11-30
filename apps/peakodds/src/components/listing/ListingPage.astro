@@ -1,0 +1,28 @@
+---
+// The frame of the home, sport and round pages: their masthead runs the full
+// width of the window, so these pages take over <main>'s column and set their
+// own with .wrap.
+---
+
+<div class="page" data-listing-page>
+  <slot />
+</div>
+
+<style>
+  :global(main:has(> [data-listing-page])) {
+    max-width: none;
+    padding: 0 0 var(--space-16);
+  }
+
+  .page :global(.wrap) {
+    max-width: var(--max-content);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  @media (max-width: 640px) {
+    :global(main:has(> [data-listing-page])) {
+      padding-bottom: var(--space-12);
+    }
+  }
+</style>

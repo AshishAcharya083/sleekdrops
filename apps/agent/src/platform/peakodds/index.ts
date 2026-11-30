@@ -143,6 +143,9 @@ links, no sign-up offers, no promotions of any kind - so no pick is there
 because someone paid for it.`,
     audience:
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',
+    // Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives
+    // every category a sport page, published or not. peakodds.test.ts and the
+    // site's site.test.ts assert the same literals.
     categories: [
       'AFL',
       'NRL',

@@ -1,0 +1,152 @@
+---
+// Upcoming previews as a route of days: each day a waypoint on a dashed line,
+// the first one marked with the summit dot, its previews in start order.
+import PostGrid from '@components/listing/PostGrid.astro';
+import type { Edition } from '@data/editions';
+import { plural } from '@lib/format';
+import { groupByDay, type EditionListing } from '@lib/listing';
+
+interface Props {
+  listing: EditionListing;
+  edition: Edition;
+}
+
+const { listing, edition } = Astro.props;
+const days = groupByDay(listing.upcoming, edition);
+---
+
+<div class="route">
+  {
+    days.map(({ day, previews }) => {
+      const heading = day?.weekday ?? 'Start to be confirmed';
+      return (
+        <section class="day" aria-label={day ? `${day.weekday} ${day.date}` : heading}>
+          <div class="waypoint">
+            <h3>{heading}</h3>
+            <p>
+              {day && (
+                <>
+                  {day.date}
+                  <span class="separator" aria-hidden="true">
+                    {' · '}
+                  </span>
+                </>
+              )}
+              <span class="count">{plural(previews.length, 'preview')}</span>
+            </p>
+          </div>
+          <PostGrid posts={previews} edition={edition} listing={listing} columns={3} />
+        </section>
+      );
+    })
+  }
+</div>
+
+<style>
+  .route {
+    position: relative;
+  }
+
+  .route::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    bottom: 0;
+    left: 5px;
+    border-left: 1.5px dashed var(--color-border-strong);
+  }
+
+  .day {
+    position: relative;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: var(--space-10);
+    padding: 0 0 var(--space-10);
+  }
+
+  .day + .day {
+    padding-top: var(--space-8);
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .waypoint {
+    padding-left: 26px;
+  }
+
+  .waypoint::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--color-text);
+    border-radius: 50%;
+    background: var(--color-bg);
+  }
+
+  .day + .day .waypoint::before {
+    top: calc(var(--space-8) + 6px);
+  }
+
+  .day:first-child .waypoint::before {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+  }
+
+  h3 {
+    margin: 0;
+    font: 600 var(--text-2xl) / 1.2 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+
+  p {
+    margin: var(--space-1) 0 0;
+    font: 500 var(--text-caption) / 1.5 var(--font-mono);
+    color: var(--color-text-muted);
+  }
+
+  .count {
+    display: block;
+  }
+
+  .separator {
+    display: none;
+  }
+
+  @media (max-width: 1020px) {
+    .route::before {
+      display: none;
+    }
+
+    .day {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+
+    .waypoint {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-3);
+    }
+
+    .waypoint::before {
+      top: 7px;
+    }
+
+    .day + .day .waypoint::before {
+      top: calc(var(--space-8) + 7px);
+    }
+
+    p {
+      margin: 0;
+    }
+
+    .count,
+    .separator {
+      display: inline;
+    }
+  }
+</style>

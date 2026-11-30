@@ -77,21 +77,45 @@ export function formatPubDate(day: string, edition: Zone): string {
  * The calendar days from..to as seen in the edition's zone, month and year
  * written once when shared: 'Fri 27 – Sun 29 Nov 2026', 'Fri 30 Oct – Sun 1 Nov 2026',
  * 'Fri 31 Dec 2027 – Sun 2 Jan 2028', or 'Sat 28 Nov 2026' when both fall on the same day.
+ * Given `now`, a range inside now's year leaves the year out: 'Fri 27 – Sun 29 Nov'.
  */
-export function formatDayRange(from: Date, to: Date, edition: Zone): string {
+export function formatDayRange(from: Date, to: Date, edition: Zone, now?: Date): string {
   if (to.getTime() < from.getTime()) throw new RangeError('A day range cannot end before it starts');
   const start = dayParts(from, edition);
   const end = dayParts(to, edition);
-  const endText = `${end.weekday} ${end.day} ${end.month} ${end.year}`;
-  if (start.year !== end.year) return `${start.weekday} ${start.day} ${start.month} ${start.year} – ${endText}`;
+  if (start.year !== end.year) {
+    return `${start.weekday} ${start.day} ${start.month} ${start.year} – ${end.weekday} ${end.day} ${end.month} ${end.year}`;
+  }
+  const year = now && dayParts(now, edition).year === end.year ? '' : ` ${end.year}`;
+  const endText = `${end.weekday} ${end.day} ${end.month}${year}`;
   if (start.month !== end.month) return `${start.weekday} ${start.day} ${start.month} – ${endText}`;
   if (start.day !== end.day) return `${start.weekday} ${start.day} – ${endText}`;
   return endText;
 }
 
+/** A day in the edition's zone as a heading, its full weekday apart from its date: 'Thursday' and '19 Nov 2026'. */
+export function formatDayHeading(at: Date, edition: Zone): { weekday: string; date: string } {
+  const { weekday, day, month, year } = parts(at, edition, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return { weekday, date: `${day} ${month} ${year}` };
+}
+
 /** The short zone name in effect at that instant: 'AEDT' or 'AEST' for Australia/Sydney, 'UTC' for UTC. */
 export function formatZoneName(at: Date, edition: Zone): string {
   return parts(at, edition, { timeZoneName: 'short' }).timeZoneName;
+}
+
+/** The zone named in full, with its city and offset at that instant: 'AEDT, Sydney (UTC+11)'; UTC is just 'UTC'. */
+export function formatZoneDetail(at: Date, edition: Zone): string {
+  const name = formatZoneName(at, edition);
+  if (edition.timeZone === 'UTC') return name;
+  const city = edition.timeZone.slice(edition.timeZone.lastIndexOf('/') + 1).replaceAll('_', ' ');
+  const offset = parts(at, edition, { timeZoneName: 'shortOffset' }).timeZoneName.replace(/^GMT/, 'UTC');
+  return `${name}, ${city} (${offset})`;
 }
 
 /** The year in the edition's zone, for a copyright line: '2026'. */
