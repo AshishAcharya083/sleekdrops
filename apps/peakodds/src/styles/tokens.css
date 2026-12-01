@@ -99,6 +99,14 @@
   --gutter: 40px;
   --header-height: 72px;
   --tap-target: 44px;
+  --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
+  --width-trust-nav: 240px; /* trust pages' side navigation */
+  --width-consent: 680px; /* the consent banner */
+
+  /* Controls */
+  --switch-width: 48px;
+  --switch-height: 28px;
+  --switch-inset: 3px; /* track around the thumb */
 
   /* Motion: quiet, and each happens once */
   --motion-duration: 120ms; /* colour fades on hover and current state */

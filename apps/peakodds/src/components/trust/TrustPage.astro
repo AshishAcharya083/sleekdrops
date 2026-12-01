@@ -37,7 +37,7 @@ const { edition, page, eyebrow, title, lede } = Astro.props;
 <style>
   .trust {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: var(--width-trust-nav) minmax(0, 1fr);
     gap: calc(var(--space-12) + var(--space-2));
     align-items: start;
   }
