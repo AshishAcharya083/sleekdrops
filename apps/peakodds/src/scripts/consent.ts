@@ -12,6 +12,9 @@ const consent = createConsent(localStore, () => new Date());
 /** Starts `start` once the reader accepts analytics; the function it returns runs if they withdraw. */
 export const onConsent = consent.onConsent;
 
+/** The reader's analytics choice, or null while they have made none. */
+export const consentChoice = consent.choice;
+
 const preferences = document.querySelector<HTMLFormElement>('[data-consent-preferences]');
 const banner = document.querySelector<HTMLElement>('[data-consent-banner]');
 
