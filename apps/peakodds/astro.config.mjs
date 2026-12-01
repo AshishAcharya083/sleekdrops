@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sitemap from '@astrojs/sitemap';
 import { defineConfig } from 'astro/config';
 
 const envFile = resolve(dirname(fileURLToPath(import.meta.url)), '.env');
@@ -18,4 +19,11 @@ export default defineConfig({
   // instead of a redirect to /au/<slug>/.
   build: { format: 'file' },
   trailingSlash: 'never',
+  // Every edition page. / is left out: it only redirects to an edition
+  // (functions/index.js).
+  integrations: [sitemap({ filter: (page) => new URL(page).pathname !== '/' })],
+  // Scripts are always emitted as files, never inlined into the page, so the
+  // Content-Security-Policy in public/_headers can allow scripts from the
+  // site's own origin alone.
+  vite: { build: { assetsInlineLimit: 0 } },
 });
