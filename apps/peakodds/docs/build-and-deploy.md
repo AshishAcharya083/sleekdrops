@@ -2,16 +2,21 @@
 
 ## Environment
 
-`apps/peakodds/.env` (copied from `.env.example`) holds three values.
+`apps/peakodds/.env` (copied from `.env.example`) holds three required values and two optional ones.
 Real environment variables win over the file.
 
 | Variable | What it is |
 | --- | --- |
 | `PEAKODDS_SUPABASE_URL` | PeakOdds' Supabase project URL, `https://<project-ref>.supabase.co`. |
 | `PEAKODDS_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key. It can read published posts and nothing else, so it is not a secret. |
-| `PEAKODDS_SITE_URL` | The origin canonical URLs are built from. `http://localhost:4321` locally. |
+| `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
+| `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
+| `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
 
 Both Supabase values are in the Supabase dashboard under Project Settings, API.
+
+With both analytics values set, every edition page shows the consent banner, and page views are sent only after a reader accepts.
+With either one empty, the build has no analytics and shows no banner.
 
 ## Build
 
@@ -36,6 +41,22 @@ The build stops with a message naming the problem when:
 
 `pnpm --filter @sleekdrops/peakodds dev` fetches the content the same way, then starts the dev server.
 Run `pnpm --filter @sleekdrops/peakodds fetch-content` to refresh the content without restarting.
+
+## What the deployed site serves
+
+- `/` is answered by the Pages Function in `functions/index.js`, which wrangler bundles from the same folder as `dist/`.
+  It redirects to the edition the reader picked (the `peakodds_edition` cookie), or else to `/au` for visitors in Australia and `/global` for everyone else.
+  The rule is `src/lib/edition-redirect.ts`.
+- `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
+  Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
+- `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
+- `404.html` is served, with a 404 status, for any address the build has no page for.
+
+To try the redirect and the headers locally, build the site and serve it with the Pages runtime:
+
+```sh
+pnpm --filter @sleekdrops/peakodds exec wrangler pages dev dist --compatibility-date=2026-05-01
+```
 
 ## Checks
 
@@ -66,6 +87,8 @@ A person with access to Cloudflare and the GitHub repository does this once.
    - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the Pages project's name.
    - `PEAKODDS_SUPABASE_URL` and `PEAKODDS_SUPABASE_PUBLISHABLE_KEY`: as above.
    - `PEAKODDS_SITE_URL`: the site's public origin, such as `https://peakodds.com`.
+   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project PeakOdds reports to.
+     The deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
 3. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
    The token needs Cloudflare Pages edit access to the account the new project is in.
 4. Add the domain to the Pages project under Custom domains.

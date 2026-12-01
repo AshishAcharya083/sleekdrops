@@ -18,12 +18,14 @@ The root `pnpm build` builds every app, PeakOdds included, so it needs these Sup
 
 ## Where things go
 
-- `src/pages/[edition]/` - the edition routes: `/au`, `/global` and `/<edition>/<slug>`.
+- `src/pages/[edition]/` - the edition routes: `/au`, `/global`, `/<edition>/<slug>`, and each edition's trust pages, `responsible-gambling`, `privacy` and `cookies`.
+- `functions/` - the Cloudflare Pages Function that sends a visit to `/` to the reader's edition.
 - `src/layouts/` - `BaseLayout.astro`, the document shell with `head`, `header`, `footer` and `consent` slots, and `SiteLayout.astro`, which every edition page uses: it adds the header, footer, styles and fonts.
 - `src/styles/` - `tokens.css` is the only home for colours, type, spacing, radii and motion; `tokens.test.ts` fails on a colour written anywhere else.
 - `src/components/ui/` - the brand pieces. A price is shown only through `OddsChip` or `PickCard`; artwork comes from `PostArtwork`.
 - `src/components/layout/` - `SiteHeader` and `SiteFooter`.
-- `src/scripts/` - browser scripts: `expiry.ts` greys previews whose event has started, `edition-choice.ts` remembers the edition a reader picks.
+- `src/components/trust/` and `src/components/consent/` - the trust pages' frame and help panels, the consent banner and the cookie preferences.
+- `src/scripts/` - browser scripts: `expiry.ts` greys previews whose event has started, `edition-choice.ts` remembers the edition a reader picks, and `consent.ts` is the only way to start analytics (`onConsent`), which `analytics.ts` uses.
 - `src/lib/` - pure logic with a sibling `*.test.ts`. `posts.ts` is the only reader of posts.
 - `src/data/` - static data. `editions.ts` mirrors the agent's PeakOdds editions, and `footers.ts` its 18+ footers.
 - `scripts/` - build scripts, such as `fetch-content.mjs`.
