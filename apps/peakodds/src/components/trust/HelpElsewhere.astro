@@ -1,0 +1,62 @@
+---
+// Helplines for readers outside the edition's country, one row each.
+import NoticeText from '@components/layout/NoticeText.astro';
+import type { HelpElsewhere as Place } from '@data/footers';
+
+interface Props {
+  places: readonly Place[];
+}
+
+const { places } = Astro.props;
+---
+
+<ul class="regions">
+  {
+    places.map((place) => (
+      <li>
+        <b>
+          {place.place} - <NoticeText content={[place.service]} />
+        </b>
+        <span class="number">
+          <NoticeText content={[place.contact]} />
+        </span>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .regions {
+    margin: 0;
+    padding: 0;
+    border-top: var(--border-width) solid var(--color-border);
+    list-style: none;
+  }
+
+  .regions li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    padding: var(--space-3-5) 0;
+    border-bottom: var(--border-width) solid var(--color-border);
+    font-size: var(--text-md);
+  }
+
+  b {
+    color: var(--color-text);
+    font-weight: 700;
+  }
+
+  .number {
+    font: 500 var(--text-sm) var(--font-mono);
+    white-space: nowrap;
+  }
+
+  .number :global(a) {
+    color: var(--color-text);
+    text-decoration: none;
+  }
+</style>

@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AU_FOOTER, FOOTER_NOTICES, GLOBAL_FOOTER, NOTICE_STRIPS, type NoticeBlock, type NoticeInline } from './footers.ts';
+import {
+  AU_FOOTER,
+  FOOTER_NOTICES,
+  GLOBAL_FOOTER,
+  NOTICE_STRIPS,
+  RESPONSIBLE_GAMBLING_HELP,
+  type NoticeBlock,
+  type NoticeInline,
+} from './footers.ts';
 
 // The same literals as apps/agent/src/platform/peakodds/footers.test.ts, so
 // the site's footer and the agent's appended footer cannot drift apart.
@@ -43,9 +51,17 @@ function inlineParts(block: NoticeBlock): readonly NoticeInline[] {
 }
 
 test('every helpline number the site links dials the number it shows', () => {
-  const parts = [...Object.values(FOOTER_NOTICES).flat().flatMap(inlineParts), ...Object.values(NOTICE_STRIPS).flat()];
+  const helpPages = Object.values(RESPONSIBLE_GAMBLING_HELP).flatMap((help) => [
+    ...help.now.flatMap((panel) => [panel.headline, ...panel.detail]),
+    ...help.elsewhere.flatMap((place) => [place.service, place.contact]),
+  ]);
+  const parts = [
+    ...Object.values(FOOTER_NOTICES).flat().flatMap(inlineParts),
+    ...Object.values(NOTICE_STRIPS).flat(),
+    ...helpPages,
+  ];
   const phoneLinks = parts.filter((part) => part.kind === 'contact' && part.href.startsWith('tel:'));
-  assert.equal(phoneLinks.length, 8);
+  assert.equal(phoneLinks.length, 16);
   for (const part of phoneLinks) {
     if (part.kind !== 'contact') continue;
     const national = dialledDigits(part.text).replace(/^0/, '');

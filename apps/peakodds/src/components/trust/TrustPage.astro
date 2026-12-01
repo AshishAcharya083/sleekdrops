@@ -1,0 +1,164 @@
+---
+// The frame of every trust page: the trust pages' side navigation beside a
+// column of prose under its eyebrow, title and lede.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { TRUST_PAGES, type TrustPageId } from '@data/trust-pages';
+
+interface Props {
+  edition: Edition;
+  page: TrustPageId;
+  eyebrow: string;
+  title: string;
+  lede: string;
+}
+
+const { edition, page, eyebrow, title, lede } = Astro.props;
+---
+
+<div class="trust">
+  <nav class="side" aria-label="Trust pages">
+    {
+      TRUST_PAGES.map((trustPage) => (
+        <a href={editionHref(edition.id, trustPage.id)} aria-current={trustPage.id === page ? 'page' : undefined}>
+          {trustPage.title}
+        </a>
+      ))
+    }
+  </nav>
+  <article class="legal">
+    <Eyebrow parts={[eyebrow]} />
+    <h1>{title}</h1>
+    <p class="lede">{lede}</p>
+    <slot />
+  </article>
+</div>
+
+<style>
+  .trust {
+    display: grid;
+    grid-template-columns: var(--width-trust-nav) minmax(0, 1fr);
+    gap: calc(var(--space-12) + var(--space-2));
+    align-items: start;
+  }
+
+  .side {
+    position: sticky;
+    top: var(--space-6);
+    border-top: var(--border-width) solid var(--color-text);
+  }
+
+  .side a {
+    display: block;
+    padding: var(--space-3) 0;
+    border-bottom: var(--border-width) solid var(--color-border);
+    color: var(--color-text-2);
+    font-size: var(--text-md);
+    font-weight: 600;
+    text-decoration: none;
+    transition: color var(--motion-duration) var(--motion-ease);
+  }
+
+  .side a:hover {
+    color: var(--color-text);
+  }
+
+  .side a[aria-current] {
+    padding-left: var(--space-3-5);
+    box-shadow: inset 3px 0 0 var(--color-accent);
+    color: var(--color-text);
+    font-weight: 800;
+  }
+
+  .legal {
+    max-width: var(--max-prose);
+  }
+
+  h1 {
+    margin: var(--space-3) 0 0;
+    font-size: clamp(var(--text-4xl), 5vw, calc(var(--text-5xl) + var(--space-1)));
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+
+  .lede {
+    max-width: 62ch;
+    margin: var(--space-4) 0 0;
+    color: var(--color-text-2);
+    font-size: var(--text-xl);
+    line-height: 1.5;
+  }
+
+  /* The page's own prose: direct children, and lists without a class of their
+     own, so components in it keep their styles. */
+  .legal > :global(h2) {
+    margin: calc(var(--space-10) + var(--space-1)) 0 var(--space-3-5);
+    font-size: var(--text-3xl);
+    letter-spacing: -0.02em;
+  }
+
+  .legal > :global(p),
+  .legal > :global(ul:not([class]) > li) {
+    color: var(--color-text-2);
+    font-size: var(--text-prose);
+    line-height: 1.7;
+  }
+
+  .legal > :global(ul:not([class])) {
+    margin: 0 0 var(--space-4);
+    padding-left: var(--space-5);
+  }
+
+  .legal > :global(ul:not([class]) code) {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+
+  .legal > :global(p a),
+  .legal > :global(ul:not([class]) a) {
+    color: var(--color-text);
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+
+  .legal > :global(p a:hover),
+  .legal > :global(ul:not([class]) a:hover) {
+    color: var(--color-accent-text);
+  }
+
+  @media (max-width: 1020px) {
+    .trust {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+
+    .side {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-5);
+      border-top: 0;
+    }
+
+    .side a {
+      padding: var(--space-2) 0;
+      border-bottom: 0;
+    }
+
+    .side a[aria-current] {
+      padding-left: 0;
+      box-shadow: none;
+      text-decoration: underline;
+      text-decoration-color: var(--color-accent);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 6px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .lede {
+      font-size: var(--text-prose);
+    }
+  }
+</style>

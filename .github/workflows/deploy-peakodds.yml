@@ -39,6 +39,9 @@ jobs:
       PEAKODDS_SUPABASE_URL: ${{ vars.PEAKODDS_SUPABASE_URL }}
       PEAKODDS_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PEAKODDS_SUPABASE_PUBLISHABLE_KEY }}
       PEAKODDS_SITE_URL: ${{ vars.PEAKODDS_SITE_URL }}
+      # Optional. Unset, the site is built with no analytics and no consent banner.
+      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}
+      PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
 
     steps:
       # Until the PeakOdds hosting is set up (apps/peakodds/docs/build-and-deploy.md)

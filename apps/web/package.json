@@ -24,8 +24,8 @@
   "dependencies": {
     "@astrojs/check": "catalog:",
     "@astrojs/rss": "^4.0.18",
-    "@astrojs/sitemap": "3.2.1",
-    "@getdevteam/analytics-web": "0.3.1",
+    "@astrojs/sitemap": "catalog:",
+    "@getdevteam/analytics-web": "catalog:",
     "@growthbook/growthbook": "^1.6.5",
     "astro": "catalog:",
     "remark-gfm": "^4.0.1",
