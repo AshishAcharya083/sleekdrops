@@ -31,6 +31,8 @@
   --color-expired: var(--color-text-2);
   --color-strip-bg: #0f0f0e;
   --color-strip-text: #fafaf7;
+  --shadow-sm: 0 1px 2px rgb(15 15 14 / 0.04), 0 1px 1px rgb(15 15 14 / 0.03); /* a switch's knob */
+  --shadow-lg: 0 24px 48px -28px rgb(15 15 14 / 0.18), 0 2px 4px rgb(15 15 14 / 0.04); /* the consent banner */
 
   /* Type */
   --font-display: 'Lora Variable', 'Iowan Old Style', 'Apple Garamond', Georgia, serif;
@@ -41,6 +43,7 @@
   --text-sm: 0.875rem; /* 14 */
   --text-md: 0.9375rem; /* 15, pick reasoning */
   --text-base: 1rem; /* 16 */
+  --text-prose: 1.0625rem; /* 17, trust page prose */
   --text-lg: 1.125rem; /* 18 */
   --text-xl: 1.25rem; /* 20, lede */
   --text-2xl: 1.375rem; /* 22, implied chance */
@@ -92,6 +95,7 @@
 
   /* Layout */
   --max-content: 1240px;
+  --max-prose: 720px; /* trust pages' text column */
   --gutter: 40px;
   --header-height: 72px;
   --tap-target: 44px;
@@ -121,6 +125,8 @@
     --color-contour-index: #6b6b66;
     --color-strip-bg: #1f1f20;
     --color-strip-text: #f5f4ee;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 24px 48px -28px rgb(0 0 0 / 0.8), 0 2px 4px rgb(0 0 0 / 0.4);
   }
 }
 

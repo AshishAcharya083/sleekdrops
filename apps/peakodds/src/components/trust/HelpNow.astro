@@ -1,0 +1,95 @@
+---
+// The responsible-gambling page's 'Get help now' panels: the edition's
+// helpline and its self-exclusion register, from data/footers.ts.
+import NoticeText from '@components/layout/NoticeText.astro';
+import type { HelpPanel } from '@data/footers';
+
+interface Props {
+  panels: readonly HelpPanel[];
+}
+
+const { panels } = Astro.props;
+---
+
+<div class="help">
+  {
+    panels.map((panel) => (
+      <section class="panel">
+        <h3>{panel.service}</h3>
+        <p class="headline">
+          <NoticeText content={[panel.headline]} />
+        </p>
+        <p class="detail">
+          <NoticeText content={panel.detail} />
+        </p>
+      </section>
+    ))
+  }
+</div>
+
+<style>
+  .help {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+    margin-top: var(--space-2);
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    padding: var(--space-5-5);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+
+  h3 {
+    margin: 0 0 var(--space-2);
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) / 1.4 var(--font-body);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .headline {
+    margin: 0;
+    color: var(--color-text);
+    font: 600 var(--text-4xl) / 1.1 var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .headline :global(a) {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .headline :global(a:hover) {
+    color: var(--color-accent-text);
+  }
+
+  .detail {
+    color: var(--color-text-2);
+    margin: 0;
+    font-size: var(--text-md);
+    line-height: 1.6;
+  }
+
+  .detail :global(a) {
+    color: var(--color-text);
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+
+  .detail :global(a:hover) {
+    color: var(--color-accent-text);
+  }
+
+  @media (max-width: 640px) {
+    .help {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

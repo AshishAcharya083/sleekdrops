@@ -39,6 +39,7 @@ const NCPG_HELPLINE = {
 };
 const GAMBLER_800 = { url: 'https://800gambler.org' };
 const NZ_GAMBLING_HELPLINE = { phone: '0800 654 655', tel: 'tel:+64800654655', url: 'https://gamblinghelpline.co.nz' };
+const GAMSTOP = { url: 'https://www.gamstop.co.uk' };
 
 /** One of the seven official Consistent Gambling Messaging taglines, word for word. */
 const AU_TAGLINE = "Chances are you're about to lose.";
@@ -120,6 +121,110 @@ export const NOTICE_STRIPS: Readonly<Record<EditionId, readonly NoticeInline[]>>
     text(' · NZ '),
     contact(NZ_GAMBLING_HELPLINE.phone, NZ_GAMBLING_HELPLINE.tel),
   ],
+};
+
+/** A service on the responsible-gambling page's 'Get help now' panels. */
+export interface HelpPanel {
+  readonly service: string;
+  /** The number to call, or what the service does when it has no number. */
+  readonly headline: NoticeInline;
+  readonly detail: readonly NoticeInline[];
+}
+
+/** A helpline for readers in another country. */
+export interface HelpElsewhere {
+  readonly place: string;
+  readonly service: NoticeInline;
+  readonly contact: NoticeInline;
+}
+
+export interface ResponsibleGamblingHelp {
+  /** The edition's helpline and its self-exclusion register. */
+  readonly now: readonly HelpPanel[];
+  readonly elsewhereHeading: string;
+  readonly elsewhere: readonly HelpElsewhere[];
+  /** Said after the list, for readers it does not cover. */
+  readonly elsewhereNote: readonly NoticeInline[] | null;
+}
+
+const ALWAYS_OPEN = '24 hours, every day. ';
+
+/** The responsible-gambling page of each edition. Site copy, built from the same helplines. */
+export const RESPONSIBLE_GAMBLING_HELP: Readonly<Record<EditionId, ResponsibleGamblingHelp>> = {
+  au: {
+    now: [
+      {
+        service: 'Gambling Help Online',
+        headline: contact(GAMBLING_HELP_ONLINE.phone, GAMBLING_HELP_ONLINE.tel),
+        detail: [
+          text(`${ALWAYS_OPEN}Call or chat online at `),
+          contact('gamblinghelponline.org.au', GAMBLING_HELP_ONLINE.url),
+          text('.'),
+        ],
+      },
+      {
+        service: 'BetStop',
+        headline: text('Self-exclusion'),
+        detail: [
+          text('Block yourself from every licensed Australian online and phone gambling provider at '),
+          contact('betstop.gov.au', BETSTOP.url),
+          text('.'),
+        ],
+      },
+    ],
+    elsewhereHeading: 'Help outside Australia',
+    elsewhere: [
+      { place: 'United Kingdom', service: link('GamCare', GAMCARE.url), contact: contact(GAMCARE.phone, GAMCARE.tel) },
+      {
+        place: 'United States',
+        service: link('National Problem Gambling Helpline', NCPG_HELPLINE.url),
+        contact: contact(NCPG_HELPLINE.shortPhone, NCPG_HELPLINE.tel),
+      },
+      {
+        place: 'New Zealand',
+        service: link('Gambling Helpline', NZ_GAMBLING_HELPLINE.url),
+        contact: contact(NZ_GAMBLING_HELPLINE.phone, NZ_GAMBLING_HELPLINE.tel),
+      },
+    ],
+    elsewhereNote: null,
+  },
+  global: {
+    now: [
+      {
+        service: 'GamCare',
+        headline: contact(GAMCARE.phone, GAMCARE.tel),
+        detail: [text(`United Kingdom. ${ALWAYS_OPEN}Call or chat online at `), contact('gamcare.org.uk', GAMCARE.url), text('.')],
+      },
+      {
+        service: 'GAMSTOP',
+        headline: text('Self-exclusion'),
+        detail: [
+          text('Block yourself from every gambling website and app licensed in Great Britain at '),
+          contact('gamstop.co.uk', GAMSTOP.url),
+          text('.'),
+        ],
+      },
+    ],
+    elsewhereHeading: 'Help in other countries',
+    elsewhere: [
+      {
+        place: 'United States',
+        service: link('National Problem Gambling Helpline', NCPG_HELPLINE.url),
+        contact: contact(NCPG_HELPLINE.shortPhone, NCPG_HELPLINE.tel),
+      },
+      {
+        place: 'New Zealand',
+        service: link('Gambling Helpline', NZ_GAMBLING_HELPLINE.url),
+        contact: contact(NZ_GAMBLING_HELPLINE.phone, NZ_GAMBLING_HELPLINE.tel),
+      },
+      {
+        place: 'Australia',
+        service: link('Gambling Help Online', GAMBLING_HELP_ONLINE.url),
+        contact: contact(GAMBLING_HELP_ONLINE.phone, GAMBLING_HELP_ONLINE.tel),
+      },
+    ],
+    elsewhereNote: [text('Anywhere else: contact your local gambling support service.')],
+  },
 };
 
 function inlineMarkdown(content: readonly NoticeInline[]): string {
