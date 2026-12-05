@@ -31,7 +31,7 @@ const REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 
 function geminiModel(model: string, settings: LlmSettings): Gemini {
   const normalized = model.replace(/^google\//, '');
-  // Admin-set key wins; then Vertex ADC (the Cloud Run setup — keyless);
+  // The admin-set key every platform shares wins; then Vertex ADC (keyless);
   // then GEMINI_API_KEY from .env for local dev.
   const apiKey = settings.gemini_api_key || undefined;
   if (apiKey) return new Gemini({ model: normalized, apiKey });

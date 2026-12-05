@@ -54,8 +54,8 @@ export interface ImageAgentDeps {
   uploadImage?: typeof uploadPublicImage;
   searchImages?: typeof tavilyImageSearch;
   downloadImage?: (url: string) => Promise<ImageBytes | null>;
-  vetImage?: (platformId: string, model: string, image: ImageBytes, prompt: string) => Promise<VisionVerdict>;
-  generateImage?: (platformId: string, prompt: string) => Promise<ImageBytes>;
+  vetImage?: (model: string, image: ImageBytes, prompt: string) => Promise<VisionVerdict>;
+  generateImage?: (prompt: string) => Promise<ImageBytes>;
 }
 
 async function download(url: string): Promise<ImageBytes | null> {
@@ -118,7 +118,7 @@ export async function runImageAgent(
       checked += 1;
       if (checked > 8) break; // vision checks aren't free — bound the sweep
       try {
-        const verdict = await vetImage(ctx.platform.id, visionModel, img, `You are vetting a candidate hero image for an article titled "${title}".
+        const verdict = await vetImage(visionModel, img, `You are vetting a candidate hero image for an article titled "${title}".
 Image search context: "${hit.description || query}".
 
 Return JSON:
@@ -149,7 +149,6 @@ Return JSON:
   try {
     const goal = ctx.platform.agentGoals.image?.trim();
     const generated = await generate(
-      ctx.platform.id,
       `Photorealistic editorial hero photograph for a consumer product article titled "${title}".
 ${topProducts.length > 0 ? `Feature: ${topProducts.join(' and ')}.` : ''}
 Wide 16:9 composition, natural lighting, clean uncluttered background, magazine quality.

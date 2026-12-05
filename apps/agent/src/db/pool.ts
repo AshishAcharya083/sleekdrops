@@ -217,6 +217,20 @@ export async function setSetting(platformId: string, key: string, value: unknown
   );
 }
 
+/** Get a JSONB setting that applies to every platform at once, such as the AI engine credentials. */
+export async function getSharedSetting<T>(key: string, fallback: T): Promise<T> {
+  const rows = await q<{ value: T }>('SELECT value FROM shared_settings WHERE key = $1', [key]);
+  return rows.length > 0 ? rows[0].value : fallback;
+}
+
+export async function setSharedSetting(key: string, value: unknown): Promise<void> {
+  await q(
+    `INSERT INTO shared_settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [key, JSON.stringify(value)],
+  );
+}
+
 function requirePlatformId(platformId: string): string {
   if (typeof platformId !== 'string' || !platformId.trim()) {
     throw new Error('no platform id given - settings are kept per platform');

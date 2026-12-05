@@ -39,7 +39,15 @@ import {
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
-import { clearLlmSettingsCache, engineStatus } from '../llm/index.js';
+import { clearSettingsCaches } from '../lib/settingsCache.js';
+import {
+  engineStatus,
+  LLM_SETTING,
+  llmSettings,
+  llmSettingsSchema,
+  saveLlmSettings,
+  type LlmSettings,
+} from '../llm/index.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
 import {
   currentProfileVersion,
@@ -221,6 +229,19 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
   return q<{ key: string; value: unknown }>('SELECT key, value FROM settings WHERE platform_id = $1', [
     platformId,
   ]);
+}
+
+/**
+ * What GET and PUT /api/settings answer: the platform's settings, its `llm`
+ * with the credentials every platform shares, and which engines can run.
+ */
+async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
+  const [rows, llm, engines] = await Promise.all([
+    platformSettings(platformId),
+    llmSettings(platformId),
+    engineStatus(platformId),
+  ]);
+  return { ...settingsPayload(rows), [LLM_SETTING]: llm, engines };
 }
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
@@ -1619,11 +1640,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // credential and where it came from (never the value). The panel needs it to
   // warn that the selected engine cannot run — the failure that used to show
   // up only as an unexplained gemini-2.5-flash in the Sessions table.
-  app.get('/api/settings', async (c) => {
-    const platformId = c.get('platform').id;
-    const [rows, engines] = await Promise.all([platformSettings(platformId), engineStatus(platformId)]);
-    return c.json({ ...settingsPayload(rows), engines });
-  });
+  app.get('/api/settings', async (c) => c.json(await settingsReply(c.get('platform').id)));
 
   app.put('/api/settings', async (c) => {
     const platformId = c.get('platform').id;
@@ -1636,12 +1653,20 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: `${key} must be first_comment | in_body` }, 400);
       }
     }
+    let llm: LlmSettings | undefined;
+    if (LLM_SETTING in body) {
+      const parsed = llmSettingsSchema.safeParse(body[LLM_SETTING]);
+      if (!parsed.success) {
+        const [issue] = parsed.error.issues;
+        return c.json({ error: `${[LLM_SETTING, ...issue.path].join('.')}: ${issue.message}` }, 400);
+      }
+      llm = parsed.data;
+    }
     const allowed = [
       'models',
       'publish_mode',
       'max_revision_rounds',
       'worker_enabled',
-      'llm',
       'scout_interval_hours',
       'distribution_enabled',
       ...placementKeys,
@@ -1653,11 +1678,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       await setSetting(platformId, key, body[key]);
     }
-    clearLlmSettingsCache();
+    if (llm) await saveLlmSettings(platformId, llm);
+    clearSettingsCaches();
     // Same shape as the GET: saving a token must refresh the readiness the
     // panel just warned about, without a reload.
-    const [rows, engines] = await Promise.all([platformSettings(platformId), engineStatus(platformId)]);
-    return c.json({ ...settingsPayload(rows), engines });
+    return c.json(await settingsReply(platformId));
   });
 
   // ── Platforms and their profiles ─────────────────────────────────────────

@@ -29,14 +29,14 @@ process.env.SITE_URL = 'https://sleekdrops.com';
 delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 delete process.env.ANTHROPIC_API_KEY;
 
-const { getSetting, pool, q } = await import('../db/pool.js');
+const { pool, q } = await import('../db/pool.js');
+const { llmCredentials } = await import('../llm/index.js');
 const { migrate } = await import('../db/migrate.js');
 const { executeStage, runStage } = await import('./runner.js');
 const { MAX_STAGE_ATTEMPTS, stageRetryDelayMs } = await import('./failures.js');
 const { createApp } = await import('../api/server.js');
 
 import type { ArticleRow } from './types.js';
-import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
 
 /**
  * The two columns migration 015 adds. Declared here rather than on ArticleRow:
@@ -54,8 +54,7 @@ const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to 
 if (reachable) await migrate();
 
 /** The admin panel can store a Claude token too; if one is there, stand down. */
-const credentialled =
-  reachable && (await getSetting<{ claude_token?: string }>(SLEEKDROPS_PLATFORM_ID, 'llm', {})).claude_token;
+const credentialled = reachable && (await llmCredentials()).claude_token;
 const modelSkip = credentialled
   ? 'the database carries a Claude token - this test must not reach a live model'
   : skip;
