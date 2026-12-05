@@ -67,8 +67,11 @@ test('the updated date is shown only when it is a different day from the publish
   const sameDay = scoreExplainer({ ...legacy, updatedDate: new Date('2025-03-03') });
   assert.equal(sameDay.byline.updated, undefined);
 
+  const sameDayLater = scoreExplainer({ ...legacy, updatedDate: new Date('2025-03-03T23:30:00Z') });
+  assert.equal(sameDayLater.byline.updated, undefined);
+
   const later = scoreExplainer({ ...legacy, updatedDate: new Date('2026-09-28') });
-  assert.equal(later.byline.updated?.iso, '2026-09-28');
+  assert.deepEqual(later.byline.updated, { iso: '2026-09-28', text: 'Sep 28, 2026' });
 });
 
 test('a review unit record decides provenance when the product records none', () => {

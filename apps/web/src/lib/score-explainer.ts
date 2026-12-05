@@ -12,7 +12,7 @@
  * module, so the box cannot drift from the other surfaces that print them.
  */
 
-import { formatMedium } from './format.ts';
+import { formatIsoDay, formatMedium } from './format.ts';
 import {
   bandRange,
   dayAsDate,
@@ -139,7 +139,7 @@ export interface ScoreExplainerView {
 }
 
 function day(date: Date): Day {
-  return { iso: date.toISOString().slice(0, 10), text: formatMedium(date) };
+  return { iso: formatIsoDay(date), text: formatMedium(date) };
 }
 
 /** The bands with the ranges /how-we-rate prints for them. */
