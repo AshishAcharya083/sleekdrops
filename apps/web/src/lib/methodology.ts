@@ -14,6 +14,7 @@
 
 import type { CategorySlug } from '../data/categories-types.ts';
 import { SITE_NAME } from '../data/site.ts';
+import { plural } from './format.ts';
 import type { ScoreChange } from '../data/score-changes.ts';
 import {
   METHOD_VERSIONS,
@@ -290,7 +291,7 @@ export const SCORE_CHANGES_VISIBLE = 4;
 export function scoreChangeCountLabel(count: number, firstVersion: MethodVersion = METHOD_VERSIONS[0].version): string {
   const since = `since ${methodLabel(firstVersion)}`;
   if (count === 0) return since;
-  return `${count} ${count === 1 ? 'change' : 'changes'} ${since}`;
+  return `${plural(count, 'change')} ${since}`;
 }
 
 /**

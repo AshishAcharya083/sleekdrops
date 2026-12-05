@@ -69,7 +69,6 @@ import {
  */
 
 const months = (days: number) => Math.round(days / 30);
-const daysLabel = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
 const joinList = (items: string[]) =>
   items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
@@ -172,8 +171,8 @@ const glossary: Record<BadgeKind, { claims: string; checks: string; window: stri
   'honest-negative': {
     claims: "The product may be good, but we would hold off buying at today's price, for the reason written in the badge.",
     checks: 'That a person checked the price on the date the badge prints, and wrote down why we are saying skip.',
-    window: `${daysLabel(skipWindow)} from the check date, which the badge always prints.`,
-    expires: `${daysLabel(skipWindow)} after the check. A price call goes stale fast, so it never reads as permanent.`,
+    window: `${plural(skipWindow, 'day')} from the check date, which the badge always prints.`,
+    expires: `${plural(skipWindow, 'day')} after the check. A price call goes stale fast, so it never reads as permanent.`,
     needs: 'a dated price check',
     issued: 'Issued, used rarely',
   },
@@ -181,14 +180,14 @@ const glossary: Record<BadgeKind, { claims: string; checks: string; window: stri
     claims: "No price we recorded for this product in the last 90 days was lower than today's.",
     checks: "Today's price, the lowest earlier price, and at least two recorded price checks inside the 90 days.",
     window: 'The 90 days of recorded price checks before today.',
-    expires: `${daysLabel(BADGE_REGISTRY['lowest-price'].windowDays)} after the check, because a price can move the next day.`,
+    expires: `${plural(BADGE_REGISTRY['lowest-price'].windowDays, 'day')} after the check, because a price can move the next day.`,
     needs: 'a dated record of prices over time',
   },
   'below-average': {
     claims: "Today's price is this many dollars under the average of the prices we recorded over 30 days.",
     checks: "Today's price, the average, and at least two recorded price checks the average is worked out from.",
     window: 'The 30 days of recorded price checks before today.',
-    expires: `${daysLabel(BADGE_REGISTRY['below-average'].windowDays)} after the check, because a price can move the next day.`,
+    expires: `${plural(BADGE_REGISTRY['below-average'].windowDays, 'day')} after the check, because a price can move the next day.`,
     needs: 'a dated record of prices over time',
   },
 };
@@ -294,7 +293,7 @@ const meta = buildMeta({
         <div class="dist-head">
           <h3>Published review scores, by band</h3>
           <div class="dist-stats">
-            <span><b>{distribution.count}</b> {distribution.count === 1 ? 'review' : 'reviews'}</span>
+            <span><b>{plural(distribution.count, 'review')}</b></span>
             {distribution.average !== null && <span>average <b>{formatScore(distribution.average)}</b></span>}
             {distribution.median !== null && <span>median <b>{formatScore(distribution.median)}</b></span>}
           </div>
