@@ -420,11 +420,11 @@ export async function runSeoReviewer(
 
   // Deterministic first, so the model reviews prose we have already measured.
   // The scan reads the published corpus too, so repetition is measured against
-  // the rest of the site and not just inside this draft. The article's own slug
+  // the rest of the article's own site and not just inside this draft. The article's own slug
   // is excluded: a republish or a feedback round would otherwise score as a
   // near-duplicate of itself. loadPublishedCorpus never throws - without the
   // content store it returns [] and the cross-corpus metrics are simply skipped.
-  const corpus = await loadPublishedCorpus({ excludeSlug: article.slug });
+  const corpus = await loadPublishedCorpus(ctx.platform.id, { excludeSlug: article.slug });
   const slop = detectSlop(draft, { corpus });
   const slopReport = formatSlopReport(slop);
 
