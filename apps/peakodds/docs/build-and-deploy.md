@@ -21,7 +21,7 @@ With either one empty, the build has no analytics and shows no banner.
 ## Build
 
 ```sh
-pnpm --filter @sleekdrops/peakodds build
+pnpm --filter @hulaki/peakodds build
 ```
 
 The build runs in three steps:
@@ -39,8 +39,8 @@ The build stops with a message naming the problem when:
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
 - `PEAKODDS_SITE_URL` is not set.
 
-`pnpm --filter @sleekdrops/peakodds dev` fetches the content the same way, then starts the dev server.
-Run `pnpm --filter @sleekdrops/peakodds fetch-content` to refresh the content without restarting.
+`pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
+Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
 
 ## What the deployed site serves
 
@@ -55,14 +55,14 @@ Run `pnpm --filter @sleekdrops/peakodds fetch-content` to refresh the content wi
 To try the redirect and the headers locally, build the site and serve it with the Pages runtime:
 
 ```sh
-pnpm --filter @sleekdrops/peakodds exec wrangler pages dev dist --compatibility-date=2026-05-01
+pnpm --filter @hulaki/peakodds exec wrangler pages dev dist --compatibility-date=2026-05-01
 ```
 
 ## Checks
 
 ```sh
-pnpm --filter @sleekdrops/peakodds check   # astro check
-pnpm --filter @sleekdrops/peakodds test    # node:test, src/**/*.test.ts
+pnpm --filter @hulaki/peakodds check   # astro check
+pnpm --filter @hulaki/peakodds test    # node:test, src/**/*.test.ts
 ```
 
 Pull requests that touch the app run both in `.github/workflows/pr-checks-peakodds.yml`.

@@ -15,7 +15,7 @@
  * `./ads-env` seam below, the `analytics.test.ts` pattern), and a browser -
  * `window`, `document` and storage, installed per page load by `loadPage`.
  *
- * Run it with `pnpm --filter @sleekdrops/web test`: substituting the env seam
+ * Run it with `pnpm --filter @hulaki/web test`: substituting the env seam
  * needs node's `--experimental-test-module-mocks`, which that script passes.
  */
 

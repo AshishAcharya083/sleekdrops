@@ -5,7 +5,7 @@
 # Session pooler URI), SUPABASE_SERVICE_ROLE_KEY, and the engine keys.
 #
 # The admin panel is copied in PREBUILT — run this first:
-#   pnpm --filter @sleekdrops/admin build
+#   pnpm --filter @hulaki/admin build
 # (building it in-image needs esbuild, whose Go runtime crashes under the
 # QEMU amd64 emulation used for cross-builds from Apple Silicon).
 FROM node:22-slim
@@ -23,7 +23,7 @@ COPY apps/web/package.json apps/web/
 # anything, so the file has to be here even though the agent's filtered graph
 # does not contain the patched package. See patches/README.md.
 COPY patches patches/
-RUN pnpm install --frozen-lockfile --filter @sleekdrops/agent...
+RUN pnpm install --frozen-lockfile --filter @hulaki/agent...
 
 COPY apps/agent apps/agent
 COPY apps/admin/dist apps/admin/dist

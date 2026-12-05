@@ -31,7 +31,7 @@ jobs:
       - name: Set up the workspace
         uses: ./.github/actions/setup
       - name: Type-check
-        run: pnpm --filter @sleekdrops/peakodds check
+        run: pnpm --filter @hulaki/peakodds check
 
   test:
     name: Test PeakOdds
@@ -45,4 +45,4 @@ jobs:
       - name: Set up the workspace
         uses: ./.github/actions/setup
       - name: Test
-        run: pnpm --filter @sleekdrops/peakodds test
+        run: pnpm --filter @hulaki/peakodds test

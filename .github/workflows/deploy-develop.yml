@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Type-check
-        run: pnpm --filter @sleekdrops/web check
+        run: pnpm --filter @hulaki/web check
 
       - name: Build (develop)
         env:
@@ -159,7 +159,7 @@ jobs:
           # variables, shared with production and the PR build.
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: pnpm --filter @sleekdrops/web build
+        run: pnpm --filter @hulaki/web build
 
       - name: Deploy to Cloudflare Pages (develop)
         uses: cloudflare/wrangler-action@v3
