@@ -550,9 +550,8 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   brand text, audience, categories, post types, article shapes, editorial
   rules, monetisation (`amazon` | `none`), blocked link domains and topic
   classes, scout queries, per-agent goals, the profile version in force, and
-  its publish target as the *names* of the env variables holding the content
-  database URL, GitHub repo, site URL and rebuild hook (null = repository
-  dispatch)
+  its publish target as the *names* of the env variables holding the GitHub
+  repo, site URL and rebuild hook (null = repository dispatch)
 - `editions` - one audience of a platform (SleekDrops has `au`): time zone,
   currency, locale, its own scout queries and a compliance footer. A new
   edition is a row, not a code or schema change
