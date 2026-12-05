@@ -59,7 +59,6 @@ export interface LegacyImportCounts {
   inserted: number;
   already_present: number;
   skipped: number;
-  failed: number;
 }
 
 export type LegacyImportResult =
@@ -175,7 +174,7 @@ async function insertRows(
   query: SharedQuery,
   log: Logger,
 ): Promise<LegacyImportCounts> {
-  const counts: LegacyImportCounts = { read: rows.length, inserted: 0, already_present: 0, skipped: 0, failed: 0 };
+  const counts: LegacyImportCounts = { read: rows.length, inserted: 0, already_present: 0, skipped: 0 };
   if (rows.length === 0) return counts;
 
   const [sharedColumnRows, editionRows] = await Promise.all([
@@ -207,7 +206,7 @@ async function insertRows(
       else counts.already_present += 1;
     } catch (err) {
       log.warn('legacy post could not be copied', { ...rowFields, error: err });
-      counts.failed += 1;
+      counts.skipped += 1;
     }
   }
   return counts;

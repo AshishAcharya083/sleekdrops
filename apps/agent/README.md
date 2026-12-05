@@ -361,9 +361,9 @@ optional, one-off import source, never a place anything is published to.
 - Affiliate links are not copied.
 
 The boot log's `legacy posts imported` line counts what was `read`,
-`inserted`, `already_present`, `skipped` and `failed`. Once a boot shows
-nothing inserted, skipped or failed, every legacy post is in the shared table
-and the variable can be removed.
+`inserted`, `already_present` and `skipped`. Once a boot shows nothing
+inserted or skipped, every legacy post is in the shared table and the
+variable can be removed.
 
 ## Social distribution
 

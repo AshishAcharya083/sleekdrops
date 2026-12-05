@@ -145,7 +145,7 @@ test('legacy posts land as PeakOdds posts under the edition their row or frontma
 
   const result = await importLegacyPeakoddsPosts({ sourceUrl, log });
 
-  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 2, already_present: 0, skipped: 0, failed: 0 });
+  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 2, already_present: 0, skipped: 0 });
   const [arsenal, swans] = await sharedPosts([fromColumn, fromFrontmatter]);
   assert.deepEqual(swans, {
     platform_id: 'peakodds',
@@ -174,7 +174,7 @@ test('booting again copies nothing more and leaves the copied posts as they were
 
   const again = await importLegacyPeakoddsPosts({ sourceUrl, log });
 
-  assert.deepEqual(again, { outcome: 'imported', read: 2, inserted: 0, already_present: 2, skipped: 0, failed: 0 });
+  assert.deepEqual(again, { outcome: 'imported', read: 2, inserted: 0, already_present: 2, skipped: 0 });
   assert.deepEqual(await sharedPosts(slugs), afterFirst);
 });
 
@@ -192,7 +192,7 @@ test('a PeakOdds post already in the shared table is never overwritten, and a Sl
 
   const result = await importLegacyPeakoddsPosts({ sourceUrl, log });
 
-  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 1, already_present: 1, skipped: 0, failed: 0 });
+  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 1, already_present: 1, skipped: 0 });
   const rows = await sharedPosts([publishedSince, sleekdropsSlug]);
   assert.deepEqual(
     rows.filter((row) => row.slug === publishedSince),
@@ -221,7 +221,7 @@ test('a post with no PeakOdds edition is skipped and named while the others land
 
   const result = await importLegacyPeakoddsPosts({ sourceUrl, log });
 
-  assert.deepEqual(result, { outcome: 'imported', read: 3, inserted: 1, already_present: 0, skipped: 2, failed: 0 });
+  assert.deepEqual(result, { outcome: 'imported', read: 3, inserted: 1, already_present: 0, skipped: 2 });
   assert.deepEqual(
     (await sharedPosts([noEdition, foreignEdition, filed])).map((row) => row.slug),
     [filed],
@@ -241,13 +241,13 @@ test('a post the shared table refuses is logged with its slug and the rest still
 
   const result = await importLegacyPeakoddsPosts({ sourceUrl, log });
 
-  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 1, already_present: 0, skipped: 0, failed: 1 });
+  assert.deepEqual(result, { outcome: 'imported', read: 2, inserted: 1, already_present: 0, skipped: 1 });
   assert.deepEqual((await sharedPosts([offBrand, filed])).map((row) => row.slug), [filed]);
   const refused = lines.find((line) => line.level === 'warn');
   assert.equal(refused?.fields?.slug, offBrand);
   assert.equal(refused?.fields?.platform_id, 'peakodds');
   const summary = lines.find((line) => line.level === 'info');
-  assert.deepEqual(summary?.fields, { platform_id: 'peakodds', read: 2, inserted: 1, already_present: 0, skipped: 0, failed: 1 });
+  assert.deepEqual(summary?.fields, { platform_id: 'peakodds', read: 2, inserted: 1, already_present: 0, skipped: 1 });
 });
 
 test('an unreachable legacy database is a warning that names the variable, never the URL', { skip }, async () => {
