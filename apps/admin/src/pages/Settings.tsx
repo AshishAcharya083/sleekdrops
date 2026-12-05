@@ -154,7 +154,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label htmlFor="settings-gemini-key">AI Studio API key (all sites)</label>
+          <label htmlFor="settings-gemini-key">AI Studio API key <span className="muted">(all sites)</span></label>
           <input
             id="settings-gemini-key"
             type="password"
@@ -195,7 +195,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label htmlFor="settings-claude-token">Subscription token (all sites)</label>
+          <label htmlFor="settings-claude-token">Subscription token <span className="muted">(all sites)</span></label>
           <input
             id="settings-claude-token"
             type="password"

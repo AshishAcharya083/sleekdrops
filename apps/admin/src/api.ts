@@ -423,9 +423,10 @@ export interface Settings {
   max_revision_rounds: number;
   worker_enabled: boolean;
   llm: {
-    /** Shared by every site, like claude_token: saved under one site, it is set for all. */
+    /** Shared by every site: saved under one site, it is set for all. */
     gemini_api_key?: string;
     gemini_model?: string;
+    /** Shared by every site: saved under one site, it is set for all. */
     claude_token?: string;
     claude_model?: string;
     prose_engine?: 'claude' | 'gemini';
