@@ -6,7 +6,7 @@ on:
     # Only the website deploys to Cloudflare Pages — agent-platform-only
     # commits (apps/agent, apps/admin) don't need a site rebuild.
     paths:
-      - 'apps/web/**'
+      - 'apps/sleekdrops/**'
       - '.github/workflows/deploy-develop.yml'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Type-check
-        run: pnpm --filter @hulaki/web check
+        run: pnpm --filter @hulaki/sleekdrops check
 
       - name: Build (develop)
         env:
@@ -77,7 +77,7 @@ jobs:
           # Only the exact string `production` is indexable, so this line going
           # missing fails safe. The reverse - production's line going missing and
           # de-listing the live site - is caught by a test over both workflows
-          # (apps/web/src/lib/site-env.test.ts) rather than by hoping.
+          # (apps/sleekdrops/src/lib/site-env.test.ts) rather than by hoping.
           PUBLIC_SITE_ENV: preview
           NODE_ENV: production
           # DevTeam Analytics is enabled only for this non-production build.
@@ -159,15 +159,15 @@ jobs:
           # variables, shared with production and the PR build.
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: pnpm --filter @hulaki/web build
+        run: pnpm --filter @hulaki/sleekdrops build
 
       - name: Deploy to Cloudflare Pages (develop)
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from apps/web so wrangler picks up the functions/ directory.
-          workingDirectory: apps/web
+          # Run from apps/sleekdrops so wrangler picks up the functions/ directory.
+          workingDirectory: apps/sleekdrops
           command: pages deploy dist --project-name=${{ secrets.CLOUDFLARE_PROJECT_NAME }} --branch=develop
 
       # Clear the edge copy of whatever this deploy changed. Pages invalidates

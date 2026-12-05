@@ -10,7 +10,7 @@
     {
       "name": "web",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["-y", "pnpm@10", "--filter", "@hulaki/web", "dev", "--port", "4322"],
+      "runtimeArgs": ["-y", "pnpm@10", "--filter", "@hulaki/sleekdrops", "dev", "--port", "4322"],
       "port": 4322
     }
   ]

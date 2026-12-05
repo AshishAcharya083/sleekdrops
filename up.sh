@@ -2,7 +2,7 @@
 # SleekDrops — bring the whole platform up locally.
 #
 #   ./up.sh              Postgres + agent platform (API + worker + admin panel)
-#   ./up.sh --web        ... plus the website dev server (reads Supabase; see apps/web/.env.example)
+#   ./up.sh --web        ... plus the website dev server (reads Supabase; see apps/sleekdrops/.env.example)
 #   ./up.sh --no-install skip pnpm install (faster when deps haven't changed)
 #
 # The local Postgres container is only started when apps/agent/.env points
@@ -85,7 +85,7 @@ if [ "$WITH_WEB" = 1 ]; then
   if lsof -ti :4321 -sTCP:LISTEN >/dev/null 2>&1; then
     ok "something already listens on :4321 — leaving it"
   else
-    nohup $PNPM --filter @hulaki/web dev > "$RUN_DIR/web.log" 2>&1 &
+    nohup $PNPM --filter @hulaki/sleekdrops dev > "$RUN_DIR/web.log" 2>&1 &
     echo $! > "$RUN_DIR/web.pid"
     ok "website dev server starting (fetches content from Supabase — see .run/web.log)"
   fi

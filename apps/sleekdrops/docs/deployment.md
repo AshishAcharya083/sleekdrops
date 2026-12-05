@@ -44,7 +44,7 @@ With Astro's default directory layout Pages 308-redirected every one of those UR
 trailing-slash form, and Google indexed the slash form.
 
 **Both forms answer 200; neither redirects.**
-`apps/web/functions/_middleware.js` (logic in `functions/_lib/canonical.mjs`) serves a
+`apps/sleekdrops/functions/_middleware.js` (logic in `functions/_lib/canonical.mjs`) serves a
 trailing-slash request the canonical slash-less asset through `env.ASSETS.fetch`, passing
 the asset's own status, body and headers - the `public/_headers` policy included - straight
 back.
@@ -210,7 +210,7 @@ The production workflow passes one value into the web build as `PUBLIC_MEDIAVINE
 | Repo setting          | Kind         | What it is                                                                                                   |
 | --------------------- | ------------ | ------------------------------------------------------------------------------------------------------------ |
 | `MEDIAVINE_SITE_ID`   | **variable** | This site's id: the `<id>` in the script wrapper `//scripts.scriptwrapper.com/tags/<id>.js`, from the Journey dashboard → Settings → Ad Setup, issued once the site is approved. |
-| `ADS_TXT_URL`         | **variable** | Optional. A URL the build fetches the authorised-sellers file from instead of publishing the committed copy at `apps/web/ads/ads.txt`. Leave unset for Journey, which issues a file to download. |
+| `ADS_TXT_URL`         | **variable** | Optional. A URL the build fetches the authorised-sellers file from instead of publishing the committed copy at `apps/sleekdrops/ads/ads.txt`. Leave unset for Journey, which issues a file to download. |
 
 Set both under **Settings → Environments → `production` → Environment variables**. They are `PUBLIC_`/build values that ship in the markup, not secrets.
 
@@ -237,7 +237,7 @@ Article pages are the only pages with both landmarks; listings carry neither, an
 
 #### ads.txt
 
-`public/ads.txt` is generated during `prebuild` by [`scripts/generate-ads-txt.mjs`](../scripts/generate-ads-txt.mjs) and is gitignored like `_redirects` and `robots.txt`. Its source is the file Journey issues in the dashboard, committed at [`apps/web/ads/ads.txt`](../ads/README.md), or `ADS_TXT_URL` fetched at build time when that is set. Production only: any other build removes the generated file, because a seller record on a domain the partner has not approved authorises sellers for a site that does not exist.
+`public/ads.txt` is generated during `prebuild` by [`scripts/generate-ads-txt.mjs`](../scripts/generate-ads-txt.mjs) and is gitignored like `_redirects` and `robots.txt`. Its source is the file Journey issues in the dashboard, committed at [`apps/sleekdrops/ads/ads.txt`](../ads/README.md), or `ADS_TXT_URL` fetched at build time when that is set. Production only: any other build removes the generated file, because a seller record on a domain the partner has not approved authorises sellers for a site that does not exist.
 
 The content is validated - at least one `domain, seller id, DIRECT|RESELLER` record - and an invalid source fails the build rather than publishing a 404 page under the name. When the Journey dashboard's ads.txt health check turns yellow or red, download the new file, replace the committed copy, merge to `main`, and press the dashboard's refresh once the deploy is live. **Never add another network's lines**: that is what violates Journey's exclusivity.
 
@@ -249,7 +249,7 @@ Leaving `MEDIAVINE_SITE_ID` unset is a supported state, and is how this ships un
 
 ### Response headers
 
-`apps/web/public/_headers` sets the response headers for every route Cloudflare Pages serves - a Content-Security-Policy, plus `X-Content-Type-Options`, `Referrer-Policy` and `Strict-Transport-Security` - and Astro copies the file to the site root like the rest of `public/`.
+`apps/sleekdrops/public/_headers` sets the response headers for every route Cloudflare Pages serves - a Content-Security-Policy, plus `X-Content-Type-Options`, `Referrer-Policy` and `Strict-Transport-Security` - and Astro copies the file to the site root like the rest of `public/`.
 The policy is hygiene rather than an allowlist: `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`, `form-action 'self'` and `upgrade-insecure-requests`, with script, frame, image and connection sources open to any https origin.
 It used to allowlist the ad hosts by name, and that is exactly what Mediavine says not to do: programmatic advertising runs auctions across dozens of exchanges, the winning bidder serves from a domain the last impression did not use, and every host missing from the list is an ad that silently fails to render. Their guidance is a nonce-based `strict-dynamic` policy or `upgrade-insecure-requests`; a static host cannot mint a per-response nonce, so this is the latter. Do not add a domain allowlist back "to be safe" - it goes stale and adds nothing.
 

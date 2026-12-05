@@ -3,17 +3,17 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "description": "SleekDrops — Astro affiliate blog (apps/web) + autonomous AI publishing platform (apps/agent, apps/admin).",
+  "description": "SleekDrops — Astro affiliate blog (apps/sleekdrops) + autonomous AI publishing platform (apps/agent, apps/admin).",
   "engines": {
     "node": ">=22.12.0"
   },
   "packageManager": "pnpm@10.17.0",
   "scripts": {
-    "dev:web": "pnpm --filter @hulaki/web dev",
+    "dev:sleekdrops": "pnpm --filter @hulaki/sleekdrops dev",
     "dev:agent": "pnpm --filter @hulaki/agent dev",
     "dev:admin": "pnpm --filter @hulaki/admin dev",
     "build": "pnpm -r build",
-    "build:web": "pnpm --filter @hulaki/web build",
+    "build:sleekdrops": "pnpm --filter @hulaki/sleekdrops build",
     "build:agent": "pnpm --filter @hulaki/agent build",
     "build:admin": "pnpm --filter @hulaki/admin build",
     "db:up": "docker compose up -d",

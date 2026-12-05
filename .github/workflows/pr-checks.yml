@@ -47,7 +47,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Type-check website
-        run: pnpm --filter @hulaki/web check
+        run: pnpm --filter @hulaki/sleekdrops check
 
       - name: Build website
         env:
@@ -56,10 +56,10 @@ jobs:
           # check sees real posts (the same public read-only key as deploys).
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: pnpm --filter @hulaki/web build
+        run: pnpm --filter @hulaki/sleekdrops build
 
       - name: Test website
-        run: pnpm --filter @hulaki/web test
+        run: pnpm --filter @hulaki/sleekdrops test
 
       - name: Type-check agent platform
         run: pnpm --filter @hulaki/agent check

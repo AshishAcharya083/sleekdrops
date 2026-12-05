@@ -1,7 +1,7 @@
 /**
  * Analytics — the single entry point for the admin panel's product tracking,
  * logs and error reports. No component imports the DevTeam SDK directly, the
- * same way apps/web/src/lib/analytics.ts is the website's sole entry point.
+ * same way apps/sleekdrops/src/lib/analytics.ts is the website's sole entry point.
  *
  * This is a deliberate simplification of the website's wrapper: same chokepoint
  * and same allowlist discipline, minus GA4 and minus the consent banner. The

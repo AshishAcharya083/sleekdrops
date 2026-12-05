@@ -8,7 +8,7 @@ the head wrapper from `PUBLIC_MEDIAVINE_SITE_ID` (production only; empty until J
 issued file published in `ads.txt` alongside the Google record, and the Mediavine Advertising Privacy Notice v. 1.2
 on the privacy page next to the Google wording. Not restored: this document's Consent Mode change in `ga.ts`
 (AdSense's region defaults stay) and the removal of the AdSense units. Journey's exclusivity rule still applies
-once it serves ads: the day one partner launches, remove the other (see `apps/web/ads/README.md`). The GA4
+once it serves ads: the day one partner launches, remove the other (see `apps/sleekdrops/ads/README.md`). The GA4
 findings below still stand.
 
 **Status, 2026-09-28.** AdSense rejected sleekdrops.com for "low-value content". The site is being taken to
@@ -137,7 +137,7 @@ exclusivity".
 | **Script wrapper in `<head>` on every page, as issued, not minified**                           | Ready: `MediavineScript.astro` renders it from `MEDIAVINE_SITE_ID` on production only. Attributes `async` / `data-noptimize="1"` / `data-cfasync="false"` preserved. |
 | **Ad landmarks for a custom site** — `journey-content` on the direct parent of the article's blocks, `journey-sidebar` on a static sidebar ≥ 300px wide, visible from 1100px up, each once per page | Done on article pages. The rail is now 300px, `position: static`, single-column below 1001px. Listings carry no landmarks; Mediavine decides whether they get units. |
 | **Submit the Dashboard Error Form to enable custom-site page-load listeners**                    | Manual, after approval. Then verify with `?test=placeholders` on an article. |
-| **ads.txt at the site root, the file Journey issues, kept current**                              | Ready: commit Journey's file at `apps/web/ads/ads.txt` (or set `ADS_TXT_URL`), production-only, validated. Manual: the file itself, once issued. |
+| **ads.txt at the site root, the file Journey issues, kept current**                              | Ready: commit Journey's file at `apps/sleekdrops/ads/ads.txt` (or set `ADS_TXT_URL`), production-only, validated. Manual: the file itself, once issued. |
 | **No other programmatic seller** in ads.txt, no other ad tag                                     | Done: AdSense removed entirely. |
 | **Privacy policy linked from the homepage, carrying the "Mediavine Advertising Privacy Notice v. 1.2" verbatim** | Done: `/privacy`, linked in the footer of every page. Manual: enter the policy URL and the "Privacy Notice Location" (footer) in the Journey dashboard. |
 | **Consent management** — Journey's CMP shows in the EEA/UK/CH, once per visitor, and links the privacy policy | Provided by the wrapper; nothing site-side. The site's own dialog decides analytics only. |
@@ -151,7 +151,7 @@ exclusivity".
 1. Journey dashboard → **Settings → Ad Setup**: copy the `<id>` out of the wrapper URL. Set
    `MEDIAVINE_SITE_ID` on the **production** GitHub Environment (Settings → Environments → production →
    Environment variables). Never as a repository variable.
-2. Download the ads.txt file from the same page. Commit it at `apps/web/ads/ads.txt`, merge to `main`, wait for
+2. Download the ads.txt file from the same page. Commit it at `apps/sleekdrops/ads/ads.txt`, merge to `main`, wait for
    the deploy, confirm `https://sleekdrops.com/ads.txt` serves it, then press **I've added the ads.txt file**.
 3. Enter `https://sleekdrops.com/privacy` as the privacy policy URL and choose the footer as the Privacy Notice
    Location.
@@ -216,7 +216,7 @@ site rejected?" (Aug 2026) and the Publisher Policies (Jul 2026):
 
 ## 6. What this change was verified against
 
-- `pnpm --filter @hulaki/web test`: 468 pass (ads, ad-placement and Google-consent suites removed; a
+- `pnpm --filter @hulaki/sleekdrops test`: 468 pass (ads, ad-placement and Google-consent suites removed; a
   Consent Mode ordering test and a production-default regression test added).
 - `astro check`: 0 errors.
 - A full `astro build` from the 30 live posts with `PUBLIC_SITE_ENV=production`, `PUBLIC_GA4_ID` and a test

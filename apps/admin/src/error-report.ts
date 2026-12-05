@@ -2,7 +2,7 @@
  * Pure de-duplication for the panel's error reports.
  *
  * This is the dependency-free half of error capture, mirroring
- * apps/web/src/lib/error-capture.ts: it decides whether an error is fresh
+ * apps/sleekdrops/src/lib/error-capture.ts: it decides whether an error is fresh
  * enough to report, so the 4s usePoll loop hitting an unreachable API cannot
  * flood the sink. It touches no SDK and no globals, so it is unit-tested in
  * isolation (see error-report.test.ts); redaction happens at the scrub()

@@ -26,7 +26,7 @@ SleekDrops keeps everything it stores in one Supabase project:
 
 | Key | Where it lives | What it can do |
 | --- | --- | --- |
-| Publishable (`sb_publishable_…`) | GitHub repository variable `SUPABASE_PUBLISHABLE_KEY`, `apps/web/.env.example` | Read published `posts` and every `affiliate_links` row through the Data API; read public images. Nothing else. |
+| Publishable (`sb_publishable_…`) | GitHub repository variable `SUPABASE_PUBLISHABLE_KEY`, `apps/sleekdrops/.env.example` | Read published `posts` and every `affiliate_links` row through the Data API; read public images. Nothing else. |
 | Service role / secret (`sb_secret_…`) | `apps/agent/.env` only | Upload images. Bypasses row-level security. |
 | Database password | `apps/agent/.env` only, inside `DATABASE_URL` | The agent's connection: owner of every table. |
 

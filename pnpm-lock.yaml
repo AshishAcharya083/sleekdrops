@@ -145,7 +145,7 @@ importers:
         specifier: 'catalog:'
         version: 4.93.1
 
-  apps/web:
+  apps/sleekdrops:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'

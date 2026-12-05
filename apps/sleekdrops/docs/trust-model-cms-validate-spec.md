@@ -38,7 +38,7 @@ The CMS cannot import from this repository, so the vocabulary is inlined; keep i
 ```diff
  import { z } from 'zod';
  
-+// --- Trust vocabulary, mirrored from apps/web/src/lib/trust.ts ---------------
++// --- Trust vocabulary, mirrored from apps/sleekdrops/src/lib/trust.ts ---------------
 +const METHOD_VERSIONS = ['1.0'] as const;
 +const PROVENANCES = ['retail', 'brand-sample', 'not-hands-on'] as const;
 +const SUB_SCORE_TOLERANCE = 0.05;
