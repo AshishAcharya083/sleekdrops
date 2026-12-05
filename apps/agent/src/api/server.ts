@@ -97,7 +97,7 @@ import {
 } from './platform.js';
 import { articleBelongs, channelBelongs, platformQueueItemIds, queueItemBelongs, topicBelongs } from './scope.js';
 import { TRACE_HEADER, traceMiddleware } from './trace.js';
-import { contentTargetFor, publishTargetFor } from '../platform/publishTarget.js';
+import { publishTargetFor } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
 
@@ -1325,7 +1325,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // that wrote it, when there is one - most of the site predates the pipeline.
   app.get('/api/published', async (c) => {
     const platformId = c.get('platform').id;
-    const posts = await listPosts(platformId, await contentTargetFor(platformId));
+    const posts = await listPosts(platformId);
     const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
       'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
       [platformId, posts.map((post) => post.slug)],
@@ -1355,9 +1355,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (parsed.value.upload && !storageConfigured()) return c.json({ error: NO_IMAGE_STORAGE }, 503);
 
     const platformId = c.get('platform').id;
-    const contentTarget = await contentTargetFor(platformId);
     const slug = c.req.param('slug');
-    const current = await getPostHero(platformId, contentTarget, slug);
+    const current = await getPostHero(platformId, slug);
     if (!current) return c.json({ error: 'no live post with that slug' }, 404);
 
     const heroImage = parsed.value.upload
@@ -1366,7 +1365,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (!heroImage) return c.json({ error: 'attach an image file first' }, 400);
     const heroAlt = parsed.value.alt;
 
-    await setPostHero(platformId, contentTarget, slug, { heroImage, heroAlt });
+    await setPostHero(platformId, slug, { heroImage, heroAlt });
     await syncArticleHero(platformId, slug, heroImage, heroAlt);
     const rebuild = await requestRebuild(platformId);
     log.info('hero image set on a live post', {
@@ -1380,10 +1379,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   app.delete('/api/published/:slug/hero-image', async (c) => {
     const platformId = c.get('platform').id;
     const slug = c.req.param('slug');
-    const removed = await setPostHero(platformId, await contentTargetFor(platformId), slug, {
-      heroImage: null,
-      heroAlt: null,
-    });
+    const removed = await setPostHero(platformId, slug, { heroImage: null, heroAlt: null });
     if (!removed) return c.json({ error: 'no live post with that slug' }, 404);
     await syncArticleHero(platformId, slug, null, null);
     const rebuild = await requestRebuild(platformId);
@@ -1394,7 +1390,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   app.delete('/api/published/:slug', async (c) => {
     const slug = c.req.param('slug');
     const platformId = c.get('platform').id;
-    const result = await deletePost(platformId, await contentTargetFor(platformId), slug);
+    const result = await deletePost(platformId, slug);
     if (!result) return c.json({ error: 'not found' }, 404);
     // The publisher skips the site rebuild when what it is about to push
     // matches `published_digest`, the receipt of the last version pushed live.

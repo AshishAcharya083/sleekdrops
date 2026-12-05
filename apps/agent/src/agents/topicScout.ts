@@ -20,7 +20,6 @@ import {
   withAgentGoal,
 } from './context.js';
 import type { TopicSuggestion } from '../pipeline/types.js';
-import { resolveContentTarget } from '../platform/publishTarget.js';
 import { blockedTopicReason } from '../platform/topicRules.js';
 
 function normalizeTitle(title: string): string {
@@ -90,10 +89,7 @@ export async function runTopicScout(
   // scout has ever suggested for this platform (approved, rejected or pending
   // alike).
   const [published, previous] = await Promise.all([
-    Promise.resolve(platform)
-      .then(resolveContentTarget)
-      .then((target) => fetchPublishedPosts(platform.id, target))
-      .catch(() => [] as Array<{ slug: string; title: string }>),
+    fetchPublishedPosts(platform.id).catch(() => [] as Array<{ slug: string; title: string }>),
     q<{ title: string }>(
       'SELECT title FROM topics WHERE platform_id = $1 ORDER BY created_at DESC LIMIT 200',
       [platform.id],

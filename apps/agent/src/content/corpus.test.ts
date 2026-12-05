@@ -1,12 +1,11 @@
 // The corpus query is the only I/O the scanner depends on, and it runs inside
 // a review round. So the two things that matter are the SQL it actually sends
 // (posts is a live table the website builds from) and that nothing it can hit -
-// an unset database, a failed query, a site with no posts yet - is allowed to
-// fail the round.
+// a failed query, a site with no posts yet - is allowed to fail the round.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// SleekDrops' content database is DATABASE_URL itself, and these tests never
+// The corpus is read from the pipeline's own database, and these tests never
 // open it: every query below is answered by a stand-in for the pool.
 process.env.DATABASE_URL = 'postgres://corpus:test@localhost:5/corpus_test';
 
@@ -116,19 +115,15 @@ test('a failed query warns once and returns an empty corpus', async () => {
   }
 });
 
-test('an unset content database warns and returns an empty corpus, it does not throw', async () => {
-  const url = process.env.DATABASE_URL;
-  delete process.env.DATABASE_URL;
+test('a site with no posts yet is an empty corpus, not a warning', async () => {
   const stub = stubStore([]);
   try {
     const { result, warnings } = await quiet(() => loadPublishedCorpus());
     assert.deepEqual(result, []);
-    assert.equal(stub.sent.length, 0, 'no query is attempted without a database to send it to');
-    assert.match(warnings[0], /scanning this draft in isolation/);
-    assert.match(warnings[0], /DATABASE_URL is not set/);
+    assert.deepEqual(warnings, []);
+    assert.equal(stub.sent.length, 1);
   } finally {
     stub.restore();
-    process.env.DATABASE_URL = url;
   }
 });
 

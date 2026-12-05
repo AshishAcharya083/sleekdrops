@@ -7,7 +7,7 @@ Real environment variables win over the file.
 
 | Variable | What it is |
 | --- | --- |
-| `PEAKODDS_SUPABASE_URL` | PeakOdds' Supabase project URL, `https://<project-ref>.supabase.co`. |
+| `PEAKODDS_SUPABASE_URL` | The URL of the Supabase project the agent publishes into, `https://<project-ref>.supabase.co`. The build reads only rows whose `platform_id` is `peakodds`. |
 | `PEAKODDS_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key. It can read published posts and nothing else, so it is not a secret. |
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |

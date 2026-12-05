@@ -1,70 +1,13 @@
-// The publish target's content: the posts and affiliate_links tables a
-// platform's website builds from (apps/web/scripts/fetch-content.mjs reads the
-// same two). Migrations 019 and 022 create them in the pipeline's own
-// database, shared by every platform and where SleekDrops publishes; another
-// platform still names a database of its own, which db/contentSchema.ts sets
-// up with the same key.
+// The posts and affiliate_links tables every platform's website builds from
+// (apps/web/scripts/fetch-content.mjs reads the same two). Migrations 019 and
+// 022 create them in the pipeline's own database, and every platform
+// publishes there.
 //
-// Every call names the platform whose rows it reads or writes, and the
-// database it runs against: the tables are keyed by (platform_id, slug), so a
-// slug alone never says whose post it is, and there is no default platform.
-import pg from 'pg';
+// Every call names the platform whose rows it reads or writes: the tables are
+// keyed by (platform_id, slug), so a slug alone never says whose post it is,
+// and there is no default platform.
 import { goSlugsIn } from '../content/contract.js';
-import { config } from '../config.js';
-import { pool } from '../db/pool.js';
-import { createLogger } from '../lib/log.js';
-import type { ResolvedPublishTarget } from '../platform/publishTarget.js';
-
-const log = createLogger('content-store');
-
-export type ContentTarget = Pick<ResolvedPublishTarget, 'contentDatabaseUrl'>;
-
-/** One pool per content database that is not the pipeline's own. */
-const contentPools = new Map<string, pg.Pool>();
-
-/**
- * Whether the target is the pipeline's own database - SleekDrops', whose
- * variable is DATABASE_URL itself, and whose content tables migration 019 owns.
- */
-export function isPipelineDatabase(target: ContentTarget): boolean {
-  return target.contentDatabaseUrl === config.databaseUrl;
-}
-
-/**
- * The pool a target's statements run on. The pipeline's own pool when the
- * target is the pipeline's database, so publishing opens no second set of
- * connections to it.
- */
-export function contentPool(target: ContentTarget): pg.Pool {
-  if (isPipelineDatabase(target)) return pool;
-  let own = contentPools.get(target.contentDatabaseUrl);
-  if (!own) {
-    // Small, and never what keeps the process alive: a platform publishes a
-    // few statements at a time, and the pipeline's pool is the one that matters.
-    own = new pg.Pool({ connectionString: target.contentDatabaseUrl, max: 4, allowExitOnIdle: true });
-    own.on('error', (err) => {
-      log.warn('idle content database connection dropped', { error: err });
-    });
-    contentPools.set(target.contentDatabaseUrl, own);
-  }
-  return own;
-}
-
-/** Close every content pool this process opened (never the pipeline's own). */
-export async function endContentPools(): Promise<void> {
-  const open = [...contentPools.values()];
-  contentPools.clear();
-  await Promise.all(open.map((own) => own.end()));
-}
-
-export async function contentQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
-  target: ContentTarget,
-  sql: string,
-  params: unknown[] = [],
-): Promise<T[]> {
-  const res = await contentPool(target).query<T>(sql, params);
-  return res.rows;
-}
+import { q } from '../db/pool.js';
 
 export interface PublishedPostRow {
   slug: string;
@@ -87,9 +30,8 @@ export interface PublishedPostRow {
 // UTC (see publisher.ts).
 
 /** Every post row (published and draft) of one platform — the admin "Published" list. */
-export async function listPosts(platformId: string, target: ContentTarget): Promise<PublishedPostRow[]> {
-  return contentQuery<PublishedPostRow>(
-    target,
+export async function listPosts(platformId: string): Promise<PublishedPostRow[]> {
+  return q<PublishedPostRow>(
     `SELECT slug, status, title, category, post_type, author,
             to_char(pub_date, 'YYYY-MM-DD') pub_date,
             to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') updated_at,
@@ -116,12 +58,10 @@ export interface PublishedBodyRow {
  */
 export async function fetchPublishedBodies(
   platformId: string,
-  target: ContentTarget,
   limit: number,
   excludeSlug?: string | null,
 ): Promise<PublishedBodyRow[]> {
-  return contentQuery<PublishedBodyRow>(
-    target,
+  return q<PublishedBodyRow>(
     `SELECT slug, title, body_md, to_char(pub_date, 'YYYY-MM-DD') pub_date
      FROM posts
      WHERE platform_id = $1 AND status = 'published' AND body_md IS NOT NULL AND slug <> $2
@@ -174,11 +114,9 @@ export function patchHeroFrontmatter(
 /** The hero a live post currently carries, or null when there is no such post. */
 export async function getPostHero(
   platformId: string,
-  target: ContentTarget,
   slug: string,
 ): Promise<PostHero | null> {
-  const [post] = await contentQuery<{ hero_image: string | null; hero_alt: string | null }>(
-    target,
+  const [post] = await q<{ hero_image: string | null; hero_alt: string | null }>(
     `SELECT frontmatter_json ->> 'heroImage' hero_image,
             frontmatter_json ->> 'heroAlt' hero_alt
      FROM posts WHERE platform_id = $1 AND slug = $2`,
@@ -194,19 +132,16 @@ export async function getPostHero(
  */
 export async function setPostHero(
   platformId: string,
-  target: ContentTarget,
   slug: string,
   hero: PostHero,
 ): Promise<boolean> {
-  const [post] = await contentQuery<{ frontmatter_json: Record<string, unknown> }>(
-    target,
+  const [post] = await q<{ frontmatter_json: Record<string, unknown> }>(
     'SELECT frontmatter_json FROM posts WHERE platform_id = $1 AND slug = $2',
     [platformId, slug],
   );
   if (!post) return false;
   const frontmatter = patchHeroFrontmatter(post.frontmatter_json, hero);
-  await contentQuery(
-    target,
+  await q(
     'UPDATE posts SET frontmatter_json = $3::jsonb, updated_at = now() WHERE platform_id = $1 AND slug = $2',
     [platformId, slug, JSON.stringify(frontmatter)],
   );
@@ -222,31 +157,26 @@ export async function setPostHero(
  */
 export async function deletePost(
   platformId: string,
-  target: ContentTarget,
   slug: string,
 ): Promise<{ removedLinks: string[] } | null> {
-  const [post] = await contentQuery<{ body_md: string }>(
-    target,
+  const [post] = await q<{ body_md: string }>(
     'SELECT body_md FROM posts WHERE platform_id = $1 AND slug = $2',
     [platformId, slug],
   );
   if (!post) return null;
   const candidates = goSlugsIn(post.body_md ?? '');
 
-  await contentQuery(target, 'DELETE FROM posts WHERE platform_id = $1 AND slug = $2', [platformId, slug]);
+  await q('DELETE FROM posts WHERE platform_id = $1 AND slug = $2', [platformId, slug]);
 
   const removedLinks: string[] = [];
   if (candidates.length > 0) {
-    const remaining = await contentQuery<{ body_md: string }>(
-      target,
-      'SELECT body_md FROM posts WHERE platform_id = $1',
-      [platformId],
-    );
+    const remaining = await q<{ body_md: string }>('SELECT body_md FROM posts WHERE platform_id = $1', [
+      platformId,
+    ]);
     const stillUsed = new Set(remaining.flatMap((r) => goSlugsIn(r.body_md ?? '')));
     for (const linkSlug of candidates) {
       if (stillUsed.has(linkSlug)) continue;
-      const deleted = await contentQuery<{ slug: string }>(
-        target,
+      const deleted = await q<{ slug: string }>(
         "DELETE FROM affiliate_links WHERE platform_id = $1 AND slug = $2 AND note LIKE '%used by%' RETURNING slug",
         [platformId, linkSlug],
       );
@@ -259,10 +189,8 @@ export async function deletePost(
 /** Slugs + titles of every post a platform already published or parked — the "topics we've used" list. */
 export async function fetchPublishedPosts(
   platformId: string,
-  target: ContentTarget,
 ): Promise<Array<{ slug: string; title: string }>> {
-  const rows = await contentQuery<{ slug: string; title: string | null }>(
-    target,
+  const rows = await q<{ slug: string; title: string | null }>(
     "SELECT slug, frontmatter_json ->> 'title' title FROM posts WHERE platform_id = $1 ORDER BY slug",
     [platformId],
   );

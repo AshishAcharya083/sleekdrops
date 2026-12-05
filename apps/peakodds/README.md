@@ -2,7 +2,7 @@
 
 The public PeakOdds website: independent sports previews, guides and articles for adults 18+, in an Australian edition (`/au`) and a Global edition (`/global`).
 
-It is a static Astro site built from PeakOdds' own Supabase database, which the agent publishes PeakOdds posts to.
+It is a static Astro site built from PeakOdds' rows in the Supabase database the agent publishes every platform's posts to.
 It shares no code with the SleekDrops site in `apps/web`: no affiliate links, go-links, ads or sponsored links, and `src/lib/architecture.test.ts` fails on any import from another app.
 
 ## Build it locally

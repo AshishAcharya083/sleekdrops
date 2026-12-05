@@ -13,6 +13,8 @@ import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
 import { PEAKODDS_SHAPES } from './formats.js';
 import type { PlatformSeed } from '../types.js';
 
+// Mirrors apps/peakodds/src/lib/fetch-published-posts.ts, which filters the
+// site build's posts read by this id.
 export const PEAKODDS_PLATFORM_ID = 'peakodds';
 
 /**
@@ -192,7 +194,6 @@ because someone paid for it.`,
         'Use a neutral sports image with no bookmaker branding, odds boards or anyone who could be under 18.',
     },
     publishTarget: {
-      contentDatabaseUrlEnv: 'PEAKODDS_CONTENT_DATABASE_URL',
       githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
       siteUrlEnv: 'PEAKODDS_SITE_URL',
       rebuildHookEnv: null,

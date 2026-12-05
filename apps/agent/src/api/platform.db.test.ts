@@ -5,12 +5,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 
 const { pool, q } = await import('../db/pool.js');
-const { endContentPools } = await import('../tools/contentStore.js');
 const { migrate } = await import('../db/migrate.js');
 const { clearPlatformCache, loadPlatform } = await import('../platform/registry.js');
 const { removeCredential, resolveCredential, storeCredential } = await import(
@@ -32,21 +30,6 @@ const app = createApp();
 /** A platform of this file's own, so nothing here touches another test's rows. */
 const OTHER = `odds-${randomUUID().slice(0, 8)}`;
 
-// That platform's published posts live in a content database of its own, as
-// they would in production: a scratch database beside the test one, named by
-// the variable its publish target reads.
-const contentName = `agent_platform_content_${randomUUID().replaceAll('-', '')}`;
-const contentUrl = new URL(process.env.DATABASE_URL || 'postgres://localhost/unused');
-contentUrl.pathname = `/${contentName}`;
-
-async function onServer(url: string, sql: string, params: unknown[] = []): Promise<void> {
-  const admin = new pg.Pool({ connectionString: url, max: 1 });
-  try {
-    await admin.query(sql, params);
-  } finally {
-    await admin.end();
-  }
-}
 const SLEEKDROPS = 'sleekdrops';
 const TAG = `platform-test-${randomUUID()}`;
 
@@ -116,19 +99,6 @@ let otherChannelId = '';
 before(async () => {
   if (!reachable) return;
   await migrate();
-  await onServer(process.env.DATABASE_URL!, `CREATE DATABASE "${contentName}"`);
-  await onServer(
-    contentUrl.href,
-    `CREATE TABLE posts (
-       platform_id TEXT NOT NULL, slug TEXT NOT NULL, edition_id TEXT NOT NULL,
-       status TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
-       post_type TEXT NOT NULL, author TEXT NOT NULL, pub_date DATE NOT NULL,
-       frontmatter_json JSONB NOT NULL, body_md TEXT NOT NULL,
-       created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-       PRIMARY KEY (platform_id, slug)
-     )`,
-  );
-  process.env.PEAKODDS_CONTENT_DATABASE_URL = contentUrl.href;
   await q(
     `INSERT INTO platforms
        (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
@@ -145,7 +115,6 @@ before(async () => {
       JSON.stringify(OTHER_PROFILE.scout_queries),
       JSON.stringify(OTHER_PROFILE.agent_goals),
       JSON.stringify({
-        contentDatabaseUrlEnv: 'PEAKODDS_CONTENT_DATABASE_URL',
         githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
         siteUrlEnv: 'PEAKODDS_SITE_URL',
         rebuildHookEnv: null,
@@ -190,6 +159,7 @@ after(async () => {
   if (reachable) {
     await q('DELETE FROM agent_sessions WHERE platform_id = $1', [OTHER]);
     await q('DELETE FROM scout_runs WHERE platform_id = $1', [OTHER]);
+    await q('DELETE FROM posts WHERE slug LIKE $1', [`${TAG}%`]);
     await q('DELETE FROM articles WHERE platform_id = $1', [OTHER]);
     await q('DELETE FROM topics WHERE platform_id = $1 OR title LIKE $2', [OTHER, `${TAG}%`]);
     await q('DELETE FROM channel_connections WHERE platform_id = $1 OR provider = $2', [
@@ -202,10 +172,7 @@ after(async () => {
     await q('UPDATE platforms SET profile_version = NULL WHERE id = $1', [OTHER]);
     await q('DELETE FROM platform_profile_versions WHERE platform_id = $1', [OTHER]);
     await q('DELETE FROM platforms WHERE id = $1', [OTHER]);
-    await q('DELETE FROM posts WHERE slug LIKE $1', [`${TAG}%`]);
     clearPlatformCache();
-    await endContentPools();
-    await onServer(process.env.DATABASE_URL!, `DROP DATABASE IF EXISTS "${contentName}" WITH (FORCE)`);
   }
   unregisterProvider(NETWORK);
   await pool.end();
@@ -395,14 +362,14 @@ test("a live post carries the edition and event time of its own platform's artic
   const slug = `${TAG}-grand-final-preview`;
   await q('UPDATE articles SET slug = $2 WHERE id = $1', [otherArticleId, slug]);
   for (const postSlug of [slug, `${TAG}-older-post`]) {
-    await onServer(
-      contentUrl.href,
-      `INSERT INTO posts (platform_id, slug, edition_id, status, title, category, post_type, author, pub_date,
-                          frontmatter_json, body_md)
-       VALUES ($1, $2, 'global', 'published', $2, 'AFL', 'preview', 'PeakOdds Tipping Team', '2026-10-01',
-               '{}', 'Body.')`,
-      [OTHER, postSlug],
-    );
+    await insertPost(q, {
+      platform_id: OTHER,
+      edition_id: 'global',
+      slug: postSlug,
+      title: postSlug,
+      post_type: 'preview',
+      pub_date: '2026-10-01',
+    });
   }
   // The same slug on SleekDrops' own site: its list must not pick up the
   // other platform's article just because the slugs match.

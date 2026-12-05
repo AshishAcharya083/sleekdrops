@@ -267,29 +267,27 @@ stopped.
 
 ## Publish targets: one per platform
 
-Every platform publishes to its own content database - a Postgres holding its
-`posts` and `affiliate_links` tables - rebuilds its own site and is checked
-against its own site URL. A platform's profile names the environment
-variables that hold these (never the values), and
-`src/platform/publishTarget.ts` reads them at publish time. Nothing falls back:
-a missing variable fails the publish with
+Every platform publishes into the pipeline's own database - the Supabase
+project `DATABASE_URL` names - where the `posts` and `affiliate_links` tables
+hold every platform's rows, each tagged with its `platform_id`. What differs
+per platform is its site: each rebuilds its own and is checked against its own
+site URL. A platform's profile names the environment variables that hold
+these (never the values), and `src/platform/publishTarget.ts` reads them at
+publish time. Nothing falls back: a missing variable fails the publish with
 `publish target for <platform>: <VARIABLE> is not set`, before anything is
-written, and a platform whose database or site URL is the same as another
-platform's is refused rather than published into it.
+written, and a platform whose site URL is the same as another platform's is
+refused rather than published into it.
 
 | | SleekDrops | PeakOdds |
 |---|---|---|
-| Content database URL | `DATABASE_URL` (the pipeline's own: the Supabase project) | `PEAKODDS_CONTENT_DATABASE_URL` |
 | GitHub repo (`owner/repo`) | `GITHUB_REPO` | `PEAKODDS_GITHUB_REPO` |
 | Site origin | `SITE_URL` | `PEAKODDS_SITE_URL` |
 | Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `GITHUB_TOKEN`: `peakodds-content-updated` repository dispatch to `PEAKODDS_GITHUB_REPO` |
 
-`GITHUB_TOKEN` is shared. SleekDrops' content tables live in the same
-database as the pipeline (migration 019 creates them, and 022 shares them
-between platforms), which is why its
-variable is `DATABASE_URL` itself: whatever database the agent runs against is
-the one a SleekDrops publish goes live from. A content database URL must be a
-`postgres://` connection string and is treated as a credential.
+`GITHUB_TOKEN` is shared. The content tables live in the same database as the
+pipeline (migration 019 creates them, 022 shares them between platforms and
+023 takes PeakOdds' previews), so whatever database the agent runs against is
+the one every platform's publish goes live from.
 `GITHUB_REPO` and `SITE_URL` no longer have built-in defaults: a SleekDrops
 deployment must set both (`AshishAcharya083/sleekdrops` and
 `https://sleekdrops.com` in production), or every SleekDrops publish fails
@@ -301,31 +299,21 @@ treated as a secret: no message quotes it. None does today: a Cloudflare deploy
 hook only rebuilds a project Cloudflare builds from git, and this repository
 uploads its builds from GitHub Actions.
 
-A platform whose content database is its own - PeakOdds - has its tables set
-up by the agent: `src/db/contentSchema.ts` runs at boot and again before that
-platform's first publish in a process. It creates `posts` and
-`affiliate_links` when missing (and adds any column an older copy lacks), and,
-on a database with Supabase's Data API roles, locks it down the way migration
-019 locks down SleekDrops': no grants on any table, present or future,
-row-level security on every table, and the publishable key may `SELECT`
-published `posts` and nothing else. Every post there carries the `edition_id`
-of the article it came from, so the site can list it under `/au` or `/global`;
-posts written before the column existed get theirs from the `articles` table,
-and a post no article accounts for stops the setup, naming its slug, until it
-is given an edition or deleted.
+Both tables are keyed by `(platform_id, slug)`, so two platforms can each have
+a post or a `/go/` link of the same slug, and every read, hero swap and delete
+names the platform whose row it means. Every post also names its
+`edition_id`, an affiliate link names one only when it is not for every
+edition, and a post's `category` must be one of its own platform's
+`platforms.categories`, checked by a trigger on every insert and on every
+update that sets `category` or `platform_id`.
 
-Both tables, there and in the pipeline's own database, carry a `platform_id`
-and are keyed by `(platform_id, slug)`, so two platforms can each have a post
-or a `/go/` link of the same slug, and every read, hero swap and delete names
-the platform whose row it means. In the pipeline's database (migration 022)
-every post also names its `edition_id`, an affiliate link names one only when
-it is not for every edition, and a post's `category` must be one of its own
-platform's `platforms.categories`, checked by a trigger on every insert and
-on every update that sets `category` or `platform_id`.
-
-`apps/web` is the SleekDrops site and reads SleekDrops' Supabase project only,
-through its Data API with the public publishable key. PeakOdds has no site in
-this repository yet.
+Each site build reads the same Supabase project through its Data API with the
+public publishable key, and keeps only its own platform's rows: `apps/web`
+(SleekDrops) filters on `platform_id=eq.sleekdrops` in
+`apps/web/src/lib/content-source.mjs`, and `apps/peakodds` on
+`platform_id=eq.peakodds` in `apps/peakodds/src/lib/fetch-published-posts.ts`.
+So each site's `/go/` links and posts come only from its own rows, whatever
+slugs the other platform uses.
 
 ### Event-bound pieces
 
@@ -335,23 +323,19 @@ publish stage. Before kick-off the publisher writes `event_starts_at` and
 `odds_as_at` (ISO 8601 UTC) onto its post row, so a site can show "This
 preview has expired" once the event starts; a corrected kick-off time is a
 change that rebuilds the site. The two columns are written only for an
-event-bound piece, so SleekDrops' posts table needs neither.
+event-bound piece, so a SleekDrops post leaves both empty.
 
 ### Provisioning PeakOdds (operator follow-up)
 
 None of this blocks a build or a test - PeakOdds publishes fail with the
 message above until it is done.
 
-1. Create its content database - a Postgres of its own, such as a second
-   Supabase project (a URL equal to `DATABASE_URL` is refused) - and set its
-   connection string as `PEAKODDS_CONTENT_DATABASE_URL`. Leave it empty: the
-   agent creates and locks down its tables itself (see above).
-2. Set `PEAKODDS_SITE_URL` to the origin the site deploys to and
+1. Set `PEAKODDS_SITE_URL` to the origin the site deploys to and
    `PEAKODDS_GITHUB_REPO` to the repository whose workflow deploys it on a
    `peakodds-content-updated` dispatch. `GITHUB_TOKEN` must be allowed to
    dispatch to that repository too.
-3. Add the three to wherever the agent runs (`apps/agent/.env` locally); the
-   database URL is a secret.
+2. Add both to wherever the agent runs (`apps/agent/.env` locally). Its posts
+   go into the pipeline's own database, so there is nothing to create for them.
 
 ## Social distribution
 

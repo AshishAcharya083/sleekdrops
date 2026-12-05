@@ -1,9 +1,7 @@
-// Publisher — writes the finished article into its platform's content
-// database (the posts and affiliate_links tables that platform's website
-// builds from - for SleekDrops, in the pipeline's own Supabase database; for
-// any other platform, a database of its own that db/contentSchema.ts sets up)
-// and fires that platform's rebuild. No LLM involved: this stage is
-// deterministic.
+// Publisher — writes the finished article into the posts and affiliate_links
+// tables its platform's website builds from (in the pipeline's own Supabase
+// database, shared by every platform and keyed by platform id) and fires that
+// platform's rebuild. No LLM involved: this stage is deterministic.
 //
 // Re-entrant by design: a retry-forward run passes through here again, as does
 // a republish and the admin-feedback loop. The content writes are upserts on
@@ -15,10 +13,8 @@
 // last time.
 import { createHash } from 'node:crypto';
 import { todayInSydney } from '../content/contract.js';
-import { ensureContentSchema } from '../db/contentSchema.js';
 import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
-import { contentQuery } from '../tools/contentStore.js';
 import { dispatchContentUpdated } from '../tools/github.js';
 import { claimHeld, LeaseLostError, updateClaimed } from '../pipeline/lease.js';
 import { isReviewStale, PUBLISHER_REVIEW_STALE_ERROR } from '../pipeline/retry.js';
@@ -120,8 +116,8 @@ interface EventFields {
 /**
  * What an event-bound piece writes to its post's event columns, or null for a
  * piece tied to no event. Those columns are written only when there is an
- * event: a platform that never publishes one (SleekDrops) has no such columns
- * on its posts table, and its statement stays what it always was.
+ * event, so a platform that never publishes one (SleekDrops) writes the same
+ * statement it always has.
  */
 function eventFields(state: PublishState): EventFields | null {
   if (!state.event_starts_at) return null;
@@ -172,9 +168,9 @@ export async function runPublisher(
   const body = article.draft_md!;
   const links = article.affiliate_links ?? [];
 
-  // Resolved before anything is written: a platform whose database, site or
-  // rebuild is not configured fails here, naming the variable, and nothing
-  // falls back to another platform's.
+  // Resolved before anything is written: a platform whose site or rebuild is
+  // not configured fails here, naming the variable, and nothing falls back to
+  // another platform's.
   const platform = await loadPlatform(article.platform_id);
   const target = await resolveIsolatedPublishTarget(platform);
 
@@ -187,10 +183,6 @@ export async function runPublisher(
   // site's promise is that every review-branded piece was reviewed, so the
   // last word on that is here, where the push actually happens.
   if (await isReviewStale(article.id)) throw new Error(PUBLISHER_REVIEW_STALE_ERROR);
-
-  // Before the claim check below, so that check also covers a content
-  // database slow to answer here.
-  await ensureContentSchema(platform.id, target);
 
   // Nothing below this line is an article write the claim guard can drop: it
   // pushes a post to the live site and asks GitHub to rebuild it. So the claim
@@ -229,8 +221,7 @@ export async function runPublisher(
            regions_json = excluded.regions_json,
            note = excluded.note,
            updated_at = now()`;
-    await contentQuery(
-      target,
+    await q(
       `INSERT INTO affiliate_links (platform_id, slug, default_url, regions_json, note, created_at, updated_at)
        VALUES ($1, $2, $3, $4::jsonb, $5, now(), now())
        ON CONFLICT (platform_id, slug) ${onSlugTaken}`,
@@ -272,7 +263,7 @@ export async function runPublisher(
     body_md: body,
     ...event,
   };
-  await contentQuery(target, upsertPostSql(Object.keys(post)), Object.values(post));
+  await q(upsertPostSql(Object.keys(post)), Object.values(post));
 
   // One dispatch per published version. Re-entering publish with the same
   // content (a retry that reached here again, a republish after a no-op edit)

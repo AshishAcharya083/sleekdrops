@@ -35,7 +35,6 @@ function fixturePlatform(id: string, overrides: Partial<Platform> = {}): Platfor
     scoutQueries: [],
     agentGoals: {},
     publishTarget: {
-      contentDatabaseUrlEnv: 'DATABASE_URL',
       githubRepoEnv: 'GITHUB_REPO',
       siteUrlEnv: 'SITE_URL',
       rebuildHookEnv: null,
