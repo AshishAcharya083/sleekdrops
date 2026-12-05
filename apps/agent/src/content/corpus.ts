@@ -7,16 +7,21 @@
 // N published bodies so the n-gram and opening-line metrics have something to
 // measure against.
 //
-// The content store is the store. Published content already lives there (the
-// website builds from the same table), which means no mirror to keep in sync
-// and, more usefully, that every article published before the scanner existed -
-// the ones the AdSense reviewer actually flagged - is in the corpus from day one.
+// The corpus is the article's own platform's published posts in the shared
+// posts table. Published content already lives there (each website builds from
+// its platform's rows), which means no mirror to keep in sync and, more
+// usefully, that every article published before the scanner existed - the ones
+// the AdSense reviewer actually flagged - is in the corpus from day one. Every
+// query is filtered on the platform: a PeakOdds preview measured against
+// SleekDrops' product reviews would be scored against another site's voice.
 //
 // All the I/O lives here on purpose: detectSlop stays synchronous, pure and
 // offline so it can run on every review round.
+import { createLogger } from '../lib/log.js';
 import { fetchPublishedBodies } from '../tools/contentStore.js';
-import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { CorpusArticle } from './slop.js';
+
+const log = createLogger('corpus');
 
 /**
  * A published article. `title` and `publishedAt` always come back from the
@@ -44,14 +49,15 @@ export interface LoadCorpusOptions {
 }
 
 /**
- * The most recently published bodies, newest first.
+ * The platform's most recently published bodies, newest first.
  *
- * Never throws. An unset content database, a failed query or an empty site all
- * come back as `[]` with one warning, and the scan simply skips its
- * cross-corpus metrics - a review round must not fail because the corpus was
- * unreachable.
+ * Never throws. An unreachable store, a failed query or a platform with no
+ * published posts all come back as `[]` with one warning naming the platform,
+ * and the scan simply skips its cross-corpus metrics - a review round must not
+ * fail because the corpus was unreachable.
  */
 export async function loadPublishedCorpus(
+  platformId: string,
   options?: number | LoadCorpusOptions,
 ): Promise<CorpusDocument[]> {
   const { limit = DEFAULT_CORPUS_LIMIT, excludeSlug = null } =
@@ -59,11 +65,8 @@ export async function loadPublishedCorpus(
   const capped = Math.max(1, Math.min(Math.floor(limit) || DEFAULT_CORPUS_LIMIT, MAX_CORPUS_LIMIT));
 
   try {
-    // SleekDrops' until the review stages pass their platform in. Read off the
-    // seed rather than the registry: publish targets are not editable,
-    // and the scan stays usable with no database to hand.
-    const rows = await fetchPublishedBodies(sleekdropsSeed.platform.id, capped, excludeSlug);
-    return rows
+    const rows = await fetchPublishedBodies(platformId, capped, excludeSlug);
+    const corpus = rows
       .filter((row) => typeof row.body_md === 'string' && row.body_md.trim() !== '')
       .map((row) => ({
         slug: row.slug,
@@ -71,12 +74,17 @@ export async function loadPublishedCorpus(
         body: row.body_md,
         publishedAt: row.pub_date ?? null,
       }));
+    if (corpus.length === 0) warnIsolated(platformId, 'no published posts to compare against');
+    return corpus;
   } catch (err) {
-    console.warn(
-      `[corpus] could not load the published corpus, scanning this draft in isolation: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-    );
+    warnIsolated(platformId, err);
     return [];
   }
+}
+
+function warnIsolated(platformId: string, reason: unknown): void {
+  log.warn('published corpus unavailable, scanning this draft in isolation', {
+    platform_id: platformId,
+    reason,
+  });
 }

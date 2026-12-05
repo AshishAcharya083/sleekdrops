@@ -112,7 +112,7 @@ export async function runEditor(
   // Same corpus the reviewer scanned against, and the article's own published
   // body excluded for the same reason: a feedback round on a live piece is not
   // a near-duplicate of itself.
-  const corpus = await loadPublishedCorpus({ excludeSlug: article.slug });
+  const corpus = await loadPublishedCorpus(ctx.platform.id, { excludeSlug: article.slug });
   const slopReport = voiceScanBrief(draft, corpus);
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
