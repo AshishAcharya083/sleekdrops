@@ -13,6 +13,7 @@
  */
 
 import type { CategorySlug } from '../data/categories-types.ts';
+import { SITE_NAME } from '../data/site.ts';
 import type { ScoreChange } from '../data/score-changes.ts';
 import {
   METHOD_VERSIONS,
@@ -87,7 +88,7 @@ export const PAID_LINK_NOTE = 'Paid link. We may earn a commission if you buy. I
 
 /** How a score is given, in the few sentences a score explainer prints. */
 export const SCORING_SUMMARY =
-  'Every SleekDrops score is a research score out of 5, given in tenths. We do not test products: a score is our reading of published tests, specifications and owner reports. Each score carries a one-word band and the method version it was given under.';
+  `Every ${SITE_NAME} score is a research score out of 5, given in tenths. We do not test products: a score is our reading of published tests, specifications and owner reports. Each score carries a one-word band and the method version it was given under.`;
 
 /**
  * Beside a score whose review records no method version - every review
@@ -99,7 +100,7 @@ export const UNVERSIONED_SCORE_NOTE =
 
 /** The plain statement the assessment section opens with. */
 export const NOT_TESTED_STATEMENT =
-  'We do not test products. Every review we publish is researched, not handled: nobody at SleekDrops uses the product before scoring it.';
+  `We do not test products. Every review we publish is researched, not handled: nobody at ${SITE_NAME} uses the product before scoring it.`;
 
 /** How products are assessed, in one paragraph. */
 export const ASSESSMENT_SUMMARY = `${NOT_TESTED_STATEMENT} Each product is assessed from published specifications, independent test results and owner reports, and every review lists its sources with the publisher and the date.`;

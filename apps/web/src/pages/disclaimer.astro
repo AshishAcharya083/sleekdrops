@@ -1,13 +1,14 @@
 ---
 import BaseLayout from '@layouts/BaseLayout.astro';
 import LegalLayout from '@components/article/LegalLayout.astro';
+import { CONTACT, SITE_NAME, contactHref } from '@data/site';
 import { ASSESSMENT_SUMMARY, INDEPENDENCE_MECHANISM, PAID_LINK_NOTE, methodologyHref } from '@lib/methodology';
 import { buildCategorySchema, buildMeta } from '@lib/seo';
 
 const meta = buildMeta({
   title: 'Affiliate disclaimer',
   description:
-    'SleekDrops earns a commission when you buy through affiliate links. Products are researched from published evidence rather than tested hands-on, and a commission never affects a score or a pick.',
+    `${SITE_NAME} earns a commission when you buy through affiliate links. Products are researched from published evidence rather than tested hands-on, and a commission never affects a score or a pick.`,
   pathname: '/disclaimer',
 });
 ---
@@ -19,7 +20,7 @@ const meta = buildMeta({
   <LegalLayout
     eyebrow="Legal"
     titleHtml="Affiliate <em>disclaimer</em>."
-    updated="October 2, 2026"
+    updated="December 5, 2026"
     toc={[
       { href: '#summary',    label: 'Plain summary' },
       { href: '#how',        label: 'How affiliate links work' },
@@ -54,6 +55,6 @@ const meta = buildMeta({
     <p>Every affiliate link carries <code>rel="sponsored"</code> in the HTML, per Google's guidance, and every page with one opens with a disclosure under the byline. A review's buy buttons also carry the line "{PAID_LINK_NOTE}" beside them. Buttons and links that say "Check price on Amazon", "See it on Amazon" or similar are always affiliate and always go to Amazon; in-body text links to manufacturers, standards bodies and other sources are not.</p>
 
     <h2 id="corrections">Corrections</h2>
-    <p>Spotted a mistake — a stale price, an old promo code, or a claim that no longer holds? Tell us at <a href="mailto:corrections@sleekdrops.com">corrections@sleekdrops.com</a> and we'll update the post (and credit you in the footer if you'd like).</p>
+    <p>Spotted a mistake — a stale price, an old promo code, or a claim that no longer holds? Tell us at <a href={contactHref('corrections')}>{CONTACT.corrections}</a> and we'll update the post (and credit you in the footer if you'd like).</p>
   </LegalLayout>
 </BaseLayout>
