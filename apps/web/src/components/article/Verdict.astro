@@ -80,17 +80,18 @@ const view = scoreExplainer({
      links or the CTA. The base size matches the prose paragraphs, which take
      --t-body from the global `p` rule rather than the body's 18px: the
      inherited 68ch measure resolves against it, so the box's edge lines up
-     with theirs. Every child sets its own size. */
+     with theirs. Every child sets its own size. Sizes come from tokens.css;
+     a literal is a value the approved design sets that no token equals. */
   .verdict {
     font-size: var(--t-body);
     background: var(--surface);
     border: 1px solid var(--hairline-strong);
-    border-radius: var(--r-xl);
-    padding: var(--s-8) var(--s-8) var(--s-2);
+    border-radius: 20px;
+    padding: 28px var(--s-8) var(--s-2);
     margin: var(--s-8) 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--s-8);
+    column-gap: 28px;
     grid-template-areas:
       'lead score'
       'cta score'
@@ -123,12 +124,12 @@ const view = scoreExplainer({
     text-transform: uppercase;
     letter-spacing: 0.18em;
     color: var(--accent-text);
-    line-height: var(--lh-snug);
+    line-height: 1.4;
   }
   .verdict .v-title {
     font-family: var(--font-display);
     font-size: var(--t-h4);
-    line-height: var(--lh-snug);
+    line-height: 1.15;
     letter-spacing: -0.015em;
     color: var(--ink);
     margin: var(--s-2) 0 var(--s-3);
@@ -178,12 +179,12 @@ const view = scoreExplainer({
     line-height: var(--lh-snug);
     white-space: nowrap;
   }
-  .verdict .score-meta :global(.stars) { margin-top: var(--s-3); }
+  .verdict .score-meta :global(.stars) { margin-top: 10px; }
   .verdict .score-label {
     display: block;
     width: max-content;
-    margin: var(--s-1) 0 0 auto;
-    padding: var(--s-1) 0;
+    margin: 6px 0 0 auto;
+    padding: 2px 0;
     font-family: var(--font-mono);
     font-size: 11px;
     letter-spacing: 0.1em;
@@ -208,7 +209,7 @@ const view = scoreExplainer({
       display: flex;
       flex-direction: column;
       align-items: stretch;
-      padding: var(--s-6) var(--s-5) var(--s-1);
+      padding: 22px var(--s-5) var(--s-1);
       border-radius: var(--r-lg);
     }
     .verdict .v-lead { display: contents; }
@@ -219,20 +220,20 @@ const view = scoreExplainer({
       margin-top: var(--s-3);
       display: flex;
       align-items: center;
-      gap: var(--s-3);
+      gap: 14px;
       flex-wrap: wrap;
     }
-    .verdict .v-title { order: 3; font-size: var(--t-h5); margin: var(--s-3) 0 var(--s-2); }
+    .verdict .v-title { order: 3; font-size: 24px; margin: 14px 0 var(--s-2); }
     .verdict .v-desc { order: 4; }
     .verdict .v-cta { order: 5; align-self: stretch; align-items: stretch; }
     .verdict .v-cta :global(.btn) { width: 100%; justify-content: center; }
     .verdict :global(.v-subs) { order: 6; }
     .verdict :global(.v-facts) { order: 7; }
     .verdict :global(.v-explain) { order: 8; }
-    .verdict .score-line { justify-content: flex-start; gap: var(--s-3); }
-    .verdict .score-num { font-size: var(--t-h2); }
-    .verdict .score-num sup { font-size: var(--t-body-lg); }
-    .verdict .score-meta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+    .verdict .score-line { justify-content: flex-start; gap: 10px; }
+    .verdict .score-num { font-size: 52px; }
+    .verdict .score-num sup { font-size: 19px; }
+    .verdict .score-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
     .verdict .score-meta :global(.stars) { margin-top: 0; }
     .verdict .score-label { margin: 0; }
   }
