@@ -267,7 +267,8 @@ test('an unreachable legacy database is a warning that names the variable, never
   assert.deepEqual(result, { outcome: 'unavailable' });
   assert.deepEqual(lines.map((line) => line.level), ['warn']);
   assert.match(lines[0].message, /PEAKODDS_CONTENT_DATABASE_URL/);
-  assert.doesNotMatch(JSON.stringify(lines), /pw-not-for-logs|127\.0\.0\.1:1/);
+  assert.equal(lines[0].fields.error_code, 'ECONNREFUSED');
+  assert.doesNotMatch(JSON.stringify(lines), /pw-not-for-logs|127\.0\.0\.1/);
 });
 
 test('a legacy database with no posts table is a warning, and nothing is copied', { skip }, async () => {

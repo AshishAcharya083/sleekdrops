@@ -42,15 +42,10 @@ export interface LegacyClient {
   end(): Promise<void>;
 }
 
-export type SharedQuery = <T extends pg.QueryResultRow = pg.QueryResultRow>(
-  sql: string,
-  params?: unknown[],
-) => Promise<T[]>;
-
 export interface LegacyPostImportDeps {
   sourceUrl?: string;
   createClient?: (connectionString: string) => LegacyClient;
-  query?: SharedQuery;
+  query?: typeof q;
   log?: Logger;
 }
 
@@ -96,7 +91,7 @@ export async function importLegacyPeakoddsPosts(deps: LegacyPostImportDeps = {})
   } catch (err) {
     log.warn(`could not read posts from ${LEGACY_CONTENT_DATABASE_ENV}; the next boot retries`, {
       ...fields,
-      error: err,
+      error_code: connectionErrorCode(err),
     });
     return { outcome: 'unavailable' };
   }
@@ -114,6 +109,17 @@ function defaultClient(connectionString: string): LegacyClient {
   return new pg.Client({ connectionString, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
 }
 
+/**
+ * What went wrong reaching the legacy database, as its error code alone
+ * (ECONNREFUSED, ENOTFOUND, a SQLSTATE such as 28P01). The error's message is
+ * never logged: pg's connect errors quote the host and port, and some quote the
+ * user, of the URL the variable holds.
+ */
+function connectionErrorCode(err: unknown): string {
+  const code = err instanceof Error && 'code' in err ? err.code : undefined;
+  return typeof code === 'string' && code !== '' ? code : 'unknown';
+}
+
 type LegacySource = { rows: LegacyRow[]; columns: Set<string> } | { problem: string };
 
 /** The legacy posts and the columns they came with, over one connection that is always closed. */
@@ -128,7 +134,7 @@ async function readLegacySource(client: LegacyClient, log: Logger): Promise<Lega
     await client.end().catch((err: unknown) => {
       log.debug('legacy content database connection did not close cleanly', {
         platform_id: PEAKODDS_PLATFORM_ID,
-        error: err,
+        error_code: connectionErrorCode(err),
       });
     });
   }
@@ -171,7 +177,7 @@ async function readLegacyRows(client: LegacyClient, columns: ReadonlySet<string>
 async function insertRows(
   rows: readonly LegacyRow[],
   legacyColumns: ReadonlySet<string>,
-  query: SharedQuery,
+  query: typeof q,
   log: Logger,
 ): Promise<LegacyImportCounts> {
   const counts: LegacyImportCounts = { read: rows.length, inserted: 0, already_present: 0, skipped: 0 };
