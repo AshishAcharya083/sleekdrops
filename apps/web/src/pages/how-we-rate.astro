@@ -11,6 +11,9 @@ import { contactHref, CONTACT } from '@data/site';
 import { formatLong, formatMedium, plural } from '@lib/format';
 import {
   CHANGELOG_VISIBLE,
+  CRITERIA_STATEMENT,
+  EVIDENCE_CAP_RULE,
+  HANDS_ON_EVIDENCE_RULE,
   LOW_SCORES_VISIBLE,
   INDEPENDENCE_RULES,
   NOT_TESTED_STATEMENT,
@@ -365,6 +368,7 @@ const meta = buildMeta({
         ))}
       </ul>
       <p>A review that records nothing falls back to {PROVENANCE_COPY[FALLBACK_PROVENANCE].label}, because claiming a unit we never held is the failure we most want to avoid. The full evidence standard, including which sources count and how often we re-check them, is on <a href="/how-we-research">how we research</a>.</p>
+      <p>{CRITERIA_STATEMENT} {EVIDENCE_CAP_RULE} {HANDS_ON_EVIDENCE_RULE}</p>
       <p>We give one score and explain it in writing. When a review also shows a breakdown into weighted sub-scores, the weights add up to 100% and the breakdown works out to the headline score to within {SUB_SCORE_TOLERANCE}. A breakdown that does not add up cannot be published.</p>
 
       <h2 id="changelog">Method <em>changelog</em></h2>

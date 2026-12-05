@@ -91,6 +91,33 @@ export const PAID_LINK_NOTE = 'Paid link. We may earn a commission if you buy. I
 export const SCORING_SUMMARY =
   `Every ${SITE_NAME} score is a research score out of 5, given in tenths. We do not test products: a score is our reading of published tests, specifications and owner reports. Each score carries a one-word band and the method version it was given under.`;
 
+/** The explainer's gist on a review someone here had in hand, where SCORING_SUMMARY would say nobody did. */
+export const HANDS_ON_SCORING_SUMMARY =
+  'A score from our own time with the unit, checked against published tests, owner reports and running costs.';
+
+/** What every score is read against. /how-we-rate lists them, and each review's score explainer cites them. */
+export const SCORING_CRITERIA: readonly string[] = [
+  'the strength and recency of independent measurements',
+  'the measured performance, where someone measured it',
+  'the failures owners report and how soon they appear',
+  'what it costs to own',
+];
+
+const criteriaList = `${SCORING_CRITERIA.slice(0, -1).join(', ')}, and ${SCORING_CRITERIA.at(-1)}`;
+
+export const CRITERIA_STATEMENT = `Every product is read against the same criteria: ${criteriaList}.`;
+
+export const HANDS_ON_CRITERIA_STATEMENT = `We used the unit ourselves, then read what we found against the same criteria every review uses: ${criteriaList}.`;
+
+export const EVIDENCE_CAP_RULE = 'Thin evidence caps the score, however good the product may be.';
+
+export const HANDS_ON_EVIDENCE_RULE =
+  'Where our own time with a unit and the published evidence disagree, the review says so and the evidence decides.';
+
+/** One of the independence rules, quoted on its own beside a score. */
+export const WRITERS_NEVER_SEE_COMMISSION =
+  'Writers never see commission rates: they are held in the link system, which the people writing and scoring reviews cannot open.';
+
 /**
  * Beside a score whose review records no method version - every review
  * published before versions were recorded. It names no version, because the
@@ -123,8 +150,7 @@ export const INDEPENDENCE_RULES: readonly IndependenceRule[] = [
   },
   {
     title: 'Writers never see commission rates',
-    statement:
-      'Writers never see commission rates: they are held in the link system, which the people writing and scoring reviews cannot open.',
+    statement: WRITERS_NEVER_SEE_COMMISSION,
     proof: { label: 'In practice', text: 'A writer can see which shop a link goes to, never what it pays.' },
   },
   {

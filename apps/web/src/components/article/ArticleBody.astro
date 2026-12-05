@@ -83,14 +83,15 @@ import AdUnit from '@components/ads/AdUnit.astro';
     margin: 1.8em 0 0.4em;
     scroll-margin-top: 100px;
   }
-  .article-body :global(a) {
+  /* Buttons rendered in the body keep their own colours and decoration. */
+  .article-body :global(a:where(:not(.btn))) {
     color: var(--ink);
     text-decoration: underline;
     text-decoration-color: var(--accent);
     text-decoration-thickness: 1.5px;
     text-underline-offset: 4px;
   }
-  .article-body :global(a:hover) { color: var(--accent); }
+  .article-body :global(a:where(:not(.btn)):hover) { color: var(--accent); }
   .article-body :global(em) {
     font-family: var(--font-display);
     font-style: italic;

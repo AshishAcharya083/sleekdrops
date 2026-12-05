@@ -14,10 +14,24 @@ const shortDate = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
 });
 
+/**
+ * Content dates are calendar days stored as midnight UTC, so they are printed
+ * in UTC: a build in any other zone would otherwise print the day before.
+ */
+const CONTENT_TIME_ZONE = 'UTC';
+
 const mediumDate = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
+  timeZone: CONTENT_TIME_ZONE,
+});
+
+const isoDayParts = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: CONTENT_TIME_ZONE,
 });
 
 /** Month and year only - a forward-looking date we should not imply is a deadline. */
@@ -36,6 +50,12 @@ export function formatShort(date: Date): string {
 
 export function formatMedium(date: Date): string {
   return mediumDate.format(date);
+}
+
+/** "2025-03-03": the day formatMedium prints, as a `<time datetime>` value. */
+export function formatIsoDay(date: Date): string {
+  const parts = Object.fromEntries(isoDayParts.formatToParts(date).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 export function formatMonth(date: Date): string {
