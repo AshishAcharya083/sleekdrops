@@ -1,13 +1,17 @@
 // Tiny forward-only SQL migration runner: applies src/db/migrations/*.sql in
-// name order, recording each in schema_migrations. Safe to re-run.
+// name order, recording each in schema_migrations. Safe to re-run, and safe to
+// run from several processes at once: instances booting together and the
+// parallel db test files all migrate the same database.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   databaseConnectionHint,
   isDatabaseConnectionError,
+  lockAdvisoryXact,
   pool,
   waitForDatabase,
+  withTransaction,
 } from './pool.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
@@ -18,37 +22,35 @@ export interface MigrateOptions {
 }
 
 export async function migrate({ before }: MigrateOptions = {}): Promise<void> {
-  await pool.query(
-    `CREATE TABLE IF NOT EXISTS schema_migrations (
-       name TEXT PRIMARY KEY,
-       applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-     )`,
-  );
-  const applied = new Set(
-    (await pool.query<{ name: string }>('SELECT name FROM schema_migrations')).rows.map(
-      (r) => r.name,
-    ),
-  );
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith('.sql') && (before === undefined || f < before))
     .sort();
   for (const file of files) {
-    if (applied.has(file)) continue;
-    const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(sql);
-      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
-      await client.query('COMMIT');
-      console.log(`[migrate] applied ${file}`);
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+    if (await applyOnce(file)) console.log(`[migrate] applied ${file}`);
   }
+}
+
+/**
+ * Apply `file` unless it is already recorded, in one transaction holding the
+ * migrations lock. A process that waited on the lock sees what the holder
+ * committed and skips it. Creating schema_migrations sits under the lock too:
+ * two concurrent CREATE TABLE IF NOT EXISTS can both try to create its type.
+ */
+async function applyOnce(file: string): Promise<boolean> {
+  return withTransaction(async (client) => {
+    await lockAdvisoryXact(client, 'migrations');
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+         name TEXT PRIMARY KEY,
+         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+       )`,
+    );
+    const recorded = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [file]);
+    if (recorded.rowCount !== 0) return false;
+    await client.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
+    await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+    return true;
+  });
 }
 
 // Allow `pnpm migrate` to run this standalone. It waits for the database like
