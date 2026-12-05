@@ -7,11 +7,12 @@
 //
 // Re-entrant by design: a retry-forward run passes through here again, as does
 // a republish and the admin-feedback loop. The content writes are upserts on
-// (platform_id, slug) and were always safe to repeat; what was not safe is everything that is only
-// true the first time - the publication date the site prints, and the rebuild
-// dispatch. Both are keyed on the article now: `pub_date` is stamped once and
-// reused, and the dispatch fires only when the content that reaches the site
-// is actually different from what was pushed last time.
+// (platform_id, slug) and were always safe to repeat; what was not safe is
+// everything that is only true the first time - the publication date the site
+// prints, and the rebuild dispatch. Both are keyed on the article now:
+// `pub_date` is stamped once and reused, and the dispatch fires only when the
+// content that reaches the site is actually different from what was pushed
+// last time.
 import { createHash } from 'node:crypto';
 import { todayInSydney } from '../content/contract.js';
 import { ensureContentSchema } from '../db/contentSchema.js';
@@ -214,12 +215,12 @@ export async function runPublisher(
   // product slug is deterministic, so two of its articles covering the same
   // product write the same row. Another platform's row of the same slug is
   // its own, and never touched here. Every link serves all of the platform's
-  // editions, so none is written with an edition_id. A dossier-backed row wins that collision: it may carry an ASIN
-  // verified against the live marketplace, and a healed row is a search term
-  // rebuilt from one draft's own words. So a healed row only ever fills a slug
-  // nothing has claimed yet - it must not send the readers of an
-  // already-published article to a search page instead of the product page
-  // they had.
+  // editions, so none is written with an edition_id. A dossier-backed row
+  // wins that collision: it may carry an ASIN verified against the live
+  // marketplace, and a healed row is a search term rebuilt from one draft's
+  // own words. So a healed row only ever fills a slug nothing has claimed yet
+  // - it must not send the readers of an already-published article to a
+  // search page instead of the product page they had.
   for (const link of links) {
     const onSlugTaken = link.healed
       ? 'DO NOTHING'

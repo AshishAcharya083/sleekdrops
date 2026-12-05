@@ -5,8 +5,6 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
-
 const { reachable, skip } = await import('../db/testDb.js');
 const { pool, q } = await import('../db/pool.js');
 const { config } = await import('../config.js');

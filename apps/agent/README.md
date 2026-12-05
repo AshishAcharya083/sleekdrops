@@ -320,7 +320,8 @@ or a `/go/` link of the same slug, and every read, hero swap and delete names
 the platform whose row it means. In the pipeline's database (migration 022)
 every post also names its `edition_id`, an affiliate link names one only when
 it is not for every edition, and a post's `category` must be one of its own
-platform's `platforms.categories`, checked by a trigger for any write.
+platform's `platforms.categories`, checked by a trigger on every insert and
+on every update that sets `category` or `platform_id`.
 
 `apps/web` is the SleekDrops site and reads SleekDrops' Supabase project only,
 through its Data API with the public publishable key. PeakOdds has no site in
