@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ciFilePaths, readRepoFile, repoFolders } from './lib/workflowSource.js';
+import { ciFilePaths, readRepoFile, repoFilePaths, repoFolders } from './lib/workflowSource.js';
 
 const SOURCE_ROOT = dirname(fileURLToPath(import.meta.url));
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs']);
@@ -185,5 +185,94 @@ test('an old package name, a name unlike its folder and an @sleekdrops/ filter a
   ].join('\n');
   assert.deepEqual(retiredScopeLines({ path: '.github/workflows/deploy-peakodds.yml', source: workflow }), [
     '[naming.workspace-packages] .github/workflows/deploy-peakodds.yml:2 names @sleekdrops/ in "run: pnpm --filter @sleekdrops/peakodds build" - use the @hulaki/ package name',
+  ]);
+});
+
+// [repo.site-folders] ---------------------------------------------------------
+
+const GENERIC_SITE_FOLDER = 'apps/web';
+const GENERIC_SITE_FOLDER_TEXT = /(?<![\w-])apps\/web(?![\w-])/;
+/** This file is left out: its known-bad examples below name the generic folder. */
+const SITE_FOLDERS_TEST = 'apps/agent/src/architecture.test.ts';
+const ROOT_FILES_NAMING_APP_FOLDERS = new Set([
+  ROOT_PACKAGE,
+  'pnpm-lock.yaml',
+  '.gitignore',
+  '.dockerignore',
+  'Dockerfile',
+  'up.sh',
+  '.claude/launch.json',
+  'README.md',
+]);
+
+function mayNameAppFolders(path: string): boolean {
+  if (path === SITE_FOLDERS_TEST) return false;
+  return (
+    ROOT_FILES_NAMING_APP_FOLDERS.has(path) ||
+    path.startsWith('.github/') ||
+    path.startsWith('apps/') ||
+    path.endsWith('/README.md')
+  );
+}
+
+function genericSiteFolderFiles(paths: string[]): string[] {
+  const inFolder = paths.filter((path) => path.startsWith(`${GENERIC_SITE_FOLDER}/`));
+  if (inFolder.length === 0) return [];
+  const others = inFolder.length > 1 ? ` and ${inFolder.length - 1} more` : '';
+  return [
+    `[repo.site-folders] an ${GENERIC_SITE_FOLDER} folder exists (it holds ${inFolder[0]}${others})` +
+      ' - keep each site in the folder named after its site id, such as apps/sleekdrops',
+  ];
+}
+
+function genericSiteFolderLines({ path, source }: RepoFile): string[] {
+  return source
+    .split('\n')
+    .flatMap((line, index) =>
+      GENERIC_SITE_FOLDER_TEXT.test(line)
+        ? [
+            `[repo.site-folders] ${path}:${index + 1} names ${GENERIC_SITE_FOLDER} in "${line.trim()}"` +
+              ' - name the site folder, such as apps/sleekdrops',
+          ]
+        : [],
+    );
+}
+
+test('no apps/web folder exists and no config, workflow, doc or app file names one', () => {
+  const paths = repoFilePaths();
+  assert.ok(paths.includes('.github/workflows/pr-checks.yml'), 'found no workflows to check');
+  assert.ok(paths.includes('apps/agent/package.json'), 'found no app files to check');
+  const files = paths.filter(mayNameAppFolders).map((path) => ({ path, source: readRepoFile(path) }));
+
+  assert.deepEqual([...genericSiteFolderFiles(paths), ...files.flatMap(genericSiteFolderLines)], []);
+});
+
+test('an apps/web folder and an apps/web path are caught wherever they appear', () => {
+  assert.deepEqual(
+    genericSiteFolderFiles(['apps/web/package.json', 'apps/web/src/pages/index.astro', 'apps/webhooks/x.ts']),
+    [
+      '[repo.site-folders] an apps/web folder exists (it holds apps/web/package.json and 1 more)' +
+        ' - keep each site in the folder named after its site id, such as apps/sleekdrops',
+    ],
+  );
+  assert.deepEqual(genericSiteFolderFiles(['apps/sleekdrops/package.json', 'apps/webhooks/x.ts']), []);
+
+  assert.ok(
+    ['package.json', 'pnpm-lock.yaml', '.claude/launch.json', '.github/dependabot.yml', 'supabase/README.md'].every(
+      mayNameAppFolders,
+    ),
+  );
+  assert.ok(!mayNameAppFolders(SITE_FOLDERS_TEST));
+
+  const workflow = [
+    "      - 'apps/web/**'",
+    '          workingDirectory: apps/sleekdrops',
+    '# Mirrors apps/web.',
+    "import { trust } from '../../../apps/webhooks/trust.ts';",
+    '          project-name: sleekdrops',
+  ].join('\n');
+  assert.deepEqual(genericSiteFolderLines({ path: '.github/workflows/deploy-develop.yml', source: workflow }), [
+    `[repo.site-folders] .github/workflows/deploy-develop.yml:1 names apps/web in "- 'apps/web/**'" - name the site folder, such as apps/sleekdrops`,
+    '[repo.site-folders] .github/workflows/deploy-develop.yml:3 names apps/web in "# Mirrors apps/web." - name the site folder, such as apps/sleekdrops',
   ]);
 });

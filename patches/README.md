@@ -19,9 +19,9 @@ The released single-column form still applies wherever two columns would not fit
 feedback after a failed capture, and the sent confirmation - through a `compact` class the
 patched `setFormVisible` toggles.
 Nothing else about the widget changes: the dialog's heading is site copy and is passed from
-`apps/web/src/lib/analytics.ts` through the SDK's own `feedback.title` option, not patched in
+`apps/sleekdrops/src/lib/analytics.ts` through the SDK's own `feedback.title` option, not patched in
 here, so it survives this patch being dropped.
-`apps/web/src/lib/analytics-feedback.test.ts` asserts both halves against the installed SDK.
+`apps/sleekdrops/src/lib/analytics-feedback.test.ts` asserts both halves against the installed SDK.
 
 The patch content is that build's `dist/`, dropped in through `pnpm patch`
 `@getdevteam/analytics-web@0.3.1`, with three of its lines left at the released values: the
@@ -38,7 +38,7 @@ because they import it by that name.
 
 Once the SDK releases a version that ships the wide modal:
 
-1. Bump `@getdevteam/analytics-web` in `apps/web/package.json`.
+1. Bump `@getdevteam/analytics-web` in `apps/sleekdrops/package.json`.
 2. Delete the `patchedDependencies` entry from `pnpm-workspace.yaml`.
 3. `pnpm install`, then delete this patch.
 4. Drop the `COPY patches patches/` line from the `Dockerfile`, which only exists so the agent

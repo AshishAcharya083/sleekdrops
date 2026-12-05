@@ -2,11 +2,11 @@
 
 Everything SleekDrops in one repo:
 
-| App                        | What it is                                                                                                   | Stack                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| [`apps/web`](apps/web)     | The public website — sleekdrops.com                                                                          | Astro → Cloudflare Pages, content and images from Supabase                                                             |
-| [`apps/agent`](apps/agent) | The agent platform — a multi-agent pipeline that discovers trending topics and writes SEO-optimized articles | Node/TypeScript, PostgreSQL (Supabase), Gemini via Google ADK + Claude subscription via the Claude Agent SDK           |
-| [`apps/admin`](apps/admin) | Admin panel for the agent platform — pick topics, watch progress, approve publishes, track AI spend          | React + Vite → Cloudflare Pages                                                                                        |
+| App                                  | What it is                                                                                                   | Stack                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| [`apps/sleekdrops`](apps/sleekdrops) | The public website — sleekdrops.com                                                                          | Astro → Cloudflare Pages, content and images from Supabase                                                   |
+| [`apps/agent`](apps/agent)           | The agent platform — a multi-agent pipeline that discovers trending topics and writes SEO-optimized articles | Node/TypeScript, PostgreSQL (Supabase), Gemini via Google ADK + Claude subscription via the Claude Agent SDK |
+| [`apps/admin`](apps/admin)           | Admin panel for the agent platform — pick topics, watch progress, approve publishes, track AI spend          | React + Vite → Cloudflare Pages                                                                              |
 
 The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archived.
 
@@ -34,7 +34,7 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 │ Postgres  topics · articles · sessions · ...    │◄───────┤ (Data API,
 │           posts · affiliate_links (RLS: public  │        │  publishable key)
 │           read of published content only)       │        ▼
-│ Storage   images (public bucket)  ◄─────────────┼── <img> apps/web → Cloudflare Pages
+│ Storage   images (public bucket)  ◄─────────────┼── <img> apps/sleekdrops → Cloudflare Pages
 └─────────────────────────────────────────────────┘
 ```
 
@@ -88,7 +88,7 @@ All three can also be pasted straight into admin **Settings**, no restart.
 Logs live in `.run/`.
 
 Piecemeal alternatives: `pnpm db:up`, `pnpm dev:agent`, `pnpm dev:admin`,
-`pnpm dev:web`, `pnpm build`.
+`pnpm dev:sleekdrops`, `pnpm build`.
 
 ## Where everything runs
 
@@ -104,7 +104,7 @@ image bucket.
 | Pipeline state                                    | the same Supabase database (topics, articles, sessions, ...)  | the agent's migrations, applied on boot          |
 | Agent platform (API + worker + scheduler + admin) | the operator's machine (`./up.sh`), against Supabase          | —                                                |
 | Admin panel (hosted copy)                         | sleekdrops-admin.pages.dev                                    | push to `develop` touching `apps/admin`          |
-| Website (develop)                                 | sleekdrops.pages.dev                                          | push to `develop` touching `apps/web`            |
+| Website (develop)                                 | sleekdrops.pages.dev                                          | push to `develop` touching `apps/sleekdrops`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
 
 The website build reads the posts and affiliate links through Supabase's Data
@@ -180,4 +180,4 @@ variable; paste the platform's `ADMIN_TOKEN` into its header field once, and
 point the **API base** field elsewhere when the agent has a host.
 
 See [`apps/agent/README.md`](apps/agent/README.md) for the pipeline design and
-[`apps/web/README.md`](apps/web/README.md) for the editorial rules.
+[`apps/sleekdrops/README.md`](apps/sleekdrops/README.md) for the editorial rules.

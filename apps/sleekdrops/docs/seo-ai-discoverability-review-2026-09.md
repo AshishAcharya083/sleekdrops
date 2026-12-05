@@ -131,7 +131,7 @@ server and on-demand rendered pages"; static output is decided by
 `build.format`, whose default `'directory'` writes `slug/index.html`. Cloudflare
 Pages then redirects `/slug` to `/slug/` because that is where the file is.
 
-Fix (`apps/web/astro.config.mjs`):
+Fix (`apps/sleekdrops/astro.config.mjs`):
 
 ```js
 build: { format: 'file' },   // emits blog/<slug>.html → served at /blog/<slug>
@@ -241,7 +241,7 @@ equivalent inside any product box.
 
 Google's changelog, 8 May 2026: "This feature will no longer appear in Google
 Search starting May 7, 2026"; 15 June 2026: documentation removed. Our pipeline
-mandates a FAQ section "because apps/web turns it into FAQPage" and `seo.ts`
+mandates a FAQ section "because apps/sleekdrops turns it into FAQPage" and `seo.ts`
 calls the markup "the strongest single signal we can ship" for AI engines.
 Google's May 2026 AI guide says the opposite: "Structured data isn't required
 for generative AI search, and there's no special schema.org markup."
@@ -365,7 +365,7 @@ later feeds `Product` + `Review` + pros/cons JSON-LD on single-product reviews.
 
 | Item | Where | Effort |
 |---|---|---|
-| `build.format: 'file'`; `trailingSlash: false` in `rss()`; verify canonicals, sitemap and 308s after deploy; request re-crawl | `apps/web/astro.config.mjs`, `src/pages/rss.xml.ts` | Small |
+| `build.format: 'file'`; `trailingSlash: false` in `rss()`; verify canonicals, sitemap and 308s after deploy; request re-crawl | `apps/sleekdrops/astro.config.mjs`, `src/pages/rss.xml.ts` | Small |
 | Rehype plugin: `rel="sponsored noopener"` on `a[href^="/go/"]` | `astro.config.mjs` | Small |
 | Stop emitting numeric Amazon prices; CTA anchor text names Amazon | `apps/agent` writer/link rules | Small |
 | Disclosure: add Amazon §5 sentence; one-line disclosure under the byline | `AffiliateDisclosure.astro`, `blog/[slug].astro` | Small |

@@ -10,17 +10,17 @@ dist/
 # wrangler's local state (`wrangler pages dev`, used to serve dist as Pages does)
 .wrangler/
 
-# apps/web — generated at build time, never commit
-apps/web/public/_redirects
-apps/web/public/ads.txt
-apps/web/public/robots.txt
-apps/web/public/llms.txt
-apps/web/public/llms-full.txt
-apps/web/functions/_data/
-apps/web/.content-cache/
-apps/web/.d1-cache/
-apps/web/.cms-cache/
-apps/web/src/content/blog/
+# apps/sleekdrops — generated at build time, never commit
+apps/sleekdrops/public/_redirects
+apps/sleekdrops/public/ads.txt
+apps/sleekdrops/public/robots.txt
+apps/sleekdrops/public/llms.txt
+apps/sleekdrops/public/llms-full.txt
+apps/sleekdrops/functions/_data/
+apps/sleekdrops/.content-cache/
+apps/sleekdrops/.d1-cache/
+apps/sleekdrops/.cms-cache/
+apps/sleekdrops/src/content/blog/
 
 # npm lockfile — pnpm is the workspace package manager
 package-lock.json

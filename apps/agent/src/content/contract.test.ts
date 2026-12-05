@@ -26,8 +26,8 @@ import {
 } from './contract.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
-import { beats, EDITORIAL_TEAM, listBeats } from '../../../web/src/data/authors.ts';
-import * as trust from '../../../web/src/lib/trust.ts';
+import { beats, EDITORIAL_TEAM, listBeats } from '../../../sleekdrops/src/data/authors.ts';
+import * as trust from '../../../sleekdrops/src/lib/trust.ts';
 
 test('the site publishes under one byline, and the beat is a tag on it', () => {
   assert.equal(EDITORIAL_TEAM.name, BYLINE_NAME);

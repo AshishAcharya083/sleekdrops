@@ -27,7 +27,7 @@ const expected: RenderedPayload['expected'] = {
   ogImage: 'https://example.supabase.co/storage/v1/object/public/images/heroes/quiet-commutes.png',
 };
 
-/** The tags apps/web's SEOHead actually renders, in its own order. */
+/** The tags apps/sleekdrops's SEOHead actually renders, in its own order. */
 function page(
   overrides: { title?: string; image?: string | null } = {},
 ): string {

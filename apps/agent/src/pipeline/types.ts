@@ -693,7 +693,7 @@ export interface SeoReview {
 
 /**
  * Payload for the affiliate_links.regions_json column. Structured keys drive
- * the region-aware Amazon builder in apps/web/functions/_lib/affiliates.mjs;
+ * the region-aware Amazon builder in apps/sleekdrops/functions/_lib/affiliates.mjs;
  * any other key is a per-region literal URL (legacy rows).
  */
 export interface AffiliateRegions {

@@ -6,7 +6,7 @@ on:
     # Only the website deploys to Cloudflare Pages — agent-platform-only
     # commits (apps/agent, apps/admin) don't need a site rebuild.
     paths:
-      - 'apps/web/**'
+      - 'apps/sleekdrops/**'
       - '.github/workflows/deploy-production.yml'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -58,7 +58,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Type-check
-        run: pnpm --filter @hulaki/web check
+        run: pnpm --filter @hulaki/sleekdrops check
 
       - name: Build (production)
         env:
@@ -71,7 +71,7 @@ jobs:
           # This line is therefore load-bearing for the whole site's search
           # presence. Removing it does not break the build, it silently
           # de-lists sleekdrops.com, so a test over both deploy workflows
-          # (apps/web/src/lib/site-env.test.ts) fails CI if it goes missing.
+          # (apps/sleekdrops/src/lib/site-env.test.ts) fails CI if it goes missing.
           PUBLIC_SITE_ENV: production
           NODE_ENV: production
           # DevTeam Analytics - public ingest key (dtp_) + ingest host. The key is
@@ -145,25 +145,25 @@ jobs:
           PUBLIC_MEDIAVINE_SITE_ID: ${{ vars.MEDIAVINE_SITE_ID }}
           # Optional: fetch Journey's authorised-sellers file from this URL at
           # build time instead of publishing the committed copy at
-          # apps/web/ads/ads.txt. Either way it is published alongside the
-          # AdSense record. Production only; see apps/web/ads/README.md.
+          # apps/sleekdrops/ads/ads.txt. Either way it is published alongside the
+          # AdSense record. Production only; see apps/sleekdrops/ads/README.md.
           ADS_TXT_URL: ${{ vars.ADS_TXT_URL }}
-          # Used by apps/web/scripts/fetch-content.mjs to read posts +
+          # Used by apps/sleekdrops/scripts/fetch-content.mjs to read posts +
           # affiliate links from the SleekDrops Supabase project during the
           # prebuild step. Both are public - the publishable key can read
           # published content and nothing else - so they are repository
           # variables rather than secrets.
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: pnpm --filter @hulaki/web build
+        run: pnpm --filter @hulaki/sleekdrops build
 
       - name: Deploy to Cloudflare Pages (production)
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from apps/web so wrangler picks up the functions/ directory.
-          workingDirectory: apps/web
+          # Run from apps/sleekdrops so wrangler picks up the functions/ directory.
+          workingDirectory: apps/sleekdrops
           command: pages deploy dist --project-name=${{ secrets.CLOUDFLARE_PROJECT_NAME }} --branch=main
 
       # Clear the edge copy of whatever this deploy changed. Pages invalidates
@@ -209,14 +209,14 @@ jobs:
       # AI-visibility lever there is. Google does not take part; Search Console
       # covers it. Only production submits: the preview deploy is noindex.
       #
-      # The URLs come from the sitemap's own lastmod (apps/web/src/lib/
+      # The URLs come from the sitemap's own lastmod (apps/sleekdrops/src/lib/
       # sitemap-policy.mjs), so only what this deploy changed is claimed. The key
       # is public/indexnow-key.txt, which the deploy above has just published.
       # Best-effort: the site is already live, so a rejected ping must not fail
       # the deploy.
       - name: Notify IndexNow of changed URLs
         continue-on-error: true
-        working-directory: apps/web
+        working-directory: apps/sleekdrops
         env:
           SITE_URL: https://sleekdrops.com
         run: node scripts/indexnow-submit.mjs --since-hours 36

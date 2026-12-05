@@ -118,7 +118,7 @@ Overviews is a different game from ranking, and the overlap is mostly about
 being *extractable*. Every major H2 now opens with a self-contained 40–60 word
 answer; claims are paired with a named source and a year; entities are named
 instead of gestured at ("Ninja AF160", not "several models"); and every article
-ends with a real FAQ section. That FAQ is load-bearing — `apps/web` reads it
+ends with a real FAQ section. That FAQ is load-bearing — `apps/sleekdrops` reads it
 back out of the published markdown and emits **FAQPage** structured data, which
 is the strongest single citation signal available to us. It costs no extra
 frontmatter field: `extractFaq()` parses the body the writer already produced.
@@ -315,9 +315,9 @@ edition, and a post's `category` must be one of its own platform's
 update that sets `category` or `platform_id`.
 
 Each site build reads the same Supabase project through its Data API with the
-public publishable key, and keeps only its own platform's rows: `apps/web`
+public publishable key, and keeps only its own platform's rows: `apps/sleekdrops`
 (SleekDrops) filters on `platform_id=eq.sleekdrops` in
-`apps/web/src/lib/content-source.mjs`, and `apps/peakodds` on
+`apps/sleekdrops/src/lib/content-source.mjs`, and `apps/peakodds` on
 `platform_id=eq.peakodds` in `apps/peakodds/src/lib/fetch-published-posts.ts`.
 So each site's `/go/` links and posts come only from its own rows, whatever
 slugs the other platform uses.
@@ -553,7 +553,7 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   comparison adds a post up, so one empty response cannot drop a post's real
   impressions and clicks out of its placement. Only `first_comment` can carry
   the flag. Note the click side of the corroborating first-party analytics is
-  consent-gated (`apps/web/src/lib/analytics.ts`), so referral counts are a
+  consent-gated (`apps/sleekdrops/src/lib/analytics.ts`), so referral counts are a
   floor, not a total.
 
 ## State model (PostgreSQL)

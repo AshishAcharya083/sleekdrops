@@ -1,14 +1,14 @@
 # Admin panel analytics events
 
 This is the canonical reference for the analytics events the agent-platform admin panel emits to DevTeam Analytics.
-It is a sibling of the website's [`apps/web/docs/analytics-events.md`](../../web/docs/analytics-events.md): both apps report into the **same** DevTeam project, so both use the same Title Case naming convention and the same "detail lives in properties" rule.
+It is a sibling of the website's [`apps/sleekdrops/docs/analytics-events.md`](../../sleekdrops/docs/analytics-events.md): both apps report into the **same** DevTeam project, so both use the same Title Case naming convention and the same "detail lives in properties" rule.
 
 Keep this doc and the code in sync.
 Event names live as constants in [`src/analytics.ts`](../src/analytics.ts) (the `EVENTS` map); changing a name means changing it in both places.
 
 ## How tracking is wired
 
-All tracking goes through the single wrapper in [`src/analytics.ts`](../src/analytics.ts) - no component imports the DevTeam SDK directly, mirroring how `apps/web/src/lib/analytics.ts` is the website's sole entry point.
+All tracking goes through the single wrapper in [`src/analytics.ts`](../src/analytics.ts) - no component imports the DevTeam SDK directly, mirroring how `apps/sleekdrops/src/lib/analytics.ts` is the website's sole entry point.
 It is a deliberate simplification of the website's wrapper: same chokepoint and same allowlist discipline, minus GA4 and minus the consent banner.
 
 - **No consent banner.** The panel is an internal, token-gated staff tool rather than a public visitor surface, so there is nothing to prompt for.

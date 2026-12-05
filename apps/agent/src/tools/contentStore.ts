@@ -1,5 +1,5 @@
 // The posts and affiliate_links tables every platform's website builds from
-// (apps/web/scripts/fetch-content.mjs reads the same two). Migrations 019 and
+// (apps/sleekdrops/scripts/fetch-content.mjs reads the same two). Migrations 019 and
 // 022 create them in the pipeline's own database, and every platform
 // publishes there.
 //

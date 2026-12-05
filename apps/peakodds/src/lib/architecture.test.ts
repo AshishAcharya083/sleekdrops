@@ -62,20 +62,20 @@ test('an import of another app is caught however it is written', () => {
     importsLeavingApp(
       file,
       [
-        "import Verdict from '../../../../web/src/components/article/Verdict.astro';",
-        "import { goHref } from '@hulaki/web/src/lib/affiliates';",
-        "const ads = await import('../../../../web/src/lib/ads.ts');",
-        "import '/home/dev/sleekdrops/apps/web/src/styles/global.css';",
+        "import Verdict from '../../../../sleekdrops/src/components/article/Verdict.astro';",
+        "import { goHref } from '@hulaki/sleekdrops/src/lib/affiliates';",
+        "const ads = await import('../../../../sleekdrops/src/lib/ads.ts');",
+        "import '/home/dev/sleekdrops/apps/sleekdrops/src/styles/global.css';",
         "import { getEditionPosts } from '@lib/posts';",
         "import { EDITIONS } from '../../data/editions.ts';",
         "import { createMarkdownProcessor } from '@astrojs/markdown-remark';",
       ].join('\n'),
     ),
     [
-      '../../../../web/src/components/article/Verdict.astro',
-      '@hulaki/web/src/lib/affiliates',
-      '../../../../web/src/lib/ads.ts',
-      '/home/dev/sleekdrops/apps/web/src/styles/global.css',
+      '../../../../sleekdrops/src/components/article/Verdict.astro',
+      '@hulaki/sleekdrops/src/lib/affiliates',
+      '../../../../sleekdrops/src/lib/ads.ts',
+      '/home/dev/sleekdrops/apps/sleekdrops/src/styles/global.css',
     ],
   );
 });

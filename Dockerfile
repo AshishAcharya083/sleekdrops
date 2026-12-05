@@ -14,11 +14,11 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10.17.0 --activate
 
 # Workspace manifests first so dependency layers cache across code changes.
-# admin/web ship only their manifests — the lockfile needs them to resolve.
+# admin/sleekdrops ship only their manifests — the lockfile needs them to resolve.
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/agent/package.json apps/agent/
 COPY apps/admin/package.json apps/admin/
-COPY apps/web/package.json apps/web/
+COPY apps/sleekdrops/package.json apps/sleekdrops/
 # pnpm hashes every patch registered in pnpm-workspace.yaml before it resolves
 # anything, so the file has to be here even though the agent's filtered graph
 # does not contain the patched package. See patches/README.md.

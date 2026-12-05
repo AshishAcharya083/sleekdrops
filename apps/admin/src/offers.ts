@@ -58,7 +58,7 @@ export function formatOfferPrice(price: string | number | null, currency: string
  * "September 18, 2026" — the form of the date a reader is shown.
  *
  * en-US, not en-AU, because this screen exists to show the site's own words:
- * the page prints its dates through `formatLong` in apps/web/src/lib/format.ts,
+ * the page prints its dates through `formatLong` in apps/sleekdrops/src/lib/format.ts,
  * and a preview that says "18 September 2026" is previewing a sentence the
  * reader never gets.
  */
@@ -176,7 +176,7 @@ export interface OfferPreview {
 }
 
 /**
- * The reader treatment for a draft, mirroring apps/web/src/lib/offers.ts.
+ * The reader treatment for a draft, mirroring apps/sleekdrops/src/lib/offers.ts.
  *
  * A hand-entered price is always dated: nothing is polling it, so "as at" is
  * the only true thing the page can say about how current it is. A fed one is

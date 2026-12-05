@@ -2,7 +2,8 @@
 // the Dockerfile, up.sh, .claude/launch.json and the GitHub Actions workflows and
 // composite actions, read as text from the repo root, so every test that asserts
 // on them reads them one way ([testing.repo-file-reads]).
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,4 +28,18 @@ export function ciFilePaths(): string[] {
       .filter((entry) => entry.isFile())
       .map((entry) => relative(REPO_ROOT, join(entry.parentPath, entry.name)).split(sep).join('/')),
   );
+}
+
+/**
+ * Every file git tracks or would add, as paths relative to the repository root.
+ * Gitignored output - fetched posts, build caches, node_modules - is left out.
+ */
+export function repoFilePaths(): string[] {
+  const listing = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  // A tracked file deleted from the working tree is still listed by --cached.
+  return [...new Set(listing.split('\0'))].filter((path) => path !== '' && existsSync(join(REPO_ROOT, path)));
 }

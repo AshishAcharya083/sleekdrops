@@ -52,7 +52,7 @@ after(async () => {
 const TITLE = 'The headphones for a quiet commute';
 const HERO = 'https://example.supabase.co/storage/v1/object/public/images/heroes/quiet.png';
 
-/** The page a finished rebuild serves, as apps/web's SEOHead renders it. */
+/** The page a finished rebuild serves, as apps/sleekdrops's SEOHead renders it. */
 const livePage = {
   status: 200,
   body: `<meta property="og:title" content="${TITLE} | SleekDrops" />

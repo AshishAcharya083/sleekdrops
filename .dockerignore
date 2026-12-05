@@ -6,7 +6,7 @@ node_modules
 .run
 .claude
 apps/agent/.env
-apps/web/*
-!apps/web/package.json
+apps/sleekdrops/*
+!apps/sleekdrops/package.json
 infrastructure
 *.log
