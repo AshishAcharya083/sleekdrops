@@ -101,7 +101,8 @@ export async function siteTargetFor(platformId: string): Promise<Pick<ResolvedPu
  * same site. Two brands sharing one is always a misconfiguration - an env var
  * copied from one platform to the other - and publishing through it would put
  * one brand's piece on the other's site. Sharing the database is not: every
- * platform's rows live in the pipeline's own, keyed by its id.
+ * platform's rows live in the pipeline's own, keyed by its id, and each site
+ * build reads only the rows of its own platform_id.
  */
 export async function resolveIsolatedPublishTarget(platform: TargetSource): Promise<ResolvedPublishTarget> {
   const target = resolvePublishTarget(platform);

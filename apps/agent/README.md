@@ -307,9 +307,13 @@ edition, and a post's `category` must be one of its own platform's
 `platforms.categories`, checked by a trigger on every insert and on every
 update that sets `category` or `platform_id`.
 
-`apps/web` is the SleekDrops site and reads SleekDrops' Supabase project only,
-through its Data API with the public publishable key. PeakOdds has no site in
-this repository yet.
+Each site build reads the same Supabase project through its Data API with the
+public publishable key, and keeps only its own platform's rows: `apps/web`
+(SleekDrops) filters on `platform_id=eq.sleekdrops` in
+`apps/web/src/lib/content-source.mjs`, and `apps/peakodds` on
+`platform_id=eq.peakodds` in `apps/peakodds/src/lib/fetch-published-posts.ts`.
+So each site's `/go/` links and posts come only from its own rows, whatever
+slugs the other platform uses.
 
 ### Event-bound pieces
 
