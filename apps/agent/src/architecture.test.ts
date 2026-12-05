@@ -131,33 +131,30 @@ function retiredScopeLines({ path, source }: RepoFile): string[] {
     );
 }
 
-async function workspaceManifests(): Promise<RepoFile[]> {
-  const appManifests = (await repoFolders('apps')).map((app) => `apps/${app}/package.json`);
-  const manifests = await Promise.all(
-    [ROOT_PACKAGE, ...appManifests].map(async (path) => {
-      try {
-        return [{ path, source: await readRepoFile(path) }];
-      } catch (error) {
-        // A folder under apps/ with no manifest is not a workspace package.
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
-        throw error;
-      }
-    }),
-  );
-  return manifests.flat();
+function workspaceManifests(): RepoFile[] {
+  const appManifests = repoFolders('apps').map((app) => `apps/${app}/package.json`);
+  return [ROOT_PACKAGE, ...appManifests].flatMap((path) => {
+    try {
+      return [{ path, source: readRepoFile(path) }];
+    } catch (error) {
+      // A folder under apps/ with no manifest is not a workspace package.
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
 }
 
-test('the root project is named hulaki and each app is named @hulaki/<its folder>', async () => {
-  const manifests = await workspaceManifests();
+test('the root project is named hulaki and each app is named @hulaki/<its folder>', () => {
+  const manifests = workspaceManifests();
   assert.ok(manifests.some(({ path }) => path.startsWith('apps/')), 'found no app manifests to check');
 
   assert.deepEqual(manifests.flatMap(packageNameProblems), []);
 });
 
-test('no script, workflow, Docker build or launch config names an @sleekdrops/ package', async () => {
-  const paths = [...TOOLING_FILES, ...(await ciFilePaths())];
+test('no script, workflow, Docker build or launch config names an @sleekdrops/ package', () => {
+  const paths = [...TOOLING_FILES, ...ciFilePaths()];
   assert.ok(paths.includes('.github/workflows/pr-checks.yml'), 'found no workflows to check');
-  const files = await Promise.all(paths.map(async (path) => ({ path, source: await readRepoFile(path) })));
+  const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
 
   assert.deepEqual(files.flatMap(retiredScopeLines), []);
 });
@@ -167,14 +164,14 @@ test('an old package name, a name unlike its folder and an @sleekdrops/ filter a
     [
       { path: 'package.json', source: '{ "name": "sleekdrops-monorepo" }' },
       { path: 'apps/peakodds/package.json', source: '{ "name": "@sleekdrops/peakodds" }' },
-      { path: 'apps/web/package.json', source: '{ "name": "@hulaki/site" }' },
+      { path: 'apps/example/package.json', source: '{ "name": "@hulaki/site" }' },
       { path: 'apps/admin/package.json', source: '{ "private": true }' },
       { path: 'apps/agent/package.json', source: '{ "name": "@hulaki/agent" }' },
     ].flatMap(packageNameProblems),
     [
       '[naming.workspace-packages] package.json is named "sleekdrops-monorepo" - name it hulaki',
       '[naming.workspace-packages] apps/peakodds/package.json is named "@sleekdrops/peakodds" - name it @hulaki/peakodds',
-      '[naming.workspace-packages] apps/web/package.json is named "@hulaki/site" - name it @hulaki/web',
+      '[naming.workspace-packages] apps/example/package.json is named "@hulaki/site" - name it @hulaki/example',
       '[naming.workspace-packages] apps/admin/package.json is named undefined - name it @hulaki/admin',
     ],
   );
@@ -183,7 +180,7 @@ test('an old package name, a name unlike its folder and an @sleekdrops/ filter a
     '      - name: Build',
     '        run: pnpm --filter @sleekdrops/peakodds build',
     '          project-name: sleekdrops-admin',
-    '        run: pnpm --filter @hulaki/web build',
+    '        run: pnpm --filter @hulaki/agent build',
     '          AMAZON_TAG: sleekdrops-20',
   ].join('\n');
   assert.deepEqual(retiredScopeLines({ path: '.github/workflows/deploy-peakodds.yml', source: workflow }), [
