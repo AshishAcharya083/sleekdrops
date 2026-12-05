@@ -1,11 +1,14 @@
 // The gate every operator-dropped hero image passes before it gets a public
 // URL. These are the checks that keep a mislabeled or hostile file from being
-// served off our own bucket and rendered as a hero by the website.
+// served off our own bucket and rendered as a hero by the website, and the
+// per-platform object names that keep two sites from overwriting each other's
+// heroes in the bucket they share.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_HERO_IMAGE_BYTES,
   heroImageObjectName,
+  pipelineHeroObjectName,
   readHeroImageUpload,
   sniffImageMime,
 } from './heroImages.js';
@@ -70,20 +73,61 @@ test('rejects an image over the size cap and says how big it was', () => {
 
 test('object names are unique per upload, so a replacement is never cached over', () => {
   const id = '0d1c8f5a-3c2b-4a5e-9f10-2b3c4d5e6f70';
-  const first = heroImageObjectName('article', id, 'image/jpeg');
-  const second = heroImageObjectName('article', id, 'image/jpeg');
+  const first = heroImageObjectName('sleekdrops', 'article', id, 'image/jpeg');
+  const second = heroImageObjectName('sleekdrops', 'article', id, 'image/jpeg');
 
   assert.notEqual(first, second);
-  assert.match(first, /^heroes\/uploads\/article-0d1c8f5a-3c2b-4a5e-9f10-2b3c4d5e6f70-[0-9a-f]{8}\.jpg$/);
+  assert.match(
+    first,
+    /^heroes\/sleekdrops\/uploads\/article-0d1c8f5a-3c2b-4a5e-9f10-2b3c4d5e6f70-[0-9a-f]{8}\.jpg$/,
+  );
 });
 
-test('object names carry the scope and the right extension', () => {
-  assert.match(heroImageObjectName('topic', 'abc', 'image/webp'), /^heroes\/uploads\/topic-abc-\w+\.webp$/);
-  assert.match(heroImageObjectName('article', 'abc', 'image/png'), /\.png$/);
+test('an upload is stored in its platform folder with the scope and the right extension', () => {
+  assert.match(
+    heroImageObjectName('peakodds', 'topic', 'abc', 'image/webp'),
+    /^heroes\/peakodds\/uploads\/topic-abc-[0-9a-f]{8}\.webp$/,
+  );
+  assert.match(heroImageObjectName('peakodds', 'article', 'abc', 'image/png'), /\.png$/);
+});
+
+test('the same upload on two sites lands in two different folders', () => {
+  assert.match(heroImageObjectName('sleekdrops', 'post', 'same-slug', 'image/png'), /^heroes\/sleekdrops\/uploads\//);
+  assert.match(heroImageObjectName('peakodds', 'post', 'same-slug', 'image/png'), /^heroes\/peakodds\/uploads\//);
 });
 
 test('a hostile owner id cannot escape the uploads prefix', () => {
-  const name = heroImageObjectName('article', '../../public/index', 'image/png');
+  const name = heroImageObjectName('sleekdrops', 'article', '../../public/index', 'image/png');
   assert.equal(name.includes('..'), false);
-  assert.match(name, /^heroes\/uploads\/article-/);
+  assert.match(name, /^heroes\/sleekdrops\/uploads\/article-/);
 });
+
+test('the pipeline hero for one slug gets a different path on each site', () => {
+  const sleekdrops = pipelineHeroObjectName('sleekdrops', 'carlton-vs-collingwood', 'image/jpeg');
+  const peakodds = pipelineHeroObjectName('peakodds', 'carlton-vs-collingwood', 'image/jpeg');
+
+  assert.equal(sleekdrops, 'heroes/sleekdrops/carlton-vs-collingwood.jpg');
+  assert.equal(peakodds, 'heroes/peakodds/carlton-vs-collingwood.jpg');
+});
+
+test('a generated hero in a format the site does not list is stored as png', () => {
+  assert.equal(pipelineHeroObjectName('peakodds', 'slug', 'image/heic'), 'heroes/peakodds/slug.png');
+});
+
+for (const [label, platformId] of [
+  ['an empty', ''],
+  ['a path-climbing', '../sleekdrops'],
+  ['a nested', 'peakodds/uploads'],
+  ['an upper-case', 'PeakOdds'],
+] as const) {
+  test(`${label} platform id is refused, never filed in a shared folder`, () => {
+    assert.throws(
+      () => heroImageObjectName(platformId, 'topic', 'abc', 'image/png'),
+      /platform id must be lowercase letters, digits and hyphens/,
+    );
+    assert.throws(
+      () => pipelineHeroObjectName(platformId, 'slug', 'image/png'),
+      /platform id must be lowercase letters, digits and hyphens/,
+    );
+  });
+}
