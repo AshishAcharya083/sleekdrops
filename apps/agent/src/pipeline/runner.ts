@@ -40,6 +40,7 @@ import { runPublisher } from '../agents/publisher.js';
 import { runProductDiscovery, runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
+import { buildsAmazonLinks } from '../platform/types.js';
 import { stageBudgetSeconds } from './budgets.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
@@ -289,10 +290,10 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       // discovery pass before the card is failed: the research stage filed
       // its evidence and skipped the contenders, and one focused search is
       // what it takes to fill that in. Only an empty result is terminal. A
-      // platform that carries no affiliate links has nothing to discover.
+      // platform that builds no Amazon links has nothing to discover.
       let discoveryNote = '';
       if (
-        ctx.platform.monetisation !== 'none' &&
+        buildsAmazonLinks(ctx.platform.monetisation) &&
         (article.research?.products?.length ?? 0) === 0 &&
         MONETISED_INTENTS.has(plan.intent)
       ) {

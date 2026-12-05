@@ -95,3 +95,29 @@ export async function insertPost(
   );
   return row;
 }
+
+/**
+ * PeakOdds' platform row as its seed wrote it before migration 025 made it
+ * 'betting', for an upgrade test whose schema predates 025 and so refuses the
+ * current seed: SleekDrops' row under PeakOdds' id, name, categories and
+ * publish target, with monetisation 'none'.
+ */
+export async function insertPeakOddsBeforeBetting(): Promise<void> {
+  await q(
+    `INSERT INTO platforms
+       (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
+        editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
+        agent_goals, publish_target)
+     SELECT 'peakodds', 'PeakOdds', byline_name, brand_text, audience, '["AFL"]', post_types,
+            article_shapes, editorial_rules, 'none', blocked_link_domains, blocked_topics,
+            scout_queries, agent_goals, publish_target || $1::jsonb
+       FROM platforms WHERE id = 'sleekdrops'`,
+    [
+      JSON.stringify({
+        githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
+        siteUrlEnv: 'PEAKODDS_SITE_URL',
+        dispatchEventType: 'peakodds-content-updated',
+      }),
+    ],
+  );
+}

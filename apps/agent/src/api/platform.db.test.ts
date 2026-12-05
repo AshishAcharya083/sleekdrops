@@ -123,7 +123,7 @@ before(async () => {
         editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
         agent_goals, publish_target)
      VALUES ($1, 'PeakOdds Test', 'PeakOdds Tipping Team', $2, $3, '["AFL","NRL"]',
-             '["preview","guide"]', '[]', $4, 'none', '["sportsbet.com.au"]', '["racing"]',
+             '["preview","guide"]', '[]', $4, 'betting', '["sportsbet.com.au"]', '["racing"]',
              $5::jsonb, $6::jsonb, $7::jsonb)`,
     [
       OTHER,
@@ -207,7 +207,7 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
     assert.deepEqual(other, {
       id: OTHER,
       name: 'PeakOdds Test',
-      monetisation: 'none',
+      monetisation: 'betting',
       site_url: 'https://peakodds.example',
       // No distribution_enabled row: off.
       distribution_enabled: false,
@@ -574,7 +574,7 @@ test('a profile save writes the next version with its author and time, and appli
   assert.equal(platform.profileVersion, version.id);
   // Fields outside the editable profile are as they were.
   assert.deepEqual(platform.categories, ['AFL', 'NRL']);
-  assert.equal(platform.monetisation, 'none');
+  assert.equal(platform.monetisation, 'betting');
 });
 
 test('versions are listed newest first, each with its author and profile', { skip }, async () => {

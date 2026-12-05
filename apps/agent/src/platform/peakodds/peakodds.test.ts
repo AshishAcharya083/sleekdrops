@@ -18,9 +18,9 @@ import type { AgentId } from '../types.js';
 const { platform, editions } = peakoddsSeed;
 const RACING = /\b(?:horse|greyhound|harness|thoroughbred|trots?|pacing|race ?meeting|racing|melbourne cup|caulfield|cox plate)\b/i;
 
-test('PeakOdds is a no-monetisation platform that blocks racing', () => {
+test('PeakOdds is a betting-monetised platform that blocks racing', () => {
   assert.equal(platform.id, PEAKODDS_PLATFORM_ID);
-  assert.equal(platform.monetisation, 'none');
+  assert.equal(platform.monetisation, 'betting');
   assert.deepEqual(platform.blockedTopics, ['racing']);
   assert.deepEqual(platform.postTypes, ['article', 'guide', 'preview']);
   assert.ok(platform.categories.length >= 5);

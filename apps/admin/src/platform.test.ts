@@ -12,6 +12,7 @@ import {
   fmtEventTime,
   isEventExpired,
   isoToZonedInput,
+  MONETISATION_MODES,
   offersEnabled,
   PLATFORM_HEADER,
   PLATFORM_STORAGE_KEY,
@@ -52,7 +53,7 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
 const peakodds = platform({
   id: 'peakodds',
   name: 'PeakOdds',
-  monetisation: 'none',
+  monetisation: 'betting',
   distribution_enabled: false,
   editions: [
     { id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' },
@@ -155,9 +156,15 @@ test('Channels is hidden while a platform does not distribute', () => {
   assert.ok(visibleTabs(TABS, platform({ distribution_enabled: false })).every((t) => t !== 'Channels'));
 });
 
-test('offers are hidden for a platform with no monetisation', () => {
-  assert.equal(offersEnabled(platform()), true);
-  assert.equal(offersEnabled(peakodds), false);
+test('the monetisation modes are the ones the agent declares', () => {
+  // The same literal list is pinned in apps/agent/src/platform/types.test.ts.
+  assert.deepEqual(MONETISATION_MODES, ['amazon', 'betting', 'none']);
+});
+
+test('offers show only on an Amazon platform', () => {
+  assert.equal(offersEnabled(platform({ monetisation: 'amazon' })), true);
+  assert.equal(offersEnabled(platform({ monetisation: 'betting' })), false);
+  assert.equal(offersEnabled(platform({ monetisation: 'none' })), false);
 });
 
 test('an event-bound piece is expired from kick-off on, and only an event-bound one', () => {

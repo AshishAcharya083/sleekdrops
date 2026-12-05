@@ -17,7 +17,7 @@ if (reachable) {
 
 const { pool, q } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
-const { seedPlatforms } = await import('../platform/profiles.js');
+const { insertPeakOddsBeforeBetting } = await import('./testFixtures.js');
 
 async function seedLlmRow(platformId: string, value: object, updatedAt: string): Promise<void> {
   await q(
@@ -30,7 +30,7 @@ async function seedLlmRow(platformId: string, value: object, updatedAt: string):
 before(async () => {
   if (!reachable) return;
   await migrate({ before: SHARED_SETTINGS_MIGRATION });
-  await seedPlatforms();
+  await insertPeakOddsBeforeBetting();
   // SleekDrops saved last, but with its Gemini key emptied: PeakOdds' older
   // key is still the newest one anybody actually entered.
   await seedLlmRow(
