@@ -224,8 +224,48 @@ function requirePlatformId(platformId: string): string {
   return platformId;
 }
 
-/** Advisory locks taken through advisoryXactLockSql; a new lock adds its name here. */
-export type AdvisoryLockName = 'content-schema';
+/**
+ * Run `fn` on one pooled client inside BEGIN/COMMIT, rolling back and
+ * rethrowing when it throws. A client whose ROLLBACK also fails is destroyed
+ * rather than returned to the pool mid-transaction.
+ */
+export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    client.release();
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+      client.release();
+    } catch (rollbackErr) {
+      client.release(rollbackErr instanceof Error ? rollbackErr : true);
+    }
+    throw err;
+  }
+}
+
+/** Advisory locks taken through these helpers; a new lock adds its name here. */
+export type AdvisoryLockName = 'content-schema' | 'migrations';
+
+/**
+ * Wait for the advisory lock `name` (scoped to `key`) inside the transaction
+ * `client` is in. It is held until that transaction ends, so every other
+ * process asking for the same lock waits until then.
+ */
+export async function lockAdvisoryXact(
+  client: pg.PoolClient,
+  name: AdvisoryLockName,
+  key = '',
+): Promise<void> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended('sleekdrops:${name}:' || $1, 0))`,
+    [key],
+  );
+}
 
 /**
  * A statement that takes the transaction-scoped advisory lock `name` on its
