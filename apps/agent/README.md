@@ -337,6 +337,34 @@ message above until it is done.
 2. Add both to wherever the agent runs (`apps/agent/.env` locally). Its posts
    go into the pipeline's own database, so there is nothing to create for them.
 
+### Importing PeakOdds' legacy posts
+
+Before every platform published into the pipeline's database, PeakOdds had a
+content database of its own. Set `PEAKODDS_CONTENT_DATABASE_URL` to that
+database's connection string and the agent copies its posts into the shared
+`posts` table at boot, after migrating and seeding the platforms and before
+any worker starts (`src/platform/peakodds/legacyPostImport.ts`). It is an
+optional, one-off import source, never a place anything is published to.
+
+- Each post lands with `platform_id` `peakodds` and the edition its row's
+  `edition_id` names, or failing that its frontmatter's `edition` (or
+  `editionId`). A post
+  whose edition is missing or is not one of PeakOdds' editions is skipped and
+  logged by slug, as is a post the shared table refuses (a category PeakOdds
+  does not publish under, say); the rest still land.
+- A PeakOdds post already in the shared table, copied earlier or published
+  since, is never overwritten, and SleekDrops' posts are never read or
+  touched. Booting again copies only what is still missing, so the variable
+  is safe to leave set.
+- A database that cannot be reached or has no `posts` table is a warning
+  naming the variable, and boot carries on; the next boot tries again.
+- Affiliate links are not copied.
+
+The boot log's `legacy posts imported` line counts what was `read`,
+`inserted`, `already_present`, `skipped` and `failed`. Once a boot shows
+nothing inserted, skipped or failed, every legacy post is in the shared table
+and the variable can be removed.
+
 ## Social distribution
 
 Publishing an article queues it for every connected social channel instead of
