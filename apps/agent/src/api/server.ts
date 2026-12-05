@@ -852,7 +852,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     );
     if (!topic) return c.json({ error: 'draft topic not found' }, 404);
 
-    const url = await storeHeroImage('topic', id, parsed.value.upload);
+    const url = await storeHeroImage(platformId, 'topic', id, parsed.value.upload);
     const [updated] = await q(
       'UPDATE topics SET hero_image_url = $2, updated_at = now() WHERE id = $1 RETURNING *',
       [id, url],
@@ -1131,7 +1131,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
 
     const url = parsed.value.upload
-      ? await storeHeroImage('article', id, parsed.value.upload)
+      ? await storeHeroImage(c.get('platform').id, 'article', id, parsed.value.upload)
       : article.hero_image_url;
     if (!url) return c.json({ error: 'attach an image file first' }, 400);
 
@@ -1358,7 +1358,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (!current) return c.json({ error: 'no live post with that slug' }, 404);
 
     const heroImage = parsed.value.upload
-      ? await storeHeroImage('post', slug, parsed.value.upload)
+      ? await storeHeroImage(c.get('platform').id, 'post', slug, parsed.value.upload)
       : current.heroImage;
     if (!heroImage) return c.json({ error: 'attach an image file first' }, 400);
     const heroAlt = parsed.value.alt;
