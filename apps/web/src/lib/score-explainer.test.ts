@@ -6,14 +6,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SCORING_SUMMARY, UNVERSIONED_SCORE_NOTE, type ScoreChange } from './methodology.ts';
 import {
-  HANDS_ON_CRITERIA,
+  CRITERIA_STATEMENT,
+  EVIDENCE_CAP_RULE,
+  HANDS_ON_CRITERIA_STATEMENT,
+  HANDS_ON_EVIDENCE_RULE,
   HANDS_ON_SCORING_SUMMARY,
-  RESEARCH_CRITERIA,
-  scoreExplainer,
-  type ScoreExplainerInput,
-} from './score-explainer.ts';
+  SCORING_SUMMARY,
+  UNVERSIONED_SCORE_NOTE,
+  WRITERS_NEVER_SEE_COMMISSION,
+  type ScoreChange,
+} from './methodology.ts';
+import { scoreExplainer, type ScoreExplainerInput } from './score-explainer.ts';
 import { PROVENANCE_COPY, SCORE_BAND_IDS } from './trust.ts';
 
 /** A review as the roughly 320 already published carry it: none of the new fields. */
@@ -40,7 +44,7 @@ test('a legacy review falls back to not hands-on and an unversioned method, inve
   assert.deepEqual(view.provenance, { id: 'not-hands-on', ...PROVENANCE_COPY['not-hands-on'] });
   assert.deepEqual(view.method, {
     version: undefined,
-    statement: 'Scored before we numbered our method.',
+    statement: UNVERSIONED_SCORE_NOTE,
     linkText: 'How we score',
     href: '/how-we-rate#bands',
   });
@@ -49,16 +53,12 @@ test('a legacy review falls back to not hands-on and an unversioned method, inve
   assert.equal(view.change, undefined);
   assert.equal(view.subScores, undefined);
   assert.equal(view.explainer.gist, SCORING_SUMMARY);
-  assert.deepEqual(view.explainer.paragraphs, [
-    RESEARCH_CRITERIA[0],
-    `${RESEARCH_CRITERIA[1]} ${UNVERSIONED_SCORE_NOTE}`,
-  ]);
+  assert.deepEqual(view.explainer.paragraphs, [CRITERIA_STATEMENT, `${EVIDENCE_CAP_RULE} ${WRITERS_NEVER_SEE_COMMISSION}`]);
 });
 
-test('a versioned review names its method, links its changelog entry, and explains the criteria', () => {
+test('a versioned review names its method and links its changelog entry', () => {
   const view = scoreExplainer(withProduct({ methodVersion: '1.0' }));
   assert.deepEqual(view.method, { version: '1.0', label: 'Method v1.0', href: '/how-we-rate#method-v1-0' });
-  assert.deepEqual(view.explainer.paragraphs, [...RESEARCH_CRITERIA]);
   assert.equal(view.explainer.methodHref, '/how-we-rate');
   assert.equal(view.explainer.distributionHref, '/how-we-rate#distribution');
 });
@@ -81,7 +81,10 @@ test('a review unit record decides provenance when the product records none', ()
   assert.equal(loan.srSummary, 'Score 4.7 out of 5: Excellent.');
   // The site-wide scoring summary says nobody here handled the product, so a hands-on review never prints it.
   assert.equal(loan.explainer.gist, HANDS_ON_SCORING_SUMMARY);
-  assert.deepEqual(loan.explainer.paragraphs, [HANDS_ON_CRITERIA[0], `${HANDS_ON_CRITERIA[1]} ${UNVERSIONED_SCORE_NOTE}`]);
+  assert.deepEqual(loan.explainer.paragraphs, [
+    HANDS_ON_CRITERIA_STATEMENT,
+    `${HANDS_ON_EVIDENCE_RULE} ${WRITERS_NEVER_SEE_COMMISSION}`,
+  ]);
 
   const none = scoreExplainer({ ...legacy, reviewUnit: { acquisition: 'none' } });
   assert.equal(none.provenance.id, 'not-hands-on');

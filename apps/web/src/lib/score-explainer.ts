@@ -8,18 +8,24 @@
  * provenance reads as not hands-on, no recorded method version is said plainly
  * rather than guessed, and nothing is printed that the record does not hold.
  * The words for bands, method versions and provenances come from the trust
- * model, and the scoring summary and links from the methodology page's
- * module, so the box cannot drift from the other surfaces that print them.
+ * model, and every sentence about the method, and its links, from the
+ * methodology page's module, so the box cannot drift from the page.
  */
 
 import { formatIsoDay, formatMedium } from './format.ts';
 import {
   bandRange,
+  CRITERIA_STATEMENT,
   dayAsDate,
+  EVIDENCE_CAP_RULE,
+  HANDS_ON_CRITERIA_STATEMENT,
+  HANDS_ON_EVIDENCE_RULE,
+  HANDS_ON_SCORING_SUMMARY,
   methodologyHref,
   methodVersionHref,
   SCORING_SUMMARY,
   UNVERSIONED_SCORE_NOTE,
+  WRITERS_NEVER_SEE_COMMISSION,
   type ScoreChange,
 } from './methodology.ts';
 import {
@@ -37,21 +43,6 @@ import {
   type ScoreBandId,
   type SubScore,
 } from './trust.ts';
-
-/** The explainer's gist on a review someone here had in hand; SCORING_SUMMARY says nobody did. */
-export const HANDS_ON_SCORING_SUMMARY =
-  'A score from our own time with the unit, checked against published tests, owner reports and running costs.';
-
-/** The criteria every score is read against, in the two paragraphs the explainer opens to. */
-export const RESEARCH_CRITERIA = [
-  'Every product is read against the same four criteria: the strength and recency of independent measurements, the measured performance where someone measured it, the failures owners report and how soon they appear, and what it costs to own.',
-  'Thin evidence caps the score, however good the product may be. Commission never enters it: our writers never see what any retailer pays us.',
-] as const;
-
-export const HANDS_ON_CRITERIA = [
-  'We used the unit ourselves, then read what we found against the same criteria every review uses: independent measurements, the failures owners report and how soon, and what it costs to own.',
-  'Where our experience and the published evidence disagree, the review says so and the evidence decides. Commission never enters the score: our writers never see what any retailer pays us.',
-] as const;
 
 export interface ScoreExplainerInput {
   /** The post slug, which the analytics hook reports. */
@@ -153,13 +144,11 @@ function scaleRows(current: ScoreBand): ScaleRow[] {
   }));
 }
 
-/**
- * The criteria, in two short paragraphs. A review that records no method
- * version says so at the end, rather than leave a reader to assume one.
- */
-function criteriaParagraphs(handsOn: boolean, version: MethodVersion | undefined): string[] {
-  const [criteria, standards] = handsOn ? HANDS_ON_CRITERIA : RESEARCH_CRITERIA;
-  return [criteria, version ? standards : `${standards} ${UNVERSIONED_SCORE_NOTE}`];
+/** The criteria, then the rules that bound the score, in two short paragraphs. */
+function criteriaParagraphs(handsOn: boolean): string[] {
+  return handsOn
+    ? [HANDS_ON_CRITERIA_STATEMENT, `${HANDS_ON_EVIDENCE_RULE} ${WRITERS_NEVER_SEE_COMMISSION}`]
+    : [CRITERIA_STATEMENT, `${EVIDENCE_CAP_RULE} ${WRITERS_NEVER_SEE_COMMISSION}`];
 }
 
 function subScoreBreakdown(
@@ -245,7 +234,7 @@ export function scoreExplainer(input: ScoreExplainerInput): ScoreExplainerView {
       ? { version, label: methodLabel(version), href: methodVersionHref(version) }
       : {
           version: undefined,
-          statement: 'Scored before we numbered our method.',
+          statement: UNVERSIONED_SCORE_NOTE,
           linkText: 'How we score',
           href: methodologyHref('bands'),
         },
@@ -261,7 +250,7 @@ export function scoreExplainer(input: ScoreExplainerInput): ScoreExplainerView {
       // SCORING_SUMMARY says nobody here handled the product, which a hands-on
       // review would contradict.
       gist: handsOn ? HANDS_ON_SCORING_SUMMARY : SCORING_SUMMARY,
-      paragraphs: criteriaParagraphs(handsOn, version),
+      paragraphs: criteriaParagraphs(handsOn),
       scale: scaleRows(band),
       methodHref: methodologyHref(),
       distributionHref: methodologyHref('distribution'),
