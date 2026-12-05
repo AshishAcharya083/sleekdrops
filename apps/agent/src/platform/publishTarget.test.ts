@@ -3,6 +3,7 @@
 // that name rather than borrowing another platform's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { withEnv } from '../lib/testEnv.js';
 
 process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 
@@ -43,22 +44,13 @@ const ENV = {
   HOOKED_REBUILD_HOOK_URL: 'https://hooks.example/deploy-secret',
 };
 
-function withEnv(overrides: Record<string, string | undefined>, run: () => void): void {
-  const saved = { ...process.env };
-  Object.assign(process.env, ENV);
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-  try {
-    run();
-  } finally {
-    process.env = saved;
-  }
+/** Run `run` with every platform's variables set, then `overrides` applied. */
+function withPlatformEnv(overrides: Record<string, string | undefined>, run: () => void): void {
+  withEnv({ ...ENV, ...overrides }, run);
 }
 
 test('SleekDrops rebuilds by repository dispatch to its own repo', () => {
-  withEnv({}, () => {
+  withPlatformEnv({}, () => {
     assert.deepEqual(resolvePublishTarget(sleekdrops), {
       githubRepo: 'example/sleekdrops',
       siteUrl: 'https://sleekdrops.example',
@@ -69,7 +61,7 @@ test('SleekDrops rebuilds by repository dispatch to its own repo', () => {
 });
 
 test('PeakOdds resolves only its own variables, and rebuilds by a dispatch event of its own', () => {
-  withEnv({}, () => {
+  withPlatformEnv({}, () => {
     assert.deepEqual(resolvePublishTarget(peakodds), {
       githubRepo: 'example/peakodds',
       siteUrl: 'https://peakodds.example',
@@ -80,14 +72,14 @@ test('PeakOdds resolves only its own variables, and rebuilds by a dispatch event
 });
 
 test('no database variable is part of a publish target', () => {
-  withEnv({ DATABASE_URL: undefined }, () => {
+  withPlatformEnv({ DATABASE_URL: undefined }, () => {
     assert.equal(resolvePublishTarget(sleekdrops).githubRepo, 'example/sleekdrops');
     assert.equal(resolvePublishTarget(peakodds).githubRepo, 'example/peakodds');
   });
 });
 
 test('a platform with a deploy hook resolves its URL', () => {
-  withEnv({}, () => {
+  withPlatformEnv({}, () => {
     assert.equal(resolvePublishTarget(hooked).rebuildHookUrl, 'https://hooks.example/deploy-secret');
   });
 });
@@ -95,20 +87,20 @@ test('a platform with a deploy hook resolves its URL', () => {
 test('a missing variable throws its name, and nothing falls back to SleekDrops', () => {
   const { githubRepoEnv, siteUrlEnv } = peakodds.publishTarget;
   for (const name of [githubRepoEnv, siteUrlEnv]) {
-    withEnv({ [name]: undefined }, () => {
+    withPlatformEnv({ [name]: undefined }, () => {
       assert.throws(() => resolvePublishTarget(peakodds), {
         name: 'PublishTargetError',
         message: `publish target for peakodds: ${name} is not set`,
       });
     });
   }
-  withEnv({ PEAKODDS_SITE_URL: '  ' }, () => {
+  withPlatformEnv({ PEAKODDS_SITE_URL: '  ' }, () => {
     assert.throws(() => resolveSiteTarget(peakodds), /PEAKODDS_SITE_URL is not set/);
   });
 });
 
 test('a malformed value is refused without echoing it', () => {
-  withEnv({ HOOKED_REBUILD_HOOK_URL: 'not-a-url-but-maybe-a-secret' }, () => {
+  withPlatformEnv({ HOOKED_REBUILD_HOOK_URL: 'not-a-url-but-maybe-a-secret' }, () => {
     assert.throws(
       () => resolvePublishTarget(hooked),
       (err: unknown) =>
@@ -117,16 +109,16 @@ test('a malformed value is refused without echoing it', () => {
         !err.message.includes('not-a-url-but-maybe-a-secret'),
     );
   });
-  withEnv({ PEAKODDS_SITE_URL: 'peakodds.example' }, () => {
+  withPlatformEnv({ PEAKODDS_SITE_URL: 'peakodds.example' }, () => {
     assert.throws(() => resolveSiteTarget(peakodds), /PEAKODDS_SITE_URL must be an http\(s\) URL/);
   });
-  withEnv({ PEAKODDS_GITHUB_REPO: 'peakodds' }, () => {
+  withPlatformEnv({ PEAKODDS_GITHUB_REPO: 'peakodds' }, () => {
     assert.throws(() => resolvePublishTarget(peakodds), /PEAKODDS_GITHUB_REPO must be owner\/repo/);
   });
 });
 
 test('the site resolver needs only its own variable', () => {
-  withEnv({ PEAKODDS_GITHUB_REPO: undefined, GITHUB_TOKEN: undefined }, () => {
+  withPlatformEnv({ PEAKODDS_GITHUB_REPO: undefined, GITHUB_TOKEN: undefined }, () => {
     assert.deepEqual(resolveSiteTarget(peakodds), { siteUrl: 'https://peakodds.example' });
   });
 });
