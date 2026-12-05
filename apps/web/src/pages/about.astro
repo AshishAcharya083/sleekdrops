@@ -2,11 +2,13 @@
 import BaseLayout from '@layouts/BaseLayout.astro';
 import Eyebrow from '@components/ui/Eyebrow.astro';
 import { listAuthors, listBeats, authorInitials } from '@data/authors';
-import { SITE_DESCRIPTION } from '@data/site';
-import { brandSuppliedCount, scoreSummary } from '@lib/about-stats';
-import { ASSESSMENT_SUMMARY, INDEPENDENCE_MECHANISM, methodologyHref } from '@lib/methodology';
+import { SITE_DESCRIPTION, SITE_NAME } from '@data/site';
+import { brandSuppliedCount } from '@lib/about-stats';
+import { plural } from '@lib/format';
+import { ASSESSMENT_SUMMARY, INDEPENDENCE_MECHANISM, methodologyHref, scoreDistribution } from '@lib/methodology';
 import { getAllPosts } from '@lib/posts';
 import { buildCategorySchema, buildMeta } from '@lib/seo';
+import { formatScore } from '@lib/trust';
 
 const team = listAuthors();
 // Beats are labels on the one byline, never separate mastheads: naming a desk
@@ -17,25 +19,28 @@ const beatLabels = listBeats()
   .filter(Boolean);
 // Counted from the published posts, so a reader could recount them. Paid
 // placements is the one policy figure; its mechanism is stated in principle 01.
+// The average is the one /how-we-rate publishes beside its band table, so the
+// two pages cannot disagree. A brand-supplied count above zero is a disclosure,
+// not a point of pride, so only zero is accented.
 const posts = await getAllPosts();
-const frontmatter = posts.map((post) => post.data);
-const scores = scoreSummary(frontmatter);
+const distribution = scoreDistribution(posts);
+const brandSupplied = brandSuppliedCount(posts);
 const stats = [
   { value: String(posts.length), label: 'Articles published' },
-  ...(scores ? [{ value: scores.average.toFixed(1), label: 'Average score given' }] : []),
+  ...(distribution.average === null ? [] : [{ value: formatScore(distribution.average), label: 'Average score given' }]),
   { value: '0', label: 'Paid placements', accent: true },
-  { value: String(brandSuppliedCount(frontmatter)), label: 'Brand-supplied products', accent: true },
+  { value: String(brandSupplied), label: 'Brand-supplied products', accent: brandSupplied === 0 },
 ];
 
 const meta = buildMeta({
-  title: 'About SleekDrops',
+  title: `About ${SITE_NAME}`,
   description: SITE_DESCRIPTION,
   pathname: '/about',
 });
 ---
 <BaseLayout
   {...meta}
-  schema={buildCategorySchema('About SleekDrops', '/about', meta.description)}
+  schema={buildCategorySchema(`About ${SITE_NAME}`, '/about', meta.description)}
   active="about"
   screen="about"
 >
@@ -114,9 +119,9 @@ const meta = buildMeta({
           </div>
         ))}
       </div>
-      {scores && (
+      {distribution.count > 0 && (
         <p class="stats-context">
-          The average is across {scores.scored} scored {scores.scored === 1 ? 'review' : 'reviews'}. What each score band means, and how every score we have given is spread across them, is published on <a href={methodologyHref('distribution')}>how we rate</a>.
+          The average is across {plural(distribution.count, 'scored review')}. What each score band means, and how every score we have given is spread across them, is published on <a href={methodologyHref('distribution')}>how we rate</a>.
         </p>
       )}
     </div>
@@ -316,11 +321,11 @@ const meta = buildMeta({
     margin-top: 8px;
   }
   .stats-context {
-    font-size: 14px;
+    font-size: var(--t-body-sm);
     line-height: 1.6;
     color: var(--muted);
     max-width: 56ch;
-    margin: 40px auto 0;
+    margin: var(--s-10) auto 0;
   }
   .stats-context a { color: var(--ink); text-underline-offset: 2px; }
   .principle p a { color: var(--ink); text-underline-offset: 2px; }

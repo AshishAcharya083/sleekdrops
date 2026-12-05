@@ -46,6 +46,11 @@ export function isoDate(date: Date): string {
   return date.toISOString();
 }
 
+/** "1 review", "3 reviews"; `many` defaults to `one` + "s" and covers irregular plurals. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /**
  * URL-safe slug from arbitrary user-facing text — used for tag URLs.
  * "Smart home" → "smart-home", "WFH 🚀" → "wfh".

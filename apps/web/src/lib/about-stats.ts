@@ -1,47 +1,28 @@
 /**
- * The figures the /about stats band prints, counted from the published posts
- * rather than typed into the page.
- *
- * A trust statistic is only worth printing if a reader could recount it from
- * the site. So every figure here is derived from frontmatter, and the average
- * score is returned with the number of reviews behind it, because an average
- * without its sample reads as a claim about quality rather than a description
- * of how we score.
+ * The brand-supplied figure the /about stats band prints, counted from the
+ * published posts rather than typed into the page, so a reader could recount
+ * it. The band's average score comes from scoreDistribution() in
+ * methodology.ts, the same count /how-we-rate publishes.
  *
  * Explicit .ts extensions: loaded directly by the node --test runner.
  */
 
-import type { ReviewUnitData } from '../content/frontmatter.ts';
+import { assessmentProvenance, type Provenance, type ReviewUnitAcquisition } from './trust.ts';
 
-/** The slice of a post's frontmatter these figures read. */
-export interface StatsPost {
-  product?: { rating: number };
-  reviewUnit?: Pick<ReviewUnitData, 'acquisition'>;
-  /** The assessment provenance, where the post records one. */
-  provenance?: string;
-}
-
-export interface ScoreSummary {
-  /** Reviews carrying a score. */
-  scored: number;
-  /** Mean score across them, to the one decimal place scores are given in. */
-  average: number;
-}
-
-/** The average score given, or null when nothing published carries one. */
-export function scoreSummary(posts: readonly StatsPost[]): ScoreSummary | null {
-  const ratings = posts.flatMap((post) => (post.product ? [post.product.rating] : []));
-  if (ratings.length === 0) return null;
-  const mean = ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length;
-  return { scored: ratings.length, average: Math.round(mean * 10) / 10 };
+/** The slice of a post these figures read: anything with frontmatter, such as a getAllPosts() entry. */
+export interface ProvenancedPost {
+  data: {
+    product?: { provenance?: Provenance };
+    reviewUnit?: { acquisition: ReviewUnitAcquisition };
+  };
 }
 
 /**
- * Posts whose product came from the brand: a loaned review unit, or a recorded
- * brand-sample provenance. Either one is a benefit the brand gave us.
+ * Posts whose product the brand supplied, by the provenance the review states:
+ * a recorded brand sample, or a loaned review unit where none is recorded.
  */
-export function brandSuppliedCount(posts: readonly StatsPost[]): number {
+export function brandSuppliedCount(posts: readonly ProvenancedPost[]): number {
   return posts.filter(
-    (post) => post.reviewUnit?.acquisition === 'loan' || post.provenance === 'brand-sample',
+    ({ data }) => assessmentProvenance(data.product, data.reviewUnit) === 'brand-sample',
   ).length;
 }
