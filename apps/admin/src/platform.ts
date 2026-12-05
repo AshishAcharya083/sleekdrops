@@ -12,6 +12,13 @@
  * platform.test.ts), the same way stages.ts and channels.ts are.
  */
 
+/**
+ * The panel's own name. The "platforms" GET /api/platforms lists are the
+ * sites it runs (SleekDrops, PeakOdds); Hulaki is the one platform behind
+ * them all, so the tab title and header never change with the selection.
+ */
+export const PLATFORM_NAME = 'Hulaki';
+
 export const PLATFORM_HEADER = 'X-Platform';
 
 /** Matches the panel's other `sleekdrops_*` localStorage keys. */

@@ -9,11 +9,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-
-const read = (path: string): string =>
-  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+import { PLATFORM_NAME } from './platform.ts';
+import { readSource as read } from './source-test.ts';
 
 const api = read('./api.ts');
 const hooks = read('./hooks.ts');
@@ -79,9 +78,21 @@ test('every page is remounted under the selected platform, and none renders with
 test('the switcher is built from GET /api/platforms and nothing is hardcoded', () => {
   assert.match(app, /api<PlatformList>\(PLATFORMS_PATH\)/);
   assert.match(app, /resolveSelection\(listed, getPlatform\(\)\)/);
-  assert.doesNotMatch(app, /SleekDrops|sleekdrops|peakodds/i, 'the title and selection come from the API');
-  assert.match(app, /\{platform && `\$\{platform\.name\} `\}/, 'the title shows the selected platform');
-  assert.match(app, /aria-pressed=\{p\.id === platformId\}/, 'one click per platform, state announced');
+  assert.doesNotMatch(app, /SleekDrops|sleekdrops|peakodds/i, 'site names and ids come from the API');
+  assert.match(app, /role="group" aria-label="Site"/, 'the switcher is announced as a site switcher');
+  assert.match(app, /aria-pressed=\{p\.id === platformId\}/, 'one click per site, state announced');
+});
+
+test("the header names Hulaki, then the selected site's name once one is selected", () => {
+  assert.match(app, /<h1>\s*\{PLATFORM_NAME\} \{platform && <span>\{platform\.name\}<\/span>\}\s*<\/h1>/);
+  assert.doesNotMatch(app, /Hulaki/, 'the platform name is written once, in platform.ts');
+  assert.doesNotMatch(app, /Agent Platform/);
+});
+
+test('every admin tab is titled Hulaki, whichever site is selected', () => {
+  const html = read('../index.html');
+  assert.equal(/<title>([^<]*)<\/title>/.exec(html)?.[1], PLATFORM_NAME);
+  assert.doesNotMatch(app, /document\.title/, 'the title never changes with the site');
 });
 
 test('the shell has a loading, an error and an empty state of its own', () => {

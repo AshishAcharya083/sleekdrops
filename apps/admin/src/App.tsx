@@ -5,6 +5,7 @@ import {
   getApiBase,
   getPlatform,
   getToken,
+  PLATFORM_NAME,
   PLATFORMS_PATH,
   resolveSelection,
   setApiBase,
@@ -78,10 +79,6 @@ export function App() {
     return () => clearTimeout(timer);
   }, [loadPlatforms, token, apiBase]);
 
-  useEffect(() => {
-    document.title = platform ? `${platform.name} Agent Platform` : 'Agent Platform';
-  }, [platform]);
-
   const openTab = (next: Tab) => {
     setTab(next);
     viewTab(next);
@@ -134,11 +131,10 @@ export function App() {
     <div className="shell">
       <div className="topbar">
         <h1>
-          {platform && `${platform.name} `}
-          <span>Agent Platform</span>
+          {PLATFORM_NAME} {platform && <span>{platform.name}</span>}
         </h1>
         {platforms && platforms.length > 1 && (
-          <div className="tabs platform-switch" role="group" aria-label="Platform">
+          <div className="tabs platform-switch" role="group" aria-label="Site">
             {platforms.map((p) => (
               <button
                 key={p.id}
