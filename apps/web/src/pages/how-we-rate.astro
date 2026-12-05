@@ -8,7 +8,7 @@ import ScoreChangeTable from '@components/methodology/ScoreChangeTable.astro';
 import { categories } from '@data/categories';
 import type { CategorySlug } from '@data/categories-types';
 import { contactHref, CONTACT } from '@data/site';
-import { formatLong, formatMedium } from '@lib/format';
+import { formatLong, formatMedium, plural } from '@lib/format';
 import {
   CHANGELOG_VISIBLE,
   LOW_SCORES_VISIBLE,
@@ -111,7 +111,7 @@ const changelog = methodChangelog().map((entry) => ({
   effect: publishedScoresEffect(entry, distribution.count, SCORE_CHANGES),
 }));
 const versionLog = foldAfter(changelog, CHANGELOG_VISIBLE);
-const titleBySlug = new Map(posts.map((post) => [post.slug, post.data.title]));
+const titleBySlug = new Map<string, string>(posts.map((post) => [post.slug, post.data.title]));
 const scoreChangeRows = SCORE_CHANGES.map((change) => {
   const title = titleBySlug.get(change.slug);
   if (title === undefined) {
@@ -122,7 +122,6 @@ const scoreChangeRows = SCORE_CHANGES.map((change) => {
 const changeLog = foldAfter(scoreChangeRows, SCORE_CHANGES_VISIBLE);
 const updated = formatLong(dayAsDate(methodologyUpdated(METHOD_VERSIONS, SCORE_CHANGES)));
 const next = nextVersions(CURRENT_METHOD_VERSION);
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const inWords = (count: number) => NUMBER_WORDS[count] ?? String(count);
 
