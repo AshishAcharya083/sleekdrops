@@ -3,3 +3,4 @@
 export const SLEEKDROPS_PLATFORM_ID: 'sleekdrops';
 export function postsFilter(): string;
 export function affiliateLinksFilter(): string;
+export function filtersBeforeSharedTables(status: number, body: string, filters: string): string | null;

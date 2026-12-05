@@ -4,6 +4,8 @@
 > those tables, then fire a `content-updated` repository dispatch at this repo.
 > The tables are shared across sites, keyed by `(platform_id, slug)`, and the
 > SleekDrops build reads only rows whose `platform_id` is `sleekdrops`.
+> Until the agent's shared-content migration has run on the Supabase project, the tables have
+> no `platform_id` column and hold only SleekDrops rows, so the build reads them without that filter.
 > The current pipeline design lives in the workspace root: `../AGENT-DESIGN.md`.
 
 # Automation — the agentic publishing pipeline

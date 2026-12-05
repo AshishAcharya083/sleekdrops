@@ -8,6 +8,9 @@
 //   affiliate_links(platform_id, slug, default_url, regions_json, note, expires_at)
 // The tables are shared across sites and keyed by (platform_id, slug), so the
 // build reads only SleekDrops rows (filters in src/lib/content-source.mjs).
+// Until the agent's shared-content migration has run on the Supabase project,
+// the tables have no platform_id column and hold only SleekDrops rows; a read
+// the Data API rejects for that reason is retried without the site filter.
 // They were Cloudflare D1 tables until October 2026.
 //
 // Read through Supabase's Data API with the project's publishable key. That
@@ -30,7 +33,11 @@ import {
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeArticleBody } from '../src/lib/content-normalize.mjs';
-import { affiliateLinksFilter, postsFilter } from '../src/lib/content-source.mjs';
+import {
+  affiliateLinksFilter,
+  filtersBeforeSharedTables,
+  postsFilter,
+} from '../src/lib/content-source.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -93,6 +100,11 @@ async function selectAll(table, columns, order, filters = '') {
       fail(`Supabase unreachable reading ${table}: ${err.message}`);
     }
     const body = await res.text();
+    const filtersBeforeShared = res.ok ? null : filtersBeforeSharedTables(res.status, body, filters);
+    if (filtersBeforeShared !== null) {
+      log(`warning: ${table} has no platform_id column yet; reading it without the site filter.`);
+      return selectAll(table, columns, order, filtersBeforeShared);
+    }
     if (!res.ok) fail(`Supabase query on ${table} failed (HTTP ${res.status}): ${body}`);
     const page = JSON.parse(body);
     rows.push(...page);
