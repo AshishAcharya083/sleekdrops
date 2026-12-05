@@ -60,7 +60,7 @@ test('asks the content store for published bodies only, newest first, excluding 
     assert.match(query.sql, /FROM posts/);
     assert.match(query.sql, /status = 'published'/);
     assert.match(query.sql, /ORDER BY posts\.pub_date DESC/);
-    assert.deepEqual(query.params, ['best-stick-vacuums', DEFAULT_CORPUS_LIMIT]);
+    assert.deepEqual(query.params, ['sleekdrops', 'best-stick-vacuums', DEFAULT_CORPUS_LIMIT]);
     assert.deepEqual(corpus, [
       {
         slug: 'best-air-fryers',
@@ -78,13 +78,13 @@ test('takes a bare limit as well as an options object, and caps it', async () =>
   const stub = stubStore([]);
   try {
     await loadPublishedCorpus(5);
-    assert.deepEqual(stub.sent[0].params, ['', 5]);
+    assert.deepEqual(stub.sent[0].params, ['sleekdrops', '', 5]);
 
     await loadPublishedCorpus({ limit: 10_000 });
-    assert.deepEqual(stub.sent[1].params, ['', 100]);
+    assert.deepEqual(stub.sent[1].params, ['sleekdrops', '', 100]);
 
     await loadPublishedCorpus();
-    assert.deepEqual(stub.sent[2].params, ['', DEFAULT_CORPUS_LIMIT]);
+    assert.deepEqual(stub.sent[2].params, ['sleekdrops', '', DEFAULT_CORPUS_LIMIT]);
   } finally {
     stub.restore();
   }

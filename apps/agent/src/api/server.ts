@@ -1324,7 +1324,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // Each live post carries the edition and event time of the pipeline article
   // that wrote it, when there is one - most of the site predates the pipeline.
   app.get('/api/published', async (c) => {
-    const posts = await listPosts(await contentTargetFor(c.get('platform').id));
+    const posts = await listPosts(c.get('platform').id, await contentTargetFor(c.get('platform').id));
     const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
       'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
       [c.get('platform').id, posts.map((post) => post.slug)],
@@ -1354,7 +1354,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (parsed.value.upload && !storageConfigured()) return c.json({ error: NO_IMAGE_STORAGE }, 503);
 
     const slug = c.req.param('slug');
-    const current = await getPostHero(await contentTargetFor(c.get('platform').id), slug);
+    const current = await getPostHero(c.get('platform').id, await contentTargetFor(c.get('platform').id), slug);
     if (!current) return c.json({ error: 'no live post with that slug' }, 404);
 
     const heroImage = parsed.value.upload
@@ -1363,7 +1363,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (!heroImage) return c.json({ error: 'attach an image file first' }, 400);
     const heroAlt = parsed.value.alt;
 
-    await setPostHero(await contentTargetFor(c.get('platform').id), slug, { heroImage, heroAlt });
+    await setPostHero(c.get('platform').id, await contentTargetFor(c.get('platform').id), slug, { heroImage, heroAlt });
     await syncArticleHero(c.get('platform').id, slug, heroImage, heroAlt);
     const rebuild = await requestRebuild(c.get('platform').id);
     log.info('hero image set on a live post', {
@@ -1376,7 +1376,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   app.delete('/api/published/:slug/hero-image', async (c) => {
     const slug = c.req.param('slug');
-    const removed = await setPostHero(await contentTargetFor(c.get('platform').id), slug, {
+    const removed = await setPostHero(c.get('platform').id, await contentTargetFor(c.get('platform').id), slug, {
       heroImage: null,
       heroAlt: null,
     });
@@ -1389,7 +1389,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   app.delete('/api/published/:slug', async (c) => {
     const slug = c.req.param('slug');
-    const result = await deletePost(await contentTargetFor(c.get('platform').id), slug);
+    const result = await deletePost(c.get('platform').id, await contentTargetFor(c.get('platform').id), slug);
     if (!result) return c.json({ error: 'not found' }, 404);
     // The publisher skips the site rebuild when what it is about to push
     // matches `published_digest`, the receipt of the last version pushed live.

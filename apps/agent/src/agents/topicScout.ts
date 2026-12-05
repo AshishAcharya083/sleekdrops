@@ -92,7 +92,7 @@ export async function runTopicScout(
   const [published, previous] = await Promise.all([
     Promise.resolve(platform)
       .then(resolveContentTarget)
-      .then(fetchPublishedPosts)
+      .then((target) => fetchPublishedPosts(platform.id, target))
       .catch(() => [] as Array<{ slug: string; title: string }>),
     q<{ title: string }>(
       'SELECT title FROM topics WHERE platform_id = $1 ORDER BY created_at DESC LIMIT 200',

@@ -1,6 +1,8 @@
 // Rows db tests build on, with every column the schema requires filled in.
-// Each builder records what it created so a suite can remove it again.
+// insertArticle records what it created so a suite can remove it again; a
+// suite removes the posts it inserted by their slugs.
 import { randomUUID } from 'node:crypto';
+import type { QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
 import { q } from './pool.js';
 
@@ -40,4 +42,56 @@ export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unk
 export async function deleteInsertedArticles(): Promise<void> {
   if (insertedArticleIds.length === 0) return;
   await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */
+export type FixtureQuery = <T extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<T[]>;
+
+/** The columns of a row in the shared posts table that a fixture fills in. */
+export interface PostFixture {
+  platform_id: string;
+  edition_id: string;
+  slug: string;
+  status: string;
+  title: string;
+  category: string;
+  post_type: string;
+  author: string;
+  pub_date: string;
+  frontmatter_json: Record<string, unknown>;
+  body_md: string;
+}
+
+/**
+ * A posts row for `platform_id`'s `edition_id`: published and filed under the
+ * platform's first category unless `fields` says otherwise, so the category
+ * trigger accepts it. Runs through `query`, so a test that built a database of
+ * its own seeds that one.
+ */
+export async function insertPost(
+  query: FixtureQuery,
+  fields: Pick<PostFixture, 'platform_id' | 'edition_id' | 'slug'> & Partial<PostFixture>,
+): Promise<PostFixture> {
+  const [platform] = await query<{ first_category: string | null }>(
+    'SELECT categories ->> 0 first_category FROM platforms WHERE id = $1',
+    [fields.platform_id],
+  );
+  const row: PostFixture = {
+    status: 'published',
+    title: `Fixture post ${fields.slug}`,
+    category: platform?.first_category ?? '',
+    post_type: 'article',
+    author: 'desk',
+    pub_date: '2026-09-14',
+    frontmatter_json: { title: `Fixture post ${fields.slug}` },
+    body_md: 'Fixture body.',
+    ...fields,
+  };
+  const columns = Object.keys(row);
+  await query(
+    `INSERT INTO posts (${columns.join(', ')})
+     VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})`,
+    Object.values(row).map((value) => (typeof value === 'object' ? JSON.stringify(value) : value)),
+  );
+  return row;
 }

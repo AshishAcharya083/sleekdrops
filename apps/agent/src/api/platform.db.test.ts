@@ -18,6 +18,7 @@ const { removeCredential, resolveCredential, storeCredential } = await import(
 );
 const { registerProvider, unregisterProvider } = await import('../distribution/providers.js');
 const { createApp } = await import('./server.js');
+const { insertPost } = await import('../db/testFixtures.js');
 
 import type { SocialProvider } from '../distribution/types.js';
 
@@ -119,10 +120,12 @@ before(async () => {
   await onServer(
     contentUrl.href,
     `CREATE TABLE posts (
-       slug TEXT PRIMARY KEY, status TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
+       platform_id TEXT NOT NULL, slug TEXT NOT NULL, edition_id TEXT NOT NULL,
+       status TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL,
        post_type TEXT NOT NULL, author TEXT NOT NULL, pub_date DATE NOT NULL,
        frontmatter_json JSONB NOT NULL, body_md TEXT NOT NULL,
-       created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       PRIMARY KEY (platform_id, slug)
      )`,
   );
   process.env.PEAKODDS_CONTENT_DATABASE_URL = contentUrl.href;
@@ -394,18 +397,16 @@ test("a live post carries the edition and event time of its own platform's artic
   for (const postSlug of [slug, `${TAG}-older-post`]) {
     await onServer(
       contentUrl.href,
-      `INSERT INTO posts (slug, status, title, category, post_type, author, pub_date, frontmatter_json, body_md)
-       VALUES ($1, 'published', $1, 'AFL', 'preview', 'PeakOdds Tipping Team', '2026-10-01', '{}', 'Body.')`,
-      [postSlug],
+      `INSERT INTO posts (platform_id, slug, edition_id, status, title, category, post_type, author, pub_date,
+                          frontmatter_json, body_md)
+       VALUES ($1, $2, 'global', 'published', $2, 'AFL', 'preview', 'PeakOdds Tipping Team', '2026-10-01',
+               '{}', 'Body.')`,
+      [OTHER, postSlug],
     );
   }
   // The same slug on SleekDrops' own site: its list must not pick up the
   // other platform's article just because the slugs match.
-  await q(
-    `INSERT INTO posts (slug, status, title, category, post_type, author, pub_date, frontmatter_json, body_md)
-     VALUES ($1, 'published', $1, 'Tech', 'article', 'desk', '2026-10-01', '{}', 'Body.')`,
-    [slug],
-  );
+  await insertPost(q, { platform_id: SLEEKDROPS, edition_id: 'au', slug, title: slug, pub_date: '2026-10-01' });
 
   const other = await call(OTHER, '/api/published');
   assert.equal(other.status, 200);

@@ -63,7 +63,12 @@ export async function loadPublishedCorpus(
     // SleekDrops' until the review stages pass their platform in. Read off the
     // seed rather than the registry: publish targets are not editable,
     // and the scan stays usable with no database to hand.
-    const rows = await fetchPublishedBodies(resolveContentTarget(sleekdropsSeed.platform), capped, excludeSlug);
+    const rows = await fetchPublishedBodies(
+      sleekdropsSeed.platform.id,
+      resolveContentTarget(sleekdropsSeed.platform),
+      capped,
+      excludeSlug,
+    );
     return rows
       .filter((row) => typeof row.body_md === 'string' && row.body_md.trim() !== '')
       .map((row) => ({

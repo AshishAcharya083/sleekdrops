@@ -1,11 +1,13 @@
 // The publish target's content: the posts and affiliate_links tables a
 // platform's website builds from (apps/web/scripts/fetch-content.mjs reads the
-// same two). Migration 019 creates them in the pipeline's own database, which
-// is where SleekDrops publishes; another platform names a database of its own,
-// which db/contentSchema.ts sets up.
+// same two). Migrations 019 and 022 create them in the pipeline's own
+// database, shared by every platform and where SleekDrops publishes; another
+// platform still names a database of its own, which db/contentSchema.ts sets
+// up with the same key.
 //
-// Every call names the database it runs against: each platform has its own,
-// and there is no default one to land in.
+// Every call names the platform whose rows it reads or writes, and the
+// database it runs against: the tables are keyed by (platform_id, slug), so a
+// slug alone never says whose post it is, and there is no default platform.
 import pg from 'pg';
 import { goSlugsIn } from '../content/contract.js';
 import { config } from '../config.js';
@@ -84,8 +86,8 @@ export interface PublishedPostRow {
 // midnight, so formatting it here would move it a day in any timezone ahead of
 // UTC (see publisher.ts).
 
-/** Every post row (published and draft) — the admin "Published" list. */
-export async function listPosts(target: ContentTarget): Promise<PublishedPostRow[]> {
+/** Every post row (published and draft) of one platform — the admin "Published" list. */
+export async function listPosts(platformId: string, target: ContentTarget): Promise<PublishedPostRow[]> {
   return contentQuery<PublishedPostRow>(
     target,
     `SELECT slug, status, title, category, post_type, author,
@@ -93,7 +95,8 @@ export async function listPosts(target: ContentTarget): Promise<PublishedPostRow
             to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') updated_at,
             frontmatter_json ->> 'heroImage' hero_image,
             frontmatter_json ->> 'heroAlt' hero_alt
-     FROM posts ORDER BY posts.pub_date DESC, slug`,
+     FROM posts WHERE platform_id = $1 ORDER BY posts.pub_date DESC, slug`,
+    [platformId],
   );
 }
 
@@ -112,6 +115,7 @@ export interface PublishedBodyRow {
  * already.
  */
 export async function fetchPublishedBodies(
+  platformId: string,
   target: ContentTarget,
   limit: number,
   excludeSlug?: string | null,
@@ -120,10 +124,10 @@ export async function fetchPublishedBodies(
     target,
     `SELECT slug, title, body_md, to_char(pub_date, 'YYYY-MM-DD') pub_date
      FROM posts
-     WHERE status = 'published' AND body_md IS NOT NULL AND slug <> $1
+     WHERE platform_id = $1 AND status = 'published' AND body_md IS NOT NULL AND slug <> $2
      ORDER BY posts.pub_date DESC, slug
-     LIMIT $2`,
-    [excludeSlug ?? '', limit],
+     LIMIT $3`,
+    [platformId, excludeSlug ?? '', limit],
   );
 }
 
@@ -168,13 +172,17 @@ export function patchHeroFrontmatter(
 }
 
 /** The hero a live post currently carries, or null when there is no such post. */
-export async function getPostHero(target: ContentTarget, slug: string): Promise<PostHero | null> {
+export async function getPostHero(
+  platformId: string,
+  target: ContentTarget,
+  slug: string,
+): Promise<PostHero | null> {
   const [post] = await contentQuery<{ hero_image: string | null; hero_alt: string | null }>(
     target,
     `SELECT frontmatter_json ->> 'heroImage' hero_image,
             frontmatter_json ->> 'heroAlt' hero_alt
-     FROM posts WHERE slug = $1`,
-    [slug],
+     FROM posts WHERE platform_id = $1 AND slug = $2`,
+    [platformId, slug],
   );
   return post ? { heroImage: post.hero_image, heroAlt: post.hero_alt } : null;
 }
@@ -184,51 +192,63 @@ export async function getPostHero(target: ContentTarget, slug: string): Promise<
  * `updatedDate`: swapping a photo is not an editorial revision, and the site
  * shows that date to readers.
  */
-export async function setPostHero(target: ContentTarget, slug: string, hero: PostHero): Promise<boolean> {
+export async function setPostHero(
+  platformId: string,
+  target: ContentTarget,
+  slug: string,
+  hero: PostHero,
+): Promise<boolean> {
   const [post] = await contentQuery<{ frontmatter_json: Record<string, unknown> }>(
     target,
-    'SELECT frontmatter_json FROM posts WHERE slug = $1',
-    [slug],
+    'SELECT frontmatter_json FROM posts WHERE platform_id = $1 AND slug = $2',
+    [platformId, slug],
   );
   if (!post) return false;
   const frontmatter = patchHeroFrontmatter(post.frontmatter_json, hero);
-  await contentQuery(target, 'UPDATE posts SET frontmatter_json = $2::jsonb, updated_at = now() WHERE slug = $1', [
-    slug,
-    JSON.stringify(frontmatter),
-  ]);
+  await contentQuery(
+    target,
+    'UPDATE posts SET frontmatter_json = $3::jsonb, updated_at = now() WHERE platform_id = $1 AND slug = $2',
+    [platformId, slug, JSON.stringify(frontmatter)],
+  );
   return true;
 }
 
 /**
- * Delete a post so the next site build no longer includes it, plus any
- * pipeline-authored affiliate links that no remaining post references.
+ * Delete a platform's post so the next site build no longer includes it, plus
+ * any of its pipeline-authored affiliate links that no remaining post of the
+ * same platform references.
  * (Hand-curated link rows — no "used by" note — are left alone: static pages
  * like deals/promos may point at them.)
  */
 export async function deletePost(
+  platformId: string,
   target: ContentTarget,
   slug: string,
 ): Promise<{ removedLinks: string[] } | null> {
   const [post] = await contentQuery<{ body_md: string }>(
     target,
-    'SELECT body_md FROM posts WHERE slug = $1',
-    [slug],
+    'SELECT body_md FROM posts WHERE platform_id = $1 AND slug = $2',
+    [platformId, slug],
   );
   if (!post) return null;
   const candidates = goSlugsIn(post.body_md ?? '');
 
-  await contentQuery(target, 'DELETE FROM posts WHERE slug = $1', [slug]);
+  await contentQuery(target, 'DELETE FROM posts WHERE platform_id = $1 AND slug = $2', [platformId, slug]);
 
   const removedLinks: string[] = [];
   if (candidates.length > 0) {
-    const remaining = await contentQuery<{ body_md: string }>(target, 'SELECT body_md FROM posts');
+    const remaining = await contentQuery<{ body_md: string }>(
+      target,
+      'SELECT body_md FROM posts WHERE platform_id = $1',
+      [platformId],
+    );
     const stillUsed = new Set(remaining.flatMap((r) => goSlugsIn(r.body_md ?? '')));
     for (const linkSlug of candidates) {
       if (stillUsed.has(linkSlug)) continue;
       const deleted = await contentQuery<{ slug: string }>(
         target,
-        "DELETE FROM affiliate_links WHERE slug = $1 AND note LIKE '%used by%' RETURNING slug",
-        [linkSlug],
+        "DELETE FROM affiliate_links WHERE platform_id = $1 AND slug = $2 AND note LIKE '%used by%' RETURNING slug",
+        [platformId, linkSlug],
       );
       if (deleted.length > 0) removedLinks.push(linkSlug);
     }
@@ -236,13 +256,15 @@ export async function deletePost(
   return { removedLinks };
 }
 
-/** Slugs + titles of every post already published or parked — the "topics we've used" list. */
+/** Slugs + titles of every post a platform already published or parked — the "topics we've used" list. */
 export async function fetchPublishedPosts(
+  platformId: string,
   target: ContentTarget,
 ): Promise<Array<{ slug: string; title: string }>> {
   const rows = await contentQuery<{ slug: string; title: string | null }>(
     target,
-    "SELECT slug, frontmatter_json ->> 'title' title FROM posts ORDER BY slug",
+    "SELECT slug, frontmatter_json ->> 'title' title FROM posts WHERE platform_id = $1 ORDER BY slug",
+    [platformId],
   );
   return rows.map((r) => ({ slug: r.slug, title: r.title ?? r.slug }));
 }

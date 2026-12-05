@@ -189,10 +189,14 @@ test('platform_id and edition_id are required, with no default to fall back on',
   assert.deepEqual(
     tagged.map((c) => `${c.table_name}.${c.column_name}`),
     [
+      'affiliate_links.edition_id',
+      'affiliate_links.platform_id',
       'agent_sessions.platform_id',
       'articles.edition_id',
       'articles.platform_id',
       'channel_connections.platform_id',
+      'posts.edition_id',
+      'posts.platform_id',
       'product_offers.platform_id',
       'scout_runs.edition_id',
       'scout_runs.platform_id',
@@ -202,7 +206,9 @@ test('platform_id and edition_id are required, with no default to fall back on',
     ],
   );
   for (const column of tagged) {
-    assert.equal(column.is_nullable, 'NO', `${column.table_name}.${column.column_name}`);
+    // NULL there is a link that serves every edition of its platform.
+    const optionalEdition = column.table_name === 'affiliate_links' && column.column_name === 'edition_id';
+    assert.equal(column.is_nullable, optionalEdition ? 'YES' : 'NO', `${column.table_name}.${column.column_name}`);
     assert.equal(column.column_default, null, `${column.table_name}.${column.column_name}`);
   }
 
