@@ -10,7 +10,7 @@ It shares no code with the SleekDrops site in `apps/web`: no affiliate links, go
 ```sh
 cp apps/peakodds/.env.example apps/peakodds/.env   # then fill in the Supabase values
 pnpm install
-pnpm --filter @sleekdrops/peakodds dev             # http://localhost:4321
+pnpm --filter @hulaki/peakodds dev                 # http://localhost:4321
 ```
 
 The root `pnpm build` builds every app, PeakOdds included, so it needs these Supabase values too.

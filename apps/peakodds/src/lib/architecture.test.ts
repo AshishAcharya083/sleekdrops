@@ -13,7 +13,7 @@ const APP_ROOT = resolve(dirname(THIS_FILE), '../..');
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.astro']);
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', '.astro', '.content-cache', '.wrangler']);
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g;
-const WORKSPACE_PACKAGE = /^@sleekdrops\//;
+const WORKSPACE_PACKAGE = /^@hulaki\//;
 
 /** The import specifiers in `source` that reach outside apps/peakodds, for a file at `file`. */
 function importsLeavingApp(file: string, source: string): string[] {
@@ -63,7 +63,7 @@ test('an import of another app is caught however it is written', () => {
       file,
       [
         "import Verdict from '../../../../web/src/components/article/Verdict.astro';",
-        "import { goHref } from '@sleekdrops/web/src/lib/affiliates';",
+        "import { goHref } from '@hulaki/web/src/lib/affiliates';",
         "const ads = await import('../../../../web/src/lib/ads.ts');",
         "import '/home/dev/sleekdrops/apps/web/src/styles/global.css';",
         "import { getEditionPosts } from '@lib/posts';",
@@ -73,7 +73,7 @@ test('an import of another app is caught however it is written', () => {
     ),
     [
       '../../../../web/src/components/article/Verdict.astro',
-      '@sleekdrops/web/src/lib/affiliates',
+      '@hulaki/web/src/lib/affiliates',
       '../../../../web/src/lib/ads.ts',
       '/home/dev/sleekdrops/apps/web/src/styles/global.css',
     ],

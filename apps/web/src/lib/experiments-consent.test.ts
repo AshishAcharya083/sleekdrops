@@ -28,7 +28,7 @@
  * the file, so that a broken withdrawal fails on its own assertion rather than on
  * a page the test after it could no longer set up.
  *
- * Run it with `pnpm --filter @sleekdrops/web test`: substituting the env seams
+ * Run it with `pnpm --filter @hulaki/web test`: substituting the env seams
  * needs node's `--experimental-test-module-mocks`, which that script passes.
  */
 

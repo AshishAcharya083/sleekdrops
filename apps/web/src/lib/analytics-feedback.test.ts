@@ -19,7 +19,7 @@
  * document just complete enough to hold it - nothing about the widget or about
  * `analytics.ts` is stubbed.
  *
- * Run it with `pnpm --filter @sleekdrops/web test`: substituting the env seam
+ * Run it with `pnpm --filter @hulaki/web test`: substituting the env seam
  * needs node's `--experimental-test-module-mocks`, which that script passes.
  */
 

@@ -60,7 +60,7 @@ export async function loadPosts(cacheFile: string = resolve(CONTENT_CACHE_FILE))
     text = await readFile(cacheFile, 'utf8');
   } catch (error) {
     throw new Error(
-      `No PeakOdds content at ${cacheFile}. Run \`pnpm --filter @sleekdrops/peakodds fetch-content\` first.`,
+      `No PeakOdds content at ${cacheFile}. Run \`pnpm --filter @hulaki/peakodds fetch-content\` first.`,
       { cause: error },
     );
   }

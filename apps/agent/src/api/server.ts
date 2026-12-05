@@ -1717,7 +1717,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       return c.html(readFileSync(resolve(ADMIN_DIST, 'index.html'), 'utf8'));
     } catch {
       return c.text(
-        'Admin UI not built yet. Run: pnpm --filter @sleekdrops/admin build (or use pnpm dev:admin for the dev server).',
+        'Admin UI not built yet. Run: pnpm --filter @hulaki/admin build (or use pnpm dev:admin for the dev server).',
         200,
       );
     }

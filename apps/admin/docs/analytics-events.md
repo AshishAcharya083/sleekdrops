@@ -325,9 +325,9 @@ Last verified: 2026-08-04.
 
 ### Automated
 
-- `pnpm --filter @sleekdrops/admin test` - the property scrub (secrets and prose dropped, allowlisted dimensions kept, URLs path-reduced, errors redacted but always carrying a stack) and the error de-duplication.
-- `pnpm --filter @sleekdrops/agent test` - the log-line formatter, the trace-id resolution (including hostile headers), and `src/api/server.test.ts`, which drives the real Hono app with the panel's own verbs and headers to assert the header echo, the traced request line, the traced 401, the `{ error, traceId }` shape and the CORS preflight.
-- `pnpm --filter @sleekdrops/admin build` (`tsc --noEmit && vite build`) and `pnpm --filter @sleekdrops/agent check`.
+- `pnpm --filter @hulaki/admin test` - the property scrub (secrets and prose dropped, allowlisted dimensions kept, URLs path-reduced, errors redacted but always carrying a stack) and the error de-duplication.
+- `pnpm --filter @hulaki/agent test` - the log-line formatter, the trace-id resolution (including hostile headers), and `src/api/server.test.ts`, which drives the real Hono app with the panel's own verbs and headers to assert the header echo, the traced request line, the traced 401, the `{ error, traceId }` shape and the CORS preflight.
+- `pnpm --filter @hulaki/admin build` (`tsc --noEmit && vite build`) and `pnpm --filter @hulaki/agent check`.
 
 ### End to end
 

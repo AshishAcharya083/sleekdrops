@@ -216,7 +216,7 @@ site rejected?" (Aug 2026) and the Publisher Policies (Jul 2026):
 
 ## 6. What this change was verified against
 
-- `pnpm --filter @sleekdrops/web test`: 468 pass (ads, ad-placement and Google-consent suites removed; a
+- `pnpm --filter @hulaki/web test`: 468 pass (ads, ad-placement and Google-consent suites removed; a
   Consent Mode ordering test and a production-default regression test added).
 - `astro check`: 0 errors.
 - A full `astro build` from the 30 live posts with `PUBLIC_SITE_ENV=production`, `PUBLIC_GA4_ID` and a test

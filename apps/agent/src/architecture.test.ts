@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ciFilePaths, readRepoFile, repoFolders } from './lib/workflowSource.js';
 
 const SOURCE_ROOT = dirname(fileURLToPath(import.meta.url));
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs']);
@@ -89,4 +90,100 @@ test('a heroes/ path literal is caught however it is quoted', () => {
     ),
     [],
   );
+});
+
+// [naming.workspace-packages] ------------------------------------------------
+
+const ROOT_PACKAGE = 'package.json';
+const RETIRED_SCOPE = '@sleekdrops/';
+/** Files outside CI that run or filter workspace packages by name. */
+const TOOLING_FILES = [ROOT_PACKAGE, 'Dockerfile', 'up.sh', '.claude/launch.json'];
+
+interface RepoFile {
+  path: string;
+  source: string;
+}
+
+function expectedPackageName(manifestPath: string): string {
+  if (manifestPath === ROOT_PACKAGE) return 'hulaki';
+  const folder = /^apps\/([^/]+)\/package\.json$/.exec(manifestPath)?.[1];
+  if (folder === undefined) throw new Error(`[naming.workspace-packages] ${manifestPath} is not a workspace manifest`);
+  return `@hulaki/${folder}`;
+}
+
+function packageNameProblems({ path, source }: RepoFile): string[] {
+  const name: unknown = JSON.parse(source).name;
+  const expected = expectedPackageName(path);
+  if (name === expected) return [];
+  return [`[naming.workspace-packages] ${path} is named ${JSON.stringify(name)} - name it ${expected}`];
+}
+
+function retiredScopeLines({ path, source }: RepoFile): string[] {
+  return source
+    .split('\n')
+    .flatMap((line, index) =>
+      line.includes(RETIRED_SCOPE)
+        ? [
+            `[naming.workspace-packages] ${path}:${index + 1} names ${RETIRED_SCOPE} in "${line.trim()}"` +
+              ' - use the @hulaki/ package name',
+          ]
+        : [],
+    );
+}
+
+function workspaceManifests(): RepoFile[] {
+  const appManifests = repoFolders('apps').map((app) => `apps/${app}/package.json`);
+  return [ROOT_PACKAGE, ...appManifests].flatMap((path) => {
+    try {
+      return [{ path, source: readRepoFile(path) }];
+    } catch (error) {
+      // A folder under apps/ with no manifest is not a workspace package.
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
+}
+
+test('the root project is named hulaki and each app is named @hulaki/<its folder>', () => {
+  const manifests = workspaceManifests();
+  assert.ok(manifests.some(({ path }) => path.startsWith('apps/')), '[naming.workspace-packages] found no app manifests to check');
+
+  assert.deepEqual(manifests.flatMap(packageNameProblems), []);
+});
+
+test('no script, workflow, Docker build or launch config names an @sleekdrops/ package', () => {
+  const paths = [...TOOLING_FILES, ...ciFilePaths()];
+  assert.ok(paths.includes('.github/workflows/pr-checks.yml'), '[naming.workspace-packages] found no workflows to check');
+  const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
+
+  assert.deepEqual(files.flatMap(retiredScopeLines), []);
+});
+
+test('an old package name, a name unlike its folder and an @sleekdrops/ filter are all caught', () => {
+  assert.deepEqual(
+    [
+      { path: 'package.json', source: '{ "name": "sleekdrops-monorepo" }' },
+      { path: 'apps/peakodds/package.json', source: '{ "name": "@sleekdrops/peakodds" }' },
+      { path: 'apps/example/package.json', source: '{ "name": "@hulaki/site" }' },
+      { path: 'apps/admin/package.json', source: '{ "private": true }' },
+      { path: 'apps/agent/package.json', source: '{ "name": "@hulaki/agent" }' },
+    ].flatMap(packageNameProblems),
+    [
+      '[naming.workspace-packages] package.json is named "sleekdrops-monorepo" - name it hulaki',
+      '[naming.workspace-packages] apps/peakodds/package.json is named "@sleekdrops/peakodds" - name it @hulaki/peakodds',
+      '[naming.workspace-packages] apps/example/package.json is named "@hulaki/site" - name it @hulaki/example',
+      '[naming.workspace-packages] apps/admin/package.json is named undefined - name it @hulaki/admin',
+    ],
+  );
+
+  const workflow = [
+    '      - name: Build',
+    '        run: pnpm --filter @sleekdrops/peakodds build',
+    '          project-name: sleekdrops-admin',
+    '        run: pnpm --filter @hulaki/agent build',
+    '          AMAZON_TAG: sleekdrops-20',
+  ].join('\n');
+  assert.deepEqual(retiredScopeLines({ path: '.github/workflows/deploy-peakodds.yml', source: workflow }), [
+    '[naming.workspace-packages] .github/workflows/deploy-peakodds.yml:2 names @sleekdrops/ in "run: pnpm --filter @sleekdrops/peakodds build" - use the @hulaki/ package name',
+  ]);
 });

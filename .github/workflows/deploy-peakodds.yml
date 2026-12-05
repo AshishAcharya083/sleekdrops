@@ -81,7 +81,7 @@ jobs:
 
       - name: Build
         if: steps.config.outputs.ready == 'true'
-        run: pnpm --filter @sleekdrops/peakodds build
+        run: pnpm --filter @hulaki/peakodds build
 
       - name: Deploy to Cloudflare Pages
         if: steps.config.outputs.ready == 'true'

@@ -629,7 +629,7 @@ so the agent may start before Postgres does.
 ## Tests
 
 ```bash
-pnpm --filter @sleekdrops/agent test
+pnpm --filter @hulaki/agent test
 ```
 
 Most suites are pure logic and need nothing running.
