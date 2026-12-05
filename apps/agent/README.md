@@ -157,7 +157,8 @@ see, still deterministic and offline, each with its own threshold in
   endorsement, what it may repeat inside a word budget, and what the article
   layout renders and an author must therefore never retype;
 - **cross-corpus repetition** - n-gram and opening-line overlap against the
-  last published bodies, loaded by `src/content/corpus.ts`. `detectSlop` never
+  last published bodies of the article's own platform, loaded by
+  `src/content/corpus.ts`. `detectSlop` never
   fetches anything itself: the corpus is passed in, and with no corpus those
   metrics are skipped entirely and the score is unchanged.
 

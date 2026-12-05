@@ -16,6 +16,9 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { promptContextFromSeed } = await import('./context.js');
 const { runTopicScout } = await import('./topicScout.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
+const { peakoddsSeed } = await import('../platform/peakodds/index.js');
+const { seedPlatforms } = await import('../platform/profiles.js');
+const { insertPost } = await import('../db/testFixtures.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 
@@ -41,10 +44,12 @@ const skip = !reachable
 const ctx = promptContextFromSeed(sleekdropsSeed, 'au');
 const RUN = `scout-test-${Date.now()}`;
 const title = (name: string) => `${RUN} ${name}`;
+const USED_SLUG = `scout-used-${Date.now()}`;
 const inAWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().replace(/\.\d+Z$/, '+00:00');
 
 after(async () => {
   if (scoped) await q('DELETE FROM topics WHERE title LIKE $1', [`${RUN}%`]);
+  if (reachable) await q('DELETE FROM posts WHERE slug = $1', [USED_SLUG]);
   await pool.end();
 });
 
@@ -112,4 +117,42 @@ test('suggestions are filed against the scouted platform and edition', { skip },
   );
   assert.deepEqual(again, []);
   assert.match(calls[1].prompt, new RegExp(`  - ${title('plain')}`));
+});
+
+test("the list of topics already used holds only the scouting platform's posts", { skip }, async () => {
+  await seedPlatforms();
+  const sleekdropsTitle = title('SleekDrops published piece');
+  const peakoddsTitle = title('PeakOdds published piece');
+  await insertPost(q, {
+    platform_id: 'sleekdrops',
+    edition_id: 'au',
+    slug: USED_SLUG,
+    frontmatter_json: { title: sleekdropsTitle },
+  });
+  await insertPost(q, {
+    platform_id: 'peakodds',
+    edition_id: 'global',
+    slug: USED_SLUG,
+    frontmatter_json: { title: peakoddsTitle },
+  });
+
+  const avoidListOf = async (scouted: ReturnType<typeof promptContextFromSeed>) => {
+    const calls: StubbedCall[] = [];
+    await withModelStub(
+      async (call) => {
+        calls.push(call);
+        return JSON.stringify({ topics: [] });
+      },
+      () => runTopicScout(scouted, 'm', new UsageTracker()),
+    );
+    return calls[0].prompt;
+  };
+
+  const sleekdrops = await avoidListOf(ctx);
+  assert.ok(sleekdrops.includes(`  - ${sleekdropsTitle}`));
+  assert.ok(!sleekdrops.includes(peakoddsTitle));
+
+  const peakodds = await avoidListOf(promptContextFromSeed(peakoddsSeed, 'global'));
+  assert.ok(peakodds.includes(`  - ${peakoddsTitle}`));
+  assert.ok(!peakodds.includes(sleekdropsTitle));
 });
