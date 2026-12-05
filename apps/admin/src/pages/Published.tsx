@@ -90,7 +90,7 @@ export function Published() {
                 </td>
                 <td style={{ maxWidth: 320 }}>{p.title}</td>
                 <td className="mono muted">
-                  <PostLink url={siteArticleUrl(platform.id, p.slug)} slug={p.slug} />
+                  <PostLink url={siteArticleUrl(platform, p.slug)} slug={p.slug} />
                 </td>
                 <td>{p.category}</td>
                 <td>{p.post_type}</td>

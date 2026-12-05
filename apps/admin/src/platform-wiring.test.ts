@@ -24,6 +24,7 @@ const pipeline = read('./pages/Pipeline.tsx');
 const drawer = read('./pages/ManualTopicDrawer.tsx');
 const settings = read('./pages/Settings.tsx');
 const profile = read('./pages/PlatformProfile.tsx');
+const srcDir = fileURLToPath(new URL('.', import.meta.url));
 const pageDir = fileURLToPath(new URL('./pages', import.meta.url));
 
 /** The body of `async function request` in api.ts. */
@@ -113,9 +114,21 @@ test('a missing distribution_enabled row reads as off, as the Channels gate does
   assert.match(settings, /value=\{String\(settings\.distribution_enabled \?\? false\)\}/);
 });
 
-test("Channels links a queued article to the selected platform's site", () => {
-  assert.match(channels, /siteArticleUrl\(platform\.id, item\.slug\)/);
-  assert.doesNotMatch(channels, /https:\/\/sleekdrops\.com/, 'a PeakOdds slug must not link to SleekDrops');
+test("Published and Channels link an article to the selected platform's own site", () => {
+  assert.match(published, /<PostLink url=\{siteArticleUrl\(platform, p\.slug\)\} slug=\{p\.slug\} \/>/);
+  assert.match(published, /if \(!url\) return <>\{slug\}<\/>;/, 'no site URL keeps the slug as text');
+  assert.match(channels, /const url = siteArticleUrl\(platform, item\.slug\);/);
+  assert.match(channels, /\{url \? \(/, 'no site URL keeps the slug as text');
+});
+
+test('no site address is written into the panel; each comes from the agent', () => {
+  const siteOrigin = /https?:\/\/(?:www\.)?(?:sleekdrops|peakodds)\.[a-z.]+/i;
+  const sources = [
+    ...readdirSync(srcDir).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts')),
+    ...readdirSync(pageDir).map((f) => `pages/${f}`),
+  ];
+  for (const file of sources) assert.doesNotMatch(read(`./${file}`), siteOrigin, file);
+  assert.match('const SITE = "https://sleekdrops.com";', siteOrigin, 'the check catches a hard-coded origin');
 });
 
 test("topic categories and post types are the selected platform's", () => {

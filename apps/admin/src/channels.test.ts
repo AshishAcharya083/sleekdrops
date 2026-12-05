@@ -77,7 +77,7 @@ function item(overrides: Partial<QueueItem> = {}): QueueItem {
     updatedAt: '2026-10-12T03:00:00Z',
     payload: {
       caption: 'x',
-      url: 'https://sleekdrops.com/blog/quiet-commute',
+      url: 'https://sleekdrops.example/blog/quiet-commute',
       placement: 'first_comment',
       imageUrl: null,
       imageSource: null,
