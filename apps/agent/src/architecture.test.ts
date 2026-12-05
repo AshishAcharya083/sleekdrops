@@ -107,7 +107,7 @@ interface RepoFile {
 function expectedPackageName(manifestPath: string): string {
   if (manifestPath === ROOT_PACKAGE) return 'hulaki';
   const folder = /^apps\/([^/]+)\/package\.json$/.exec(manifestPath)?.[1];
-  if (folder === undefined) throw new Error(`${manifestPath} is not a workspace manifest`);
+  if (folder === undefined) throw new Error(`[naming.workspace-packages] ${manifestPath} is not a workspace manifest`);
   return `@hulaki/${folder}`;
 }
 
@@ -146,14 +146,14 @@ function workspaceManifests(): RepoFile[] {
 
 test('the root project is named hulaki and each app is named @hulaki/<its folder>', () => {
   const manifests = workspaceManifests();
-  assert.ok(manifests.some(({ path }) => path.startsWith('apps/')), 'found no app manifests to check');
+  assert.ok(manifests.some(({ path }) => path.startsWith('apps/')), '[naming.workspace-packages] found no app manifests to check');
 
   assert.deepEqual(manifests.flatMap(packageNameProblems), []);
 });
 
 test('no script, workflow, Docker build or launch config names an @sleekdrops/ package', () => {
   const paths = [...TOOLING_FILES, ...ciFilePaths()];
-  assert.ok(paths.includes('.github/workflows/pr-checks.yml'), 'found no workflows to check');
+  assert.ok(paths.includes('.github/workflows/pr-checks.yml'), '[naming.workspace-packages] found no workflows to check');
   const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
 
   assert.deepEqual(files.flatMap(retiredScopeLines), []);
