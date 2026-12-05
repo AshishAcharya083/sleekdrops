@@ -59,6 +59,10 @@ export interface LlmSettings {
 export const PROSE_ENGINES = ['claude', 'gemini'] as const;
 export type ProseEngine = (typeof PROSE_ENGINES)[number];
 
+export function isProseEngine(value: unknown): value is ProseEngine {
+  return typeof value === 'string' && (PROSE_ENGINES as readonly string[]).includes(value);
+}
+
 const MAX_SETTING_CHARS = 1000;
 const credential = z.string().trim().max(MAX_SETTING_CHARS).optional();
 const modelId = z.string().trim().max(MAX_SETTING_CHARS).optional();
@@ -73,10 +77,10 @@ export const llmSettingsSchema = z.object({
 }) satisfies z.ZodType<LlmSettings>;
 
 /** The admin-set engine credentials, shared by every platform. */
-export type LlmCredentials = Pick<LlmSettings, 'gemini_api_key' | 'claude_token'>;
+type LlmCredentials = Pick<LlmSettings, 'gemini_api_key' | 'claude_token'>;
 
 /** The engine settings each platform keeps for itself. */
-export type LlmPlatformSettings = Omit<LlmSettings, keyof LlmCredentials>;
+type LlmPlatformSettings = Omit<LlmSettings, keyof LlmCredentials>;
 
 /** The per-platform settings key of LlmPlatformSettings. */
 export const LLM_SETTING = 'llm';
