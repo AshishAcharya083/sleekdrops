@@ -5,8 +5,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { call, TEST_ADMIN_TOKEN } from './testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -44,26 +45,6 @@ const OTHER_PROFILE = {
     { id: 'global', scout_queries: [], compliance_footer: '18+ (21+ where local law requires)' },
   ],
 };
-
-interface Call {
-  status: number;
-  body: any;
-}
-
-async function call(platform: string | null, path: string, init: RequestInit = {}): Promise<Call> {
-  const headers: Record<string, string> = {
-    Authorization: 'Bearer test-admin-token',
-    ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(platform ? { 'X-Platform': platform } : {}),
-  };
-  const res = await app.fetch(new Request(`http://localhost${path}`, { ...init, headers }));
-  return { status: res.status, body: await res.json() };
-}
-
-const post = (platform: string, path: string, body: unknown) =>
-  call(platform, path, { method: 'POST', body: JSON.stringify(body) });
-const put = (platform: string, path: string, body: unknown) =>
-  call(platform, path, { method: 'PUT', body: JSON.stringify(body) });
 
 /** A network that signs each pasted token in as the account of the same name. */
 const NETWORK = `stub-platform-${randomUUID().slice(0, 8)}`;
@@ -179,7 +160,7 @@ after(async () => {
 });
 
 test('GET /api/platforms lists every platform and its editions without X-Platform', { skip }, async () => {
-  const { status, body } = await call(null, '/api/platforms');
+  const { status, body } = await call(app, null, '/api/platforms');
 
   assert.equal(status, 200);
   const other = body.platforms.find((p: { id: string }) => p.id === OTHER);
@@ -202,12 +183,15 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
 });
 
 test('a manual topic is written to its platform and edition, with its event time', { skip }, async () => {
-  const created = await post(OTHER, '/api/topics/manual', {
-    title: `${TAG} Grand final preview`,
-    category: 'AFL',
-    post_type: 'preview',
-    edition_id: 'global',
-    event_starts_at: '2026-10-03T14:30:00+10:00',
+  const created = await call(app, OTHER, '/api/topics/manual', {
+    method: 'POST',
+    body: {
+      title: `${TAG} Grand final preview`,
+      category: 'AFL',
+      post_type: 'preview',
+      edition_id: 'global',
+      event_starts_at: '2026-10-03T14:30:00+10:00',
+    },
   });
 
   assert.equal(created.status, 201);
@@ -218,9 +202,12 @@ test('a manual topic is written to its platform and edition, with its event time
 });
 
 test('the same title is a separate topic on another platform', { skip }, async () => {
-  const created = await post(SLEEKDROPS, '/api/topics/manual', {
-    title: `${TAG} Grand final preview`,
-    edition_id: 'au',
+  const created = await call(app, SLEEKDROPS, '/api/topics/manual', {
+    method: 'POST',
+    body: {
+      title: `${TAG} Grand final preview`,
+      edition_id: 'au',
+    },
   });
 
   assert.equal(created.status, 201);
@@ -231,17 +218,26 @@ test('the same title is a separate topic on another platform', { skip }, async (
 
 test('a racing topic is refused on the platform that blocks racing only', { skip }, async () => {
   const title = `${TAG} Melbourne Cup tips`;
-  const refused = await post(OTHER, '/api/topics/manual', { title, category: 'AFL', edition_id: 'au' });
+  const refused = await call(app, OTHER, '/api/topics/manual', {
+    method: 'POST',
+    body: { title, category: 'AFL', edition_id: 'au' },
+  });
   assert.equal(refused.status, 400);
   assert.deepEqual(refused.body, { error: 'racing topics are not covered on PeakOdds Test' });
   assert.equal((await q('SELECT 1 FROM topics WHERE title = $1', [title])).length, 0);
 
-  const allowed = await post(SLEEKDROPS, '/api/topics/manual', { title, edition_id: 'au' });
+  const allowed = await call(app, SLEEKDROPS, '/api/topics/manual', {
+    method: 'POST',
+    body: { title, edition_id: 'au' },
+  });
   assert.equal(allowed.status, 201);
 });
 
 test('approval copies the edition, event time and current profile version onto the article', { skip }, async () => {
-  const approved = await post(OTHER, `/api/topics/${otherTopicId}/approve`, {});
+  const approved = await call(app, OTHER, `/api/topics/${otherTopicId}/approve`, {
+    method: 'POST',
+    body: {},
+  });
   assert.equal(approved.status, 200);
   otherArticleId = approved.body.article.id;
 
@@ -262,11 +258,11 @@ test('approval copies the edition, event time and current profile version onto t
   assert.equal(article.event_starts_at.toISOString(), '2026-10-03T04:30:00.000Z');
   assert.equal(article.profile_version, platform.profile_version);
 
-  const detail = await call(OTHER, `/api/articles/${otherArticleId}`);
+  const detail = await call(app, OTHER, `/api/articles/${otherArticleId}`);
   assert.equal(detail.status, 200);
   assert.equal(detail.body.article.edition_id, 'global');
   assert.equal(detail.body.article.odds_as_at, null);
-  const list = await call(OTHER, '/api/articles');
+  const list = await call(app, OTHER, '/api/articles');
   const row = list.body.articles.find((a: { id: string }) => a.id === otherArticleId);
   assert.equal(row.edition_id, 'global');
   assert.equal(new Date(row.event_starts_at).toISOString(), '2026-10-03T04:30:00.000Z');
@@ -274,15 +270,15 @@ test('approval copies the edition, event time and current profile version onto t
 });
 
 test("another platform's rows are absent from lists and 404 by id", { skip }, async () => {
-  const topics = await call(SLEEKDROPS, '/api/topics');
+  const topics = await call(app, SLEEKDROPS, '/api/topics');
   assert.equal(topics.body.topics.some((t: { id: string }) => t.id === otherTopicId), false);
-  const articles = await call(SLEEKDROPS, '/api/articles');
+  const articles = await call(app, SLEEKDROPS, '/api/articles');
   assert.equal(articles.body.articles.some((a: { id: string }) => a.id === otherArticleId), false);
-  const sessions = await call(SLEEKDROPS, '/api/sessions');
+  const sessions = await call(app, SLEEKDROPS, '/api/sessions');
   assert.equal(sessions.body.sessions.some((s: { agent: string }) => s.agent === TAG), false);
-  const usage = await call(SLEEKDROPS, '/api/usage');
+  const usage = await call(app, SLEEKDROPS, '/api/usage');
   assert.equal(usage.body.byAgent.some((u: { agent: string }) => u.agent === TAG), false);
-  const distribution = await call(SLEEKDROPS, '/api/distribution');
+  const distribution = await call(app, SLEEKDROPS, '/api/distribution');
   assert.equal(distribution.body.channels.some((ch: { id: string }) => ch.id === otherChannelId), false);
 
   for (const [method, path, body] of [
@@ -301,10 +297,7 @@ test("another platform's rows are absent from lists and 404 by id", { skip }, as
     ['GET', `/api/distribution/channels/${otherChannelId}/queue`],
     ['DELETE', `/api/distribution/channels/${otherChannelId}`],
   ] as Array<[string, string, unknown?]>) {
-    const res = await call(SLEEKDROPS, path, {
-      method,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const res = await call(app, SLEEKDROPS, path, { method, body });
     assert.equal(res.status, 404, `${method} ${path}`);
   }
   // The article is untouched by every one of those calls.
@@ -316,9 +309,12 @@ test("another platform's rows are absent from lists and 404 by id", { skip }, as
 });
 
 test("connecting an account another platform already has is refused and leaves its channel alone", { skip }, async () => {
-  const taken = await post(SLEEKDROPS, '/api/distribution/channels', {
-    provider: NETWORK,
-    token: 'other-page',
+  const taken = await call(app, SLEEKDROPS, '/api/distribution/channels', {
+    method: 'POST',
+    body: {
+      provider: NETWORK,
+      token: 'other-page',
+    },
   });
   assert.equal(taken.status, 409);
   assert.deepEqual(taken.body, {
@@ -337,13 +333,16 @@ test("connecting an account another platform already has is refused and leaves i
     status: 'active',
   });
   assert.equal(await resolveCredential(OTHER, OTHER_PAGE_REF, NETWORK), 'other-page-credential');
-  const theirs = await call(OTHER, '/api/distribution');
+  const theirs = await call(app, OTHER, '/api/distribution');
   assert.ok(theirs.body.channels.some((ch: { externalAccountId: string }) => ch.externalAccountId === 'other-page'));
 });
 
 test('a platform connects a new account as its own, and reconnects it', { skip }, async () => {
   for (const attempt of ['connect', 'reconnect']) {
-    const res = await post(OTHER, '/api/distribution/channels', { provider: NETWORK, token: 'new-page' });
+    const res = await call(app, OTHER, '/api/distribution/channels', {
+      method: 'POST',
+      body: { provider: NETWORK, token: 'new-page' },
+    });
     assert.equal(res.status, 201, attempt);
     const [row] = await q<{ platform_id: string }>(
       'SELECT platform_id FROM channel_connections WHERE id = $1',
@@ -351,7 +350,7 @@ test('a platform connects a new account as its own, and reconnects it', { skip }
     );
     assert.equal(row.platform_id, OTHER, attempt);
   }
-  const mine = await call(SLEEKDROPS, '/api/distribution');
+  const mine = await call(app, SLEEKDROPS, '/api/distribution');
   assert.equal(
     mine.body.channels.some((ch: { externalAccountId: string }) => ch.externalAccountId === 'new-page'),
     false,
@@ -375,7 +374,7 @@ test("a live post carries the edition and event time of its own platform's artic
   // other platform's article just because the slugs match.
   await insertPost(q, { platform_id: SLEEKDROPS, edition_id: 'au', slug, title: slug, pub_date: '2026-10-01' });
 
-  const other = await call(OTHER, '/api/published');
+  const other = await call(app, OTHER, '/api/published');
   assert.equal(other.status, 200);
   assert.deepEqual(
     other.body.posts.map((p: { slug: string; edition_id: string | null; event_starts_at: string | null }) => [
@@ -391,13 +390,13 @@ test("a live post carries the edition and event time of its own platform's artic
   assert.equal(other.body.posts[0].title, slug, 'the post fields are unchanged');
   assert.equal(other.body.posts[0].pub_date, '2026-10-01');
 
-  const sleekdrops = await call(SLEEKDROPS, '/api/published');
+  const sleekdrops = await call(app, SLEEKDROPS, '/api/published');
   const mine = sleekdrops.body.posts.find((p: { slug: string }) => p.slug === slug);
   assert.equal(mine.edition_id, null, "another platform's article is not joined");
 });
 
 test('the overview counts only its own platform', { skip }, async () => {
-  const other = await call(OTHER, '/api/overview');
+  const other = await call(app, OTHER, '/api/overview');
   assert.equal(other.status, 200);
   assert.deepEqual(other.body.failedSections, []);
   assert.deepEqual(other.body.topics, [{ status: 'approved', n: '1' }]);
@@ -410,12 +409,12 @@ test('the overview counts only its own platform', { skip }, async () => {
 });
 
 test('settings are read and written per platform', { skip }, async () => {
-  const saved = await put(OTHER, '/api/settings', { publish_mode: 'draft' });
+  const saved = await call(app, OTHER, '/api/settings', { method: 'PUT', body: { publish_mode: 'draft' } });
   assert.equal(saved.status, 200);
   assert.equal(saved.body.publish_mode, 'draft');
   assert.equal(saved.body.distribution_enabled, undefined, 'no other platform row leaks in');
 
-  const sleekdrops = await call(SLEEKDROPS, '/api/settings');
+  const sleekdrops = await call(app, SLEEKDROPS, '/api/settings');
   assert.notEqual(sleekdrops.body.publish_mode, 'draft');
   const [row] = await q<{ value: string }>(
     "SELECT value FROM settings WHERE platform_id = $1 AND key = 'publish_mode'",
@@ -425,7 +424,7 @@ test('settings are read and written per platform', { skip }, async () => {
 });
 
 test('a manual scout queues one search per edition of its own platform', { skip }, async () => {
-  const { status, body } = await call(OTHER, '/api/scout', { method: 'POST' });
+  const { status, body } = await call(app, OTHER, '/api/scout', { method: 'POST' });
 
   assert.equal(status, 202);
   assert.deepEqual(
@@ -445,16 +444,16 @@ test('a manual scout queues one search per edition of its own platform', { skip 
     ],
   );
 
-  const runs = await call(OTHER, '/api/scout-runs');
+  const runs = await call(app, OTHER, '/api/scout-runs');
   assert.equal(runs.body.runs.length, 2);
-  const sleekdrops = await call(SLEEKDROPS, '/api/scout-runs');
+  const sleekdrops = await call(app, SLEEKDROPS, '/api/scout-runs');
   assert.ok(
     sleekdrops.body.runs.every((run: { platform_id: string }) => run.platform_id === SLEEKDROPS),
   );
 });
 
 test('GET /api/platform/profile is the version in force', { skip }, async () => {
-  const { status, body } = await call(OTHER, '/api/platform/profile');
+  const { status, body } = await call(app, OTHER, '/api/platform/profile');
 
   assert.equal(status, 200);
   assert.equal(body.platform_id, OTHER);
@@ -473,10 +472,13 @@ test('a profile save writes the next version with its author and time, and appli
     // Only the Global edition is sent; Australia keeps its text.
     editions: [{ id: 'global', scout_queries: ['EPL preview'], compliance_footer: 'Play safe.' }],
   };
-  const saved = await put(OTHER, '/api/platform/profile', {
-    base_version: 1,
-    author: '  Ana Editor  ',
-    profile: edited,
+  const saved = await call(app, OTHER, '/api/platform/profile', {
+    method: 'PUT',
+    body: {
+      base_version: 1,
+      author: '  Ana Editor  ',
+      profile: edited,
+    },
   });
 
   assert.equal(saved.status, 200);
@@ -493,7 +495,7 @@ test('a profile save writes the next version with its author and time, and appli
     ],
   };
   assert.deepEqual(saved.body.profile, expected);
-  assert.deepEqual((await call(OTHER, '/api/platform/profile')).body, saved.body);
+  assert.deepEqual((await call(app, OTHER, '/api/platform/profile')).body, saved.body);
 
   // Applied to the rows the pipeline reads, and the registry sees it at once.
   const platform = await loadPlatform(OTHER);
@@ -512,7 +514,7 @@ test('a profile save writes the next version with its author and time, and appli
 });
 
 test('versions are listed newest first, each with its author and profile', { skip }, async () => {
-  const { status, body } = await call(OTHER, '/api/platform/profile/versions');
+  const { status, body } = await call(app, OTHER, '/api/platform/profile/versions');
 
   assert.equal(status, 200);
   assert.deepEqual(
@@ -527,10 +529,13 @@ test('versions are listed newest first, each with its author and profile', { ski
 });
 
 test('a save against a version that is no longer current is a 409 that writes nothing', { skip }, async () => {
-  const stale = await put(OTHER, '/api/platform/profile', {
-    base_version: 1,
-    author: 'Ben',
-    profile: OTHER_PROFILE,
+  const stale = await call(app, OTHER, '/api/platform/profile', {
+    method: 'PUT',
+    body: {
+      base_version: 1,
+      author: 'Ben',
+      profile: OTHER_PROFILE,
+    },
   });
 
   assert.equal(stale.status, 409);
@@ -541,16 +546,19 @@ test('a save against a version that is no longer current is a 409 that writes no
 });
 
 test("one platform's profile history is not another's", { skip }, async () => {
-  const sleekdrops = await call(SLEEKDROPS, '/api/platform/profile/versions');
+  const sleekdrops = await call(app, SLEEKDROPS, '/api/platform/profile/versions');
   assert.equal(sleekdrops.status, 200);
   assert.equal(
     sleekdrops.body.versions.some((v: { author: string }) => v.author === 'Ana Editor'),
     false,
   );
-  const refused = await put(OTHER, '/api/platform/profile', {
-    base_version: 2,
-    author: 'Ana',
-    profile: { ...OTHER_PROFILE, editions: [{ id: 'nz', scout_queries: [], compliance_footer: '' }] },
+  const refused = await call(app, OTHER, '/api/platform/profile', {
+    method: 'PUT',
+    body: {
+      base_version: 2,
+      author: 'Ana',
+      profile: { ...OTHER_PROFILE, editions: [{ id: 'nz', scout_queries: [], compliance_footer: '' }] },
+    },
   });
   assert.equal(refused.status, 400);
   assert.deepEqual(refused.body, { error: `edition nz does not belong to ${OTHER}` });
