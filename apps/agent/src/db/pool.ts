@@ -223,3 +223,15 @@ function requirePlatformId(platformId: string): string {
   }
   return platformId;
 }
+
+/** Advisory locks taken through advisoryXactLockSql; a new lock adds its name here. */
+export type AdvisoryLockName = 'content-schema';
+
+/**
+ * A statement that takes the transaction-scoped advisory lock `name` on its
+ * namespaced 64-bit key, for multi-statement simple-protocol strings that
+ * cannot bind parameters. The lock is held until that transaction ends.
+ */
+export function advisoryXactLockSql(name: AdvisoryLockName): string {
+  return `SELECT pg_advisory_xact_lock(hashtextextended('sleekdrops:${name}:', 0));`;
+}

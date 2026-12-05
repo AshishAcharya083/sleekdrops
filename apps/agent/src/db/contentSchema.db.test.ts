@@ -164,6 +164,32 @@ test("posts published before edition_id get their article's edition, and the col
   await assert.rejects(insertPost(url, `${au}-no-edition`, 'published'), { code: '23502' }, 'edition_id is NOT NULL');
 });
 
+test("rows made before platform_id become the database's platform's, keyed by platform and slug", { skip }, async () => {
+  const url = await handMadeContentDatabase();
+  const slug = `swans-v-lions-${randomUUID().slice(0, 8)}`;
+  await insertArticle({ platform_id: PLATFORM, edition_id: 'au', slug });
+  await insertPost(url, slug, 'published');
+  await onDatabase(url, "INSERT INTO affiliate_links (slug, default_url) VALUES ('outsider', 'https://example.com/')");
+
+  await ensureContentSchema(PLATFORM, { contentDatabaseUrl: url });
+
+  assert.deepEqual(await onDatabase(url, 'SELECT platform_id, slug FROM posts'), [{ platform_id: PLATFORM, slug }]);
+  assert.deepEqual(await onDatabase(url, 'SELECT platform_id, slug, edition_id FROM affiliate_links'), [
+    { platform_id: PLATFORM, slug: 'outsider', edition_id: null },
+  ]);
+  assert.deepEqual(
+    await onDatabase(
+      url,
+      `SELECT conrelid::regclass::text "table", pg_get_constraintdef(oid) key FROM pg_constraint
+        WHERE contype = 'p' AND conrelid IN ('posts'::regclass, 'affiliate_links'::regclass) ORDER BY 1`,
+    ),
+    [
+      { table: 'affiliate_links', key: 'PRIMARY KEY (platform_id, slug)' },
+      { table: 'posts', key: 'PRIMARY KEY (platform_id, slug)' },
+    ],
+  );
+});
+
 test('a post no article explains fails the setup, naming it, rather than staying unfiled', { skip }, async () => {
   const url = await handMadeContentDatabase();
   const orphan = `hand-written-${randomUUID().slice(0, 8)}`;

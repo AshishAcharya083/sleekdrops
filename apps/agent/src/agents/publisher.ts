@@ -6,15 +6,16 @@
 // deterministic.
 //
 // Re-entrant by design: a retry-forward run passes through here again, as does
-// a republish and the admin-feedback loop. The content writes are slug upserts
-// and were always safe to repeat; what was not safe is everything that is only
-// true the first time - the publication date the site prints, and the rebuild
-// dispatch. Both are keyed on the article now: `pub_date` is stamped once and
-// reused, and the dispatch fires only when the content that reaches the site
-// is actually different from what was pushed last time.
+// a republish and the admin-feedback loop. The content writes are upserts on
+// (platform_id, slug) and were always safe to repeat; what was not safe is
+// everything that is only true the first time - the publication date the site
+// prints, and the rebuild dispatch. Both are keyed on the article now:
+// `pub_date` is stamped once and reused, and the dispatch fires only when the
+// content that reaches the site is actually different from what was pushed
+// last time.
 import { createHash } from 'node:crypto';
 import { todayInSydney } from '../content/contract.js';
-import { ensureContentSchema, hasEditionColumn } from '../db/contentSchema.js';
+import { ensureContentSchema } from '../db/contentSchema.js';
 import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { contentQuery } from '../tools/contentStore.js';
@@ -130,15 +131,20 @@ function eventFields(state: PublishState): EventFields | null {
   };
 }
 
-/** The slug upsert for a posts row with these columns, `slug` first. */
+/** The columns a posts row is found by: each platform owns its own slugs. */
+const POST_KEY = ['platform_id', 'slug'];
+
+/** The (platform_id, slug) upsert for a posts row with these columns. */
 function upsertPostSql(columns: string[]): string {
   const placeholders = columns.map((column, i) =>
     column === 'frontmatter_json' ? `$${i + 1}::jsonb` : `$${i + 1}`,
   );
-  const updates = columns.slice(1).map((column) => `${column} = excluded.${column}`);
+  const updates = columns
+    .filter((column) => !POST_KEY.includes(column))
+    .map((column) => `${column} = excluded.${column}`);
   return `INSERT INTO posts (${columns.join(', ')}, created_at, updated_at)
      VALUES (${placeholders.join(', ')}, now(), now())
-     ON CONFLICT (slug) DO UPDATE SET
+     ON CONFLICT (${POST_KEY.join(', ')}) DO UPDATE SET
        ${[...updates, 'updated_at = now()'].join(',\n       ')}`;
 }
 
@@ -205,14 +211,16 @@ export async function runPublisher(
   // Affiliate links first — fetch-content.mjs fails the site build if a
   // /go/ slug in a published body has no matching row.
   //
-  // `affiliate_links` is one site-wide slug → destination map, and a product
-  // slug is deterministic, so two articles covering the same product write the
-  // same row. A dossier-backed row wins that collision: it may carry an ASIN
-  // verified against the live marketplace, and a healed row is a search term
-  // rebuilt from one draft's own words. So a healed row only ever fills a slug
-  // nothing has claimed yet - it must not send the readers of an
-  // already-published article to a search page instead of the product page
-  // they had.
+  // `affiliate_links` is one slug → destination map per platform, and a
+  // product slug is deterministic, so two of its articles covering the same
+  // product write the same row. Another platform's row of the same slug is
+  // its own, and never touched here. Every link serves all of the platform's
+  // editions, so none is written with an edition_id. A dossier-backed row
+  // wins that collision: it may carry an ASIN verified against the live
+  // marketplace, and a healed row is a search term rebuilt from one draft's
+  // own words. So a healed row only ever fills a slug nothing has claimed yet
+  // - it must not send the readers of an already-published article to a
+  // search page instead of the product page they had.
   for (const link of links) {
     const onSlugTaken = link.healed
       ? 'DO NOTHING'
@@ -223,10 +231,16 @@ export async function runPublisher(
            updated_at = now()`;
     await contentQuery(
       target,
-      `INSERT INTO affiliate_links (slug, default_url, regions_json, note, created_at, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4, now(), now())
-       ON CONFLICT (slug) ${onSlugTaken}`,
-      [link.slug, link.default_url, link.regions_json ? JSON.stringify(link.regions_json) : null, link.note ?? null],
+      `INSERT INTO affiliate_links (platform_id, slug, default_url, regions_json, note, created_at, updated_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5, now(), now())
+       ON CONFLICT (platform_id, slug) ${onSlugTaken}`,
+      [
+        platform.id,
+        link.slug,
+        link.default_url,
+        link.regions_json ? JSON.stringify(link.regions_json) : null,
+        link.note ?? null,
+      ],
     );
   }
 
@@ -245,7 +259,9 @@ export async function runPublisher(
 
   const event = eventFields(state);
   const post: Record<string, unknown> = {
+    platform_id: platform.id,
     slug,
+    edition_id: article.edition_id,
     status: postStatus,
     title: String(frontmatter.title ?? article.title),
     category: article.category,
@@ -254,9 +270,6 @@ export async function runPublisher(
     pub_date: pubDate,
     frontmatter_json: JSON.stringify(frontmatter),
     body_md: body,
-    // A site with more than one edition lists each piece under its own;
-    // SleekDrops' posts table has no such column.
-    ...(hasEditionColumn(target) ? { edition_id: article.edition_id } : {}),
     ...event,
   };
   await contentQuery(target, upsertPostSql(Object.keys(post)), Object.values(post));

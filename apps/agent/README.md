@@ -285,7 +285,8 @@ platform's is refused rather than published into it.
 | Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `GITHUB_TOKEN`: `peakodds-content-updated` repository dispatch to `PEAKODDS_GITHUB_REPO` |
 
 `GITHUB_TOKEN` is shared. SleekDrops' content tables live in the same
-database as the pipeline (migration 019 creates them), which is why its
+database as the pipeline (migration 019 creates them, and 022 shares them
+between platforms), which is why its
 variable is `DATABASE_URL` itself: whatever database the agent runs against is
 the one a SleekDrops publish goes live from. A content database URL must be a
 `postgres://` connection string and is treated as a credential.
@@ -312,6 +313,15 @@ of the article it came from, so the site can list it under `/au` or `/global`;
 posts written before the column existed get theirs from the `articles` table,
 and a post no article accounts for stops the setup, naming its slug, until it
 is given an edition or deleted.
+
+Both tables, there and in the pipeline's own database, carry a `platform_id`
+and are keyed by `(platform_id, slug)`, so two platforms can each have a post
+or a `/go/` link of the same slug, and every read, hero swap and delete names
+the platform whose row it means. In the pipeline's database (migration 022)
+every post also names its `edition_id`, an affiliate link names one only when
+it is not for every edition, and a post's `category` must be one of its own
+platform's `platforms.categories`, checked by a trigger on every insert and
+on every update that sets `category` or `platform_id`.
 
 `apps/web` is the SleekDrops site and reads SleekDrops' Supabase project only,
 through its Data API with the public publishable key. PeakOdds has no site in

@@ -2,8 +2,9 @@
 // (PeakOdds): the posts and affiliate_links tables its site builds from, set
 // up by the agent rather than pasted in by hand, and locked down the way
 // migration 019 locks down SleekDrops'. SleekDrops' content lives in the
-// pipeline's own database, where migration 019 owns these tables and their
-// SleekDrops-only category and post_type checks; nothing here touches it.
+// pipeline's own database, where migrations 019 and 022 own these tables;
+// nothing here touches it. Both shapes key a row by (platform_id, slug), so
+// the publisher's upserts are the same statements wherever they land.
 //
 // Applied at boot and again before a publish, once per process and content
 // database. Every statement is idempotent, so a database set up by hand from
@@ -15,7 +16,7 @@ import { PublishTargetError, resolveContentTarget } from '../platform/publishTar
 import { listPlatforms } from '../platform/registry.js';
 import type { Platform } from '../platform/types.js';
 import { contentQuery, isPipelineDatabase, type ContentTarget } from '../tools/contentStore.js';
-import { q } from './pool.js';
+import { advisoryXactLockSql, q } from './pool.js';
 
 const log = createLogger('content-schema');
 
@@ -26,9 +27,11 @@ const log = createLogger('content-schema');
 // edition_id is created NOT NULL on a new table. A table that predates it gets
 // it nullable here, and backfillEditions below fills it from the pipeline's
 // articles before tightening it - that data lives in another database, so it
-// cannot happen inside this statement.
+// cannot happen inside this statement. platform_id is the same: a table that
+// predates it gets it nullable here, and backfillPlatform fills it with the
+// one platform the database belongs to before KEY_SQL re-keys the tables.
 const CONTENT_SCHEMA_SQL = `
-SELECT pg_advisory_xact_lock(hashtext('content_schema'));
+${advisoryXactLockSql('content-schema')}
 
 -- The lockdown below would take the site's read of affiliate_links away from
 -- SleekDrops, so a URL that reaches the agent's own database by another
@@ -42,7 +45,8 @@ END;
 $$;
 
 CREATE TABLE IF NOT EXISTS posts (
-  slug             TEXT PRIMARY KEY,
+  platform_id      TEXT NOT NULL,
+  slug             TEXT NOT NULL,
   status           TEXT NOT NULL,
   title            TEXT NOT NULL,
   category         TEXT NOT NULL,
@@ -56,8 +60,10 @@ CREATE TABLE IF NOT EXISTS posts (
   event_starts_at  TIMESTAMPTZ,
   odds_as_at       TIMESTAMPTZ,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform_id, slug)
 );
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS platform_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_date DATE;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS edition_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS event_starts_at TIMESTAMPTZ;
@@ -66,6 +72,8 @@ CREATE INDEX IF NOT EXISTS idx_posts_status ON posts (status);
 
 COMMENT ON TABLE posts IS
   'One row per piece the agent published or parked; the site builds from the published ones.';
+COMMENT ON COLUMN posts.platform_id IS
+  'The platform (platforms.id in the agent''s database) the piece belongs to; the key is (platform_id, slug).';
 COMMENT ON COLUMN posts.edition_id IS
   'The edition (editions.id in the agent''s database, e.g. au or global) the piece was written for.';
 COMMENT ON COLUMN posts.event_starts_at IS
@@ -74,17 +82,26 @@ COMMENT ON COLUMN posts.odds_as_at IS
   'When the stalest price the piece quotes was seen, UTC; NULL when it quotes none.';
 
 CREATE TABLE IF NOT EXISTS affiliate_links (
-  slug         TEXT PRIMARY KEY,
+  platform_id  TEXT NOT NULL,
+  slug         TEXT NOT NULL,
+  edition_id   TEXT,
   default_url  TEXT NOT NULL,
   regions_json JSONB,
   note         TEXT,
   expires_at   DATE,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform_id, slug)
 );
+ALTER TABLE affiliate_links ADD COLUMN IF NOT EXISTS platform_id TEXT;
+ALTER TABLE affiliate_links ADD COLUMN IF NOT EXISTS edition_id TEXT;
 
 COMMENT ON TABLE affiliate_links IS
   'The /go/<slug> destinations a post links to; empty for a platform that earns nothing from links.';
+COMMENT ON COLUMN affiliate_links.platform_id IS
+  'The platform (platforms.id in the agent''s database) whose site serves the link; the key is (platform_id, slug).';
+COMMENT ON COLUMN affiliate_links.edition_id IS
+  'The one edition (editions.id in the agent''s database) the link is for; NULL when it serves every edition.';
 
 -- Supabase's Data API roles get everything in public by default. They may
 -- read published posts and nothing else, now or later; the agent connects as
@@ -120,6 +137,37 @@ END;
 $$;
 `;
 
+// Both tables keyed by (platform_id, slug), as the pipeline's own are since
+// migration 022, once backfillPlatform has filled platform_id. Under the same
+// lock as CONTENT_SCHEMA_SQL, so instances booting together never both drop
+// the old key.
+const KEY_SQL = `
+${advisoryXactLockSql('content-schema')}
+
+ALTER TABLE posts ALTER COLUMN platform_id SET NOT NULL;
+ALTER TABLE affiliate_links ALTER COLUMN platform_id SET NOT NULL;
+
+DO $$
+DECLARE
+  t text;
+  pk record;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['posts', 'affiliate_links'] LOOP
+    FOR pk IN
+      SELECT conname FROM pg_constraint
+       WHERE conrelid = t::regclass AND contype = 'p'
+         AND pg_get_constraintdef(oid) <> 'PRIMARY KEY (platform_id, slug)'
+    LOOP
+      EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', t, pk.conname);
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = t::regclass AND contype = 'p') THEN
+      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I PRIMARY KEY (platform_id, slug)', t, t || '_pkey');
+    END IF;
+  END LOOP;
+END;
+$$;
+`;
+
 /** Posts no pipeline article gives an edition to, so edition_id cannot be made NOT NULL. */
 export class ContentSchemaError extends Error {
   constructor(slugs: readonly string[]) {
@@ -131,9 +179,20 @@ export class ContentSchemaError extends Error {
   }
 }
 
+/** Give rows that predate platform_id the one platform this content database belongs to. */
+async function backfillPlatform(platformId: string, target: ContentTarget): Promise<void> {
+  for (const table of ['posts', 'affiliate_links']) {
+    await contentQuery(target, `UPDATE ${table} SET platform_id = $1 WHERE platform_id IS NULL`, [platformId]);
+  }
+}
+
 /** Fill edition_id on posts that predate it from the article each was published from, then require it. */
 async function backfillEditions(platformId: string, target: ContentTarget): Promise<void> {
-  const missing = await contentQuery<{ slug: string }>(target, 'SELECT slug FROM posts WHERE edition_id IS NULL');
+  const missing = await contentQuery<{ slug: string }>(
+    target,
+    'SELECT slug FROM posts WHERE platform_id = $1 AND edition_id IS NULL',
+    [platformId],
+  );
   if (missing.length > 0) {
     const editions = await q<Pick<ArticleRow, 'slug' | 'edition_id'>>(
       'SELECT slug, edition_id FROM articles WHERE platform_id = $1 AND slug = ANY($2::text[])',
@@ -142,10 +201,10 @@ async function backfillEditions(platformId: string, target: ContentTarget): Prom
     const filled = await contentQuery<{ slug: string }>(
       target,
       `UPDATE posts SET edition_id = known.edition_id
-         FROM unnest($1::text[], $2::text[]) AS known (slug, edition_id)
-        WHERE posts.slug = known.slug AND posts.edition_id IS NULL
+         FROM unnest($2::text[], $3::text[]) AS known (slug, edition_id)
+        WHERE posts.platform_id = $1 AND posts.slug = known.slug AND posts.edition_id IS NULL
         RETURNING posts.slug`,
-      [editions.map((row) => row.slug), editions.map((row) => row.edition_id)],
+      [platformId, editions.map((row) => row.slug), editions.map((row) => row.edition_id)],
     );
     const filledSlugs = new Set(filled.map((row) => row.slug));
     const orphans = missing.map((row) => row.slug).filter((slug) => !filledSlugs.has(slug));
@@ -157,6 +216,8 @@ async function backfillEditions(platformId: string, target: ContentTarget): Prom
 
 async function applyContentSchema(platformId: string, target: ContentTarget): Promise<void> {
   await contentQuery(target, CONTENT_SCHEMA_SQL);
+  await backfillPlatform(platformId, target);
+  await contentQuery(target, KEY_SQL);
   await backfillEditions(platformId, target);
 }
 
@@ -176,14 +237,6 @@ export async function ensureContentSchema(platformId: string, target: ContentTar
     run.catch(() => applied.delete(target.contentDatabaseUrl));
   }
   await run;
-}
-
-/**
- * Whether a publish to this target writes the post's edition_id: every
- * content database this module sets up has the column; SleekDrops' does not.
- */
-export function hasEditionColumn(target: ContentTarget): boolean {
-  return !isPipelineDatabase(target);
 }
 
 /**

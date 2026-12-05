@@ -28,6 +28,7 @@ interface Row {
   note: string | null;
 }
 
+const platformId = sleekdropsSeed.platform.id;
 const target = resolveContentTarget(sleekdropsSeed.platform);
 
 /** Product search term from the note ("<product>, Amazon …") or the slug. */
@@ -45,7 +46,8 @@ function usedBy(row: Row): string | null {
 
 const rows = await contentQuery<Row>(
   target,
-  'SELECT slug, default_url, regions_json, note FROM affiliate_links ORDER BY slug',
+  'SELECT slug, default_url, regions_json, note FROM affiliate_links WHERE platform_id = $1 ORDER BY slug',
+  [platformId],
 );
 console.log(`${rows.length} affiliate link row(s)${DRY ? ' — DRY RUN' : ''}\n`);
 
@@ -113,8 +115,8 @@ for (const row of rows) {
       target,
       `UPDATE affiliate_links
        SET default_url = $1, regions_json = $2::jsonb, note = $3, updated_at = now()
-       WHERE slug = $4`,
-      [next.default_url, next.regions_json, next.note, row.slug],
+       WHERE platform_id = $4 AND slug = $5`,
+      [next.default_url, next.regions_json, next.note, platformId, row.slug],
     );
   }
   healed += 1;

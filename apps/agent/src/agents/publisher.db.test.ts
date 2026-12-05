@@ -16,7 +16,9 @@
 //
 // SleekDrops' content store is the test database itself (its publish target
 // names DATABASE_URL), so these read back the real posts and affiliate_links
-// rows. Only the GitHub rebuild dispatch is stubbed.
+// rows. Those tables are shared by every platform, so PeakOdds rows of the
+// same slugs sit beside SleekDrops' in the last part of this file. Only the
+// GitHub rebuild dispatch is stubbed.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -26,21 +28,17 @@ process.env.GITHUB_TOKEN = 'test-github-token';
 process.env.GITHUB_REPO = 'example/sleekdrops';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
+const { reachable, skip } = await import('../db/testDb.js');
 const { pool, q } = await import('../db/pool.js');
-const { migrate } = await import('../db/migrate.js');
+const { insertPost } = await import('../db/testFixtures.js');
+const { seedPlatforms } = await import('../platform/profiles.js');
 const { createApp } = await import('../api/server.js');
 const { cancelArticle } = await import('../pipeline/retry.js');
 const { runPublisher } = await import('./publisher.js');
 
 import type { AffiliateLinkRow, ArticleRow } from '../pipeline/types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
-
-if (reachable) await migrate();
+if (reachable) await seedPlatforms();
 
 const realFetch = globalThis.fetch;
 const created: string[] = [];
@@ -50,6 +48,7 @@ after(async () => {
   globalThis.fetch = realFetch;
   if (reachable) {
     if (created.length > 0) await q('DELETE FROM articles WHERE id = ANY($1)', [created]);
+    // Every platform's rows of these slugs: the last tests seed PeakOdds ones.
     if (postSlugs.length > 0) await q('DELETE FROM posts WHERE slug = ANY($1)', [postSlugs]);
     if (linkSlugs.length > 0) await q('DELETE FROM affiliate_links WHERE slug = ANY($1)', [linkSlugs]);
     await pool.end();
@@ -156,20 +155,23 @@ interface LivePost {
   body_md: string;
 }
 
-/** Every row the site would build for this slug - so "exactly one" can be asserted. */
-async function livePosts(slug: string): Promise<LivePost[]> {
+/** Every row SleekDrops' site would build for this slug - so "exactly one" can be asserted. */
+async function livePosts(slug: string, platformId = 'sleekdrops'): Promise<LivePost[]> {
   return q<LivePost>(
     `SELECT status, title, category, post_type, author, to_char(pub_date, 'YYYY-MM-DD') pub_date,
             frontmatter_json, body_md
-       FROM posts WHERE slug = $1`,
-    [slug],
+       FROM posts WHERE platform_id = $1 AND slug = $2`,
+    [platformId, slug],
   );
 }
 
-async function storedLink(slug: string): Promise<{ default_url: string; regions_json: unknown; note: string | null }> {
-  const [row] = await q<{ default_url: string; regions_json: unknown; note: string | null }>(
-    'SELECT default_url, regions_json, note FROM affiliate_links WHERE slug = $1',
-    [slug],
+async function storedLink(
+  slug: string,
+  platformId = 'sleekdrops',
+): Promise<{ default_url: string; regions_json: unknown; note: string | null; edition_id: string | null }> {
+  const [row] = await q<{ default_url: string; regions_json: unknown; note: string | null; edition_id: string | null }>(
+    'SELECT default_url, regions_json, note, edition_id FROM affiliate_links WHERE platform_id = $1 AND slug = $2',
+    [platformId, slug],
   );
   return row;
 }
@@ -194,8 +196,15 @@ test('the post row carries the frontmatter and body the site builds from', { ski
     pubDate: '2026-09-14',
   });
   assert.equal(post.body_md, bodyFor(link));
+  const [owner] = await q<{ platform_id: string; edition_id: string }>(
+    'SELECT platform_id, edition_id FROM posts WHERE slug = $1',
+    [row.slug],
+  );
+  assert.deepEqual(owner, { platform_id: 'sleekdrops', edition_id: 'au' });
   // The /go/ slug the body links to has its row, or the site build fails.
-  assert.deepEqual((await storedLink(link)).regions_json, resolvedLink(link).regions_json);
+  const stored = await storedLink(link);
+  assert.deepEqual(stored.regions_json, resolvedLink(link).regions_json);
+  assert.equal(stored.edition_id, null, 'a link serves every edition of its platform');
 });
 
 test('a healed row only fills a slug nothing has claimed', { skip }, async () => {
@@ -451,4 +460,88 @@ test('a deleted post rebuilds the site when it is published again', { skip }, as
   // The date the piece was first published survives the round trip: restoring
   // a post is not publishing it on a new day.
   assert.equal(await storedPubDate(row.id), '2026-09-14');
+});
+
+// ── Another platform's rows of the same slugs ──────────────────────────────
+// posts and affiliate_links are shared by every platform and keyed by
+// (platform_id, slug), so PeakOdds can hold a post and a /go/ link of the very
+// slugs SleekDrops publishes. Nothing SleekDrops does may change them.
+
+interface PeakOddsRows {
+  post: string;
+  link: string;
+}
+
+/** A PeakOdds post of `slug` that links to its own /go/`link` row. */
+async function peakoddsRowsOf(slug: string, link: string): Promise<PeakOddsRows> {
+  await insertPost(q, {
+    platform_id: 'peakodds',
+    edition_id: 'global',
+    slug,
+    body_md: `Our pick is [the outsider](/go/${link}).`,
+  });
+  await q(
+    `INSERT INTO affiliate_links (platform_id, slug, default_url, note)
+     VALUES ('peakodds', $1, 'https://peakodds.example/outsider', 'The outsider, used by ' || $2)`,
+    [link, slug],
+  );
+  return { post: slug, link };
+}
+
+async function peakoddsSnapshot({ post, link }: PeakOddsRows): Promise<unknown> {
+  return {
+    post: await q("SELECT * FROM posts WHERE platform_id = 'peakodds' AND slug = $1", [post]),
+    link: await q("SELECT * FROM affiliate_links WHERE platform_id = 'peakodds' AND slug = $1", [link]),
+  };
+}
+
+test("a SleekDrops publish writes its own rows beside another platform's of the same slugs", { skip }, async () => {
+  captureDispatches();
+  const link = productSlug();
+  const row = await article([healedLink(link)]);
+  const peakodds = await peakoddsRowsOf(row.slug!, link);
+  const untouched = await peakoddsSnapshot(peakodds);
+
+  // A healed link only fills a slug its own platform has not claimed: PeakOdds
+  // holding the slug does not stop it.
+  await runPublisher(row);
+  assert.equal((await storedLink(link)).default_url, healedLink(link).default_url);
+  assert.equal((await livePosts(row.slug!)).length, 1);
+
+  // A dossier-backed link and a new body refresh SleekDrops' rows in place.
+  await q("UPDATE articles SET affiliate_links = $2::jsonb, draft_md = draft_md || ' Edited.' WHERE id = $1", [
+    row.id,
+    JSON.stringify([resolvedLink(link)]),
+  ]);
+  const republished = captureDispatches();
+  assert.equal((await runPublisher(await reload(row.id))).dispatched, true);
+  assert.equal(republished.count, 1);
+  assert.equal((await storedLink(link)).default_url, resolvedLink(link).default_url);
+  assert.match((await livePosts(row.slug!))[0].body_md, / Edited\.$/);
+
+  assert.deepEqual(await peakoddsSnapshot(peakodds), untouched);
+});
+
+test("deleting a SleekDrops post leaves another platform's post and link of the same slugs", { skip }, async () => {
+  captureDispatches();
+  const link = productSlug();
+  const row = await article([resolvedLink(link)]);
+  await runPublisher(row);
+  // PeakOdds' post links to the same /go/ slug, but only through its own row:
+  // it does not keep SleekDrops' link in use.
+  const peakodds = await peakoddsRowsOf(row.slug!, link);
+  const untouched = await peakoddsSnapshot(peakodds);
+
+  const removed = await createApp().fetch(
+    new Request(`http://localhost/api/published/${row.slug}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' },
+    }),
+  );
+
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { ok: true, removedLinks: [link], dispatched: true, dispatchError: null });
+  assert.equal((await livePosts(row.slug!)).length, 0);
+  assert.equal(await storedLink(link), undefined);
+  assert.deepEqual(await peakoddsSnapshot(peakodds), untouched);
 });
