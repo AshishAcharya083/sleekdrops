@@ -18,7 +18,8 @@ process.env.ADMIN_TOKEN = 'test-admin-token';
 delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 delete process.env.ANTHROPIC_API_KEY;
 
-const { getSetting, pool, q, setSetting } = await import('../db/pool.js');
+const { pool, q, setSetting } = await import('../db/pool.js');
+const { llmCredentials } = await import('../llm/index.js');
 const { migrate } = await import('../db/migrate.js');
 const { runStage } = await import('./runner.js');
 const { createApp } = await import('../api/server.js');
@@ -41,8 +42,7 @@ const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to 
 if (reachable) await migrate();
 
 /** The admin panel can store a Claude token too; if one is there, stand down. */
-const credentialled =
-  reachable && (await getSetting<{ claude_token?: string }>(SLEEKDROPS_PLATFORM_ID, 'llm', {})).claude_token;
+const credentialled = reachable && (await llmCredentials()).claude_token;
 const modelSkip = credentialled
   ? 'the database carries a Claude token - this test must not reach a live model'
   : skip;

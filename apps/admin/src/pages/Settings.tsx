@@ -29,8 +29,9 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 /**
- * Everything here belongs to the selected platform: the engine and pipeline
- * settings below, and the profile its prompts are built from.
+ * Everything here belongs to the selected platform - the engine and pipeline
+ * settings below, and the profile its prompts are built from - except the AI
+ * engine keys, which every platform shares.
  */
 export function SettingsPage({ onSaved }: { onSaved?: () => void } = {}) {
   return (
@@ -108,7 +109,8 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   return (
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>
-        Settings for <strong>{platform.name}</strong>. The other platforms keep their own.
+        AI engine keys are shared by every site. Everything else here belongs to{' '}
+        <strong>{platform.name}</strong>.
       </p>
       {engineBroken && (
         <div className="warn-banner">
@@ -152,8 +154,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label>AI Studio API key</label>
+          <label htmlFor="settings-gemini-key">AI Studio API key (all sites)</label>
           <input
+            id="settings-gemini-key"
             type="password"
             placeholder="(from .env GEMINI_API_KEY, or Vertex ADC)"
             value={llm.gemini_api_key ?? ''}
@@ -192,8 +195,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label>Subscription token</label>
+          <label htmlFor="settings-claude-token">Subscription token (all sites)</label>
           <input
+            id="settings-claude-token"
             type="password"
             placeholder="(from .env CLAUDE_CODE_OAUTH_TOKEN)"
             value={llm.claude_token ?? ''}

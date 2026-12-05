@@ -2,14 +2,18 @@
 //
 //   gemini  — every model id that isn't claude-*. Runs through Google's Agent
 //             Development Kit (@google/adk). Auth: admin-set API key, else
-//             Vertex AI ADC (GOOGLE_GENAI_USE_VERTEXAI=true on Cloud Run),
-//             else GEMINI_API_KEY from .env.
+//             Vertex AI ADC (GOOGLE_GENAI_USE_VERTEXAI=true), else
+//             GEMINI_API_KEY from .env.
 //   claude  — model ids starting with "claude". Runs through the Claude Agent
 //             SDK (@anthropic-ai/claude-agent-sdk), which authenticates with a
 //             Claude subscription via CLAUDE_CODE_OAUTH_TOKEN (from `claude
 //             setup-token`) — or ANTHROPIC_API_KEY as a pay-per-token fallback.
 //             The token only works through the Agent SDK/CLI; it is NOT an API
 //             bearer, which is why this engine exists at all.
+//
+// The admin-set key and token are platform-wide: entered once, kept in
+// shared_settings, and used by every platform. The model choices and the
+// engine toggle stay each platform's own, in its `llm` settings row.
 //
 // Which agents use which engine is decided in pipeline/runner.ts (modelFor):
 // every stage that runs a prompt — topic scout, researcher, keyword
@@ -22,8 +26,10 @@
 // Both engines can be given live web search (`search: true`) so a stage can
 // check a fact instead of trusting its context: Gemini uses Google Search
 // grounding, Claude uses the in-process tools in ./searchTools.ts.
+import { z } from 'zod';
 import { config } from '../config.js';
-import { getSetting } from '../db/pool.js';
+import { getSetting, getSharedSetting, setSetting, setSharedSetting } from '../db/pool.js';
+import { settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { geminiChat } from './gemini.js';
 import { claudeChat, CLAUDE_NOT_CONFIGURED, resolveClaudeCredential } from './claude.js';
@@ -31,12 +37,13 @@ import { activeModelStub } from './modelStub.js';
 
 export { CLAUDE_NOT_CONFIGURED };
 
+/** A platform's engine settings with the platform-wide credentials merged in. */
 export interface LlmSettings {
-  /** Google AI Studio key. Empty = Vertex ADC (Cloud Run) or GEMINI_API_KEY. */
+  /** Google AI Studio key, shared by every platform. Empty = Vertex ADC or GEMINI_API_KEY. */
   gemini_api_key?: string;
   /** Default Gemini model for every agent without an override. */
   gemini_model?: string;
-  /** Claude subscription OAuth token from `claude setup-token`. */
+  /** Claude subscription OAuth token from `claude setup-token`, shared by every platform. */
   claude_token?: string;
   /** Model the Claude engine runs. Defaults to claude-opus-5. */
   claude_model?: string;
@@ -46,27 +53,82 @@ export interface LlmSettings {
    * covered writer + editor only when it was introduced, and now covers
    * research, keyword strategy, outlining and review as well.
    */
-  prose_engine?: 'claude' | 'gemini';
+  prose_engine?: ProseEngine;
 }
 
-const llmCache = new Map<string, { value: LlmSettings; at: number }>();
+export const PROSE_ENGINES = ['claude', 'gemini'] as const;
+export type ProseEngine = (typeof PROSE_ENGINES)[number];
 
-/** A platform's admin-settable LLM config, cached for 30s to spare the DB. */
-export async function llmSettings(platformId: string): Promise<LlmSettings> {
-  const cached = llmCache.get(platformId);
-  if (cached && Date.now() - cached.at < 30_000) return cached.value;
-  const value = await getSetting<LlmSettings>(platformId, 'llm', {});
-  llmCache.set(platformId, { value, at: Date.now() });
-  return value;
+const MAX_SETTING_CHARS = 1000;
+const credential = z.string().trim().max(MAX_SETTING_CHARS).optional();
+const modelId = z.string().trim().max(MAX_SETTING_CHARS).optional();
+
+/** What a settings save may write under `llm`. */
+export const llmSettingsSchema = z.object({
+  gemini_api_key: credential,
+  gemini_model: modelId,
+  claude_token: credential,
+  claude_model: modelId,
+  prose_engine: z.enum(PROSE_ENGINES).optional(),
+}) satisfies z.ZodType<LlmSettings>;
+
+/** The admin-set engine credentials, shared by every platform. */
+export type LlmCredentials = Pick<LlmSettings, 'gemini_api_key' | 'claude_token'>;
+
+/** The engine settings each platform keeps for itself. */
+export type LlmPlatformSettings = Omit<LlmSettings, keyof LlmCredentials>;
+
+/** The per-platform settings key of LlmPlatformSettings. */
+export const LLM_SETTING = 'llm';
+
+/** The shared settings key of LlmCredentials. */
+export const LLM_CREDENTIALS_SETTING = 'llm_credentials';
+
+/** Every platform's engine credentials; none set means each engine falls back to apps/agent/.env. */
+export function llmCredentials(): Promise<LlmCredentials> {
+  return getSharedSetting<LlmCredentials>(LLM_CREDENTIALS_SETTING, {});
+}
+
+/** `llm` split into the credentials every platform shares and the rest, which is the platform's own. */
+function splitLlmSettings(llm: LlmSettings): { credentials: LlmCredentials; platform: LlmPlatformSettings } {
+  const { gemini_api_key, claude_token, ...platform } = llm;
+  const credentials: LlmCredentials = {};
+  if (gemini_api_key !== undefined) credentials.gemini_api_key = gemini_api_key;
+  if (claude_token !== undefined) credentials.claude_token = claude_token;
+  return { credentials, platform };
 }
 
 /**
- * Drop every platform's cache after an admin save. Without this, pasting a
- * Claude token leaves the engine reporting itself unconfigured — and the
- * pipeline refusing to start on it — for up to another 30 seconds.
+ * Save a platform's `llm` settings. A key or token it names goes to the
+ * credentials every platform shares, and an empty one clears it everywhere;
+ * one it leaves out keeps its value. The rest replaces the platform's own row.
  */
-export function clearLlmSettingsCache(): void {
-  llmCache.clear();
+export async function saveLlmSettings(platformId: string, llm: LlmSettings): Promise<void> {
+  const { credentials, platform } = splitLlmSettings(llm);
+  if (Object.keys(credentials).length > 0) {
+    const merged = { ...(await llmCredentials()), ...credentials };
+    const kept = Object.entries(merged).filter(([, value]) => value !== '');
+    await setSharedSetting(LLM_CREDENTIALS_SETTING, Object.fromEntries(kept));
+  }
+  await setSetting(platformId, LLM_SETTING, platform);
+}
+
+const llmCache = settingsCache<string, LlmSettings>();
+
+/**
+ * A platform's admin-settable LLM config with the shared credentials, cached
+ * to spare the DB. The settings save clears it, so pasting a Claude token
+ * does not leave the engine reporting itself unconfigured until the cache
+ * expires.
+ */
+export function llmSettings(platformId: string): Promise<LlmSettings> {
+  return llmCache.get(platformId, async () => {
+    const [own, credentials] = await Promise.all([
+      getSetting<LlmSettings>(platformId, LLM_SETTING, {}),
+      llmCredentials(),
+    ]);
+    return { ...splitLlmSettings(own).platform, ...credentials };
+  });
 }
 
 export function defaultGeminiModel(s: LlmSettings): string {

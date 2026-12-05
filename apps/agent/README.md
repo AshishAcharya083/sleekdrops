@@ -189,11 +189,17 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
-| **Gemini** (Google ADK) | everything not `claude-*` (default `gemini-2.5-flash`) | image agent, plus every other stage when the toggle says so | admin-set AI Studio key → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude subscription** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — switchable in Settings | `claude setup-token` → paste in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` in `.env` |
+| **Gemini** (Google ADK) | everything not `claude-*` (default `gemini-2.5-flash`) | image agent, plus every other stage when the toggle says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
+| **Claude subscription** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — switchable in Settings | `claude setup-token` → paste once in admin Settings for every platform, or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` in `.env` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
 key, which is why the Claude engine is a separate execution path.
+
+The AI Studio key and the subscription token are platform-wide: entered under
+either site, they are kept in the `shared_settings` table and every platform's
+pipeline runs on them, and a save reaches every engine path, image work
+included, without a restart. The model choices and the engine toggle stay each
+platform's own, in its `llm` settings row.
 
 Every stage whose judgement lands in the published piece runs on Opus 5, not
 just the two that write prose. The old split (writer + editor on Claude,
@@ -581,6 +587,8 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   duration, summary/error
 - `settings` — publish_mode, per-agent models, revision cap, worker toggle,
   keyed by `(platform_id, key)`
+- `shared_settings` — settings that apply to every platform at once, keyed by
+  `key`: `llm_credentials` holds the AI Studio key and the Claude token
 - `scout_runs` — durable topic-search jobs (`queued → running → done/failed`);
   heartbeat recovery re-queues work abandoned by a recycled instance
 - `channel_connections` — one connected social account per row: provider,

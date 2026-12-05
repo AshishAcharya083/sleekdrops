@@ -1,42 +1,52 @@
 // Direct @google/genai client for the multimodal work the ADK text wrapper
 // doesn't cover: vision checks on candidate hero images and image generation.
-// Credential resolution mirrors llm/gemini.ts — admin-set AI Studio key, else
-// Vertex ADC (Cloud Run), else GEMINI_API_KEY from .env.
-import { GoogleGenAI } from '@google/genai';
+// Credential resolution mirrors llm/gemini.ts — the admin-set AI Studio key
+// every platform shares, else Vertex ADC, else GEMINI_API_KEY from .env.
+import {
+  GoogleGenAI,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+  type GoogleGenAIOptions,
+} from '@google/genai';
 import { config } from '../config.js';
-import { extractJson, llmSettings } from './index.js';
+import { settingsCache } from '../lib/settingsCache.js';
+import { extractJson, llmCredentials } from './index.js';
 import { activeModelStub } from './modelStub.js';
 
-const cached = new Map<string, GoogleGenAI>();
+/** The slice of a GoogleGenAI client the image work calls. */
+export interface GenaiClient {
+  models: {
+    generateContent(
+      params: GenerateContentParameters,
+    ): Promise<Partial<Pick<GenerateContentResponse, 'text' | 'candidates'>>>;
+  };
+}
 
-/** The client for one platform's credential - each platform may set its own key. */
-async function client(platformId: string): Promise<GoogleGenAI> {
-  const existing = cached.get(platformId);
-  if (existing) return existing;
-  const settings = await llmSettings(platformId);
-  const apiKey = settings.gemini_api_key || config.geminiApiKey || undefined;
-  let created: GoogleGenAI;
-  if (apiKey) {
-    created = new GoogleGenAI({ apiKey });
-  } else if (config.vertex.enabled) {
-    created = new GoogleGenAI({
-      vertexai: true,
-      project: config.vertex.project,
-      location: config.vertex.location,
-    });
-  } else {
+export interface GenaiDeps {
+  createClient?: (options: GoogleGenAIOptions) => GenaiClient;
+}
+
+// One client for the platform-wide credential. A settings save clears it with
+// every other settings cache, so a changed key reaches image work at once.
+const clientCache = settingsCache<'shared', GenaiClient>();
+
+async function client(deps: GenaiDeps): Promise<GenaiClient> {
+  const createClient = deps.createClient ?? ((options) => new GoogleGenAI(options));
+  return clientCache.get('shared', async () => {
+    const apiKey = (await llmCredentials()).gemini_api_key || config.geminiApiKey || undefined;
+    if (apiKey) return createClient({ apiKey });
+    if (config.vertex.enabled) {
+      return createClient({
+        vertexai: true,
+        project: config.vertex.project,
+        location: config.vertex.location,
+      });
+    }
     throw new Error(
       'Gemini not configured — paste an AI Studio key in admin Settings, set ' +
         'GEMINI_API_KEY in apps/agent/.env, or run with GOOGLE_GENAI_USE_VERTEXAI=true on GCP',
     );
-  }
-  cached.set(platformId, created);
-  return created;
-}
-
-/** Reset every platform's cached client (e.g. after the admin swaps the API key). */
-export function resetGenaiClient(): void {
-  cached.clear();
+  });
 }
 
 /**
@@ -44,14 +54,14 @@ export function resetGenaiClient(): void {
  * JSON reply. `mimeType` must be a real image mime (image/jpeg, image/png, …).
  */
 export async function visionJson<T>(
-  platformId: string,
   model: string,
   image: { data: Buffer; mimeType: string },
   prompt: string,
+  deps: GenaiDeps = {},
 ): Promise<T> {
   const stub = activeModelStub();
   if (stub) return extractJson<T>(await stub({ kind: 'vision', model, prompt }));
-  const ai = await client(platformId);
+  const ai = await client(deps);
   const res = await ai.models.generateContent({
     model,
     contents: [
@@ -76,15 +86,15 @@ export async function visionJson<T>(
  * API surfaces that reject it.
  */
 export async function generateImage(
-  platformId: string,
   prompt: string,
   model = 'gemini-2.5-flash-image',
+  deps: GenaiDeps = {},
 ): Promise<{ data: Buffer; mimeType: string }> {
   const stub = activeModelStub();
   if (stub) {
     return { data: Buffer.from(await stub({ kind: 'image', model, prompt }), 'base64'), mimeType: 'image/png' };
   }
-  const ai = await client(platformId);
+  const ai = await client(deps);
   const attempt = async (withAspect: boolean) =>
     ai.models.generateContent({
       model,
