@@ -248,8 +248,8 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
   }
 }
 
-/** Advisory locks taken through these helpers; a new lock adds its name here. */
-export type AdvisoryLockName = 'content-schema' | 'migrations';
+/** Advisory locks taken through lockAdvisoryXact; a new lock adds its name here. */
+export type AdvisoryLockName = 'migrations';
 
 /**
  * Wait for the advisory lock `name` (scoped to `key`) inside the transaction
@@ -265,13 +265,4 @@ export async function lockAdvisoryXact(
     `SELECT pg_advisory_xact_lock(hashtextextended('sleekdrops:${name}:' || $1, 0))`,
     [key],
   );
-}
-
-/**
- * A statement that takes the transaction-scoped advisory lock `name` on its
- * namespaced 64-bit key, for multi-statement simple-protocol strings that
- * cannot bind parameters. The lock is held until that transaction ends.
- */
-export function advisoryXactLockSql(name: AdvisoryLockName): string {
-  return `SELECT pg_advisory_xact_lock(hashtextextended('sleekdrops:${name}:', 0));`;
 }
