@@ -1,7 +1,9 @@
 ---
 import Button from '@components/ui/Button.astro';
+import PaidLinkNote from '@components/affiliate/PaidLinkNote.astro';
 import StarRating from '@components/affiliate/StarRating.astro';
 import { EVENTS } from '@lib/analytics';
+import { formatScore } from '@lib/trust';
 import type { ProductData } from '../../content/config';
 
 /**
@@ -24,22 +26,25 @@ const href = `/go/${postSlug}`;
     <h3>Quick verdict</h3>
     <p class="title">{product.tagline}</p>
     <p class="desc">{product.brand} {product.name} — full breakdown below.</p>
-    <Button
-      href={href}
-      variant="accent"
-      arrow
-      rel="sponsored nofollow"
-      data={{ track: EVENTS.affiliateClick, 'track-props': JSON.stringify({ slug: postSlug, brand: product.brand, placement: 'verdict' }) }}
-    >
-      See current price
-    </Button>
+    <div class="cta">
+      <Button
+        href={href}
+        variant="accent"
+        arrow
+        rel="sponsored nofollow"
+        data={{ track: EVENTS.affiliateClick, 'track-props': JSON.stringify({ slug: postSlug, brand: product.brand, placement: 'verdict' }) }}
+      >
+        See current price
+      </Button>
+      <PaidLinkNote />
+    </div>
   </div>
   <div class="score">
     {/* Named for what it is built from. A bare number beside a product we earn
         commission on reads as a test result nobody here ran; "research score",
         linked to the page that says what goes into it, is the claim we can
         actually stand behind. */}
-    <div class="score-num">{product.rating.toFixed(1)}<sup>&nbsp;/5</sup></div>
+    <div class="score-num">{formatScore(product.rating)}<sup>&nbsp;/5</sup></div>
     <StarRating rating={product.rating} />
     <a class="score-label" href="/how-we-research#scores">Research score</a>
   </div>
@@ -80,6 +85,12 @@ const href = `/go/${postSlug}`;
     color: var(--muted);
     margin: 0 0 16px;
     max-width: 50ch;
+  }
+  .cta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-2);
   }
   .score { text-align: right; }
   .score-num {

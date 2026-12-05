@@ -1,6 +1,7 @@
 ---
 import Button from '@components/ui/Button.astro';
 import Eyebrow from '@components/ui/Eyebrow.astro';
+import PaidLinkNote from '@components/affiliate/PaidLinkNote.astro';
 import { EVENTS } from '@lib/analytics';
 import { offerPresentation } from '@lib/offers';
 import type { PickData } from '../../content/frontmatter';
@@ -74,6 +75,7 @@ const ctaLabel = offer.merchant ? `View at ${offer.merchant}` : 'View offer';
           <span class="lbl">{view.checkLabel}</span>
         </a>
       </p>
+      <PaidLinkNote tone="dark" />
     </div>
     <p class="preorder-line">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -96,10 +98,13 @@ const ctaLabel = offer.merchant ? `View at ${offer.merchant}` : 'View offer';
         </span>
       )}
     </div>
-    <a class="check" href={href} rel="sponsored nofollow" target="_blank"
-       data-track={EVENTS.affiliateClick} data-track-props={trackProps}>
-      <span class="lbl">{view.checkLabel}</span>
-    </a>
+    <div class="strip-cta">
+      <a class="check" href={href} rel="sponsored nofollow" target="_blank"
+         data-track={EVENTS.affiliateClick} data-track-props={trackProps}>
+        <span class="lbl">{view.checkLabel}</span>
+      </a>
+      <PaidLinkNote />
+    </div>
   </aside>
 )}
 
@@ -184,6 +189,7 @@ const ctaLabel = offer.merchant ? `View at ${offer.merchant}` : 'View offer';
   }
   .check:hover .lbl { box-shadow: inset 0 -2px 0 var(--accent); }
   .offer-callout .check { color: var(--paper); }
+  .cta :global(.paid-link-note) { text-align: right; }
 
   /* The closing full-width row: the release promise, and nothing below it but
      the card's own padding. */
@@ -254,6 +260,11 @@ const ctaLabel = offer.merchant ? `View at ${offer.merchant}` : 'View offer';
      strip's content box on a phone, and an unbreakable one ran off the card
      and took the whole document into horizontal scroll with it. */
   .offer-strip .check { color: var(--accent-hover); }
+  .strip-cta {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--s-3);
+  }
 
   @media (max-width: 700px) {
     .offer-callout {
@@ -262,5 +273,6 @@ const ctaLabel = offer.merchant ? `View at ${offer.merchant}` : 'View offer';
     }
     .cta { align-items: flex-start; }
     .cta .price-stamp { justify-content: flex-start; text-align: left; }
+    .cta :global(.paid-link-note) { text-align: left; }
   }
 </style>
