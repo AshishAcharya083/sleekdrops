@@ -16,12 +16,9 @@ import { PublishTargetError, resolveContentTarget } from '../platform/publishTar
 import { listPlatforms } from '../platform/registry.js';
 import type { Platform } from '../platform/types.js';
 import { contentQuery, isPipelineDatabase, type ContentTarget } from '../tools/contentStore.js';
-import { q } from './pool.js';
+import { advisoryXactLockSql, q } from './pool.js';
 
 const log = createLogger('content-schema');
-
-/** Serialises this module's schema statements across instances, held to the end of the statement's transaction. */
-const SCHEMA_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('content_schema'));";
 
 // One simple-protocol query string, which Postgres runs as a single
 // transaction: instances booting together queue on the advisory lock instead
@@ -34,7 +31,7 @@ const SCHEMA_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('content_schema')
 // predates it gets it nullable here, and backfillPlatform fills it with the
 // one platform the database belongs to before KEY_SQL re-keys the tables.
 const CONTENT_SCHEMA_SQL = `
-${SCHEMA_LOCK_SQL}
+${advisoryXactLockSql('content-schema')}
 
 -- The lockdown below would take the site's read of affiliate_links away from
 -- SleekDrops, so a URL that reaches the agent's own database by another
@@ -145,7 +142,7 @@ $$;
 // lock as CONTENT_SCHEMA_SQL, so instances booting together never both drop
 // the old key.
 const KEY_SQL = `
-${SCHEMA_LOCK_SQL}
+${advisoryXactLockSql('content-schema')}
 
 ALTER TABLE posts ALTER COLUMN platform_id SET NOT NULL;
 ALTER TABLE affiliate_links ALTER COLUMN platform_id SET NOT NULL;
