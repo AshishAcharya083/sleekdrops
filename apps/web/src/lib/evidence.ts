@@ -28,6 +28,7 @@ import type {
   ReviewUnitData,
   SourceData,
 } from '../content/frontmatter.ts';
+import { plural } from './format.ts';
 import { displayUrl, formatSourceDate } from './sources.ts';
 
 /**
@@ -447,7 +448,7 @@ export function provenanceCopy(
     const returned = formatSourceDate(unit.returned);
     return {
       label: 'How we got this unit',
-      lead: `${supplier} lent us this unit for testing.`,
+      lead: `${supplier} lent us this unit for this review.`,
       detail:
         `${returned ? `We returned it in ${returned}. ` : ''}We paid nothing for it, and ${supplier} had no input into this page.`,
       independence,
@@ -498,6 +499,6 @@ export function nameList(names: readonly string[]): string {
 /** "3 of 9 sources shown" - the count that has to match what is on screen. */
 export function shownOfLabel(shown: number, total: number): string {
   return shown === total
-    ? `${total} ${total === 1 ? 'source' : 'sources'}`
-    : `${shown} of ${total} ${total === 1 ? 'source' : 'sources'} shown`;
+    ? plural(total, 'source')
+    : `${shown} of ${plural(total, 'source')} shown`;
 }
