@@ -338,6 +338,40 @@ message above until it is done.
 2. Add both to wherever the agent runs (`apps/agent/.env` locally). Its posts
    go into the pipeline's own database, so there is nothing to create for them.
 
+### Importing PeakOdds' legacy posts
+
+Before every platform published into the pipeline's database, PeakOdds had a
+content database of its own. Set `PEAKODDS_CONTENT_DATABASE_URL` to that
+database's connection string and the agent copies its posts into the shared
+`posts` table at boot, after migrating and seeding the platforms and before
+any worker starts (`src/platform/peakodds/legacyPostImport.ts`). It is an
+optional, one-off import source, never a place anything is published to.
+
+- Each post lands with `platform_id` `peakodds` and the edition its row's
+  `edition_id` column names.
+  A table without that column falls back to an `edition` (or `editionId`) key
+  in the post's frontmatter, which PeakOdds' publisher never wrote, so its rows
+  are usually all skipped.
+- A post whose edition is missing or is not one of PeakOdds' editions is
+  skipped and logged by slug, as is a post the shared table refuses (a category
+  PeakOdds does not publish under, say); the rest still land.
+- `event_starts_at` and `odds_as_at` come with a post only when both the old
+  table and the shared table have them; the shared table has neither today.
+- A PeakOdds post already in the shared table, copied earlier or published
+  since, is never overwritten, and SleekDrops' posts are never read or
+  touched. Booting again copies only what is still missing, so the variable
+  is safe to leave set.
+- A database that cannot be reached or has no `posts` table is a warning
+  naming the variable, and boot carries on; the next boot tries again.
+- Affiliate links are not copied.
+
+The boot log's `legacy posts imported` line counts what was `read`,
+`inserted`, `already_present` and `skipped`.
+A skipped post is skipped again on every boot, so `skipped` may never reach 0.
+The variable can be removed once a boot inserts nothing and every slug the
+skip warnings name has been fixed in the old database or accepted as left
+behind.
+
 ## Social distribution
 
 Publishing an article queues it for every connected social channel instead of
@@ -522,9 +556,8 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   brand text, audience, categories, post types, article shapes, editorial
   rules, monetisation (`amazon` | `none`), blocked link domains and topic
   classes, scout queries, per-agent goals, the profile version in force, and
-  its publish target as the *names* of the env variables holding the content
-  database URL, GitHub repo, site URL and rebuild hook (null = repository
-  dispatch)
+  its publish target as the *names* of the env variables holding the GitHub
+  repo, site URL and rebuild hook (null = repository dispatch)
 - `editions` - one audience of a platform (SleekDrops has `au`): time zone,
   currency, locale, its own scout queries and a compliance footer. A new
   edition is a row, not a code or schema change

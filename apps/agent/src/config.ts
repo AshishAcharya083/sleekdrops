@@ -94,6 +94,13 @@ export const config = {
     token: env('GITHUB_TOKEN'),
   },
 
+  /**
+   * PeakOdds' old content database, copied once into the shared posts table at
+   * boot (platform/peakodds/legacyPostImport.ts). Optional: blank means there
+   * is nothing to import. A credential.
+   */
+  peakoddsLegacyContentDatabaseUrl: env('PEAKODDS_CONTENT_DATABASE_URL'),
+
   /** Social distribution. Each platform's site URL is part of its publish target. */
   distribution: {
     pollMs: positiveNumber('DISTRIBUTION_POLL_MS', 15_000),
