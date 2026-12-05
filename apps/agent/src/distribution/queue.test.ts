@@ -63,6 +63,17 @@ test('retries are bounded, so a queue item cannot spin forever', () => {
 
 // ── The rendered payload ───────────────────────────────────────────────────
 
+test("an article's canonical URL is on its own platform's site, exactly as the admin panel links it", () => {
+  assert.equal(
+    articleUrl({ siteUrl: 'https://sleekdrops.example' }, 'quiet-commutes'),
+    'https://sleekdrops.example/blog/quiet-commutes',
+  );
+  assert.equal(
+    articleUrl({ siteUrl: 'https://peakodds.example' }, 'grand-final-preview'),
+    'https://peakodds.example/blog/grand-final-preview',
+  );
+});
+
 test('the destination is tagged per network and per placement', () => {
   const url = new URL(taggedUrl(SITE, 'quiet-commutes', 'facebook', 'first_comment'));
   assert.equal(url.origin + url.pathname, 'https://sleekdrops.com/blog/quiet-commutes');
