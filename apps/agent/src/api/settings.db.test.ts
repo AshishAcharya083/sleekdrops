@@ -26,6 +26,14 @@ const { visionJson } = await import('../llm/genai.js');
 const { createApp } = await import('./server.js');
 
 import type { GenaiClient } from '../llm/genai.js';
+import type { EngineStatus, LlmSettings } from '../llm/index.js';
+
+/** The fields of a GET or PUT /api/settings reply these tests read. */
+interface SettingsReply {
+  publish_mode?: unknown;
+  llm: LlmSettings;
+  engines: EngineStatus;
+}
 
 const app = createApp();
 
@@ -41,7 +49,7 @@ after(async () => {
 });
 
 const saveSettings = (platform: string, body: object) =>
-  call(app, platform, '/api/settings', { method: 'PUT', body });
+  call<SettingsReply>(app, platform, '/api/settings', { method: 'PUT', body });
 
 /** The engine-key fields any site's own `llm` row still holds. */
 async function keysInSiteRows(): Promise<string[]> {
@@ -59,7 +67,7 @@ test('keys saved under one site read back and make the engines ready under the o
   assert.equal(saved.status, 200);
   assert.equal(saved.body.engines.claude.configured, true);
 
-  const peakodds = await call(app, 'peakodds', '/api/settings');
+  const peakodds = await call<SettingsReply>(app, 'peakodds', '/api/settings');
   assert.equal(peakodds.status, 200);
   assert.equal(peakodds.body.llm.gemini_api_key, 'AIza-shared');
   assert.equal(peakodds.body.llm.claude_token, 'sk-ant-oat-shared');
@@ -80,7 +88,7 @@ test("model choices and the engine toggle stay each site's own, and a save that 
     claude_token: 'sk-ant-oat-shared',
   });
 
-  const sleekdrops = await call(app, 'sleekdrops', '/api/settings');
+  const sleekdrops = await call<SettingsReply>(app, 'sleekdrops', '/api/settings');
   assert.equal(sleekdrops.body.llm.prose_engine, 'claude');
   assert.equal(sleekdrops.body.llm.gemini_model, undefined);
 });
@@ -90,7 +98,7 @@ test('an emptied key is cleared for every site, which falls back to the environm
   assert.equal(saved.status, 200);
 
   for (const site of ['sleekdrops', 'peakodds']) {
-    const { body } = await call(app, site, '/api/settings');
+    const { body } = await call<SettingsReply>(app, site, '/api/settings');
     assert.equal(body.llm.claude_token, undefined, site);
     assert.equal(body.llm.gemini_api_key, undefined, site);
     assert.deepEqual(body.engines, {
@@ -102,14 +110,14 @@ test('an emptied key is cleared for every site, which falls back to the environm
 });
 
 test('an llm value of the wrong shape is refused before anything is saved', { skip }, async () => {
-  const refused = await saveSettings('sleekdrops', {
-    publish_mode: 'draft',
-    llm: { claude_token: 'sk-ant-oat-refused', prose_engine: 'gpt' },
+  const refused = await call<{ error: string }>(app, 'sleekdrops', '/api/settings', {
+    method: 'PUT',
+    body: { publish_mode: 'draft', llm: { claude_token: 'sk-ant-oat-refused', prose_engine: 'gpt' } },
   });
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /^llm\.prose_engine: /);
 
-  const { body } = await call(app, 'sleekdrops', '/api/settings');
+  const { body } = await call<SettingsReply>(app, 'sleekdrops', '/api/settings');
   assert.equal(body.llm.claude_token, undefined);
   assert.notEqual(body.publish_mode, 'draft');
 });

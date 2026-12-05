@@ -15,19 +15,19 @@ export interface ApiRequest {
   body?: unknown;
 }
 
-export interface ApiReply {
+/** A reply whose JSON the test types as the route's contract says it is. */
+export interface ApiReply<T> {
   status: number;
-  // The reply's JSON, read by each test against the route's own contract.
-  body: any;
+  body: T;
 }
 
 /** One request to `path` for `platform`, or with no X-Platform header when it is null. */
-export async function call(
+export async function call<T = unknown>(
   app: AdminApp,
   platform: string | null,
   path: string,
   { method = 'GET', body }: ApiRequest = {},
-): Promise<ApiReply> {
+): Promise<ApiReply<T>> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
     ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -40,5 +40,5 @@ export async function call(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: (await res.json()) as T };
 }
