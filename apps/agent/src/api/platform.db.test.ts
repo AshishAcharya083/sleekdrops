@@ -5,6 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { withEnv } from '../lib/testEnv.js';
 import { call, TEST_ADMIN_TOKEN } from './testClient.js';
 
 process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
@@ -34,7 +35,7 @@ interface ErrorReply {
   error: string;
 }
 interface PlatformsReply {
-  platforms: Array<{ id: string; monetisation: string; distribution_enabled: boolean }>;
+  platforms: Array<{ id: string; monetisation: string; distribution_enabled: boolean; site_url: string | null }>;
 }
 interface TopicReply {
   topic: { id: string; platform_id: string; edition_id: string; category: string; event_starts_at: string | null };
@@ -196,26 +197,44 @@ after(async () => {
 });
 
 test('GET /api/platforms lists every platform and its editions without X-Platform', { skip }, async () => {
-  const { status, body } = await call<PlatformsReply>(app, null, '/api/platforms');
+  await withEnv({ PEAKODDS_SITE_URL: 'https://peakodds.example/' }, async () => {
+    const { status, body } = await call<PlatformsReply>(app, null, '/api/platforms');
 
-  assert.equal(status, 200);
-  const other = body.platforms.find((p) => p.id === OTHER);
-  assert.deepEqual(other, {
-    id: OTHER,
-    name: 'PeakOdds Test',
-    monetisation: 'none',
-    // No distribution_enabled row: off.
-    distribution_enabled: false,
-    categories: ['AFL', 'NRL'],
-    post_types: ['preview', 'guide'],
-    editions: [
-      { id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' },
-      { id: 'global', name: 'Global', time_zone: 'UTC', locale: 'en-GB', currency: null },
-    ],
+    assert.equal(status, 200);
+    const other = body.platforms.find((p) => p.id === OTHER);
+    // Exactly these fields: the site's origin is the one publish-target value
+    // the panel gets - no repo, hook, database URL or variable name.
+    assert.deepEqual(other, {
+      id: OTHER,
+      name: 'PeakOdds Test',
+      monetisation: 'none',
+      site_url: 'https://peakodds.example',
+      // No distribution_enabled row: off.
+      distribution_enabled: false,
+      categories: ['AFL', 'NRL'],
+      post_types: ['preview', 'guide'],
+      editions: [
+        { id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' },
+        { id: 'global', name: 'Global', time_zone: 'UTC', locale: 'en-GB', currency: null },
+      ],
+    });
+    const sleekdrops = body.platforms.find((p) => p.id === SLEEKDROPS);
+    assert.equal(sleekdrops?.monetisation, 'amazon');
+    assert.equal(sleekdrops?.distribution_enabled, true);
   });
-  const sleekdrops = body.platforms.find((p) => p.id === SLEEKDROPS);
-  assert.equal(sleekdrops?.monetisation, 'amazon');
-  assert.equal(sleekdrops?.distribution_enabled, true);
+});
+
+test('a platform whose site URL is unset or not http(s) is still listed, with no site_url', { skip }, async () => {
+  for (const value of [undefined, '', 'peakodds.example']) {
+    await withEnv({ PEAKODDS_SITE_URL: value }, async () => {
+      const { status, body } = await call<PlatformsReply>(app, null, '/api/platforms');
+
+      assert.equal(status, 200, String(value));
+      const other = body.platforms.find((p) => p.id === OTHER);
+      assert.equal(other?.site_url, null, String(value));
+      assert.equal(other?.name, 'PeakOdds Test');
+    });
+  }
 });
 
 test('a manual topic is written to its platform and edition, with its event time', { skip }, async () => {

@@ -12,6 +12,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { withEnv } from '../lib/testEnv.js';
 
 const database = scratchDatabase('agent_publish_target');
 if (reachable) {
@@ -142,22 +143,6 @@ async function queuedFor(articleId: string): Promise<Array<{ channel_connection_
 }
 
 const uniqueProvider = () => `stub-isolation-${randomUUID().slice(0, 8)}`;
-
-async function withEnv<T>(overrides: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
-  const saved = Object.fromEntries(Object.keys(overrides).map((key) => [key, process.env[key]]));
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-  try {
-    return await run();
-  } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
 
 // ── Publishing ─────────────────────────────────────────────────────────────
 

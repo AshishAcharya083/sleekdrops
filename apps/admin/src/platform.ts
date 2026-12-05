@@ -47,6 +47,8 @@ export interface PlatformInfo {
   monetisation: MonetisationMode;
   /** The platform's distribution_enabled setting; a missing row reads false. */
   distribution_enabled: boolean;
+  /** The origin its articles live on, with no trailing slash; null while the agent has none configured. */
+  site_url: string | null;
   categories: string[];
   post_types: string[];
   editions: EditionInfo[];
@@ -223,15 +225,14 @@ export function isoToZonedInput(iso: string | null | undefined, timeZone: string
 }
 
 /**
- * Where a published slug lives on the platform's site. The platform list does
- * not carry a site URL, so only the sites the panel knows get a link; anything
- * else renders the slug as text rather than a link to the wrong site.
+ * Where a published slug lives on the platform's site, or null when the agent
+ * has no site URL for it - the slug then renders as text, never as a link to
+ * the wrong site.
+ * Mirrors apps/agent/src/distribution/queue.ts (articleUrl), pinned by the
+ * same examples in platform.test.ts and queue.test.ts.
  */
-const SITE_ORIGINS: Readonly<Record<string, string>> = {
-  sleekdrops: 'https://sleekdrops.com',
-};
-
-export function siteArticleUrl(platformId: string, slug: string): string | null {
-  const origin = SITE_ORIGINS[platformId];
-  return origin ? `${origin}/blog/${slug}/` : null;
+export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'>, slug: string): string | null {
+  // Falsy, not just null: an agent deployed before site_url existed omits it.
+  if (!platform.site_url) return null;
+  return `${platform.site_url}/blog/${slug}`;
 }

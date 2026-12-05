@@ -113,9 +113,11 @@ test('a missing distribution_enabled row reads as off, as the Channels gate does
   assert.match(settings, /value=\{String\(settings\.distribution_enabled \?\? false\)\}/);
 });
 
-test("Channels links a queued article to the selected platform's site", () => {
-  assert.match(channels, /siteArticleUrl\(platform\.id, item\.slug\)/);
-  assert.doesNotMatch(channels, /https:\/\/sleekdrops\.com/, 'a PeakOdds slug must not link to SleekDrops');
+test("Published and Channels link an article to the selected platform's own site", () => {
+  assert.match(published, /<PostLink url=\{siteArticleUrl\(platform, p\.slug\)\} slug=\{p\.slug\} \/>/);
+  assert.match(published, /if \(!url\) return <>\{slug\}<\/>;/, 'no site URL keeps the slug as text');
+  assert.match(channels, /const url = siteArticleUrl\(platform, item\.slug\);/);
+  assert.match(channels, /\{url \? \(/, 'no site URL keeps the slug as text');
 });
 
 test("topic categories and post types are the selected platform's", () => {

@@ -61,6 +61,20 @@ export function resolveSiteTarget(platform: TargetSource): Pick<ResolvedPublishT
   return { siteUrl };
 }
 
+/**
+ * The site's origin, or null while its variable is unset or not an http(s)
+ * URL - for showing links, where a missing site must hide only the links,
+ * never the platform.
+ */
+export function configuredSiteUrl(platform: TargetSource): string | null {
+  try {
+    return resolveSiteTarget(platform).siteUrl;
+  } catch (err) {
+    if (err instanceof PublishTargetError) return null;
+    throw err;
+  }
+}
+
 /** Read `platform`'s publish target from the environment. Throws PublishTargetError naming the first variable missing. */
 export function resolvePublishTarget(platform: TargetSource): ResolvedPublishTarget {
   const ref = platform.publishTarget;

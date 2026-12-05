@@ -66,7 +66,11 @@ export function retriesExhausted(attempts: number): boolean {
 /** The site an article URL is built on: the platform's own publish target. */
 export type SiteTarget = Pick<ResolvedPublishTarget, 'siteUrl'>;
 
-/** The canonical, untagged article URL on `target`'s site. */
+/**
+ * The canonical, untagged article URL on `target`'s site.
+ * Mirrors apps/admin/src/platform.ts (siteArticleUrl), pinned by the same
+ * examples in queue.test.ts and platform.test.ts.
+ */
 export function articleUrl(target: SiteTarget, slug: string): string {
   return `${target.siteUrl}/blog/${slug}`;
 }

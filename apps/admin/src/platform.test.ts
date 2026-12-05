@@ -41,6 +41,7 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
     name: 'SleekDrops',
     monetisation: 'amazon',
     distribution_enabled: true,
+    site_url: 'https://sleekdrops.example',
     categories: ['Tech', 'Home'],
     post_types: ['article', 'guide'],
     editions: [{ id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' }],
@@ -202,7 +203,17 @@ test('a stored kick-off reads back into the input in the same zone', () => {
   }
 });
 
-test('a published slug links only to a site the panel knows', () => {
-  assert.equal(siteArticleUrl('sleekdrops', 'best-desks'), 'https://sleekdrops.com/blog/best-desks/');
-  assert.equal(siteArticleUrl('peakodds', 'afl-grand-final-preview'), null);
+test("a published slug links to its own platform's site, exactly as the agent distributes it", () => {
+  assert.equal(
+    siteArticleUrl({ site_url: 'https://sleekdrops.example' }, 'quiet-commutes'),
+    'https://sleekdrops.example/blog/quiet-commutes',
+  );
+  assert.equal(
+    siteArticleUrl({ site_url: 'https://peakodds.example' }, 'grand-final-preview'),
+    'https://peakodds.example/blog/grand-final-preview',
+  );
+});
+
+test('a platform with no site URL shows its slugs without a link', () => {
+  assert.equal(siteArticleUrl({ site_url: null }, 'grand-final-preview'), null);
 });
