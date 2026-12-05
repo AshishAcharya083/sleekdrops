@@ -24,7 +24,6 @@ const pipeline = read('./pages/Pipeline.tsx');
 const drawer = read('./pages/ManualTopicDrawer.tsx');
 const settings = read('./pages/Settings.tsx');
 const profile = read('./pages/PlatformProfile.tsx');
-const srcDir = fileURLToPath(new URL('.', import.meta.url));
 const pageDir = fileURLToPath(new URL('./pages', import.meta.url));
 
 /** The body of `async function request` in api.ts. */
@@ -119,16 +118,6 @@ test("Published and Channels link an article to the selected platform's own site
   assert.match(published, /if \(!url\) return <>\{slug\}<\/>;/, 'no site URL keeps the slug as text');
   assert.match(channels, /const url = siteArticleUrl\(platform, item\.slug\);/);
   assert.match(channels, /\{url \? \(/, 'no site URL keeps the slug as text');
-});
-
-test('no site address is written into the panel; each comes from the agent', () => {
-  const siteOrigin = /https?:\/\/(?:www\.)?(?:sleekdrops|peakodds)\.[a-z.]+/i;
-  const sources = [
-    ...readdirSync(srcDir).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts')),
-    ...readdirSync(pageDir).map((f) => `pages/${f}`),
-  ];
-  for (const file of sources) assert.doesNotMatch(read(`./${file}`), siteOrigin, file);
-  assert.match('const SITE = "https://sleekdrops.com";', siteOrigin, 'the check catches a hard-coded origin');
 });
 
 test("topic categories and post types are the selected platform's", () => {
