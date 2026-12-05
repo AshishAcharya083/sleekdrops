@@ -1,0 +1,5 @@
+/** Types for the plain-ESM content-source filters in ./content-source.mjs. */
+
+export const SLEEKDROPS_PLATFORM_ID: 'sleekdrops';
+export function postsFilter(): string;
+export function affiliateLinksFilter(): string;
