@@ -351,7 +351,8 @@ optional, one-off import source, never a place anything is published to.
   `editionId`). A post
   whose edition is missing or is not one of PeakOdds' editions is skipped and
   logged by slug, as is a post the shared table refuses (a category PeakOdds
-  does not publish under, say); the rest still land.
+  does not publish under, say); the rest still land. Its `event_starts_at`
+  and `odds_as_at` come with it when the old table has them.
 - A PeakOdds post already in the shared table, copied earlier or published
   since, is never overwritten, and SleekDrops' posts are never read or
   touched. Booting again copies only what is still missing, so the variable

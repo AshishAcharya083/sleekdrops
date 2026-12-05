@@ -111,6 +111,8 @@ interface SharedPost {
   updated_date: string | null;
   frontmatter_json: Record<string, unknown>;
   body_md: string;
+  event_starts_at: string | null;
+  odds_as_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -120,6 +122,8 @@ async function sharedPosts(slugs: string[]): Promise<SharedPost[]> {
     `SELECT platform_id, edition_id, slug, status, title, category, pub_date::text AS pub_date,
             updated_date::text AS updated_date,
             frontmatter_json, body_md,
+            to_char(event_starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') AS event_starts_at,
+            to_char(odds_as_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') AS odds_as_at,
             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS created_at,
             to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS updated_at
        FROM posts WHERE slug = ANY($1::text[]) ORDER BY slug, platform_id`,
@@ -158,6 +162,8 @@ test('legacy posts land as PeakOdds posts under the edition their row or frontma
     updated_date: '2026-08-03',
     frontmatter_json: { title: `Legacy ${fromColumn}` },
     body_md: `Body of ${fromColumn}.`,
+    event_starts_at: '2026-08-09T09:30:00',
+    odds_as_at: '2026-08-02T01:00:00',
     created_at: '2026-08-01T22:15:30.123456',
     updated_at: '2026-08-02T03:45:00.654321',
   });
