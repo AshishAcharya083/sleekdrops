@@ -1,7 +1,7 @@
 // Databases of a test's own on the Postgres server DATABASE_URL names, for a
 // db test that cannot use the shared, fully migrated one from testDb.ts: an
-// upgrade test that starts at an older migration, or a platform's separate
-// content database. Import it statically, so it reads the server's URL before
+// upgrade test that starts at an older migration, or one that flips rows other
+// suites read. Import it statically, so it reads the server's URL before
 // the test points DATABASE_URL at its scratch database.
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';

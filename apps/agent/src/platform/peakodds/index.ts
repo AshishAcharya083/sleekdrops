@@ -192,7 +192,6 @@ because someone paid for it.`,
         'Use a neutral sports image with no bookmaker branding, odds boards or anyone who could be under 18.',
     },
     publishTarget: {
-      contentDatabaseUrlEnv: 'PEAKODDS_CONTENT_DATABASE_URL',
       githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
       siteUrlEnv: 'PEAKODDS_SITE_URL',
       rebuildHookEnv: null,

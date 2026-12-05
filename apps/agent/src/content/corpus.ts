@@ -15,7 +15,6 @@
 // All the I/O lives here on purpose: detectSlop stays synchronous, pure and
 // offline so it can run on every review round.
 import { fetchPublishedBodies } from '../tools/contentStore.js';
-import { resolveContentTarget } from '../platform/publishTarget.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { CorpusArticle } from './slop.js';
 
@@ -63,12 +62,7 @@ export async function loadPublishedCorpus(
     // SleekDrops' until the review stages pass their platform in. Read off the
     // seed rather than the registry: publish targets are not editable,
     // and the scan stays usable with no database to hand.
-    const rows = await fetchPublishedBodies(
-      sleekdropsSeed.platform.id,
-      resolveContentTarget(sleekdropsSeed.platform),
-      capped,
-      excludeSlug,
-    );
+    const rows = await fetchPublishedBodies(sleekdropsSeed.platform.id, capped, excludeSlug);
     return rows
       .filter((row) => typeof row.body_md === 'string' && row.body_md.trim() !== '')
       .map((row) => ({

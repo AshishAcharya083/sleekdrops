@@ -1,25 +1,22 @@
-// A PeakOdds article can never reach SleekDrops: not its content database, not
-// its rebuild, not its site, not its Facebook Page. Run against a database of
-// this file's own, so the PeakOdds fixture platform and the gate rows it flips
-// cannot be seen by - or see - any other suite's. That database is also
-// SleekDrops' content store (its publish target names DATABASE_URL), and
-// PeakOdds gets a second, empty scratch database as its own: the publisher
-// sets up its tables itself.
+// A PeakOdds article can never reach SleekDrops: not its posts, not its
+// rebuild, not its site, not its Facebook Page. Both platforms publish into
+// the one pipeline database, so what keeps them apart there is the platform id
+// every row carries. Run against a database of this file's own, so the
+// PeakOdds fixture platform and the gate rows it flips cannot be seen by - or
+// see - any other suite's.
 //
 // Every outside call is answered by a stub that records where it was sent;
-// the assertions are about those destinations, and about which database each
-// post row landed in.
+// the assertions are about those destinations, and about which platform each
+// post row landed under.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 
-const sleekdropsDatabase = scratchDatabase('agent_publish_target');
-const peakoddsDatabase = scratchDatabase('agent_publish_target_peakodds');
+const database = scratchDatabase('agent_publish_target');
 if (reachable) {
-  await sleekdropsDatabase.create();
-  await peakoddsDatabase.create();
-  process.env.DATABASE_URL = sleekdropsDatabase.url;
+  await database.create();
+  process.env.DATABASE_URL = database.url;
 }
 
 const SLEEKDROPS_ENV = {
@@ -28,7 +25,6 @@ const SLEEKDROPS_ENV = {
   GITHUB_TOKEN: 'test-github-token',
 };
 const PEAKODDS_ENV = {
-  PEAKODDS_CONTENT_DATABASE_URL: peakoddsDatabase.url,
   PEAKODDS_GITHUB_REPO: 'example/peakodds',
   PEAKODDS_SITE_URL: 'https://peakodds.example',
 };
@@ -37,11 +33,10 @@ Object.assign(process.env, SLEEKDROPS_ENV, PEAKODDS_ENV);
 
 const { pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
-const { PLATFORM_SEEDS, seedPlatforms } = await import('./profiles.js');
-const { sleekdropsSeed } = await import('./sleekdrops/index.js');
-const { peakoddsSeed: realPeakoddsSeed } = await import('./peakodds/index.js');
+const { seedPlatforms } = await import('./profiles.js');
 const { runPublisher } = await import('../agents/publisher.js');
-const { contentPool, endContentPools } = await import('../tools/contentStore.js');
+const { listPosts } = await import('../tools/contentStore.js');
+const { insertArticle } = await import('../db/testFixtures.js');
 const { claimNextItem, enqueuePublishedArticle } = await import('../distribution/queue.js');
 const { processItem } = await import('../distribution/worker.js');
 const { connectChannel, ChannelAdminError } = await import('../distribution/admin.js');
@@ -50,7 +45,6 @@ const { ChannelOwnedElsewhereError, upsertConnection } = await import('../distri
 const { toDistributionItem } = await import('../distribution/types.js');
 
 import type { ArticleRow } from '../pipeline/types.js';
-import type { PlatformSeed } from './types.js';
 import type { DistributionQueueRow, SocialProvider } from '../distribution/types.js';
 
 const PEAKODDS = 'peakodds';
@@ -58,47 +52,13 @@ const SLEEKDROPS = 'sleekdrops';
 
 if (reachable) {
   await migrate();
-  // The PeakOdds profile ships with its own card; what matters here is only
-  // its publish target, which is the contracted one. Seeded the way a new
-  // platform in PLATFORM_SEEDS is.
-  const peakoddsSeed: PlatformSeed = {
-    platform: {
-      ...sleekdropsSeed.platform,
-      id: PEAKODDS,
-      name: 'PeakOdds',
-      monetisation: 'none',
-      publishTarget: realPeakoddsSeed.platform.publishTarget,
-    },
-    editions: [
-      { ...sleekdropsSeed.editions[0], scoutQueries: [], complianceFooter: '' },
-      {
-        id: 'global',
-        name: 'Global',
-        timeZone: 'UTC',
-        currency: null,
-        locale: 'en-GB',
-        scoutQueries: [],
-        complianceFooter: '',
-      },
-    ],
-  };
-  const seeds = PLATFORM_SEEDS as PlatformSeed[];
-  seeds.push(peakoddsSeed);
-  try {
-    await seedPlatforms();
-  } finally {
-    seeds.splice(seeds.indexOf(peakoddsSeed), 1);
-  }
+  await seedPlatforms();
 }
 
 after(async () => {
   globalThis.fetch = realFetch;
-  await endContentPools();
   await pool.end();
-  if (reachable) {
-    await sleekdropsDatabase.drop();
-    await peakoddsDatabase.drop();
-  }
+  if (reachable) await database.drop();
 });
 
 // ── Outside calls, recorded ────────────────────────────────────────────────
@@ -123,45 +83,48 @@ function recordCalls(): Sent[] {
   return sent;
 }
 
-/** The posts row for `slug` in SleekDrops' content store and in PeakOdds', if any. */
+/** How many posts rows of `slug` each platform has in the pipeline database. */
 async function postRows(slug: string): Promise<{ sleekdrops: number; peakodds: number }> {
-  const count = async (target: { contentDatabaseUrl: string }) =>
+  const count = async (platformId: string) =>
     Number(
-      (await contentPool(target).query<{ n: string }>('SELECT count(*) n FROM posts WHERE slug = $1', [slug]))
-        .rows[0].n,
+      (await q<{ n: string }>('SELECT count(*) n FROM posts WHERE platform_id = $1 AND slug = $2', [platformId, slug]))[0]
+        .n,
     );
-  return {
-    sleekdrops: await count({ contentDatabaseUrl: sleekdropsDatabase.url }),
-    peakodds: await count({ contentDatabaseUrl: peakoddsDatabase.url }),
-  };
+  return { sleekdrops: await count(SLEEKDROPS), peakodds: await count(PEAKODDS) };
 }
 
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
 const BODY = 'The Swans are the pick at the line.';
+/** A category and post type each platform publishes. */
+const CATEGORY: Record<string, string> = { [SLEEKDROPS]: 'Tech', [PEAKODDS]: 'AFL' };
+const POST_TYPE: Record<string, string> = { [SLEEKDROPS]: 'guide', [PEAKODDS]: 'preview' };
 
-async function article(
-  platformId: string,
-  fields: { eventStartsAt?: Date | null; oddsAsAt?: Date | null; editionId?: string } = {},
-): Promise<ArticleRow> {
-  const slug = `grand-final-${randomUUID().slice(0, 8)}`;
-  const [row] = await q<ArticleRow>(
-    `INSERT INTO articles (platform_id, edition_id, title, slug, category, post_type, stage, status,
-                           draft_md, frontmatter, event_starts_at, odds_as_at)
-     VALUES ($1, $2, 'Grand final preview', $3, 'Tech', 'guide', 'publish', 'queued', $4,
-             $5::jsonb, $6, $7)
-     RETURNING *`,
-    [
-      platformId,
-      fields.editionId ?? 'au',
-      slug,
-      BODY,
-      JSON.stringify({ title: 'Grand final preview', author: 'desk', pubDate: '2026-09-26' }),
-      fields.eventStartsAt ?? null,
-      fields.oddsAsAt ?? null,
-    ],
-  );
-  return row;
+interface ArticleFields {
+  slug?: string;
+  eventStartsAt?: Date | null;
+  oddsAsAt?: Date | null;
+  editionId?: string;
+  affiliateLinks?: Array<{ slug: string; default_url: string; note?: string }>;
+}
+
+/** A queued publish of a grand final preview for `platformId`, under a slug of its own unless given one. */
+async function article(platformId: string, fields: ArticleFields = {}): Promise<ArticleRow> {
+  return insertArticle({
+    platform_id: platformId,
+    edition_id: fields.editionId ?? 'au',
+    category: CATEGORY[platformId],
+    post_type: POST_TYPE[platformId],
+    title: 'Grand final preview',
+    slug: fields.slug ?? `grand-final-${randomUUID().slice(0, 8)}`,
+    stage: 'publish',
+    status: 'queued',
+    draft_md: BODY,
+    frontmatter: { title: 'Grand final preview', author: 'desk', pubDate: '2026-09-26' },
+    affiliate_links: fields.affiliateLinks ? JSON.stringify(fields.affiliateLinks) : null,
+    event_starts_at: fields.eventStartsAt ?? null,
+    odds_as_at: fields.oddsAsAt ?? null,
+  });
 }
 
 async function channel(platformId: string, provider: string): Promise<{ id: string; pageId: string }> {
@@ -198,13 +161,13 @@ async function withEnv<T>(overrides: Record<string, string | undefined>, run: ()
 
 // ── Publishing ─────────────────────────────────────────────────────────────
 
-test("a PeakOdds article is written to PeakOdds' content database and rebuilds PeakOdds' site only", { skip }, async () => {
+test("a PeakOdds article is written under PeakOdds' id and rebuilds PeakOdds' site only", { skip }, async () => {
   const sent = recordCalls();
   const piece = await article(PEAKODDS);
   const result = await runPublisher(piece);
 
   assert.equal(result.dispatched, true);
-  assert.deepEqual(await postRows(piece.slug!), { sleekdrops: 0, peakodds: 1 }, 'never the SleekDrops database');
+  assert.deepEqual(await postRows(piece.slug!), { sleekdrops: 0, peakodds: 1 }, 'never as a SleekDrops post');
   assert.deepEqual(
     sent.map((call) => [call.method, call.url, JSON.parse(call.body)]),
     [['POST', 'https://api.github.com/repos/example/peakodds/dispatches', { event_type: 'peakodds-content-updated' }]],
@@ -212,30 +175,51 @@ test("a PeakOdds article is written to PeakOdds' content database and rebuilds P
   );
 });
 
+test('both platforms publish the same slugs into the one database, each keeping its own rows', { skip }, async () => {
+  recordCalls();
+  const slug = `grand-final-${randomUUID().slice(0, 8)}`;
+  const linkSlug = `go-${slug}`;
+  const link = (platformId: string) => ({ slug: linkSlug, default_url: `https://${platformId}.example/deal` });
+  await runPublisher(await article(SLEEKDROPS, { slug, affiliateLinks: [link(SLEEKDROPS)] }));
+  await runPublisher(await article(PEAKODDS, { slug, editionId: 'global', affiliateLinks: [link(PEAKODDS)] }));
+
+  assert.deepEqual(
+    await q('SELECT platform_id, edition_id FROM posts WHERE slug = $1 ORDER BY platform_id', [slug]),
+    [
+      { platform_id: PEAKODDS, edition_id: 'global' },
+      { platform_id: SLEEKDROPS, edition_id: 'au' },
+    ],
+  );
+  assert.deepEqual(
+    await q('SELECT platform_id, default_url FROM affiliate_links WHERE slug = $1 ORDER BY platform_id', [linkSlug]),
+    [
+      { platform_id: PEAKODDS, default_url: 'https://peakodds.example/deal' },
+      { platform_id: SLEEKDROPS, default_url: 'https://sleekdrops.example/deal' },
+    ],
+  );
+  const listed = async (platformId: string) =>
+    (await listPosts(platformId)).filter((post) => post.slug === slug).map((post) => post.slug);
+  assert.deepEqual(await listed(SLEEKDROPS), [slug]);
+  assert.deepEqual(await listed(PEAKODDS), [slug]);
+});
+
 test('a PeakOdds post carries the edition its article was written for', { skip }, async () => {
   recordCalls();
-  const edition = async (slug: string) =>
-    (
-      await contentPool({ contentDatabaseUrl: peakoddsDatabase.url }).query<{ edition_id: string }>(
-        'SELECT edition_id FROM posts WHERE slug = $1',
-        [slug],
-      )
-    ).rows[0].edition_id;
-
   const au = await article(PEAKODDS, { editionId: 'au' });
   const global = await article(PEAKODDS, { editionId: 'global' });
   await runPublisher(au);
   await runPublisher(global);
 
+  const edition = async (slug: string) =>
+    (await q<{ edition_id: string }>('SELECT edition_id FROM posts WHERE platform_id = $1 AND slug = $2', [PEAKODDS, slug]))[0]
+      .edition_id;
   assert.equal(await edition(au.slug!), 'au');
   assert.equal(await edition(global.slug!), 'global');
 });
 
-test("a SleekDrops article still goes to SleekDrops' content database and repository dispatch", { skip }, async () => {
+test("a SleekDrops article still goes out under SleekDrops' id and repository dispatch", { skip }, async () => {
   const sent = recordCalls();
   const piece = await article(SLEEKDROPS);
-  // SleekDrops' posts table has no event columns: a statement naming them
-  // would fail here rather than pass unnoticed.
   await runPublisher(piece);
 
   assert.deepEqual(await postRows(piece.slug!), { sleekdrops: 1, peakodds: 0 });
@@ -243,6 +227,11 @@ test("a SleekDrops article still goes to SleekDrops' content database and reposi
     sent.map((call) => [call.url, JSON.parse(call.body)]),
     [['https://api.github.com/repos/example/sleekdrops/dispatches', { event_type: 'content-updated' }]],
   );
+  const [post] = await q('SELECT event_starts_at, odds_as_at FROM posts WHERE platform_id = $1 AND slug = $2', [
+    SLEEKDROPS,
+    piece.slug,
+  ]);
+  assert.deepEqual(post, { event_starts_at: null, odds_as_at: null }, 'a piece tied to no event writes none');
 });
 
 test('a missing PeakOdds variable fails the publish, naming it, with nothing sent anywhere', { skip }, async () => {
@@ -260,25 +249,17 @@ test('a missing PeakOdds variable fails the publish, naming it, with nothing sen
   }
 });
 
-test("a PeakOdds target pointing at SleekDrops' database or site is refused", { skip }, async () => {
-  for (const [name, value] of [
-    ['PEAKODDS_CONTENT_DATABASE_URL', sleekdropsDatabase.url],
-    ['PEAKODDS_SITE_URL', `${SLEEKDROPS_ENV.SITE_URL}/`],
-  ]) {
-    const sent = recordCalls();
-    const piece = await article(PEAKODDS);
-    await withEnv({ [name]: value }, async () => {
-      await assert.rejects(
-        runPublisher(piece),
-        (err: unknown) =>
-          err instanceof Error &&
-          new RegExp(`${name} names the same .* as sleekdrops`).test(err.message) &&
-          !err.message.includes(sleekdropsDatabase.name),
-      );
+test("a PeakOdds target pointing at SleekDrops' site is refused", { skip }, async () => {
+  const sent = recordCalls();
+  const piece = await article(PEAKODDS);
+  await withEnv({ PEAKODDS_SITE_URL: `${SLEEKDROPS_ENV.SITE_URL}/` }, async () => {
+    await assert.rejects(runPublisher(piece), {
+      name: 'PublishTargetError',
+      message: "publish target for peakodds: PEAKODDS_SITE_URL names the same site as sleekdrops's SITE_URL",
     });
-    assert.deepEqual(sent, [], 'nothing was sent while the targets collide');
-    assert.deepEqual(await postRows(piece.slug!), { sleekdrops: 0, peakodds: 0 }, 'and nothing was written');
-  }
+  });
+  assert.deepEqual(sent, [], 'nothing was sent while the sites collide');
+  assert.deepEqual(await postRows(piece.slug!), { sleekdrops: 0, peakodds: 0 }, 'and nothing was written');
 });
 
 test('an event-bound preview is refused after kick-off, naming the event time', { skip }, async () => {
@@ -301,23 +282,24 @@ test('an event-bound preview before kick-off carries its event fields to its pos
   const oddsAsAt = new Date('2026-09-25T22:00:00.000Z');
   recordCalls();
   const piece = await article(PEAKODDS, { eventStartsAt: kickOff, oddsAsAt, editionId: 'global' });
+  const eventColumns = async () =>
+    (
+      await q<{ event_starts_at: Date; odds_as_at: Date }>(
+        'SELECT event_starts_at, odds_as_at FROM posts WHERE platform_id = $1 AND slug = $2',
+        [PEAKODDS, piece.slug],
+      )
+    )[0];
 
   await runPublisher(piece, { now: () => new Date(kickOff.getTime() - 3_600_000) });
 
-  const { rows } = await contentPool({ contentDatabaseUrl: peakoddsDatabase.url }).query<{
-    event_starts_at: Date;
-    odds_as_at: Date;
-  }>('SELECT event_starts_at, odds_as_at FROM posts WHERE slug = $1', [piece.slug]);
-  assert.equal(rows[0].event_starts_at.toISOString(), '2026-09-26T04:30:00.000Z');
-  assert.equal(rows[0].odds_as_at.toISOString(), '2026-09-25T22:00:00.000Z');
+  const first = await eventColumns();
+  assert.equal(first.event_starts_at.toISOString(), '2026-09-26T04:30:00.000Z');
+  assert.equal(first.odds_as_at.toISOString(), '2026-09-25T22:00:00.000Z');
 
   // A corrected kick-off reaches the row on the next pass, not only the first.
   await q("UPDATE articles SET event_starts_at = '2026-09-26T05:00:00Z' WHERE id = $1", [piece.id]);
   await runPublisher(piece, { now: () => new Date(kickOff.getTime() - 3_600_000) });
-  const { rows: again } = await contentPool({ contentDatabaseUrl: peakoddsDatabase.url }).query<{
-    event_starts_at: Date;
-  }>('SELECT event_starts_at FROM posts WHERE slug = $1', [piece.slug]);
-  assert.equal(again[0].event_starts_at.toISOString(), '2026-09-26T05:00:00.000Z');
+  assert.equal((await eventColumns()).event_starts_at.toISOString(), '2026-09-26T05:00:00.000Z');
 });
 
 test('a corrected kick-off time rebuilds the site even when the text did not change', { skip }, async () => {

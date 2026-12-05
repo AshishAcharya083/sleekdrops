@@ -376,8 +376,13 @@ test('scout', async () => {
   } finally {
     query.mock.restore();
   }
-  assert.deepEqual(reads.map((read) => read.params), [['sleekdrops']], 'one avoid-list read, scoped to SleekDrops');
-  assert.match(reads[0].sql, /FROM topics WHERE platform_id = \$1/);
+  assert.deepEqual(
+    reads.map((read) => read.params),
+    [['sleekdrops'], ['sleekdrops']],
+    'two avoid-list reads, both scoped to SleekDrops',
+  );
+  assert.ok(reads.some((read) => /FROM posts WHERE platform_id = \$1/.test(read.sql)), 'its published posts');
+  assert.ok(reads.some((read) => /FROM topics WHERE platform_id = \$1/.test(read.sql)), 'its earlier suggestions');
 });
 
 test('research', async () => {

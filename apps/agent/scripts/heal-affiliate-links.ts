@@ -12,11 +12,9 @@
 //         pnpm tsx scripts/heal-affiliate-links.ts --force   # re-verify healed rows too
 import { AMAZON_MARKETPLACES, amazonSearchUrl, parseAmazonUrl } from '../src/content/contract.js';
 import type { AmazonRegion } from '../src/content/contract.js';
-import { pool } from '../src/db/pool.js';
-import { resolveContentTarget } from '../src/platform/publishTarget.js';
+import { pool, q } from '../src/db/pool.js';
 import { sleekdropsSeed } from '../src/platform/sleekdrops/index.js';
 import { verifyAmazonProductUrl } from '../src/tools/amazon.js';
-import { contentQuery } from '../src/tools/contentStore.js';
 
 const DRY = process.argv.includes('--dry');
 const FORCE = process.argv.includes('--force');
@@ -29,7 +27,6 @@ interface Row {
 }
 
 const platformId = sleekdropsSeed.platform.id;
-const target = resolveContentTarget(sleekdropsSeed.platform);
 
 /** Product search term from the note ("<product>, Amazon …") or the slug. */
 function searchTermFor(row: Row): string {
@@ -44,8 +41,7 @@ function usedBy(row: Row): string | null {
   return m ? m[1] : null;
 }
 
-const rows = await contentQuery<Row>(
-  target,
+const rows = await q<Row>(
   'SELECT slug, default_url, regions_json, note FROM affiliate_links WHERE platform_id = $1 ORDER BY slug',
   [platformId],
 );
@@ -111,8 +107,7 @@ for (const row of rows) {
   );
 
   if (!DRY) {
-    await contentQuery(
-      target,
+    await q(
       `UPDATE affiliate_links
        SET default_url = $1, regions_json = $2::jsonb, note = $3, updated_at = now()
        WHERE platform_id = $4 AND slug = $5`,
