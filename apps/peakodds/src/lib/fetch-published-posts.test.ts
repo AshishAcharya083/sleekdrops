@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contentSourceFromEnv, fetchPublishedPosts, FETCH_TIMEOUT_MS } from './fetch-published-posts.ts';
+import { contentSourceFromEnv, fetchPublishedPosts, FETCH_TIMEOUT_MS, PEAKODDS_PLATFORM_ID } from './fetch-published-posts.ts';
 
 const SOURCE = { supabaseUrl: 'https://peakodds.supabase.co', publishableKey: 'sb_publishable_test' };
 
@@ -34,6 +34,22 @@ test('published posts are read a page at a time until a short page', async () =>
   assert.match(first.url.searchParams.get('select') ?? '', /edition_id/);
   assert.deepEqual(first.init?.headers, { apikey: 'sb_publishable_test', Accept: 'application/json' });
   assert.ok(first.init?.signal instanceof AbortSignal, 'every request is bounded by a timeout');
+});
+
+test('every page reads only PeakOdds rows of the shared posts table', async () => {
+  const supabase = fakeSupabase([[{ slug: 'a' }, { slug: 'b' }], []]);
+
+  await fetchPublishedPosts(SOURCE, { fetch: supabase.fetch, pageSize: 2 });
+
+  assert.deepEqual(
+    supabase.requests.map(({ url }) => url.searchParams.get('platform_id')),
+    ['eq.peakodds', 'eq.peakodds'],
+  );
+});
+
+test('the platform id matches the one the agent publishes PeakOdds posts under', () => {
+  // The same literal as apps/agent/src/platform/peakodds/peakodds.test.ts.
+  assert.equal(PEAKODDS_PLATFORM_ID, 'peakodds');
 });
 
 test('a full last page is followed by one more request that comes back empty', async () => {

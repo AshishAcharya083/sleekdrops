@@ -1,5 +1,7 @@
-// Reads PeakOdds' published posts from its Supabase project through the Data
-// API, a page at a time. scripts/fetch-content.mjs runs it before every build.
+// Reads PeakOdds' published posts from the Supabase project the agent publishes
+// into, through the Data API, a page at a time. scripts/fetch-content.mjs runs
+// it before every build. The posts table holds every platform's rows, so each
+// read keeps only PeakOdds' own.
 //
 // The publishable key is public by design: row-level security lets it read
 // published posts and nothing else, so the build needs no secret.
@@ -10,6 +12,9 @@ export const FETCH_TIMEOUT_MS = 30_000;
 
 /** Rows per request. Supabase caps a Data API response at 1,000 rows by default. */
 export const PAGE_SIZE = 1000;
+
+// Mirrors apps/agent/src/platform/peakodds/index.ts (PEAKODDS_PLATFORM_ID).
+export const PEAKODDS_PLATFORM_ID = 'peakodds';
 
 export interface ContentSource {
   readonly supabaseUrl: string;
@@ -43,7 +48,7 @@ export function contentSourceFromEnv(env: Readonly<Record<string, string | undef
   return { supabaseUrl, publishableKey };
 }
 
-/** Every published `posts` row the publishable key can read, ordered by slug. */
+/** Every published PeakOdds `posts` row the publishable key can read, ordered by slug. */
 export async function fetchPublishedPosts(
   source: ContentSource,
   deps: FetchPublishedPostsDeps = {},
@@ -67,6 +72,7 @@ async function readPage(
   const query = new URLSearchParams({
     select: POST_ROW_COLUMNS,
     status: 'eq.published',
+    platform_id: `eq.${PEAKODDS_PLATFORM_ID}`,
     order: 'slug.asc',
     limit: String(pageSize),
     offset: String(offset),

@@ -54,6 +54,11 @@ test('the editions match the PeakOdds site: Australia in Sydney time, and Global
   );
 });
 
+test('the platform id matches the id the PeakOdds site build filters its posts by', () => {
+  // The same literal as apps/peakodds/src/lib/fetch-published-posts.test.ts.
+  assert.equal(PEAKODDS_PLATFORM_ID, 'peakodds');
+});
+
 test('the picks table columns match the header the PeakOdds site recognises', () => {
   // The same literal as the header in apps/peakodds/src/lib/picks.test.ts.
   assert.deepEqual(PICKS_TABLE_COLUMNS, ['Market', 'Selection', 'Indicative odds (decimal)', 'As at']);
