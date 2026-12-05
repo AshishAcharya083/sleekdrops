@@ -200,16 +200,69 @@ export async function q<T extends pg.QueryResultRow = pg.QueryResultRow>(
   return res.rows;
 }
 
-/** Get a JSONB settings value (seeded by the migration). */
-export async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  const rows = await q<{ value: T }>('SELECT value FROM settings WHERE key = $1', [key]);
+/** Get one platform's JSONB settings value (seeded by the migrations). */
+export async function getSetting<T>(platformId: string, key: string, fallback: T): Promise<T> {
+  const rows = await q<{ value: T }>(
+    'SELECT value FROM settings WHERE platform_id = $1 AND key = $2',
+    [requirePlatformId(platformId), key],
+  );
   return rows.length > 0 ? rows[0].value : fallback;
 }
 
-export async function setSetting(key: string, value: unknown): Promise<void> {
+export async function setSetting(platformId: string, key: string, value: unknown): Promise<void> {
   await q(
-    `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [key, JSON.stringify(value)],
+    `INSERT INTO settings (platform_id, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (platform_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [requirePlatformId(platformId), key, JSON.stringify(value)],
+  );
+}
+
+function requirePlatformId(platformId: string): string {
+  if (typeof platformId !== 'string' || !platformId.trim()) {
+    throw new Error('no platform id given - settings are kept per platform');
+  }
+  return platformId;
+}
+
+/**
+ * Run `fn` on one pooled client inside BEGIN/COMMIT, rolling back and
+ * rethrowing when it throws. A client whose ROLLBACK also fails is destroyed
+ * rather than returned to the pool mid-transaction.
+ */
+export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    client.release();
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+      client.release();
+    } catch (rollbackErr) {
+      client.release(rollbackErr instanceof Error ? rollbackErr : true);
+    }
+    throw err;
+  }
+}
+
+/** Advisory locks taken through lockAdvisoryXact; a new lock adds its name here. */
+export type AdvisoryLockName = 'migrations';
+
+/**
+ * Wait for the advisory lock `name` (scoped to `key`) inside the transaction
+ * `client` is in. It is held until that transaction ends, so every other
+ * process asking for the same lock waits until then.
+ */
+export async function lockAdvisoryXact(
+  client: pg.PoolClient,
+  name: AdvisoryLockName,
+  key = '',
+): Promise<void> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended('sleekdrops:${name}:' || $1, 0))`,
+    [key],
   );
 }

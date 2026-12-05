@@ -18,6 +18,11 @@ import {
   workerId,
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
+import { createLogger } from './lib/log.js';
+import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
+import { seedPlatforms } from './platform/profiles.js';
+
+const log = createLogger('boot');
 
 /**
  * Cloud Run sends SIGTERM and kills the container 10 seconds later - on every
@@ -74,6 +79,12 @@ async function main(): Promise<void> {
   // normal in a container, and used to kill the process on the first refusal.
   await waitForDatabase();
   await migrate();
+  await seedPlatforms();
+  // A legacy source that cannot be copied from must not stop the agent: the
+  // next boot tries again.
+  await importLegacyPeakoddsPosts().catch((err: unknown) => {
+    log.warn('legacy PeakOdds post import failed', { error: err });
+  });
   await recoverStranded();
   startServer();
   startWorker();

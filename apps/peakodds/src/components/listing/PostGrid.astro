@@ -1,0 +1,61 @@
+---
+// Listing cards in a grid: three columns or two, fewer as the window narrows.
+import PostCard from '@components/listing/PostCard.astro';
+import type { Edition } from '@data/editions';
+import type { EditionListing } from '@lib/listing';
+import type { PeakOddsPost } from '@lib/posts';
+
+interface Props {
+  posts: readonly PeakOddsPost[];
+  edition: Edition;
+  listing: EditionListing;
+  columns: 2 | 3;
+}
+
+const { posts, edition, listing, columns } = Astro.props;
+---
+
+<div class="grid" data-columns={columns}>
+  {
+    posts.map((post) => (
+      <PostCard
+        post={post}
+        edition={edition}
+        round={listing.roundOf.get(post.slug)?.name ?? null}
+        expired={listing.expiredSlugs.has(post.slug)}
+      />
+    ))
+  }
+</div>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+    gap: var(--space-10) var(--space-6);
+  }
+
+  .grid[data-columns='2'] {
+    --grid-columns: 2;
+  }
+
+  .grid[data-columns='3'] {
+    --grid-columns: 3;
+  }
+
+  @media (max-width: 1020px) {
+    .grid[data-columns='3'] {
+      --grid-columns: 2;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .grid {
+      gap: var(--space-8);
+    }
+
+    .grid[data-columns] {
+      --grid-columns: 1;
+    }
+  }
+</style>

@@ -1,0 +1,36 @@
+---
+// A small-caps label, its parts joined by a summit-orange dot.
+interface Props {
+  parts: readonly string[];
+}
+
+const { parts } = Astro.props;
+---
+
+<span class="eyebrow">
+  {
+    parts.map((part, index) => (
+      <>
+        {index > 0 && (
+          <span class="dot" aria-hidden="true">
+            {' · '}
+          </span>
+        )}
+        {part}
+      </>
+    ))
+  }
+</span>
+
+<style>
+  .eyebrow {
+    font: 700 var(--text-xs) / 1.4 var(--font-body);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+  }
+
+  .dot {
+    color: var(--color-accent);
+  }
+</style>

@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  formatAsAt,
+  formatDayHeading,
+  formatDayRange,
+  formatKickOff,
+  formatPubDate,
+  formatYear,
+  formatZoneDetail,
+  formatZoneName,
+  plural,
+} from './format.ts';
+
+const SYDNEY = { locale: 'en-AU', timeZone: 'Australia/Sydney' };
+const UTC = { locale: 'en-GB', timeZone: 'UTC' };
+
+test('a kick-off is a fixed time in the edition zone with the zone named', () => {
+  const kickOff = new Date('2026-11-14T08:35:00Z');
+  assert.equal(formatKickOff(kickOff, SYDNEY), 'Sat 14 Nov 2026, 19:35 AEDT');
+  assert.equal(formatKickOff(new Date('2026-11-15T03:00:00Z'), UTC), 'Sun 15 Nov 2026, 03:00 UTC');
+});
+
+test('an as-at time names the zone in effect on that day, either side of daylight saving', () => {
+  assert.equal(formatAsAt(new Date('2026-11-14T02:40:00Z'), SYDNEY), 'Sat 14 Nov 2026, 13:40 AEDT');
+  assert.equal(formatAsAt(new Date('2026-07-18T09:35:00Z'), SYDNEY).endsWith(', 19:35 AEST'), true);
+  assert.equal(formatZoneName(new Date('2026-04-04T15:59:00Z'), SYDNEY), 'AEDT');
+  assert.equal(formatZoneName(new Date('2026-04-04T16:01:00Z'), SYDNEY), 'AEST');
+  assert.equal(formatZoneName(new Date('2026-07-18T09:35:00Z'), UTC), 'UTC');
+});
+
+test('a time on either side of midnight lands on the edition day, not the UTC day', () => {
+  assert.equal(formatKickOff(new Date('2026-11-14T22:30:00Z'), SYDNEY), 'Sun 15 Nov 2026, 09:30 AEDT');
+  assert.equal(formatKickOff(new Date('2026-11-14T22:30:00Z'), UTC), 'Sat 14 Nov 2026, 22:30 UTC');
+});
+
+test('a published day is shown as the same calendar day in every zone', () => {
+  assert.equal(formatPubDate('2026-11-14', SYDNEY), '14 Nov 2026');
+  assert.equal(formatPubDate('2026-01-01', UTC), '1 Jan 2026');
+  assert.throws(() => formatPubDate('2026-02-30', SYDNEY), RangeError);
+  assert.throws(() => formatPubDate('14/11/2026', SYDNEY), RangeError);
+});
+
+test('a day range writes a shared month and year once', () => {
+  assert.equal(
+    formatDayRange(new Date('2026-11-27T09:00:00Z'), new Date('2026-11-29T05:00:00Z'), SYDNEY),
+    'Fri 27 – Sun 29 Nov 2026',
+  );
+  assert.equal(
+    formatDayRange(new Date('2026-10-30T09:00:00Z'), new Date('2026-11-01T05:00:00Z'), SYDNEY),
+    'Fri 30 Oct – Sun 1 Nov 2026',
+  );
+  assert.equal(
+    formatDayRange(new Date('2027-12-31T09:00:00Z'), new Date('2028-01-02T05:00:00Z'), SYDNEY),
+    'Fri 31 Dec 2027 – Sun 2 Jan 2028',
+  );
+  assert.equal(
+    formatDayRange(new Date('2026-11-27T22:00:00Z'), new Date('2026-11-28T08:00:00Z'), SYDNEY),
+    'Sat 28 Nov 2026',
+  );
+});
+
+test('a day range in the current year leaves the year out, and one in another year keeps it', () => {
+  const now = new Date('2026-11-29T17:00:00Z');
+  assert.equal(
+    formatDayRange(new Date('2026-10-30T09:00:00Z'), new Date('2026-11-01T05:00:00Z'), SYDNEY, now),
+    'Fri 30 Oct – Sun 1 Nov',
+  );
+  assert.equal(
+    formatDayRange(new Date('2027-03-12T09:00:00Z'), new Date('2027-03-14T05:00:00Z'), SYDNEY, now),
+    'Fri 12 – Sun 14 Mar 2027',
+  );
+  assert.equal(
+    formatDayRange(new Date('2026-12-31T09:00:00Z'), new Date('2027-01-02T05:00:00Z'), SYDNEY, now),
+    'Thu 31 Dec 2026 – Sat 2 Jan 2027',
+  );
+});
+
+test('a day heading is the full weekday and the date of the edition day', () => {
+  assert.deepEqual(formatDayHeading(new Date('2026-11-18T14:00:00Z'), SYDNEY), {
+    weekday: 'Thursday',
+    date: '19 Nov 2026',
+  });
+});
+
+test('the full zone names its city and offset in effect that day, and UTC is just UTC', () => {
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney (UTC+11)');
+  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney (UTC+10)');
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), UTC), 'UTC');
+});
+
+test('a day range that ends before it starts is refused', () => {
+  assert.throws(
+    () => formatDayRange(new Date('2026-11-29T00:00:00Z'), new Date('2026-11-27T00:00:00Z'), SYDNEY),
+    RangeError,
+  );
+});
+
+test('an invalid date is refused rather than printed as Invalid Date', () => {
+  assert.throws(() => formatAsAt(new Date('not a date'), SYDNEY), RangeError);
+});
+
+test('the copyright year is the year in the edition zone', () => {
+  assert.equal(formatYear(new Date('2026-12-31T14:00:00Z'), SYDNEY), '2027');
+  assert.equal(formatYear(new Date('2026-12-31T14:00:00Z'), UTC), '2026');
+});
+
+test('a count names its noun in the singular only for one', () => {
+  assert.equal(plural(1, 'guide'), '1 guide');
+  assert.equal(plural(14, 'expired preview'), '14 expired previews');
+  assert.equal(plural(0, 'guide'), '0 guides');
+  assert.equal(plural(2, 'match', 'matches'), '2 matches');
+});

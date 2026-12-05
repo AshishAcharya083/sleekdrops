@@ -1,5 +1,6 @@
 // Operator-supplied hero images — the file an admin drops in the panel when the
-// image agent's own pick isn't good enough.
+// image agent's own pick isn't good enough. This module also names every hero
+// object in the shared images bucket, the image agent's included.
 //
 // Validation is deliberately strict about what earns a URL in a world-readable
 // bucket: the declared content type must be one the website renders AND the
@@ -7,7 +8,7 @@
 // (or hostile) file can't be served from our own domain as a hero image. SVG is
 // not on the list precisely because it can carry script.
 import { randomBytes } from 'node:crypto';
-import { uploadPublicImage } from './gcs.js';
+import { uploadPublicImage } from './storage.js';
 
 export const MAX_HERO_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -80,6 +81,37 @@ export function readHeroImageUpload(declaredType: string, data: Buffer): HeroIma
   return { ok: true, value: { data, mimeType: sniffed } };
 }
 
+/** True for the formats a hero is stored as - the ones the site renders. */
+export function isHeroImageMime(mimeType: string): mimeType is HeroImageMime {
+  return (HERO_IMAGE_MIMES as readonly string[]).includes(mimeType);
+}
+
+const SAFE_PATH_SEGMENT = /^[a-z0-9-]+$/;
+
+/**
+ * The folder a platform's heroes live in. Every site uploads into the one
+ * shared bucket with upsert on, so a hero outside its platform's folder could
+ * replace another site's image for the same slug; an id that is not safe to
+ * use as a path segment is refused rather than replaced by a shared default.
+ */
+function platformHeroFolder(platformId: string): string {
+  if (!SAFE_PATH_SEGMENT.test(platformId)) {
+    throw new Error(
+      `cannot name a hero image for platform ${JSON.stringify(platformId)}: a platform id must be lowercase letters, digits and hyphens`,
+    );
+  }
+  return `heroes/${platformId}`;
+}
+
+/**
+ * Object name for the hero the image stage found or generated. It is keyed by
+ * slug, so a re-run of the stage replaces the article's previous hero.
+ */
+export function pipelineHeroObjectName(platformId: string, slug: string, mimeType: string): string {
+  const extension = isHeroImageMime(mimeType) ? EXTENSION[mimeType] : 'png';
+  return `${platformHeroFolder(platformId)}/${slug}.${extension}`;
+}
+
 /**
  * Object name for an uploaded hero. The random suffix matters: uploads are
  * stored with a one-year immutable cache header, so replacing an image has to
@@ -87,22 +119,25 @@ export function readHeroImageUpload(declaredType: string, data: Buffer): HeroIma
  * The owner id is sanitised because it arrives from a URL path segment.
  */
 export function heroImageObjectName(
+  platformId: string,
   scope: HeroImageScope,
   ownerId: string,
   mimeType: HeroImageMime,
 ): string {
+  const folder = platformHeroFolder(platformId);
   const safeId = ownerId.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) || 'unknown';
-  return `heroes/uploads/${scope}-${safeId}-${randomBytes(4).toString('hex')}.${EXTENSION[mimeType]}`;
+  return `${folder}/uploads/${scope}-${safeId}-${randomBytes(4).toString('hex')}.${EXTENSION[mimeType]}`;
 }
 
 /** Upload a vetted image and return the public URL to store on the row. */
 export async function storeHeroImage(
+  platformId: string,
   scope: HeroImageScope,
   ownerId: string,
   upload: HeroImageUpload,
 ): Promise<string> {
   return uploadPublicImage(
-    heroImageObjectName(scope, ownerId, upload.mimeType),
+    heroImageObjectName(platformId, scope, ownerId, upload.mimeType),
     upload.data,
     upload.mimeType,
   );

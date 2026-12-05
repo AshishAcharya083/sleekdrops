@@ -1,0 +1,48 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import RoundPage from '@components/listing/RoundPage.astro';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { editionListing, type EditionListing, type RoundListing, type SportListing } from '@lib/listing';
+import { pageMeta } from '@lib/page-meta';
+import { getEditionPosts } from '@lib/posts';
+
+export const getStaticPaths = (async () => {
+  const now = new Date();
+  const paths = await Promise.all(
+    EDITIONS.map(async (edition) => {
+      const listing = editionListing(await getEditionPosts(edition.id), now);
+      return listing.sports.flatMap((sport) =>
+        sport.rounds.map((round) => ({
+          params: { edition: edition.id, sport: sport.slug, round: round.slug },
+          props: { edition, listing, sport, round, now },
+        })),
+      );
+    }),
+  );
+  return paths.flat();
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  listing: EditionListing;
+  sport: SportListing;
+  round: RoundListing;
+  now: Date;
+}
+
+const { edition, listing, sport, round, now } = Astro.props;
+const meta = pageMeta(edition, {
+  heading: `${sport.name}, ${round.name}`,
+  summary: `${sport.name} ${round.name} previews`,
+});
+---
+
+<SiteLayout
+  title={meta.title}
+  description={meta.description}
+  canonicalPath={editionHref(edition.id, sport.slug, round.slug)}
+  edition={edition}
+>
+  <RoundPage edition={edition} listing={listing} sport={sport} round={round} now={now} />
+</SiteLayout>

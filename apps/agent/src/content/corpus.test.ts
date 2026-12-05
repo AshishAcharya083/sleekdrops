@@ -1,49 +1,47 @@
 // The corpus query is the only I/O the scanner depends on, and it runs inside
-// a review round. So the two things that matter are the SQL it actually sends
-// (D1 is a live table the website builds from) and that nothing it can hit -
-// missing credentials, a 500, a site with no posts yet - is allowed to fail
+// a review round. So the things that matter are the SQL it actually sends
+// (posts is a live table every website builds from), that it only ever reads
+// the platform it is asked about, and that nothing it can hit - an unreachable
+// database, a failed query, a platform with no posts yet - is allowed to fail
 // the round.
-import { test } from 'node:test';
+import '../db/noDatabase.js';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { captureConsole } from '../lib/captureConsole.js';
 
-process.env.CLOUDFLARE_ACCOUNT_ID = 'test-account';
-process.env.D1_DATABASE_ID = 'test-database';
-process.env.CLOUDFLARE_D1_TOKEN = 'test-token';
-
-const { config } = await import('../config.js');
+const { pool } = await import('../db/pool.js');
 const { loadPublishedCorpus, DEFAULT_CORPUS_LIMIT } = await import('./corpus.js');
 const { detectSlop } = await import('./slop.js');
 
+after(async () => {
+  await pool.end();
+});
+
 interface Sent {
-  url: string;
   sql: string;
   params: unknown[];
 }
 
-/** Stand in for D1, capturing the query and replying with `rows`. */
-function stubD1(rows: unknown[], ok = true): { sent: Sent[]; restore: () => void } {
-  const original = globalThis.fetch;
+/** Stand in for the content store, capturing the query and replying with `rows` - or failing with them. */
+function stubStore(rows: unknown[] | Error): { sent: Sent[]; restore: () => void } {
+  const original = pool.query;
   const sent: Sent[] = [];
-  globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body)) as { sql: string; params: unknown[] };
-    sent.push({ url: String(url), sql: body.sql, params: body.params });
-    return new Response(JSON.stringify(ok ? { success: true, result: [{ results: rows }] } : { success: false, errors: ['nope'] }), {
-      status: ok ? 200 : 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }) as typeof fetch;
-  return { sent, restore: () => { globalThis.fetch = original; } };
+  pool.query = (async (sql: string, params: unknown[] = []) => {
+    sent.push({ sql, params });
+    if (rows instanceof Error) throw rows;
+    return { rows };
+  }) as unknown as typeof pool.query;
+  return { sent, restore: () => { pool.query = original; } };
 }
 
-/** Run `fn` with console.warn captured rather than printed. */
-async function quiet<T>(fn: () => Promise<T>): Promise<{ result: T; warnings: string[] }> {
-  const warnings: string[] = [];
-  const original = console.warn;
-  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+/** Run `fn` with console.warn captured, each warning parsed from its structured log line. */
+async function quiet<T>(fn: () => Promise<T>): Promise<{ result: T; warnings: Array<Record<string, unknown>> }> {
+  const captured = captureConsole(['warn']);
   try {
-    return { result: await fn(), warnings };
+    const result = await fn();
+    return { result, warnings: captured.lines.map((line) => JSON.parse(line) as Record<string, unknown>) };
   } finally {
-    console.warn = original;
+    captured.restore();
   }
 }
 
@@ -54,17 +52,20 @@ const row = (slug: string, body: string, pubDate: string | null = '2026-03-01') 
   pub_date: pubDate,
 });
 
-test('asks D1 for published bodies only, newest first, excluding this article', async () => {
-  const stub = stubD1([row('best-air-fryers', 'The Ninja AF160 holds 5.7 litres.')]);
+test("asks the content store for the platform's published bodies only, newest first, excluding this article", async () => {
+  const stub = stubStore([row('best-air-fryers', 'The Ninja AF160 holds 5.7 litres.')]);
   try {
-    const corpus = await loadPublishedCorpus({ excludeSlug: 'best-stick-vacuums' });
+    const corpus = await loadPublishedCorpus('sleekdrops', { excludeSlug: 'best-stick-vacuums' });
 
     assert.equal(stub.sent.length, 1);
     const [query] = stub.sent;
     assert.match(query.sql, /FROM posts/);
+    assert.match(query.sql, /platform_id = \$\d/);
     assert.match(query.sql, /status = 'published'/);
-    assert.match(query.sql, /ORDER BY pub_date DESC/);
-    assert.deepEqual(query.params, ['best-stick-vacuums', DEFAULT_CORPUS_LIMIT]);
+    assert.match(query.sql, /ORDER BY posts\.pub_date DESC/);
+    assert.ok(query.params.includes('sleekdrops'), 'the platform is a bound parameter');
+    assert.ok(query.params.includes('best-stick-vacuums'));
+    assert.ok(query.params.includes(DEFAULT_CORPUS_LIMIT));
     assert.deepEqual(corpus, [
       {
         slug: 'best-air-fryers',
@@ -78,26 +79,42 @@ test('asks D1 for published bodies only, newest first, excluding this article', 
   }
 });
 
-test('takes a bare limit as well as an options object, and caps it', async () => {
-  const stub = stubD1([]);
+test('a PeakOdds corpus and a SleekDrops corpus each ask for their own platform only', async () => {
+  const stub = stubStore([row('a', 'Real prose.')]);
   try {
-    await loadPublishedCorpus(5);
-    assert.deepEqual(stub.sent[0].params, ['', 5]);
+    await loadPublishedCorpus('peakodds', { excludeSlug: 'afl-grand-final-preview' });
+    await loadPublishedCorpus('sleekdrops', { excludeSlug: 'best-stick-vacuums' });
 
-    await loadPublishedCorpus({ limit: 10_000 });
-    assert.deepEqual(stub.sent[1].params, ['', 100]);
+    const [peakodds, sleekdrops] = stub.sent.map((query) => query.params);
+    assert.ok(peakodds.includes('peakodds'));
+    assert.ok(!peakodds.includes('sleekdrops'));
+    assert.ok(sleekdrops.includes('sleekdrops'));
+    assert.ok(!sleekdrops.includes('peakodds'));
+  } finally {
+    stub.restore();
+  }
+});
 
-    await loadPublishedCorpus();
-    assert.deepEqual(stub.sent[2].params, ['', DEFAULT_CORPUS_LIMIT]);
+test('takes a bare limit as well as an options object, and caps it', async () => {
+  const stub = stubStore([row('a', 'Real prose.')]);
+  try {
+    await loadPublishedCorpus('sleekdrops', 5);
+    assert.ok(stub.sent[0].params.includes(5));
+
+    await loadPublishedCorpus('sleekdrops', { limit: 10_000 });
+    assert.ok(stub.sent[1].params.includes(100));
+
+    await loadPublishedCorpus('sleekdrops');
+    assert.ok(stub.sent[2].params.includes(DEFAULT_CORPUS_LIMIT));
   } finally {
     stub.restore();
   }
 });
 
 test('drops rows with no body rather than handing the scanner an empty document', async () => {
-  const stub = stubD1([row('a', ''), row('b', '   '), row('c', 'Real prose.', null)]);
+  const stub = stubStore([row('a', ''), row('b', '   '), row('c', 'Real prose.', null)]);
   try {
-    const corpus = await loadPublishedCorpus();
+    const corpus = await loadPublishedCorpus('sleekdrops');
     assert.deepEqual(
       corpus.map((d) => d.slug),
       ['c'],
@@ -108,42 +125,51 @@ test('drops rows with no body rather than handing the scanner an empty document'
   }
 });
 
-test('a failed query warns once and returns an empty corpus', async () => {
-  const stub = stubD1([], false);
+test('a failed query warns once, naming the platform, and returns an empty corpus', async () => {
+  const stub = stubStore(new Error('relation "posts" does not exist'));
   try {
-    const { result, warnings } = await quiet(() => loadPublishedCorpus());
+    const { result, warnings } = await quiet(() => loadPublishedCorpus('peakodds'));
     assert.deepEqual(result, []);
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /\[corpus\]/);
+    assert.equal(warnings[0].scope, 'corpus');
+    assert.equal(warnings[0].platform_id, 'peakodds');
+    assert.match(String(warnings[0].message), /scanning this draft in isolation/);
+    assert.match(String(warnings[0].reason), /relation "posts" does not exist/);
   } finally {
     stub.restore();
   }
 });
 
-test('missing D1 credentials warn and return an empty corpus, they do not throw', async () => {
-  const accountId = config.d1.accountId;
-  config.d1.accountId = '';
-  const stub = stubD1([]);
+test('an unreachable store warns once and returns an empty corpus, it does not throw', async () => {
+  const { result, warnings } = await quiet(() => loadPublishedCorpus('sleekdrops'));
+  assert.deepEqual(result, []);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].platform_id, 'sleekdrops');
+  assert.match(String(warnings[0].reason), /ECONNREFUSED/);
+});
+
+test('a platform with no published posts warns once and returns an empty corpus', async () => {
+  const stub = stubStore([]);
   try {
-    const { result, warnings } = await quiet(() => loadPublishedCorpus());
+    const { result, warnings } = await quiet(() => loadPublishedCorpus('peakodds'));
     assert.deepEqual(result, []);
-    assert.equal(stub.sent.length, 0, 'no request is attempted without credentials');
-    assert.match(warnings[0], /scanning this draft in isolation/);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].platform_id, 'peakodds');
+    assert.match(String(warnings[0].reason), /no published posts/);
+    assert.equal(stub.sent.length, 1);
   } finally {
     stub.restore();
-    config.d1.accountId = accountId;
   }
 });
 
-test('the network dying mid-round does not fail the round', async () => {
-  const original = globalThis.fetch;
-  globalThis.fetch = (() => Promise.reject(new Error('ECONNRESET'))) as typeof fetch;
+test('the database dying mid-round does not fail the round', async () => {
+  const stub = stubStore(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
   try {
-    const { result, warnings } = await quiet(() => loadPublishedCorpus());
+    const { result, warnings } = await quiet(() => loadPublishedCorpus('sleekdrops'));
     assert.deepEqual(result, []);
-    assert.match(warnings[0], /ECONNRESET/);
+    assert.match(String(warnings[0].reason), /ECONNRESET/);
   } finally {
-    globalThis.fetch = original;
+    stub.restore();
   }
 });
 
@@ -156,9 +182,9 @@ without a caveat.
 
 JBL rates the Flip 6 at 12 hours of playback, and the IP67 rating means a
 poolside drop by the pool is survivable and not the end of the speaker.`;
-  const stub = stubD1([row('best-portable-bluetooth-speakers', opening)]);
+  const stub = stubStore([row('best-portable-bluetooth-speakers', opening)]);
   try {
-    const corpus = await loadPublishedCorpus({ excludeSlug: 'best-stick-vacuums' });
+    const corpus = await loadPublishedCorpus('sleekdrops', { excludeSlug: 'best-stick-vacuums' });
     const draft = opening.replace(/Bluetooth speaker/g, 'stick vacuum').replace(/JBL Flip 6/g, 'Dyson V15');
 
     const report = detectSlop(draft, { corpus });

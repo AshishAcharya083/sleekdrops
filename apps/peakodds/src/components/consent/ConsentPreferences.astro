@@ -1,0 +1,150 @@
+---
+// The cookies page's choices: essential storage, always on, and the analytics
+// switch. Its controls stay disabled until scripts/consent.ts runs them.
+import Button from '@components/ui/Button.astro';
+---
+
+<form class="pref" data-consent-preferences>
+  <div class="row">
+    <div>
+      <b id="consent-essential">Essential</b>
+      <span>Remembers your edition and this choice</span>
+    </div>
+    <div class="control">
+      <span class="state">Always on</span>
+      <span class="switch" role="switch" aria-checked="true" aria-disabled="true" aria-labelledby="consent-essential"></span>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <b id="consent-analytics">Analytics</b>
+      <span>Counts which pages are read</span>
+    </div>
+    <div class="control">
+      <span class="state" data-consent-state>Off</span>
+      <button
+        class="switch"
+        type="button"
+        role="switch"
+        aria-checked="false"
+        aria-labelledby="consent-analytics"
+        data-consent-switch
+        disabled></button>
+    </div>
+  </div>
+  <div class="footer">
+    <Button type="submit" solid disabled>Save choices</Button>
+    <p class="status" role="status" data-consent-status></p>
+  </div>
+</form>
+
+<script>
+  import '~/scripts/consent.ts';
+</script>
+
+<style>
+  .pref {
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    padding: var(--space-5-5) var(--space-6);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .row b {
+    display: block;
+    font-size: var(--text-base);
+  }
+
+  .row span:not([class]) {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .state {
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) / 1 var(--font-body);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .switch {
+    position: relative;
+    flex: none;
+    width: var(--switch-width);
+    height: var(--switch-height);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-border-strong);
+    cursor: pointer;
+    transition: background-color var(--motion-duration) var(--motion-ease);
+  }
+
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: var(--switch-inset);
+    left: var(--switch-inset);
+    width: calc(var(--switch-height) - 2 * var(--switch-inset));
+    height: calc(var(--switch-height) - 2 * var(--switch-inset));
+    border-radius: 50%;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sm);
+    transition: transform var(--motion-duration) var(--motion-ease);
+  }
+
+  .switch[aria-checked='true'] {
+    background: var(--color-text);
+  }
+
+  .switch[aria-checked='true']::after {
+    background: var(--color-bg);
+    transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+  }
+
+  .switch[aria-disabled='true'],
+  .switch:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+    padding: var(--space-4-5) var(--space-6);
+  }
+
+  .status {
+    margin: 0;
+    color: var(--color-text-2);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  @media (max-width: 640px) {
+    .row {
+      padding: var(--space-4-5);
+    }
+
+    .footer {
+      padding: var(--space-4-5);
+    }
+  }
+</style>

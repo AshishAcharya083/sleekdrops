@@ -4,6 +4,30 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@astrojs/check':
+      specifier: ^0.9.9
+      version: 0.9.9
+    '@astrojs/sitemap':
+      specifier: 3.2.1
+      version: 3.2.1
+    '@getdevteam/analytics-web':
+      specifier: 0.3.1
+      version: 0.3.1
+    '@types/node':
+      specifier: ^25.9.1
+      version: 25.9.5
+    astro:
+      specifier: ^4.16.19
+      version: 4.16.19
+    typescript:
+      specifier: ^5.6.0
+      version: 5.9.3
+    wrangler:
+      specifier: 4.93.1
+      version: 4.93.1
+
 patchedDependencies:
   '@getdevteam/analytics-web@0.3.1':
     hash: 928ca701c591591c093b6357beea76df175306c6fbb017f79b415287dc574e50
@@ -35,13 +59,13 @@ importers:
         specifier: ^4.7.0
         version: 4.7.0(vite@6.4.3(@types/node@25.9.5)(tsx@4.23.0)(yaml@2.9.0))
       typescript:
-        specifier: ^5.6.0
+        specifier: 'catalog:'
         version: 5.9.3
       vite:
         specifier: ^6.3.5
         version: 6.4.3(@types/node@25.9.5)(tsx@4.23.0)(yaml@2.9.0)
       wrangler:
-        specifier: 4.93.1
+        specifier: 'catalog:'
         version: 4.93.1
 
   apps/agent:
@@ -49,9 +73,6 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.207
         version: 0.3.207(@anthropic-ai/sdk@0.111.0(zod@3.25.76))(@modelcontextprotocol/sdk@1.29.0(zod@3.25.76))(zod@3.25.76)
-      '@google-cloud/storage':
-        specifier: ^7.21.0
-        version: 7.21.0(encoding@0.1.13)
       '@google/adk':
         specifier: ^1.3.0
         version: 1.3.0(@grpc/grpc-js@1.14.4)(@mikro-orm/mariadb@6.6.15(@mikro-orm/core@6.6.15)(pg@8.22.0))(@mikro-orm/mssql@6.6.15(@mikro-orm/core@6.6.15)(mariadb@3.4.5)(pg@8.22.0))(@mikro-orm/mysql@6.6.15(@mikro-orm/core@6.6.15)(@types/node@25.9.5)(mariadb@3.4.5)(pg@8.22.0))(@mikro-orm/postgresql@6.6.15(@mikro-orm/core@6.6.15)(mariadb@3.4.5))(@mikro-orm/sqlite@6.6.15(@mikro-orm/core@6.6.15)(mariadb@3.4.5)(pg@8.22.0))(@opentelemetry/core@2.9.0(@opentelemetry/api@1.9.0))(encoding@0.1.13)
@@ -75,7 +96,7 @@ importers:
         version: 3.25.76
     devDependencies:
       '@types/node':
-        specifier: ^25.9.1
+        specifier: 'catalog:'
         version: 25.9.5
       '@types/pg':
         specifier: ^8.15.0
@@ -84,28 +105,65 @@ importers:
         specifier: ^4.20.0
         version: 4.23.0
       typescript:
-        specifier: ^5.6.0
+        specifier: 'catalog:'
         version: 5.9.3
+
+  apps/peakodds:
+    dependencies:
+      '@astrojs/check':
+        specifier: 'catalog:'
+        version: 0.9.9(prettier@3.9.5)(typescript@5.9.3)
+      '@astrojs/markdown-remark':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@astrojs/sitemap':
+        specifier: 'catalog:'
+        version: 3.2.1
+      '@fontsource-variable/jetbrains-mono':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@fontsource-variable/lora':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@fontsource-variable/manrope':
+        specifier: 5.3.0
+        version: 5.3.0
+      '@getdevteam/analytics-web':
+        specifier: 'catalog:'
+        version: 0.3.1(patch_hash=928ca701c591591c093b6357beea76df175306c6fbb017f79b415287dc574e50)
+      astro:
+        specifier: 'catalog:'
+        version: 4.16.19(@types/node@25.9.5)(rollup@4.62.2)(typescript@5.9.3)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 25.9.5
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.93.1
 
   apps/web:
     dependencies:
       '@astrojs/check':
-        specifier: ^0.9.9
+        specifier: 'catalog:'
         version: 0.9.9(prettier@3.9.5)(typescript@5.9.3)
       '@astrojs/rss':
         specifier: ^4.0.18
         version: 4.0.19
       '@astrojs/sitemap':
-        specifier: 3.2.1
+        specifier: 'catalog:'
         version: 3.2.1
       '@getdevteam/analytics-web':
-        specifier: 0.3.1
+        specifier: 'catalog:'
         version: 0.3.1(patch_hash=928ca701c591591c093b6357beea76df175306c6fbb017f79b415287dc574e50)
       '@growthbook/growthbook':
         specifier: ^1.6.5
         version: 1.6.5
       astro:
-        specifier: ^4.16.19
+        specifier: 'catalog:'
         version: 4.16.19(@types/node@25.9.5)(rollup@4.62.2)(typescript@5.9.3)
       remark-gfm:
         specifier: ^4.0.1
@@ -117,14 +175,14 @@ importers:
         specifier: ^0.34.5
         version: 0.34.5
       typescript:
-        specifier: ^5.6.0
+        specifier: 'catalog:'
         version: 5.9.3
     devDependencies:
       '@types/node':
-        specifier: ^25.9.1
+        specifier: 'catalog:'
         version: 25.9.5
       wrangler:
-        specifier: 4.93.1
+        specifier: 'catalog:'
         version: 4.93.1
 
 packages:
@@ -1096,6 +1154,15 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@fontsource-variable/jetbrains-mono@5.3.0':
+    resolution: {integrity: sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==}
+
+  '@fontsource-variable/lora@5.3.0':
+    resolution: {integrity: sha512-2ph8KiZ8Bn141hWuC3ErtpJ+Ui8p2MJQn8TJNRSRmLmnCIOCtHfiBM9R7WLRPeUG/q6hXyHOxWQ8DvRSX+ixvQ==}
+
+  '@fontsource-variable/manrope@5.3.0':
+    resolution: {integrity: sha512-6D5dgokHsWDDMtmXHznKa0hK229NN+1a4BLPmUCLqcO1Pw5EEhWY5RFt0AcXnVRAljFFPfRtLkJePQj6LSsV6g==}
+
   '@gar/promisify@1.1.3':
     resolution: {integrity: sha512-k2Ty1JcVojjJFwrg/ThKi2ujJ7XNLYaFGNB/bWT9wGR+oSMJHMa5w+CUq6p/pVrKeNNgA7pCqEcjSnHVoqJQFw==}
 
@@ -1114,6 +1181,7 @@ packages:
   '@google-cloud/opentelemetry-cloud-monitoring-exporter@0.21.0':
     resolution: {integrity: sha512-+lAew44pWt6rA4l8dQ1gGhH7Uo95wZKfq/GBf9aEyuNDDLQ2XppGEEReu6ujesSqTtZ8ueQFt73+7SReSHbwqg==}
     engines: {node: '>=18'}
+    deprecated: Google Cloud Platform now supports native OpenTelemetry Protocol (OTLP) endpoints via the Telemetry API. Please follow https://github.com/GoogleCloudPlatform/opentelemetry-operations-js/blob/main/MIGRATION.md
     peerDependencies:
       '@opentelemetry/api': ^1.9.0
       '@opentelemetry/core': ^2.0.0
@@ -1123,6 +1191,7 @@ packages:
   '@google-cloud/opentelemetry-cloud-trace-exporter@3.0.0':
     resolution: {integrity: sha512-mUfLJBFo+ESbO0dAGboErx2VyZ7rbrHcQvTP99yH/J72dGaPbH2IzS+04TFbTbEd1VW5R9uK3xq2CqawQaG+1Q==}
     engines: {node: '>=18'}
+    deprecated: Google Cloud Platform now supports native OpenTelemetry Protocol (OTLP) endpoints via the Telemetry API. Please follow https://github.com/GoogleCloudPlatform/opentelemetry-operations-js/blob/main/MIGRATION.md
     peerDependencies:
       '@opentelemetry/api': ^1.0.0
       '@opentelemetry/core': ^2.0.0
@@ -1132,6 +1201,7 @@ packages:
   '@google-cloud/opentelemetry-resource-util@3.0.0':
     resolution: {integrity: sha512-CGR/lNzIfTKlZoZFfS6CkVzx+nsC9gzy6S8VcyaLegfEJbiPjxbMLP7csyhJTvZe/iRRcQJxSk0q8gfrGqD3/Q==}
     engines: {node: '>=18'}
+    deprecated: Google Cloud Platform now supports native OpenTelemetry Protocol (OTLP) endpoints via the Telemetry API. Please follow https://github.com/GoogleCloudPlatform/opentelemetry-operations-js/blob/main/MIGRATION.md
     peerDependencies:
       '@opentelemetry/core': ^2.0.0
       '@opentelemetry/resources': ^2.0.0
@@ -1660,18 +1730,21 @@ packages:
   '@opentelemetry/sdk-trace-base@2.1.0':
     resolution: {integrity: sha512-uTX9FBlVQm4S2gVQO1sb5qyBLq/FPjbp+tmGoxu4tIgtYGmBYB44+KX/725RFDe30yBSaA9Ml9fqphe1hbUyLQ==}
     engines: {node: ^18.19.0 || >=20.6.0}
+    deprecated: Use @opentelemetry/sdk-trace package
     peerDependencies:
       '@opentelemetry/api': '>=1.3.0 <1.10.0'
 
   '@opentelemetry/sdk-trace-base@2.9.0':
     resolution: {integrity: sha512-cp9zmTl62R8PJrpvFcmc8N2JQU/xfa0S+61q511Nji+QxCfZ8Ifvg7H27G8cANe4crg4RTrWsVvanHiXjSp6ag==}
     engines: {node: ^18.19.0 || >=20.6.0}
+    deprecated: Use @opentelemetry/sdk-trace package
     peerDependencies:
       '@opentelemetry/api': '>=1.3.0 <1.10.0'
 
   '@opentelemetry/sdk-trace-node@2.9.0':
     resolution: {integrity: sha512-ec9a7ps37huy5itYk0MalaZdSLlM6AXWp/FhtEjgMpp5leEGojBDvAl/UWttQnkMZOvFHKzRESn8TD3yKTF5nQ==}
     engines: {node: ^18.19.0 || >=20.6.0}
+    deprecated: Use @opentelemetry/sdk-trace package
     peerDependencies:
       '@opentelemetry/api': '>=1.0.0 <1.10.0'
 
@@ -5732,6 +5805,12 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.1':
     optional: true
+
+  '@fontsource-variable/jetbrains-mono@5.3.0': {}
+
+  '@fontsource-variable/lora@5.3.0': {}
+
+  '@fontsource-variable/manrope@5.3.0': {}
 
   '@gar/promisify@1.1.3':
     optional: true

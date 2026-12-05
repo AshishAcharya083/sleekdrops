@@ -1,0 +1,48 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import ConsentPreferences from '@components/consent/ConsentPreferences.astro';
+import TrustPage from '@components/trust/TrustPage.astro';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { EDITION_COOKIE } from '@lib/edition-choice';
+import { pageMeta } from '@lib/page-meta';
+
+export const getStaticPaths = (() =>
+  EDITIONS.map((edition) => ({ params: { edition: edition.id }, props: { edition } }))) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const meta = pageMeta(edition, { heading: 'Cookies', summary: 'The cookies PeakOdds uses, and your analytics choice' });
+---
+
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'cookies')} edition={edition}>
+  <TrustPage
+    edition={edition}
+    page="cookies"
+    eyebrow="Privacy"
+    title="Cookies"
+    lede="Analytics stay off until you turn them on."
+  >
+    <h2>Your choices</h2>
+    <ConsentPreferences />
+    <h2>What we collect</h2>
+    <ul>
+      <li>
+        Essential: the edition you picked, in the <code>{EDITION_COOKIE}</code> cookie, and your analytics choice, stored on
+        your device.
+      </li>
+      <li>
+        Analytics, only if you accept: the pages you view, the page that sent you, your device type and browser, and a
+        random ID stored on your device to count return visits. No names, no accounts.
+      </li>
+    </ul>
+    <h2>Changing your mind</h2>
+    <p>
+      Return to this page at any time. Turning analytics off stops measurement straight away and deletes the ID from your
+      device. How we handle what we collect is in our <a href={editionHref(edition.id, 'privacy')}>privacy notice</a>.
+    </p>
+  </TrustPage>
+</SiteLayout>

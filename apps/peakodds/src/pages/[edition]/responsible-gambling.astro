@@ -1,0 +1,55 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import NoticeText from '@components/layout/NoticeText.astro';
+import HelpElsewhere from '@components/trust/HelpElsewhere.astro';
+import HelpNow from '@components/trust/HelpNow.astro';
+import TrustPage from '@components/trust/TrustPage.astro';
+import { editionLabel } from '@data/edition-labels';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { RESPONSIBLE_GAMBLING_HELP } from '@data/footers';
+import { pageMeta } from '@lib/page-meta';
+
+export const getStaticPaths = (() =>
+  EDITIONS.map((edition) => ({ params: { edition: edition.id }, props: { edition } }))) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const help = RESPONSIBLE_GAMBLING_HELP[edition.id];
+const meta = pageMeta(edition, {
+  heading: 'Responsible gambling',
+  summary: 'Free, confidential gambling help, self-exclusion and the signs of a problem',
+});
+---
+
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'responsible-gambling')} edition={edition}>
+  <TrustPage
+    edition={edition}
+    page="responsible-gambling"
+    eyebrow={editionLabel(edition.id)}
+    title="Responsible gambling"
+    lede="Betting should stay a bit of entertainment. If it stops being that, help is free and confidential."
+  >
+    <h2>Get help now</h2>
+    <HelpNow panels={help.now} />
+    <h2>Signs it may be a problem</h2>
+    <ul>
+      <li>Betting more than you planned to</li>
+      <li>Chasing losses with bigger bets</li>
+      <li>Borrowing money to bet</li>
+      <li>Hiding how much you bet from people close to you</li>
+    </ul>
+    <h2>{help.elsewhereHeading}</h2>
+    <HelpElsewhere places={help.elsewhere} />
+    {
+      help.elsewhereNote && (
+        <p>
+          <NoticeText content={help.elsewhereNote} />
+        </p>
+      )
+    }
+  </TrustPage>
+</SiteLayout>

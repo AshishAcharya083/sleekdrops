@@ -5,14 +5,17 @@
 //      stock-site overlays / promo text?).
 //   2. GENERATE: if nothing usable is found, generate a clean 16:9 editorial
 //      hero with the Gemini image model.
-// Whatever wins is uploaded to our own GCS bucket and the public URL goes into
-// frontmatter (heroImage/heroAlt) — never a hotlink to someone else's server.
+// Whatever wins is uploaded to our own Supabase Storage bucket and the public
+// URL goes into frontmatter (heroImage/heroAlt) — never a hotlink to someone
+// else's server.
 //
 // This stage degrades, never blocks: any failure returns heroImage null and
 // the site keeps rendering its cover-fill fallback.
 import { generateImage, visionJson } from '../llm/genai.js';
-import { gcsConfigured, uploadPublicImage } from '../tools/gcs.js';
+import { isHeroImageMime, pipelineHeroObjectName } from '../tools/heroImages.js';
+import { storageConfigured, uploadPublicImage } from '../tools/storage.js';
 import { tavilyImageSearch } from '../tools/tavily.js';
+import { agentGoalBlock, type PromptContext } from './context.js';
 import type { HeroImageSource } from '../distribution/types.js';
 import type { ArticleRow } from '../pipeline/types.js';
 
@@ -30,7 +33,7 @@ export interface ImageResult {
   source: HeroImageSource | null;
 }
 
-interface VisionVerdict {
+export interface VisionVerdict {
   related: boolean;
   watermarkOrOverlay: boolean;
   usableQuality: boolean;
@@ -39,14 +42,23 @@ interface VisionVerdict {
 
 const MIN_BYTES = 25_000; // thumbnails and tracking pixels
 const MAX_BYTES = 10_000_000;
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
-async function download(url: string): Promise<{ data: Buffer; mimeType: string } | null> {
+interface ImageBytes {
+  data: Buffer;
+  mimeType: string;
+}
+
+/** The outside world the image stage reaches, each defaulting to the real call. */
+export interface ImageAgentDeps {
+  storageConfigured?: () => boolean;
+  uploadImage?: typeof uploadPublicImage;
+  searchImages?: typeof tavilyImageSearch;
+  downloadImage?: (url: string) => Promise<ImageBytes | null>;
+  vetImage?: (platformId: string, model: string, image: ImageBytes, prompt: string) => Promise<VisionVerdict>;
+  generateImage?: (platformId: string, prompt: string) => Promise<ImageBytes>;
+}
+
+async function download(url: string): Promise<ImageBytes | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
@@ -57,7 +69,7 @@ async function download(url: string): Promise<{ data: Buffer; mimeType: string }
     clearTimeout(timer);
     if (!res.ok) return null;
     const mimeType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
-    if (!IMAGE_MIMES.has(mimeType)) return null;
+    if (!isHeroImageMime(mimeType)) return null;
     const data = Buffer.from(await res.arrayBuffer());
     if (data.length < MIN_BYTES || data.length > MAX_BYTES) return null;
     return { data, mimeType };
@@ -67,14 +79,23 @@ async function download(url: string): Promise<{ data: Buffer; mimeType: string }
 }
 
 export async function runImageAgent(
+  ctx: PromptContext,
   article: ArticleRow,
   visionModel: string,
+  deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
-  if (!gcsConfigured()) {
+  const uploadImage = deps.uploadImage ?? uploadPublicImage;
+  const searchImages = deps.searchImages ?? tavilyImageSearch;
+  const downloadImage = deps.downloadImage ?? download;
+  const vetImage = deps.vetImage ?? visionJson<VisionVerdict>;
+  const generate = deps.generateImage ?? generateImage;
+
+  if (!(deps.storageConfigured ?? storageConfigured)()) {
     return {
       heroImage: null,
       heroAlt: null,
-      summary: 'skipped — GCS_IMAGES_BUCKET not configured; cover fill will render instead',
+      summary:
+        'skipped — Supabase Storage not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY); cover fill will render instead',
       source: null,
     };
   }
@@ -90,14 +111,14 @@ export async function runImageAgent(
   ];
   let checked = 0;
   for (const query of queries) {
-    const hits = await tavilyImageSearch(query).catch(() => []);
+    const hits = await searchImages(query).catch(() => []);
     for (const hit of hits.slice(0, 6)) {
-      const img = await download(hit.url);
+      const img = await downloadImage(hit.url);
       if (!img) continue;
       checked += 1;
       if (checked > 8) break; // vision checks aren't free — bound the sweep
       try {
-        const verdict = await visionJson<VisionVerdict>(visionModel, img, `You are vetting a candidate hero image for an article titled "${title}".
+        const verdict = await vetImage(ctx.platform.id, visionModel, img, `You are vetting a candidate hero image for an article titled "${title}".
 Image search context: "${hit.description || query}".
 
 Return JSON:
@@ -106,8 +127,8 @@ Return JSON:
  "usableQuality": boolean (sharp, well-lit, large enough for a 16:9 hero crop),
  "alt": string (concise, factual alt text for the image)}`);
         if (verdict.related && !verdict.watermarkOrOverlay && verdict.usableQuality) {
-          const url = await uploadPublicImage(
-            `heroes/${slug}.${EXT[img.mimeType]}`,
+          const url = await uploadImage(
+            pipelineHeroObjectName(ctx.platform.id, slug, img.mimeType),
             img.data,
             img.mimeType,
           );
@@ -126,14 +147,16 @@ Return JSON:
 
   // ── 2. GENERATE: fall back to the image model ────────────────────────────
   try {
-    const generated = await generateImage(
+    const goal = ctx.platform.agentGoals.image?.trim();
+    const generated = await generate(
+      ctx.platform.id,
       `Photorealistic editorial hero photograph for a consumer product article titled "${title}".
 ${topProducts.length > 0 ? `Feature: ${topProducts.join(' and ')}.` : ''}
 Wide 16:9 composition, natural lighting, clean uncluttered background, magazine quality.
-Absolutely NO text, NO logos, NO watermarks, NO people's faces.`,
+Absolutely NO text, NO logos, NO watermarks, NO people's faces.${goal ? `\n\n${agentGoalBlock(ctx, goal)}` : ''}`,
     );
-    const url = await uploadPublicImage(
-      `heroes/${slug}.${EXT[generated.mimeType] ?? 'png'}`,
+    const url = await uploadImage(
+      pipelineHeroObjectName(ctx.platform.id, slug, generated.mimeType),
       generated.data,
       generated.mimeType,
     );

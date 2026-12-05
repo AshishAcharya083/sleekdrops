@@ -1,8 +1,12 @@
-> **OUTDATED (2026-06-13): content storage moved from the sleekdrops-cms git repo to
-> Cloudflare D1 (database `sleekdrops-content`, tables `posts` + `affiliate_links`).**
+> **OUTDATED: content storage moved from the sleekdrops-cms git repo to the
+> Supabase tables `posts` + `affiliate_links` (Cloudflare D1 until October 2026).**
 > Everywhere this doc says "commit/push to sleekdrops-cms", read: INSERT/UPDATE rows in
-> D1, then fire a `content-updated` repository dispatch at this repo. The current
-> pipeline design lives in the workspace root: `../AGENT-DESIGN.md`.
+> those tables, then fire a `content-updated` repository dispatch at this repo.
+> The tables are shared across sites, keyed by `(platform_id, slug)`, and the
+> SleekDrops build reads only rows whose `platform_id` is `sleekdrops`.
+> Until the agent's shared-content migration has run on the Supabase project, the tables have
+> no `platform_id` column and hold only SleekDrops rows, so the build reads them without that filter.
+> The current pipeline design lives in the workspace root: `../AGENT-DESIGN.md`.
 
 # Automation — the agentic publishing pipeline
 
@@ -48,7 +52,7 @@ https://www.amazon.com/dp/{ASIN}?tag=sleekdrops-22
 }
 ```
 
-On build, `scripts/generate-redirects.mjs` reads that JSON and emits `functions/_data/affiliate-links.mjs`. The Cloudflare Pages Function `functions/go/[slug].js` then resolves `/go/sony-wh-1000xm6` **at request time** — it reads the visitor's `request.cf.country`, picks the right region + network, and 302s to the tagged URL, with `rel="sponsored nofollow"` already on the link. (A Function is required because a static `_redirects` file can't branch on country; Functions take precedence over `_redirects` for matching routes, so they own `/go/*`.) **The D1 `affiliate_links` table is the single source of truth for every destination.** `products.ts`, `deals.ts`, and `promos.ts` all reference `/go/<slug>` too, never raw URLs.
+On build, `scripts/generate-redirects.mjs` reads that JSON and emits `functions/_data/affiliate-links.mjs`. The Cloudflare Pages Function `functions/go/[slug].js` then resolves `/go/sony-wh-1000xm6` **at request time** — it reads the visitor's `request.cf.country`, picks the right region + network, and 302s to the tagged URL, with `rel="sponsored nofollow"` already on the link. (A Function is required because a static `_redirects` file can't branch on country; Functions take precedence over `_redirects` for matching routes, so they own `/go/*`.) **SleekDrops' rows in the shared `affiliate_links` table are the single source of truth for every destination.** `products.ts`, `deals.ts`, and `promos.ts` all reference `/go/<slug>` too, never raw URLs.
 
 > **Regional + multi-network routing** lives in `functions/_lib/affiliates.mjs`. Credentials are derived, never hand-typed: per-marketplace Amazon tags live in `AMAZON` (e.g. `sleekdrops-20` for amazon.com, `sleekdrops-22` for amazon.com.au), and Awin/Commission Factory publisher IDs live in `AWIN_AFFID` / `CF_PUBLISHER_ID`. A link row only carries product-specific data:
 >
@@ -287,7 +291,7 @@ git push -u origin post/<slug>
 # main repo CI runs `pnpm build` → Cloudflare Pages deploys
 ```
 
-- The main repo's CI runs `pnpm prebuild` (`fetch-content.mjs` pulls posts + links from D1 → `generate-redirects.mjs` emits `functions/_data/affiliate-links.mjs` and the system-only `_redirects`) → `astro check` → `astro build`. Cloudflare then bundles `functions/` into the deploy. If the assembler did its job, this is green.
+- The main repo's CI runs `pnpm prebuild` (`fetch-content.mjs` pulls SleekDrops' published posts + links from the shared Supabase tables, filtered by `platform_id` → `generate-redirects.mjs` emits `functions/_data/affiliate-links.mjs` and the system-only `_redirects`) → `astro check` → `astro build`. Cloudflare then bundles `functions/` into the deploy. If the assembler did its job, this is green.
 - For full autonomy later: agent merges PRs directly in sleekdrops-cms after CI passes. Keep the Editor gate either way.
 
 **Amazon agent compliance:** Amazon's Nov 2025 Agent Terms require automated systems that hit Amazon to self-identify in their user-agent (e.g. `SleekDropsBot/1.0`). Set this on any agent that scrapes Amazon for ASIN/price.

@@ -1,0 +1,121 @@
+// Where one platform's site lives: its origin, its repository and what
+// rebuilds it. Its posts and affiliate links are not part of it: every
+// platform writes those to the pipeline's own database, tagged with its id
+// (tools/contentStore.ts). The platform row only names the environment
+// variables that hold these (platform/types.ts); this is the one place they
+// are read, at the moment a publish needs them. Nothing falls back to another
+// platform's value or to a built-in default - a PeakOdds piece with no
+// PeakOdds site configured must fail, not rebuild SleekDrops'.
+import { listPlatforms, loadPlatform } from './registry.js';
+import type { Platform } from './types.js';
+
+export interface ResolvedPublishTarget {
+  /** owner/repo the rebuild dispatch is sent to. */
+  githubRepo: string;
+  /** Origin the site deploys to, with no trailing slash. */
+  siteUrl: string;
+  /** A deploy hook to POST, or null to send the repository dispatch instead. */
+  rebuildHookUrl: string | null;
+  /** The event_type of the repository dispatch that rebuilds the site. */
+  dispatchEventType: string;
+}
+
+/**
+ * The credential a repository-dispatch rebuild is fired with. A platform with
+ * no rebuildHookEnv rebuilds by dispatch to its own repo; one that names a
+ * variable must hold a deploy-hook URL there.
+ */
+export const DISPATCH_TOKEN_ENV = 'GITHUB_TOKEN';
+
+export class PublishTargetError extends Error {
+  constructor(platformId: string, problem: string) {
+    super(`publish target for ${platformId}: ${problem}`);
+    this.name = 'PublishTargetError';
+  }
+}
+
+type TargetSource = Pick<Platform, 'id' | 'publishTarget'>;
+
+function required(platform: TargetSource, envName: string): string {
+  const value = process.env[envName]?.trim();
+  if (!value) throw new PublishTargetError(platform.id, `${envName} is not set`);
+  return value;
+}
+
+function httpUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+// The part a distribution check against the live site needs on its own, so
+// that it does not also demand the rebuild credentials. Throws like
+// resolvePublishTarget when its variable is missing.
+export function resolveSiteTarget(platform: TargetSource): Pick<ResolvedPublishTarget, 'siteUrl'> {
+  const envName = platform.publishTarget.siteUrlEnv;
+  const siteUrl = required(platform, envName).replace(/\/+$/, '');
+  if (!httpUrl(siteUrl)) throw new PublishTargetError(platform.id, `${envName} must be an http(s) URL`);
+  return { siteUrl };
+}
+
+/** Read `platform`'s publish target from the environment. Throws PublishTargetError naming the first variable missing. */
+export function resolvePublishTarget(platform: TargetSource): ResolvedPublishTarget {
+  const ref = platform.publishTarget;
+  const githubRepo = required(platform, ref.githubRepoEnv);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(githubRepo)) {
+    throw new PublishTargetError(platform.id, `${ref.githubRepoEnv} must be owner/repo`);
+  }
+
+  const { siteUrl } = resolveSiteTarget(platform);
+
+  let rebuildHookUrl: string | null = null;
+  if (ref.rebuildHookEnv === null) {
+    required(platform, DISPATCH_TOKEN_ENV);
+  } else {
+    const hook = required(platform, ref.rebuildHookEnv);
+    // Named in the message by variable only: a deploy hook URL is a credential.
+    if (!httpUrl(hook)) {
+      throw new PublishTargetError(platform.id, `${ref.rebuildHookEnv} must be an http(s) deploy hook URL`);
+    }
+    rebuildHookUrl = hook;
+  }
+
+  return { githubRepo, siteUrl, rebuildHookUrl, dispatchEventType: ref.dispatchEventType };
+}
+
+/** The publish target of the platform `platformId`. */
+export async function publishTargetFor(platformId: string): Promise<ResolvedPublishTarget> {
+  return resolvePublishTarget(await loadPlatform(platformId));
+}
+
+/** The site of the platform `platformId`. */
+export async function siteTargetFor(platformId: string): Promise<Pick<ResolvedPublishTarget, 'siteUrl'>> {
+  return resolveSiteTarget(await loadPlatform(platformId));
+}
+
+/**
+ * The target, refused when another platform's configuration points at the
+ * same site. Two brands sharing one is always a misconfiguration - an env var
+ * copied from one platform to the other - and publishing through it would put
+ * one brand's piece on the other's site. Sharing the database is not: every
+ * platform's rows live in the pipeline's own, keyed by its id, and each site
+ * build reads only the rows of its own platform_id.
+ */
+export async function resolveIsolatedPublishTarget(platform: TargetSource): Promise<ResolvedPublishTarget> {
+  const target = resolvePublishTarget(platform);
+  for (const other of await listPlatforms()) {
+    if (other.id === platform.id) continue;
+    const otherRef = other.publishTarget;
+    const otherSite = process.env[otherRef.siteUrlEnv]?.trim().replace(/\/+$/, '');
+    if (otherSite && otherSite === target.siteUrl) {
+      throw new PublishTargetError(
+        platform.id,
+        `${platform.publishTarget.siteUrlEnv} names the same site as ${other.id}'s ${otherRef.siteUrlEnv}`,
+      );
+    }
+  }
+  return target;
+}

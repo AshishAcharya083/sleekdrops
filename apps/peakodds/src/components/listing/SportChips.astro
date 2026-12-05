@@ -1,0 +1,70 @@
+---
+// Chip links to sport pages, the current one filled.
+import { editionHref, type Edition } from '@data/editions';
+import type { SportListing } from '@lib/listing';
+
+interface Props {
+  sports: readonly Pick<SportListing, 'slug' | 'name'>[];
+  edition: Edition;
+  current?: string;
+  /** The id of the visible label naming the list. */
+  labelledBy?: string;
+}
+
+const { sports, edition, current, labelledBy } = Astro.props;
+---
+
+<ul aria-labelledby={labelledBy}>
+  {
+    sports.map((sport) => (
+      <li>
+        <a
+          class="chip"
+          href={editionHref(edition.id, sport.slug)}
+          aria-current={sport.slug === current ? 'page' : undefined}
+        >
+          {sport.name}
+        </a>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-4);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text-2);
+    font: 700 var(--text-sm) / 1 var(--font-body);
+    text-decoration: none;
+    transition:
+      background-color var(--motion-duration) var(--motion-ease),
+      color var(--motion-duration) var(--motion-ease),
+      border-color var(--motion-duration) var(--motion-ease);
+  }
+
+  .chip:hover {
+    border-color: var(--color-text);
+    color: var(--color-text);
+  }
+
+  .chip[aria-current] {
+    border-color: var(--color-text);
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+</style>

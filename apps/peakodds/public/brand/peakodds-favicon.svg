@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="PeakOdds">
+<rect width="32" height="32" rx="7" fill="#0F0F0E"/>
+<g transform="translate(4.4 4.2) scale(.74)" fill="#FAFAF7"><path d="M15.08 16.3L19 7L23.87 16.3Z"/><path d="M6.64 21.7L9.59 17.7L11.5 17.7L13.6 19.8L14.49 17.7L24.6 17.7L26.7 21.7Z"/><path d="M2 28L5.61 23.1L27.43 23.1L30 28Z"/>
+<circle cx="19" cy="7" r="3" fill="#E97757" stroke="#0F0F0E" stroke-width="1.6"/></g>
+</svg>
