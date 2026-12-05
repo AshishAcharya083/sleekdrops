@@ -39,6 +39,19 @@ main {
 /* ============ COMMON UTILITIES ============ */
 .eyebrow--accent { color: var(--accent); }
 
+/* Read by screen readers, invisible on screen. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Synthetic image fills — placeholders for cover art */
 .fill { position: relative; }
 .fill-1 { background: linear-gradient(135deg, #D5C9B8 0%, #B89F82 50%, #8B7158 100%); }

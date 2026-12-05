@@ -74,7 +74,7 @@ const retested = change?.label === 'Retested';
         <dt>{change.label}</dt>
         <dd>
           {retested && 'We had the unit in hand again on '}<time datetime={change.date.iso}>{change.date.text}</time>:
-          score moved <span class="delta"><s><span class="sr-only">from </span>{change.from}</s>&nbsp;<span aria-hidden="true">→</span><span class="sr-only"> to</span>&nbsp;{change.to}</span>{!retested && ' - not tested in hand'}.
+          score moved <span class="delta"><s><span class="visually-hidden">from </span>{change.from}</s>&nbsp;<span aria-hidden="true">→</span><span class="visually-hidden"> to</span>&nbsp;{change.to}</span>{!retested && ' - not tested in hand'}.
           {change.reason}
           {' '}<a href={change.href}>Score changes</a>
         </dd>
@@ -116,45 +116,46 @@ const retested = change?.label === 'Retested';
 <style>
   /* Every rule carries the wrapper class so it outweighs ArticleBody's prose
      rules (`.article-body p`, `a`, `li`, `ul`), which would otherwise restyle
-     the facts, links and scale. */
+     the facts, links and scale. The 11px mono labels and the fixed column
+     widths have no token; every other size comes from tokens.css. */
   .score-explainer { display: contents; }
 
   /* Sub-scores, only when the review records them */
   .score-explainer .v-subs {
-    margin: 24px 0 0;
-    padding: 18px 0 0;
+    margin: var(--s-6) 0 0;
+    padding: var(--s-5) 0 0;
     border-top: 1px solid var(--hairline);
   }
   .score-explainer .subs-h {
-    margin: 0 0 10px;
+    margin: 0 0 var(--s-3);
     font-family: var(--font-mono);
     font-size: 11px;
-    line-height: 1.55;
+    line-height: var(--lh-base);
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--muted);
     font-weight: 400;
   }
-  .score-explainer .subs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .score-explainer .subs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
   .score-explainer .sub {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 96px 120px 36px;
     align-items: center;
-    column-gap: 14px;
-    font-size: 14px;
+    column-gap: var(--s-3);
+    font-size: var(--t-body-sm);
     margin: 0;
-    line-height: 1.4;
+    line-height: var(--lh-base);
   }
   .score-explainer .s-label { color: var(--ink-2); min-width: 0; }
   .score-explainer .s-weight {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--t-eyebrow);
     color: var(--muted);
     text-align: right;
     white-space: nowrap;
   }
   .score-explainer .s-bar {
-    height: 4px;
+    height: var(--s-1);
     border-radius: var(--r-full);
     background: var(--surface-2);
     overflow: hidden;
@@ -163,26 +164,31 @@ const retested = change?.label === 'Retested';
   .score-explainer .s-bar span { display: block; height: 100%; background: var(--ink); }
   .score-explainer .s-score {
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--t-caption);
     color: var(--ink);
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  .score-explainer .subs-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .score-explainer .subs-note {
+    margin: var(--s-3) 0 0;
+    font-size: var(--t-caption);
+    color: var(--muted);
+    line-height: var(--lh-base);
+  }
 
   /* Facts: short labelled lines under a hairline */
   .score-explainer .v-facts {
-    margin: 24px 0 0;
-    padding: 18px 0 0;
+    margin: var(--s-6) 0 0;
+    padding: var(--s-5) 0 0;
     border-top: 1px solid var(--hairline);
     display: grid;
-    gap: 10px;
+    gap: var(--s-3);
   }
-  .score-explainer .v-subs + .v-facts { margin-top: 18px; }
+  .score-explainer .v-subs + .v-facts { margin-top: var(--s-5); }
   .score-explainer .fact {
     display: grid;
     grid-template-columns: 92px minmax(0, 1fr);
-    column-gap: 16px;
+    column-gap: var(--s-4);
     align-items: baseline;
     margin: 0;
   }
@@ -192,9 +198,15 @@ const retested = change?.label === 'Retested';
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--muted);
-    line-height: 1.6;
+    line-height: var(--lh-base);
   }
-  .score-explainer dd { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2); min-width: 0; }
+  .score-explainer dd {
+    margin: 0;
+    font-size: var(--t-body-sm);
+    line-height: var(--lh-base);
+    color: var(--ink-2);
+    min-width: 0;
+  }
   .score-explainer dd strong { color: var(--ink); font-weight: 700; }
   .score-explainer dd a {
     color: var(--ink);
@@ -208,11 +220,11 @@ const retested = change?.label === 'Retested';
   .score-explainer dd a:hover { color: var(--accent-text); }
   .score-explainer dd time {
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--t-caption);
     color: var(--ink);
     white-space: nowrap;
   }
-  .score-explainer .sep { color: var(--muted-2); margin: 0 2px; }
+  .score-explainer .sep { color: var(--muted-2); }
   .score-explainer .by-role { color: var(--muted); }
   .score-explainer .dates { display: block; }
   .score-explainer .d { white-space: nowrap; }
@@ -221,31 +233,44 @@ const retested = change?.label === 'Retested';
   .score-explainer .fact-changed dt { color: var(--accent-text); }
   .score-explainer .delta {
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--t-caption);
     color: var(--ink);
     white-space: nowrap;
   }
   .score-explainer .delta s { color: var(--muted); text-decoration-thickness: 1px; }
 
   /* "How we scored this" - the summary already says the gist */
-  .score-explainer .v-explain { margin: 18px 0 0; border-top: 1px solid var(--hairline); }
+  .score-explainer .v-explain { margin: var(--s-5) 0 0; border-top: 1px solid var(--hairline); }
   .score-explainer .v-explain > summary {
     list-style: none;
     cursor: pointer;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 16px;
-    column-gap: 16px;
+    grid-template-columns: minmax(0, 1fr) var(--s-4);
+    column-gap: var(--s-4);
     align-items: start;
-    padding: 14px 0;
+    padding: var(--s-4) 0;
     min-height: 44px;
     border-radius: var(--r-sm);
   }
   .score-explainer .v-explain > summary::-webkit-details-marker { display: none; }
-  .score-explainer .ex-title { display: block; font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.5; }
-  .score-explainer .ex-gist { display: block; font-size: 14px; line-height: 1.55; color: var(--muted); margin-top: 2px; }
+  .score-explainer .ex-title {
+    display: block;
+    font-size: var(--t-body-sm);
+    font-weight: 700;
+    color: var(--ink);
+    line-height: var(--lh-base);
+  }
+  .score-explainer .ex-gist {
+    display: block;
+    font-size: var(--t-body-sm);
+    line-height: var(--lh-base);
+    color: var(--muted);
+    margin-top: var(--s-1);
+  }
+  /* Optically centred on the title's first line. */
   .score-explainer .ex-chev {
-    width: 16px;
-    height: 16px;
+    width: var(--s-4);
+    height: var(--s-4);
     margin-top: 3px;
     stroke: var(--muted);
     stroke-width: 1.8;
@@ -255,12 +280,17 @@ const retested = change?.label === 'Retested';
   .score-explainer .v-explain > summary:hover .ex-title { color: var(--accent-text); }
   .score-explainer .v-explain > summary:hover .ex-chev { stroke: var(--ink); }
   .score-explainer .v-explain[open] .ex-chev { transform: rotate(180deg); }
-  .score-explainer .ex-body { padding: 0 32px 20px 0; font-size: 14px; line-height: 1.65; color: var(--ink-2); }
-  .score-explainer .ex-body p { margin: 0; font-size: 14px; line-height: 1.65; color: var(--ink-2); }
-  .score-explainer .ex-body p + p { margin-top: 10px; }
+  .score-explainer .ex-body {
+    padding: 0 var(--s-8) var(--s-5) 0;
+    font-size: var(--t-body-sm);
+    line-height: var(--lh-prose);
+    color: var(--ink-2);
+  }
+  .score-explainer .ex-body p { margin: 0; font-size: var(--t-body-sm); line-height: var(--lh-prose); color: var(--ink-2); }
+  .score-explainer .ex-body p + p { margin-top: var(--s-3); }
   .score-explainer .scale {
     list-style: none;
-    margin: 16px 0 0;
+    margin: var(--s-4) 0 0;
     padding: 0;
     border: 1px solid var(--hairline);
     border-radius: var(--r-md);
@@ -269,21 +299,26 @@ const retested = change?.label === 'Retested';
   .score-explainer .scale li {
     display: grid;
     grid-template-columns: 76px 104px minmax(0, 1fr);
-    column-gap: 12px;
+    column-gap: var(--s-3);
     align-items: baseline;
-    padding: 9px 14px;
-    font-size: 13px;
-    line-height: 1.5;
+    padding: var(--s-2) var(--s-3);
+    font-size: var(--t-caption);
+    line-height: var(--lh-base);
     color: var(--muted);
     border-top: 1px solid var(--hairline);
     margin: 0;
   }
   .score-explainer .scale li:first-child { border-top: 0; }
-  .score-explainer .scale .r { font-family: var(--font-mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .score-explainer .scale .r {
+    font-family: var(--font-mono);
+    font-size: var(--t-eyebrow);
+    color: var(--muted);
+    white-space: nowrap;
+  }
   .score-explainer .scale .w {
     font-weight: 700;
     color: var(--ink-2);
-    font-size: 12px;
+    font-size: var(--t-eyebrow);
     letter-spacing: 0.12em;
     text-transform: uppercase;
   }
@@ -296,15 +331,15 @@ const retested = change?.label === 'Retested';
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ink);
-    margin-left: 6px;
+    margin-left: var(--s-2);
     white-space: nowrap;
   }
-  .score-explainer .ex-links { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; }
+  .score-explainer .ex-links { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin-top: var(--s-3); }
   .score-explainer .ex-links a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
-    font-size: 14px;
+    font-size: var(--t-body-sm);
     font-weight: 600;
     color: var(--ink);
     text-decoration: underline;
@@ -319,18 +354,18 @@ const retested = change?.label === 'Retested';
   }
 
   @media (max-width: 700px) {
-    .score-explainer .v-facts { margin-top: 22px; gap: 12px; }
-    .score-explainer .fact { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+    .score-explainer .v-facts { margin-top: var(--s-6); gap: var(--s-3); }
+    .score-explainer .fact { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-1); }
     /* Published / Updated stack instead of wrapping mid-line, so no separator
        dot is ever left hanging at a line break. */
-    .score-explainer .dates { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+    .score-explainer .dates { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
     .score-explainer .sep { display: none; }
-    .score-explainer .sub { grid-template-columns: minmax(0, 1fr) 36px; row-gap: 4px; }
+    .score-explainer .sub { grid-template-columns: minmax(0, 1fr) 36px; row-gap: var(--s-1); }
     .score-explainer .s-weight { grid-column: 1; grid-row: 2; text-align: left; }
     .score-explainer .s-bar { grid-column: 1 / -1; grid-row: 3; }
     .score-explainer .s-score { grid-column: 2; grid-row: 1; }
     .score-explainer .ex-body { padding-right: 0; }
-    .score-explainer .scale li { grid-template-columns: 72px minmax(0, 1fr); row-gap: 2px; }
+    .score-explainer .scale li { grid-template-columns: 72px minmax(0, 1fr); row-gap: var(--s-1); }
     .score-explainer .scale li .m { grid-column: 1 / -1; }
   }
 </style>
