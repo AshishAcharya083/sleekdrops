@@ -2,11 +2,13 @@
 // src/content/blog/*.md, affiliate links → .content-cache/affiliate-links.json
 // where generate-redirects.mjs reads them.
 //
-// Content lives in two tables of the SleekDrops Supabase project, written by
-// the agent platform's publisher (apps/agent/src/db/migrations/019_content_store.sql):
-//   posts(slug, status, …, frontmatter_json, body_md)   — status='published' is live
-//   affiliate_links(slug, default_url, regions_json, note, expires_at)
-// They were Cloudflare D1 tables until October 2026; the columns are the same.
+// Content lives in two Supabase tables, written by the agent platform's
+// publisher (schema in apps/agent/src/db/migrations/):
+//   posts(platform_id, slug, status, …, frontmatter_json, body_md)   — status='published' is live
+//   affiliate_links(platform_id, slug, default_url, regions_json, note, expires_at)
+// The tables are shared across sites and keyed by (platform_id, slug), so the
+// build reads only SleekDrops rows (filters in src/lib/content-source.mjs).
+// They were Cloudflare D1 tables until October 2026.
 //
 // Read through Supabase's Data API with the project's publishable key. That
 // key is public by design - row-level security lets it read published posts
@@ -28,6 +30,7 @@ import {
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeArticleBody } from '../src/lib/content-normalize.mjs';
+import { affiliateLinksFilter, postsFilter } from '../src/lib/content-source.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -126,8 +129,8 @@ function toFrontmatterYaml(fmJson) {
 const RAW_MERCHANT = /(amazon\.[a-z.]+\/(dp|gp\/product)\/|amzn\.to\/|[?&]tag=)/i;
 const GO_LINK = /\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)/g;
 
-const posts = await selectAll('posts', 'slug,frontmatter_json,body_md', 'slug.asc', 'status=eq.published');
-const links = await selectAll('affiliate_links', 'slug,default_url,regions_json,note', 'slug.asc');
+const posts = await selectAll('posts', 'slug,frontmatter_json,body_md', 'slug.asc', postsFilter());
+const links = await selectAll('affiliate_links', 'slug,default_url,regions_json,note', 'slug.asc', affiliateLinksFilter());
 
 const linkSlugs = new Set(links.map((l) => l.slug));
 const errors = [];

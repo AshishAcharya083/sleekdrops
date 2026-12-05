@@ -6,6 +6,8 @@
 import type { POST_TYPES } from '../../content/contract.js';
 import type { PlatformSeed } from '../types.js';
 
+// Mirrors apps/web/src/lib/content-source.mjs, which filters the site build's
+// content reads by this id.
 export const SLEEKDROPS_PLATFORM_ID = 'sleekdrops';
 
 // Typed against the post type ids so a renamed or removed one fails the build
