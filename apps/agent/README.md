@@ -348,12 +348,15 @@ any worker starts (`src/platform/peakodds/legacyPostImport.ts`). It is an
 optional, one-off import source, never a place anything is published to.
 
 - Each post lands with `platform_id` `peakodds` and the edition its row's
-  `edition_id` names, or failing that its frontmatter's `edition` (or
-  `editionId`). A post
-  whose edition is missing or is not one of PeakOdds' editions is skipped and
-  logged by slug, as is a post the shared table refuses (a category PeakOdds
-  does not publish under, say); the rest still land. Its `event_starts_at`
-  and `odds_as_at` come with it when the old table has them.
+  `edition_id` column names.
+  A table without that column falls back to an `edition` (or `editionId`) key
+  in the post's frontmatter, which PeakOdds' publisher never wrote, so its rows
+  are usually all skipped.
+- A post whose edition is missing or is not one of PeakOdds' editions is
+  skipped and logged by slug, as is a post the shared table refuses (a category
+  PeakOdds does not publish under, say); the rest still land.
+- `event_starts_at` and `odds_as_at` come with a post only when both the old
+  table and the shared table have them; the shared table has neither today.
 - A PeakOdds post already in the shared table, copied earlier or published
   since, is never overwritten, and SleekDrops' posts are never read or
   touched. Booting again copies only what is still missing, so the variable
@@ -363,9 +366,11 @@ optional, one-off import source, never a place anything is published to.
 - Affiliate links are not copied.
 
 The boot log's `legacy posts imported` line counts what was `read`,
-`inserted`, `already_present` and `skipped`. Once a boot shows nothing
-inserted or skipped, every legacy post is in the shared table and the
-variable can be removed.
+`inserted`, `already_present` and `skipped`.
+A skipped post is skipped again on every boot, so `skipped` may never reach 0.
+The variable can be removed once a boot inserts nothing and every slug the
+skip warnings name has been fixed in the old database or accepted as left
+behind.
 
 ## Social distribution
 
