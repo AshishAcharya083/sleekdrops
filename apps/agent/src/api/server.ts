@@ -39,6 +39,7 @@ import {
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import {
   engineStatus,
@@ -104,7 +105,7 @@ import {
   type PlatformLoader,
 } from './platform.js';
 import { articleBelongs, channelBelongs, platformQueueItemIds, queueItemBelongs, topicBelongs } from './scope.js';
-import { TRACE_HEADER, traceMiddleware } from './trace.js';
+import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
@@ -509,6 +510,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
+  app.use('*', routeSpanMiddleware());
   // Chrome's Local Network Access: the Pages-hosted admin (https) calling a
   // localhost agent API needs this header on the CORS preflight response.
   app.use('*', async (c, next) => {
@@ -517,16 +519,16 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       c.res.headers.set('Access-Control-Allow-Private-Network', 'true');
     }
   });
-  // Explicit CORS: X-Trace-Id and X-Platform have to survive the preflight from
-  // the Cloudflare Pages origin, and the browser has to be allowed to read the
-  // echoed trace id back.
+  // Explicit CORS: X-Trace-Id, X-Devteam-Trace-Id and X-Platform have to
+  // survive the preflight from the Cloudflare Pages origin, and the browser has
+  // to be allowed to read the echoed trace id back.
   app.use(
     '*',
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', TRACE_HEADER, PLATFORM_HEADER],
-      exposeHeaders: [TRACE_HEADER],
+      allowHeaders: ['Content-Type', 'Authorization', TRACE_HEADER, SESSION_HEADER, PLATFORM_HEADER],
+      exposeHeaders: [TRACE_HEADER, SESSION_HEADER],
       maxAge: 86_400,
     }),
   );

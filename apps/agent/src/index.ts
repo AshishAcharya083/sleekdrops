@@ -19,6 +19,7 @@ import {
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
 import { createLogger } from './lib/log.js';
+import { shutdownTelemetry } from './lib/telemetry.js';
 import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
 import { seedPlatforms } from './platform/profiles.js';
 
@@ -34,6 +35,8 @@ const log = createLogger('boot');
 const SHUTDOWN_DEADLINE_MS = 9_000;
 /** How long a worker poll already in flight gets to finish before claims are released anyway. */
 const POLL_DRAIN_MS = 4_000;
+/** Kept back from the deadline for process.exit itself once telemetry has flushed. */
+const EXIT_MARGIN_MS = 250;
 
 let shuttingDown = false;
 let working = false;
@@ -48,11 +51,18 @@ async function releaseClaims(): Promise<void> {
   }
 }
 
+/** Flush pending telemetry - never past the deadline - then exit. */
+async function exitAfterFlush(code: number, deadlineAt: number): Promise<never> {
+  await shutdownTelemetry(deadlineAt - Date.now() - EXIT_MARGIN_MS);
+  process.exit(code);
+}
+
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  // Still booting, so nothing is claimed yet and there is nothing to hand back.
-  if (!working) process.exit(128 + constants.signals[signal]);
   if (shuttingDown) return;
   shuttingDown = true;
+  const deadlineAt = Date.now() + SHUTDOWN_DEADLINE_MS;
+  // Still booting, so nothing is claimed yet and there is nothing to hand back.
+  if (!working) await exitAfterFlush(128 + constants.signals[signal], deadlineAt);
   console.log(`[agent] ${signal} received: ${workerId} is releasing its claims and exiting`);
   setTimeout(() => {
     console.error('[agent] shutdown did not finish inside its deadline; exiting anyway');
@@ -71,7 +81,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await polls;
     await releaseClaims();
   }
-  process.exit(0);
+  await exitAfterFlush(0, deadlineAt);
 }
 
 async function main(): Promise<void> {
@@ -111,5 +121,5 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 main().catch((err) => {
   if (isDatabaseConnectionError(err)) console.error(`[agent] ${databaseConnectionHint(err)}`);
   console.error('[agent] fatal:', err);
-  process.exit(1);
+  void exitAfterFlush(1, Date.now() + SHUTDOWN_DEADLINE_MS);
 });

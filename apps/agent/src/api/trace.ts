@@ -6,10 +6,18 @@
  * one when the caller sent none - puts it in scope for the whole request so
  * every log line carries it, logs one line per request, and echoes it back so
  * the browser can attach the server-side id to its own error reports.
+ *
+ * The panel's Hera Analytics session arrives as X-Devteam-Trace-Id; the
+ * telemetry setup records it as the request span's session_id (see
+ * lib/telemetry.ts), and a request that sends only that header has it adopted
+ * here as its trace id too.
  */
 import { randomUUID } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { nameRequestSpan } from '../lib/telemetry.js';
+import { SESSION_HEADER } from '../lib/telemetrySession.js';
 
 /** Header carrying the trace id in both directions. */
 export const TRACE_HEADER = 'X-Trace-Id';
@@ -49,7 +57,7 @@ export function resolveTraceId(header: string | undefined, generate = generateTr
  */
 export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
   return async (c, next) => {
-    const traceId = resolveTraceId(c.req.header(TRACE_HEADER));
+    const traceId = resolveTraceId(c.req.header(TRACE_HEADER) ?? c.req.header(SESSION_HEADER));
     c.set('traceId', traceId);
     const startedAt = Date.now();
     await runWithTrace(traceId, async () => {
@@ -62,5 +70,17 @@ export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
       });
     });
     c.res.headers.set(TRACE_HEADER, traceId);
+  };
+}
+
+/**
+ * Name the request's span after the route template that answered it, such as
+ * `GET /api/articles/:id`, never the raw path. Read after `next()`: only then
+ * is the route index the handler's rather than this middleware's.
+ */
+export function routeSpanMiddleware(): MiddlewareHandler {
+  return async (c, next) => {
+    await next();
+    nameRequestSpan(c.req.method, routePath(c));
   };
 }
