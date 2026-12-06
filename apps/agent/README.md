@@ -662,6 +662,63 @@ publishes on a laptop, so it is never right inside a container. Boot - and
 `pnpm db:migrate` - waits up to 30s for the database to answer before giving up,
 so the agent may start before Postgres does.
 
+## Telemetry (Hera Analytics)
+
+Every admin API request and every pipeline stage or topic scout run reaches
+Hera Analytics as a trace, with the Postgres queries and outgoing `fetch` calls
+it made nested inside it, and every line written through `createLogger` is
+exported as a log record tied to the trace it was written in.
+`src/lib/telemetry.ts` owns all of it; `src/lib/telemetryBootstrap.ts` starts
+it with `node --import` before `src/index.ts` loads, which `pnpm dev`,
+`pnpm start` and the Dockerfile's `CMD` all do.
+
+Turn it on by setting both of these, in `apps/agent/.env` locally or in the
+container's runtime environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
+| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; `dev` for Hera's Development) |
+| `DEVTEAM_RELEASE_VERSION` | `service.version`, left out when empty |
+| `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, left out when empty |
+
+With either of the first two empty nothing is started and the only sign is one
+`telemetry off` boot line.
+In a container, pass the release values as build arguments and the host and
+key when it runs:
+
+```bash
+docker build --build-arg DEVTEAM_RELEASE_VERSION=$(git describe --tags) \
+  --build-arg DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) --build-arg DEVTEAM_ENVIRONMENT=dev -t hulaki-agent .
+docker run -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... hulaki-agent
+```
+
+Every span and record carries `service.name = hulaki-agent`.
+A request whose `X-Devteam-Trace-Id` header is exactly 32 hex characters - the
+admin panel's analytics session - has it recorded as `session_id` on its span
+and on every log line written while it runs, so a panel error leads to the
+agent's own request.
+Request spans are named by method and route template (`GET /api/articles/:id`);
+`/api/health` is not traced, and database and fetch calls outside a request or
+a job span are not recorded, so idle worker polling exports nothing.
+Background work gets its span from `withJobSpan` (`pipeline.stage` carries
+`article_id`, `stage` and `platform_id`; `pipeline.scout` carries
+`scout_run_id` and `platform_id`), and a failed run marks it as an error.
+
+What is kept out of spans: URL query strings (stripped from every URL
+attribute), request and response header values (header capture is off, and the
+user agent, client address and `Host`-derived attributes are dropped) and SQL
+parameter values (pg enhanced reporting is off; the statement text with its
+`$1` placeholders is kept).
+A Postgres error, whose message can echo a bound value, is exported - as a span
+status or a logged error field - only as its error type and SQLSTATE code.
+The prompt and tool content the Google ADK writes onto its spans is dropped too.
+Export runs in background batches, each request bounded by `EXPORT_TIMEOUT_MS`;
+an unreachable ingest host never slows a request or a stage, and its errors go
+to stderr as `telemetry export problem` lines, never back through the exporter.
+SIGTERM and SIGINT flush what is pending inside the shutdown deadline.
+
 ## Tests
 
 ```bash
@@ -689,6 +746,9 @@ because that child boots the whole pipeline and would otherwise recover and
 claim the rows other suites are asserting on.
 `db/pool.noDatabaseUrl.test.ts` covers what an unset `DATABASE_URL` resolves to
 without connecting at all, so it runs everywhere.
+`lib/telemetry.db.test.ts` boots the admin API under the telemetry bootstrap
+against a local OTLP receiver and checks what it exports; other suites record
+spans in memory through `lib/telemetryTesting.ts` and never export anywhere.
 Give it a live database with `pnpm db:up` (then
 `DATABASE_URL=postgres://sleekdrops:sleekdrops@localhost:5544/sleekdrops_agent`);
 CI runs it against a Postgres service container.

@@ -8,19 +8,19 @@
  * for the whole request so every log line carries it, logs one line per
  * request, and echoes it back as X-Trace-Id so the browser can attach the
  * server-side id to its own error reports.
+ *
+ * The same session is recorded as the request span's session_id by the
+ * telemetry setup (see lib/telemetry.ts).
  */
 import { randomUUID } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
+import { routePath } from 'hono/route';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { nameRequestSpan } from '../lib/telemetry.js';
+import { SESSION_HEADER, sessionIdFromHeader } from '../lib/telemetrySession.js';
 
 /** Header carrying the trace id back to the panel, and to the agent from a panel built before X-Devteam-Trace-Id. */
 export const TRACE_HEADER = 'X-Trace-Id';
-
-/** Header carrying the panel's analytics session to the agent. */
-export const DEVTEAM_TRACE_HEADER = 'X-Devteam-Trace-Id';
-
-/** The analytics session id the SDK sends: exactly 32 hex characters. */
-const DEVTEAM_TRACE_ID_RE = /^[0-9a-f]{32}$/i;
 
 /** Hono environment: the resolved trace id, readable from handlers and onError. */
 export type TraceEnv = { Variables: { traceId: string } };
@@ -58,8 +58,8 @@ export function resolveRequestTraceId(
   headers: { devteam?: string; legacy?: string },
   generate = generateTraceId,
 ): string {
-  const session = headers.devteam?.trim();
-  if (session && DEVTEAM_TRACE_ID_RE.test(session)) return session.toLowerCase();
+  const session = sessionIdFromHeader(headers.devteam?.trim());
+  if (session) return session.toLowerCase();
   return resolveTraceId(headers.legacy, generate);
 }
 
@@ -72,7 +72,7 @@ export function resolveRequestTraceId(
 export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
   return async (c, next) => {
     const traceId = resolveRequestTraceId({
-      devteam: c.req.header(DEVTEAM_TRACE_HEADER),
+      devteam: c.req.header(SESSION_HEADER),
       legacy: c.req.header(TRACE_HEADER),
     });
     c.set('traceId', traceId);
@@ -87,5 +87,17 @@ export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
       });
     });
     c.res.headers.set(TRACE_HEADER, traceId);
+  };
+}
+
+/**
+ * Name the request's span after the route template that answered it, such as
+ * `GET /api/articles/:id`, never the raw path. Read after `next()`: only then
+ * is the route index the handler's rather than this middleware's.
+ */
+export function routeSpanMiddleware(): MiddlewareHandler {
+  return async (c, next) => {
+    await next();
+    nameRequestSpan(c.req.method, routePath(c));
   };
 }

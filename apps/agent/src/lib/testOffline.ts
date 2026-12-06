@@ -1,5 +1,5 @@
 // Test support: import first in a test that must never reach a real model,
-// search provider or outbound service. config.ts reads the environment once,
+// search provider, telemetry host or outbound service. config.ts reads the environment once,
 // on first import, and its `import 'dotenv/config'` would otherwise load the
 // apps/agent/.env a developer's laptop has.
 import { dirname, join } from 'node:path';
@@ -19,6 +19,9 @@ const PROVIDER_CREDENTIAL_KEYS = [
   'GITHUB_TOKEN',
   'FACEBOOK_APP_ID',
   'FACEBOOK_APP_SECRET',
+  // Telemetry export: a test must never ship spans or log lines to a real host.
+  'DEVTEAM_ANALYTICS_HOST',
+  'DEVTEAM_ANALYTICS_INGEST_KEY',
 ] as const;
 
 process.env.DOTENV_CONFIG_PATH = join(PACKAGE_ROOT, '.env.does-not-exist');

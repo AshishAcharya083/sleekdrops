@@ -19,6 +19,7 @@ import {
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
 import { createLogger } from './lib/log.js';
+import { shutdownTelemetry } from './lib/telemetry.js';
 import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
 import { seedPlatforms } from './platform/profiles.js';
 
@@ -34,6 +35,13 @@ const log = createLogger('boot');
 const SHUTDOWN_DEADLINE_MS = 9_000;
 /** How long a worker poll already in flight gets to finish before claims are released anyway. */
 const POLL_DRAIN_MS = 4_000;
+/** Kept back from the deadline for process.exit itself once telemetry has flushed. */
+const EXIT_MARGIN_MS = 250;
+/**
+ * The flush a signal during boot gets: boot has logged a few lines at most,
+ * and a container being stopped before it served anything should stop now.
+ */
+const BOOT_SHUTDOWN_FLUSH_MS = 500;
 
 let shuttingDown = false;
 let working = false;
@@ -48,11 +56,19 @@ async function releaseClaims(): Promise<void> {
   }
 }
 
+/** Flush pending telemetry for at most `flushMs`, then exit. */
+async function exitAfterFlush(code: number, flushMs: number): Promise<never> {
+  await shutdownTelemetry(flushMs);
+  process.exit(code);
+}
+
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  // Still booting, so nothing is claimed yet and there is nothing to hand back.
-  if (!working) process.exit(128 + constants.signals[signal]);
   if (shuttingDown) return;
   shuttingDown = true;
+  const deadlineAt = Date.now() + SHUTDOWN_DEADLINE_MS;
+  // Still booting: main() starts nothing once shuttingDown is set, so nothing
+  // is claimed and there is nothing to hand back.
+  if (!working) await exitAfterFlush(128 + constants.signals[signal], BOOT_SHUTDOWN_FLUSH_MS);
   console.log(`[agent] ${signal} received: ${workerId} is releasing its claims and exiting`);
   setTimeout(() => {
     console.error('[agent] shutdown did not finish inside its deadline; exiting anyway');
@@ -71,7 +87,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await polls;
     await releaseClaims();
   }
-  process.exit(0);
+  await exitAfterFlush(0, deadlineAt - Date.now() - EXIT_MARGIN_MS);
 }
 
 async function main(): Promise<void> {
@@ -86,6 +102,9 @@ async function main(): Promise<void> {
     log.warn('legacy PeakOdds post import failed', { error: err });
   });
   await recoverStranded();
+  // A signal during boot is exiting the process as soon as its telemetry has
+  // flushed; serving or claiming work in that window would leave claims held.
+  if (shuttingDown) return;
   startServer();
   startWorker();
   startScoutWorker();
@@ -111,5 +130,5 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 main().catch((err) => {
   if (isDatabaseConnectionError(err)) console.error(`[agent] ${databaseConnectionHint(err)}`);
   console.error('[agent] fatal:', err);
-  process.exit(1);
+  void exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
 });

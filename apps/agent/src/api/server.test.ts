@@ -12,7 +12,8 @@ process.env.SUPABASE_URL = '';
 process.env.SUPABASE_SERVICE_ROLE_KEY = '';
 
 const { createApp } = await import('./server.js');
-const { DEVTEAM_TRACE_HEADER, TRACE_HEADER } = await import('./trace.js');
+const { TRACE_HEADER } = await import('./trace.js');
+const { SESSION_HEADER } = await import('../lib/telemetrySession.js');
 const { PLATFORM_HEADER } = await import('./platform.js');
 const { UnknownPlatformError } = await import('../platform/registry.js');
 
@@ -118,7 +119,7 @@ test('echoes the trace id the panel sent and logs the request under it', async (
 });
 
 test('adopts the analytics session the panel sends as X-Devteam-Trace-Id', async () => {
-  const { res, logs } = await call('/api/health', { headers: { [DEVTEAM_TRACE_HEADER]: CLIENT_TRACE_ID } });
+  const { res, logs } = await call('/api/health', { headers: { [SESSION_HEADER]: CLIENT_TRACE_ID } });
 
   assert.equal(res.headers.get(TRACE_HEADER), CLIENT_TRACE_ID);
   assert.equal(logs.find((l) => l.message === 'request')?.trace_id, CLIENT_TRACE_ID);
@@ -234,23 +235,24 @@ test('a POST that enqueues work is traced the same way', async () => {
   assert.equal(logs.find((l) => l.message === 'unhandled route error')?.method, 'POST');
 });
 
-test('the CORS preflight lets both trace headers through and X-Trace-Id back', async () => {
+test('the CORS preflight lets both trace headers through and back', async () => {
   const { res } = await call('/api/topics/approve', {
     method: 'OPTIONS',
     headers: {
       Origin: 'https://sleekdrops-admin.pages.dev',
       'Access-Control-Request-Method': 'POST',
-      'Access-Control-Request-Headers': `${DEVTEAM_TRACE_HEADER}, ${TRACE_HEADER}`,
+      'Access-Control-Request-Headers': `${SESSION_HEADER}, ${TRACE_HEADER}`,
     },
   });
 
   const allowed = res.headers.get('Access-Control-Allow-Headers') ?? '';
   const exposed = res.headers.get('Access-Control-Expose-Headers') ?? '';
-  assert.match(allowed, new RegExp(DEVTEAM_TRACE_HEADER, 'i'));
   assert.match(allowed, new RegExp(TRACE_HEADER, 'i'));
+  assert.match(allowed, new RegExp(SESSION_HEADER, 'i'));
   assert.match(allowed, /Authorization/i);
   assert.match(allowed, new RegExp(PLATFORM_HEADER, 'i'));
   assert.match(exposed, new RegExp(TRACE_HEADER, 'i'));
+  assert.match(exposed, new RegExp(SESSION_HEADER, 'i'));
 });
 
 // ── Platform scoping ────────────────────────────────────────────────────────

@@ -49,6 +49,7 @@ import {
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import {
   engineStatus,
@@ -121,7 +122,7 @@ import {
   queueItemBelongs,
   topicBelongs,
 } from './scope.js';
-import { DEVTEAM_TRACE_HEADER, TRACE_HEADER, traceMiddleware } from './trace.js';
+import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
@@ -528,6 +529,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
+  app.use('*', routeSpanMiddleware());
   // Chrome's Local Network Access: the Pages-hosted admin (https) calling a
   // localhost agent API needs this header on the CORS preflight response.
   app.use('*', async (c, next) => {
@@ -544,8 +546,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', DEVTEAM_TRACE_HEADER, TRACE_HEADER, PLATFORM_HEADER],
-      exposeHeaders: [TRACE_HEADER],
+      allowHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, TRACE_HEADER, PLATFORM_HEADER],
+      exposeHeaders: [TRACE_HEADER, SESSION_HEADER],
       maxAge: 86_400,
     }),
   );
@@ -560,7 +562,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       log.error('unhandled route error', {
         method: c.req.method,
         path: c.req.path,
-        error: err.message,
+        error: err,
         stack: err.stack,
       }),
     );
@@ -607,7 +609,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         failedSections.push(name);
         log.error('overview section failed', {
           section: name,
-          error: err instanceof Error ? err.message : String(err),
+          error: err instanceof Error ? err : String(err),
           stack: err instanceof Error ? err.stack : undefined,
         });
         return fallback;
