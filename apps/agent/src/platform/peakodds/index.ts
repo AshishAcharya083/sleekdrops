@@ -1,7 +1,8 @@
 // PeakOdds: independent editorial sports-betting content for an Australian and
 // a neutral Global audience. Static editorial only - match previews, round
 // roundups, player and award markets, explainers and guides. Nothing here
-// depends on a live odds feed, and nothing earns from a bookmaker.
+// depends on a live odds feed. The site may earn from betting-app affiliate
+// links editors attach, and no pick, price or opinion is chosen because of them.
 //
 // Out of scope, and why, so the next edit does not quietly add one back:
 // bookmaker reviews, "best betting site" lists and promo-code pages are paid
@@ -19,11 +20,11 @@ export const PEAKODDS_PLATFORM_ID = 'peakodds';
 
 /**
  * Bare hostnames; a subdomain of one is blocked too. Licensed Australian
- * wagering operators, the major UK, US and NZ books, exchanges, and the
- * offshore operators most often linked to Australians. `complianceProblems`
- * (content/compliance.ts) rejects any article that links or names one of them.
+ * wagering operators and the major UK, US and NZ books and exchanges.
+ * `complianceProblems` (content/compliance.ts) rejects any article that links
+ * or names one of them, except a /go/ link editors attached to that bookmaker.
  */
-const BOOKMAKER_DOMAINS = [
+export const LICENSED_BOOKMAKER_DOMAINS = [
   // Australia
   'sportsbet.com.au',
   'tab.com.au',
@@ -82,7 +83,13 @@ const BOOKMAKER_DOMAINS = [
   'sportsbook.fanatics.com',
   'hardrock.bet',
   'bet99.com',
-  // Offshore and crypto operators
+] as const;
+
+/**
+ * Offshore and crypto operators most often linked to Australians. Never a
+ * place to send a reader: not even an editor-attached /go/ link may point here.
+ */
+export const OFFSHORE_BOOKMAKER_DOMAINS = [
   'pinnacle.com',
   'stake.com',
   'sportsbet.io',
@@ -104,7 +111,9 @@ Editorial rules (non-negotiable, every edition):
 - 18+ only. Write for adults who already bet. Nothing aimed at, styled for or
   likely to appeal to anyone under 18: no school, youth or cartoon framing, no
   child or teenage athletes as the hook.
-- No bookmaker is ever recommended, ranked, named as a place to bet or linked.
+- A bookmaker appears only as the link text of a /go/ link editors attached
+  to that bookmaker. It is never recommended, ranked or described as the
+  place to bet, never linked directly and never named in running prose.
   Where a source is a bookmaker's own page, it is not a source: a price that
   only a bookmaker's page shows is left out, along with the pick it priced.
 - Prices are cited only from odds-comparison or news sources, as indicative
@@ -140,9 +149,9 @@ export const peakoddsSeed: PlatformSeed = {
     bylineName: 'PeakOdds Editorial Team',
     brandText: `PeakOdds is an independent editorial sports-betting site: match previews, round
 roundups, player and award markets, and plain-English explainers, built on the
-reasoning rather than the hype. It takes no bookmaker money - no affiliate
-links, no sign-up offers, no promotions of any kind - so no pick is there
-because someone paid for it.`,
+reasoning rather than the hype. Some links to betting apps are affiliate links
+PeakOdds may earn from, and no pick, price or opinion is chosen because of
+them.`,
     audience:
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',
     // Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives
@@ -164,7 +173,7 @@ because someone paid for it.`,
     articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
     editorialRules: EDITORIAL_RULES,
     monetisation: 'betting',
-    blockedLinkDomains: BOOKMAKER_DOMAINS,
+    blockedLinkDomains: [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS],
     blockedTopics: ['racing'],
     scoutQueries: [
       'major sporting fixtures this weekend team news and injuries',
@@ -185,11 +194,11 @@ because someone paid for it.`,
       write:
         'Explain the reasoning behind each pick in plain words, hedge every call, and never use certainty or staking language.',
       seo_review:
-        'Check the start time, every price and its As at time against the dossier, and that no bookmaker is named or linked.',
+        'Check the start time, every price and its As at time against the dossier, and that no bookmaker is named or linked except as the link text of a /go/ link editors attached to that bookmaker; keep those links as written.',
       edit:
-        'Strip any certainty, inducement, staking or income language and any bookmaker mention; keep every price decimal with its time and zone.',
+        'Strip any certainty, inducement, staking or income language and every bookmaker mention other than the link text of a /go/ link editors attached to that bookmaker, which stays as written; keep every price decimal with its time and zone.',
       assemble:
-        'Reject the article on any bookmaker link, certainty phrase or inducement term, then append the edition footer.',
+        'Reject the article on any direct bookmaker link, any bookmaker named outside a /go/ link editors attached to that bookmaker, any link to an offshore operator, any certainty phrase or inducement term, then append the edition footer.',
       image:
         'Use a neutral sports image with no bookmaker branding, odds boards or anyone who could be under 18.',
     },

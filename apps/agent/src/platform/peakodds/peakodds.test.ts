@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PEAKODDS_PLATFORM_ID, peakoddsSeed } from './index.js';
+import {
+  LICENSED_BOOKMAKER_DOMAINS,
+  OFFSHORE_BOOKMAKER_DOMAINS,
+  PEAKODDS_PLATFORM_ID,
+  peakoddsSeed,
+} from './index.js';
+import { BOOKMAKER_DOMAINS_BY_NAME, bookmakerDomainsForName, PEAKODDS_BOOKMAKER_RULES } from './phrases.js';
 import { PEAKODDS_POST_TYPES, PEAKODDS_SHAPES, PICKS_TABLE_COLUMNS } from './formats.js';
 import {
   AU_FOOTER,
@@ -108,7 +114,8 @@ test('the editorial rules cover every rule on the card', () => {
   const rules = platform.editorialRules;
   for (const [rule, pattern] of [
     ['18+', /18\+/],
-    ['no bookmaker recommended', /No bookmaker is ever recommended/],
+    ['a bookmaker only as the text of an editor-attached /go/ link', /A bookmaker appears only as the link text of a \/go\/ link editors attached/],
+    ['no bookmaker recommended, ranked or linked directly', /never recommended, ranked or described as the\s+place to bet, never linked directly/],
     ['no inducements', /No inducements/],
     ['no offshore or unlicensed operators', /offshore or unlicensed/],
     ['never framed as income', /never framed as income/],
@@ -122,6 +129,54 @@ test('the editorial rules cover every rule on the card', () => {
   ] as const) {
     assert.match(rules, pattern, rule);
   }
+});
+
+test('the domains split into licensed and offshore operators, and every one is blocked', () => {
+  assert.deepEqual(platform.blockedLinkDomains, [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS]);
+  const offshore = new Set<string>(OFFSHORE_BOOKMAKER_DOMAINS);
+  assert.ok(!LICENSED_BOOKMAKER_DOMAINS.some((domain) => offshore.has(domain)), 'a domain in both groups');
+  for (const domain of ['stake.com', '1xbet.com', 'bovada.lv', 'pinnacle.com']) assert.ok(offshore.has(domain), domain);
+  for (const domain of ['bet365.com.au', 'tab.com.au', 'sportsbet.com.au', 'draftkings.com']) {
+    assert.ok(!offshore.has(domain), domain);
+  }
+});
+
+test('every bookmaker brand the rule catches maps to its own blocked domains', () => {
+  for (const [name, domains] of Object.entries(BOOKMAKER_DOMAINS_BY_NAME)) {
+    assert.ok(domains.length > 0, `${name} has no domain`);
+    for (const domain of domains) assert.ok(platform.blockedLinkDomains.includes(domain), `${domain} is not blocked`);
+    assert.ok(
+      PEAKODDS_BOOKMAKER_RULES.some((rule) => new RegExp(rule.pattern.source, rule.pattern.flags).test(`at ${name} today`)),
+      `${name} is not caught by the bookmaker rule`,
+    );
+  }
+});
+
+test('a brand is looked up the way the rule matches it', () => {
+  assert.deepEqual(bookmakerDomainsForName('bet365'), ['bet365.com.au', 'bet365.com']);
+  assert.deepEqual(bookmakerDomainsForName('BET365'), ['bet365.com.au', 'bet365.com']);
+  assert.deepEqual(bookmakerDomainsForName('TAB'), ['tab.com.au', 'tab.co.nz']);
+  for (const spelling of ['Paddy Power', 'Paddy-Power', 'PaddyPower']) {
+    assert.deepEqual(bookmakerDomainsForName(spelling), ['paddypower.com'], spelling);
+  }
+  assert.deepEqual(bookmakerDomainsForName('Sportsbet'), ['sportsbet.com.au']);
+  assert.deepEqual(bookmakerDomainsForName('Oddschecker'), []);
+});
+
+test('the brand text owns up to affiliate links without promising offers', () => {
+  const brand = platform.brandText.replace(/\s+/g, ' ');
+  assert.match(brand, /independent editorial/);
+  assert.match(brand, /Some links to betting apps are affiliate links PeakOdds may earn from/);
+  assert.match(brand, /no pick, price or opinion is chosen because of them/);
+  assert.doesNotMatch(brand, /no bookmaker money|no affiliate/i);
+  assert.doesNotMatch(brand, /sign-up|offers?|promotions?|bonus/i);
+});
+
+test('the review, edit and assembly goals keep an editor-attached bookmaker link and nothing else', () => {
+  for (const id of ['seo_review', 'edit', 'assemble'] as const) {
+    assert.match(platform.agentGoals[id] ?? '', /\/go\/ link editors attached to that bookmaker/, id);
+  }
+  assert.match(platform.agentGoals.assemble ?? '', /offshore operator/);
 });
 
 test('every agent goal is keyed by a real agent id', () => {

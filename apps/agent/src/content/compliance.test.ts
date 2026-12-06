@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   appendComplianceFooter,
   blockedDomainsIn,
+  BOOKMAKER_NAMED_MESSAGE,
   complianceProblems,
+  OFFSHORE_LINK_MESSAGE,
   parseAsAt,
   previewOddsAsAt,
   stripComplianceFooter,
@@ -414,4 +416,80 @@ test('As at times parse with every explicit zone form', () => {
 test('odds_as_at is the oldest As at in the picks table', () => {
   assert.equal(previewOddsAsAt(preview(GOOD_TABLE)), '2026-10-03T02:30:00.000Z');
   assert.equal(previewOddsAsAt('No table.'), null);
+});
+
+// ------------------------------------------------------------------ attached bookmaker links
+
+const BET365_LINK = 'Compare the line at [bet365](/go/bet365-au) before the bounce.';
+const bet365Row = { slug: 'bet365-au', default_url: 'https://www.bet365.com.au/#/AS/B36/', manual: true };
+
+test('a bookmaker named in a /go/ link editors attached to that bookmaker passes', () => {
+  assert.deepEqual(complianceProblems(BET365_LINK, peakodds('au'), { links: [bet365Row] }), []);
+});
+
+test('the same link fails with no row, a pipeline-built row, or a row for another bookmaker', () => {
+  const named = [`${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`];
+  for (const [label, links] of [
+    ['no rows', []],
+    ['a row for another slug', [{ ...bet365Row, slug: 'bet365' }]],
+    ['a pipeline-built row', [{ ...bet365Row, manual: false }]],
+    ['a row with no manual flag', [{ slug: bet365Row.slug, default_url: bet365Row.default_url }]],
+    ['a row for another bookmaker', [{ ...bet365Row, default_url: 'https://www.sportsbet.com.au/' }]],
+    ['a row for a site that is no bookmaker', [{ ...bet365Row, default_url: 'https://www.oddschecker.com/' }]],
+  ] as const) {
+    assert.deepEqual(complianceProblems(BET365_LINK, peakodds('au'), { links }), named, label);
+  }
+});
+
+test('a link to one bookmaker does not excuse another bookmaker named in its text', () => {
+  const body = 'Compare the line at [bet365 or Sportsbet](/go/bet365-au).';
+  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
+    `${BOOKMAKER_NAMED_MESSAGE}: "Sportsbet" (bookmaker)`,
+  ]);
+});
+
+test('a bookmaker named in prose beside an attached link still fails', () => {
+  const body = 'bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).';
+  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
+    `${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`,
+  ]);
+});
+
+test('an attached link to an offshore operator fails and excuses nothing', () => {
+  const body = 'Compare the line at [1xBet](/go/1xbet).';
+  const links = [{ slug: '1xbet', default_url: 'https://www.1xbet.com/en/line', manual: true }];
+  assert.deepEqual(complianceProblems(body, peakodds('global'), { links }), [
+    `${OFFSHORE_LINK_MESSAGE}: 1xbet.com`,
+    `${BOOKMAKER_NAMED_MESSAGE}: "1xBet" (bookmaker), "1xbet" (bookmaker)`,
+  ]);
+  // An operator the brand rule cannot catch by name is still caught by its destination.
+  const stake = [{ slug: 'stake', default_url: 'https://stake.com/sports', manual: true }];
+  assert.deepEqual(complianceProblems('Compare the line at [Stake](/go/stake).', peakodds('au'), { links: stake }), [
+    `${OFFSHORE_LINK_MESSAGE}: stake.com`,
+  ]);
+});
+
+test('a raw bookmaker URL beside an attached link still fails', () => {
+  const raw = 'Or go straight to https://www.bet365.com.au/ for the line.';
+  const problems = complianceProblems(`${BET365_LINK} ${raw}`, peakodds('au'), { links: [bet365Row] });
+  assert.equal(problems.length, 1);
+  assert.deepEqual(problems, complianceProblems(raw, peakodds('au')));
+});
+
+test('certainty, inducement and staking text beside an attached link still fails', () => {
+  const body = `${BET365_LINK} New customers get a free bet. The Swans are a lock, so stake 2 units.`;
+  const unlinked = complianceProblems(body, peakodds('au'));
+  const problems = complianceProblems(body, peakodds('au'), { links: [bet365Row] });
+  assert.equal(problems.length, 3);
+  assert.deepEqual(
+    problems,
+    unlinked.filter((problem) => !problem.startsWith(BOOKMAKER_NAMED_MESSAGE)),
+  );
+});
+
+test('SleekDrops passes through untouched with or without links', () => {
+  const body = `${BET365_LINK} Use promo code SAVE10 at checkout.`;
+  const links = [bet365Row, { slug: '1xbet', default_url: 'https://1xbet.com/', manual: true }];
+  assert.deepEqual(complianceProblems(body, sleekdrops, { links }), []);
+  assert.deepEqual(complianceProblems(body, sleekdrops), []);
 });

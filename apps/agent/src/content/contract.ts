@@ -546,7 +546,7 @@ export function goSlugsIn(body: string): string[] {
 }
 
 /** A markdown link whose destination is a /go/ slug, with its anchor text. */
-const GO_MARKDOWN_LINK = /\[([^\]]+)\]\(\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)\)/g;
+export const GO_MARKDOWN_LINK = /\[([^\]]+)\]\(\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)\)/g;
 
 /**
  * Words that shop rather than name. A phrase built only from these ("check the
