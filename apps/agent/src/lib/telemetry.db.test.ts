@@ -25,6 +25,8 @@ const HEADER_VALUE = 'header-value-e80d';
 const USER_AGENT = 'user-agent-value-1f3b';
 const FETCH_QUERY_VALUE = 'fetch-query-value-6a90';
 const JOB_SQL_PARAMETER = 'job-sql-parameter-value-7d1c';
+/** Sent where Postgres expects a uuid, so the query fails and its error echoes the value. */
+const FAILING_SQL_PARAMETER = 'failing-sql-parameter-value-93b2';
 const COMMIT_SHA = '0123456789abcdef0123456789abcdef01234567';
 
 interface Received {
@@ -49,6 +51,7 @@ interface OtlpSpan {
   spanId: string;
   parentSpanId?: string;
   attributes: OtlpAttribute[];
+  status?: { code?: number; message?: string };
 }
 interface OtlpLogRecord {
   body: OtlpValue;
@@ -58,6 +61,7 @@ interface OtlpLogRecord {
 }
 
 const SERVER_KIND = 2;
+const STATUS_ERROR = 2;
 
 function attributes(list: OtlpAttribute[]): Record<string, string | number | boolean | undefined> {
   return Object.fromEntries(
@@ -192,10 +196,15 @@ before(async () => {
       headers: { ...auth, 'X-Devteam-Trace-Id': 'not-a-session-id' },
     }),
     fetch(`${base}/api/health`),
+    fetch(`${base}/api/topics/approve`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [FAILING_SQL_PARAMETER] }),
+    }),
   ]);
   assert.deepEqual(
     replies.map((reply) => reply.status),
-    [200, 404, 200],
+    [200, 404, 200, 500],
   );
   await app.stop();
 
@@ -327,6 +336,7 @@ test('exports no query string, header value or SQL parameter value', { skip }, (
     FETCH_QUERY_VALUE,
     SQL_PARAMETER,
     JOB_SQL_PARAMETER,
+    FAILING_SQL_PARAMETER,
     HEADER_VALUE,
     USER_AGENT,
     ADMIN_TOKEN,
@@ -334,6 +344,18 @@ test('exports no query string, header value or SQL parameter value', { skip }, (
   ]) {
     assert.equal(exported.includes(secret), false, `${secret} was exported`);
   }
+});
+
+test('records a failed query by its Postgres error type and code alone', { skip }, () => {
+  const failed = childrenOf(serverSpan('/api/topics/approve')).find(
+    (span) => span.name.startsWith('pg.query') && span.status?.code === STATUS_ERROR,
+  );
+  assert.ok(failed, 'the failed query has an error span');
+  assert.equal(failed.status?.message, "PostgreSQL error of type 'error' occurred (code: 22P02)");
+
+  const logged = exportedLogs.find((record) => record.body.stringValue === 'unhandled route error');
+  assert.ok(logged, 'exported the route error line');
+  assert.equal(attributes(logged.attributes).error, "PostgreSQL error of type 'error' occurred (code: 22P02)");
 });
 
 test('with no analytics host it starts nothing and says so once', { skip }, async () => {

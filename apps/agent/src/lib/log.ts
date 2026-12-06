@@ -21,6 +21,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { logs, SeverityNumber, type AttributeValue, type Attributes } from '@opentelemetry/api';
+import { databaseErrorSummary } from './telemetryPrivacy.js';
 import { activeSessionId, SERVICE_NAME, SESSION_ATTRIBUTE } from './telemetrySession.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -124,12 +125,17 @@ function emitLogRecord(level: LogLevel, scope: string, message: string, fields?:
   });
 }
 
-/** The line's scope, fields and session as record attributes, held to the same rules as the stdout line. */
+/**
+ * The line's scope, fields and session as record attributes, held to the same
+ * rules as the stdout line - except that a database error field's text is
+ * replaced by its summary wherever it appears, its own stack included.
+ */
 function logRecordAttributes(scope: string, fields?: LogFields): Attributes {
   const attributes: Attributes = { scope };
+  const databaseErrors = databaseErrorTexts(fields);
   for (const [key, value] of Object.entries(fields ?? {})) {
     if (value === undefined || value === null || RESERVED_KEYS.has(key) || key === SESSION_ATTRIBUTE) continue;
-    attributes[key] = attributeValue(value);
+    attributes[key] = withSummaries(attributeValue(value), databaseErrors);
   }
   const sessionId = activeSessionId();
   if (sessionId) attributes[SESSION_ATTRIBUTE] = sessionId;
@@ -147,6 +153,23 @@ function attributeValue(value: unknown): AttributeValue {
   } catch {
     return '[unserialisable]';
   }
+}
+
+/** Each database error field's message, mapped to the summary it is exported as. */
+function databaseErrorTexts(fields?: LogFields): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const value of Object.values(fields ?? {})) {
+    const summary = databaseErrorSummary(value);
+    if (summary && value instanceof Error && value.message) texts.set(value.message, summary);
+  }
+  return texts;
+}
+
+function withSummaries(value: AttributeValue, databaseErrors: Map<string, string>): AttributeValue {
+  if (typeof value !== 'string') return value;
+  let text = value;
+  for (const [message, summary] of databaseErrors) text = text.split(message).join(summary);
+  return text;
 }
 
 /** A logger bound to one scope, e.g. `createLogger('api')`. */

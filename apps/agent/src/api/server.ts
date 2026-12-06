@@ -562,7 +562,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       log.error('unhandled route error', {
         method: c.req.method,
         path: c.req.path,
-        error: err.message,
+        error: err,
         stack: err.stack,
       }),
     );
@@ -609,7 +609,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         failedSections.push(name);
         log.error('overview section failed', {
           section: name,
-          error: err instanceof Error ? err.message : String(err),
+          error: err instanceof Error ? err : String(err),
           stack: err instanceof Error ? err.stack : undefined,
         });
         return fallback;

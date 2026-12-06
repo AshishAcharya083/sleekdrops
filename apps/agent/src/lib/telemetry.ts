@@ -11,7 +11,8 @@
  * What never leaves the process: URL query strings (stripped from every URL
  * attribute), request and response header values (header capture stays off,
  * and the attributes the instrumentations derive from headers are dropped) and
- * SQL parameter values (pg enhanced reporting stays off).
+ * SQL parameter values (pg enhanced reporting stays off, and a Postgres
+ * error, whose message can echo them, leaves only as its type and code).
  */
 import {
   context,
@@ -23,6 +24,7 @@ import {
   type Attributes,
   type Context,
   type DiagLogger,
+  type SpanStatus,
 } from '@opentelemetry/api';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -39,12 +41,20 @@ import {
   type Span as SdkSpan,
   type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
-import { ATTR_HTTP_ROUTE, ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import {
+  ATTR_DB_SYSTEM_NAME,
+  ATTR_EXCEPTION_MESSAGE,
+  ATTR_HTTP_ROUTE,
+  ATTR_SERVICE_NAME,
+  ATTR_SERVICE_VERSION,
+  DB_SYSTEM_NAME_VALUE_POSTGRESQL,
+} from '@opentelemetry/semantic-conventions';
 import { register as registerLoaderThread } from 'node:module';
 import { register as registerInThread, supportsSyncHooks } from 'import-in-the-middle/register-hooks.mjs';
 import { config } from '../config.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { createLogger, formatLogLine } from './log.js';
+import { databaseErrorSummary } from './telemetryPrivacy.js';
 import {
   SERVICE_NAME,
   SESSION_ATTRIBUTE,
@@ -205,7 +215,7 @@ export async function shutdownTelemetry(timeoutMs = SHUTDOWN_TIMEOUT_MS): Promis
  * Run background work as the root span of a trace of its own, so the database
  * queries and fetch calls it makes nest under it and its log lines carry its
  * trace id. A throw marks the span as an error with the error's scrubbed text
- * and is rethrown unchanged. With telemetry off `run` is simply called.
+ * (a Postgres error's type and code only) and is rethrown unchanged. With telemetry off `run` is simply called.
  *
  * `name` is a fixed `<src folder>.<job>` such as `pipeline.stage`; identifiers
  * go in `attributes`, never in the name.
@@ -227,7 +237,7 @@ export async function withJobSpan<T>(
   try {
     return await context.with(trace.setSpan(context.active(), span), () => run(handle));
   } catch (err) {
-    handle.fail(scrubSecrets(err instanceof Error ? err.message : String(err)));
+    handle.fail(databaseErrorSummary(err) ?? scrubSecrets(err instanceof Error ? err.message : String(err)));
     throw err;
   } finally {
     span.end();
@@ -305,6 +315,7 @@ class PrivateSpanProcessor implements SpanProcessor {
     for (const event of span.events) {
       if (event.attributes) scrubAttributes(event.attributes);
     }
+    if (span.attributes[ATTR_DB_SYSTEM_NAME] === DB_SYSTEM_NAME_VALUE_POSTGRESQL) summariseDatabaseError(span);
     this.next.onEnd(span);
   }
 
@@ -327,6 +338,22 @@ function scrubAttributes(attributes: Attributes): void {
       writable[key] = withoutQuery(value);
     }
   }
+}
+
+/**
+ * instrumentation-pg records a failed query's exception event as the error's
+ * type and code, but sets the span status to the raw message, which can echo a
+ * bound value. The status gets the event's summary instead.
+ */
+function summariseDatabaseError(span: ReadableSpan): void {
+  if (span.status.code !== SpanStatusCode.ERROR) return;
+  const recorded = span.events.find((event) => event.name === 'exception')?.attributes?.[ATTR_EXCEPTION_MESSAGE];
+  const status: SpanStatus = {
+    code: SpanStatusCode.ERROR,
+    message: typeof recorded === 'string' ? recorded : 'PostgreSQL error',
+  };
+  // The span has ended, so setStatus would be ignored; the exporter reads this field after onEnd.
+  (span as { status: SpanStatus }).status = status;
 }
 
 /** On an incoming request these are read from its Host header, and name only the agent itself. */

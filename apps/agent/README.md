@@ -711,6 +711,8 @@ attribute), request and response header values (header capture is off, and the
 user agent, client address and `Host`-derived attributes are dropped) and SQL
 parameter values (pg enhanced reporting is off; the statement text with its
 `$1` placeholders is kept).
+A Postgres error, whose message can echo a bound value, is exported - as a span
+status or a logged error field - only as its error type and SQLSTATE code.
 The prompt and tool content the Google ADK writes onto its spans is dropped too.
 Export runs in background batches, each request bounded by `EXPORT_TIMEOUT_MS`;
 an unreachable ingest host never slows a request or a stage, and its errors go

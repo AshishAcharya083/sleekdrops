@@ -45,6 +45,23 @@ test('a throwing job marks its span with the scrubbed message and rethrows the s
   assert.equal(lastSpan()?.status.message, 'rejected key [redacted Anthropic credential]');
 });
 
+test('a job failing on a Postgres error marks its span with the error type and code alone', async () => {
+  // The shape pg gives a DatabaseError; its message echoes the bound value.
+  const failure = Object.assign(new Error('invalid input syntax for type uuid: "bound-value-4c1e"'), {
+    name: 'error',
+    severity: 'ERROR',
+    code: '22P02',
+  });
+  await assert.rejects(
+    withJobSpan('test.database', {}, async () => {
+      throw failure;
+    }),
+    (err) => err === failure,
+  );
+
+  assert.equal(lastSpan()?.status.message, "PostgreSQL error of type 'error' occurred (code: 22P02)");
+});
+
 test('a job started inside another span starts a trace of its own', async () => {
   await withJobSpan('test.outer', {}, () => withJobSpan('test.inner', {}, async () => {}));
 
