@@ -54,6 +54,13 @@ import { register as registerInThread, supportsSyncHooks } from 'import-in-the-m
 import { config } from '../config.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { createLogger, formatLogLine } from './log.js';
+import {
+  checkTelemetryDelivery,
+  TELEMETRY_CHECK_TIMEOUT_MS,
+  WatchedSpanExporter,
+  type SelfRequestTarget,
+  type TracePipeline,
+} from './telemetryCheck.js';
 import { databaseErrorSummary } from './telemetryPrivacy.js';
 import {
   SERVICE_NAME,
@@ -126,9 +133,18 @@ export interface JobSpan {
 /** The values the exporter needs, as config.ts reads them. */
 export type TelemetrySettings = typeof config.telemetry;
 
+/** The environment a laptop runs in; any other names a hosted environment. */
+const LOCAL_ENVIRONMENT = 'local';
+
 const log = createLogger('telemetry');
 
 let sdk: NodeSDK | null = null;
+/** The trace pipeline of the started SDK, read by the boot telemetry check. */
+let tracePipeline: TracePipeline | null = null;
+/** Whether the started SDK exports from a hosted environment, where the boot telemetry check applies. */
+let exportingFromHost = false;
+/** Set from the start of the boot telemetry check until it passes. */
+let deliveryCheckPending = false;
 
 /**
  * Start exporting, or write the one boot line that says export is off. Call
@@ -148,24 +164,25 @@ export function startTelemetry(settings: TelemetrySettings = config.telemetry): 
     suppressOverrideMessage: true,
   });
   const headers = { [INGEST_KEY_HEADER]: settings.ingestKey };
+  const traceExporter = new WatchedSpanExporter(
+    new OTLPTraceExporter({
+      url: `${settings.analyticsHost}${TRACES_PATH}`,
+      headers,
+      timeoutMillis: EXPORT_TIMEOUT_MS,
+    }),
+  );
+  const spanProcessor = new PrivateSpanProcessor(
+    new BatchSpanProcessor({ exporter: traceExporter, exportTimeoutMillis: EXPORT_TIMEOUT_MS }),
+  );
+  tracePipeline = { exporter: traceExporter, flush: () => spanProcessor.forceFlush() };
+  exportingFromHost = settings.environment !== LOCAL_ENVIRONMENT;
   sdk = new NodeSDK({
     resource: resourceOf(settings),
     autoDetectResources: false,
     // Not parent-based: a caller's traceparent with the sampled flag off must
     // not switch tracing off for the agent's own request.
     sampler: new AlwaysOnSampler(),
-    spanProcessors: [
-      new PrivateSpanProcessor(
-        new BatchSpanProcessor({
-          exporter: new OTLPTraceExporter({
-            url: `${settings.analyticsHost}${TRACES_PATH}`,
-            headers,
-            timeoutMillis: EXPORT_TIMEOUT_MS,
-          }),
-          exportTimeoutMillis: EXPORT_TIMEOUT_MS,
-        }),
-      ),
-    ],
+    spanProcessors: [spanProcessor],
     logRecordProcessors: [
       new BatchLogRecordProcessor({
         exporter: new OTLPLogExporter({
@@ -203,12 +220,55 @@ export async function shutdownTelemetry(timeoutMs = SHUTDOWN_TIMEOUT_MS): Promis
   const running = sdk;
   if (!running) return;
   sdk = null;
+  tracePipeline = null;
   let timer: NodeJS.Timeout | undefined;
   const timedOut = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, Math.max(0, Math.min(timeoutMs, SHUTDOWN_TIMEOUT_MS)));
   });
   await Promise.race([running.shutdown().catch(() => {}), timedOut]);
   clearTimeout(timer);
+}
+
+/**
+ * Arm the boot telemetry check when it applies - telemetry is on and the
+ * environment is a hosted one - and say whether it does. Call it before the
+ * admin API starts serving, so the health check never answers 200 too early.
+ */
+export function beginTelemetryCheck(): boolean {
+  if (!tracePipeline || !exportingFromHost) return false;
+  deliveryCheckPending = true;
+  return true;
+}
+
+/**
+ * True while a hosted agent with telemetry on has not yet proven that Hera
+ * Analytics accepts its traces. The health check answers 503 until then, so
+ * the new version is not marked ready.
+ */
+export function telemetryCheckPending(): boolean {
+  return deliveryCheckPending;
+}
+
+/**
+ * The boot telemetry check, run once the admin API is serving: true when it
+ * passed or was never begun, false after its one error line when it failed.
+ * The caller exits on false.
+ */
+export async function confirmTelemetryDelivery(target: SelfRequestTarget): Promise<boolean> {
+  if (!deliveryCheckPending || !tracePipeline) return true;
+  const result = await checkTelemetryDelivery(target, tracePipeline);
+  if (!result.ok) {
+    log.error('telemetry check failed', {
+      session_id: result.sessionId,
+      reason: result.reason,
+      status_code: result.statusCode,
+      timeout_ms: TELEMETRY_CHECK_TIMEOUT_MS,
+    });
+    return false;
+  }
+  deliveryCheckPending = false;
+  log.info('telemetry check passed', { session_id: result.sessionId, duration_ms: result.elapsedMs });
+  return true;
 }
 
 /**
@@ -271,13 +331,22 @@ function registerEsmHook(): void {
   });
 }
 
+/**
+ * The service.version every span and log record carries: the release version,
+ * else the commit's first 7 characters - a Development deploy is a commit with
+ * no version - else none.
+ */
+export function serviceVersionOf(settings: Pick<TelemetrySettings, 'releaseVersion' | 'commitSha'>): string | undefined {
+  return settings.releaseVersion || settings.commitSha.slice(0, 7) || undefined;
+}
+
 function resourceOf(settings: TelemetrySettings): Resource {
   return defaultResource().merge(
     resourceFromAttributes(
       definedAttributes({
         [ATTR_SERVICE_NAME]: SERVICE_NAME,
         'deployment.environment': settings.environment,
-        [ATTR_SERVICE_VERSION]: settings.releaseVersion,
+        [ATTR_SERVICE_VERSION]: serviceVersionOf(settings),
         'devteam.commit_sha': settings.commitSha,
       }),
     ),

@@ -2,6 +2,7 @@
 // and on SIGTERM/SIGINT hand held work back to the queue before exiting.
 import { constants } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
+import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { databaseConnectionHint, isDatabaseConnectionError, waitForDatabase } from './db/pool.js';
 import { startInsightsCollector, stopInsightsCollector } from './distribution/insights.js';
@@ -19,7 +20,7 @@ import {
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
 import { createLogger } from './lib/log.js';
-import { shutdownTelemetry } from './lib/telemetry.js';
+import { beginTelemetryCheck, confirmTelemetryDelivery, shutdownTelemetry } from './lib/telemetry.js';
 import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
 import { seedPlatforms } from './platform/profiles.js';
 
@@ -105,7 +106,19 @@ async function main(): Promise<void> {
   // A signal during boot is exiting the process as soon as its telemetry has
   // flushed; serving or claiming work in that window would leave claims held.
   if (shuttingDown) return;
-  startServer();
+  const checkingTelemetry = beginTelemetryCheck();
+  const port = await startServer();
+  // A hosted deploy goes live only with telemetry that reaches Hera Analytics:
+  // the health check answers 503 until this passes, and a failure exits before
+  // any work is claimed, so the deploy fails instead.
+  if (checkingTelemetry) {
+    const delivered = await confirmTelemetryDelivery({
+      baseUrl: `http://127.0.0.1:${port}`,
+      adminToken: config.adminToken,
+    });
+    if (!delivered) await exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
+    if (shuttingDown) return;
+  }
   startWorker();
   startScoutWorker();
   startScheduler();

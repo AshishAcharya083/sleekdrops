@@ -3,7 +3,7 @@
 import './testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { withJobSpan } from './telemetry.js';
+import { serviceVersionOf, withJobSpan } from './telemetry.js';
 import { recordSpans } from './telemetryTesting.js';
 
 const recording = recordSpans();
@@ -97,6 +97,20 @@ test('a second recording shares the recorder and sees only the spans that end af
     recording.spans().slice(-3).map((span) => span.name),
     ['test.first-only', 'test.both', 'test.after-second-stopped'],
   );
+});
+
+const COMMIT_SHA = '0123456789abcdef0123456789abcdef01234567';
+
+test('the service version is the release version when one is given', () => {
+  assert.equal(serviceVersionOf({ releaseVersion: 'v1.4.0', commitSha: COMMIT_SHA }), 'v1.4.0');
+});
+
+test('the service version falls back to the first 7 characters of the commit', () => {
+  assert.equal(serviceVersionOf({ releaseVersion: '', commitSha: COMMIT_SHA }), '0123456');
+});
+
+test('the service version is left out with neither a release version nor a commit', () => {
+  assert.equal(serviceVersionOf({ releaseVersion: '', commitSha: '' }), undefined);
 });
 
 // Last: it stops the recording, and with no recorder registered telemetry is off.
