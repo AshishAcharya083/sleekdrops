@@ -176,8 +176,8 @@ export const config = {
   telemetry: {
     analyticsHost: env('DEVTEAM_ANALYTICS_HOST').replace(/\/+$/, ''),
     ingestKey: env('DEVTEAM_ANALYTICS_INGEST_KEY'),
-    environment: env('DEVTEAM_ENVIRONMENT', 'local'),
-    releaseVersion: env('DEVTEAM_RELEASE_VERSION'),
-    commitSha: env('DEVTEAM_COMMIT_SHA'),
+    environment: env('DEVTEAM_ENVIRONMENT').trim() || 'local',
+    releaseVersion: env('DEVTEAM_RELEASE_VERSION').trim(),
+    commitSha: env('DEVTEAM_COMMIT_SHA').trim(),
   },
 };

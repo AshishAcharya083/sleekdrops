@@ -25,6 +25,7 @@ const HEADER_VALUE = 'header-value-e80d';
 const USER_AGENT = 'user-agent-value-1f3b';
 const FETCH_QUERY_VALUE = 'fetch-query-value-6a90';
 const JOB_SQL_PARAMETER = 'job-sql-parameter-value-7d1c';
+const COMMIT_SHA = '0123456789abcdef0123456789abcdef01234567';
 
 interface Received {
   path: string;
@@ -138,10 +139,36 @@ async function startTestApp(env: Record<string, string>, fetchUrl: string): Prom
   };
 }
 
+interface Exported {
+  spans: OtlpSpan[];
+  logs: OtlpLogRecord[];
+  /** The resource of every span and log batch, in the order they arrived. */
+  resources: Array<Record<string, unknown>>;
+}
+
+function exportedIn(received: Received[]): Exported {
+  const exported: Exported = { spans: [], logs: [], resources: [] };
+  for (const { body } of received.filter(({ path }) => path.startsWith('/v1/ingest/otlp/'))) {
+    const payload = JSON.parse(body) as {
+      resourceSpans?: Array<{ resource: { attributes: OtlpAttribute[] }; scopeSpans: Array<{ spans: OtlpSpan[] }> }>;
+      resourceLogs?: Array<{ resource: { attributes: OtlpAttribute[] }; scopeLogs: Array<{ logRecords: OtlpLogRecord[] }> }>;
+    };
+    for (const resource of payload.resourceSpans ?? []) {
+      exported.resources.push(attributes(resource.resource.attributes));
+      exported.spans.push(...resource.scopeSpans.flatMap((scope) => scope.spans));
+    }
+    for (const resource of payload.resourceLogs ?? []) {
+      exported.resources.push(attributes(resource.resource.attributes));
+      exported.logs.push(...resource.scopeLogs.flatMap((scope) => scope.logRecords));
+    }
+  }
+  return exported;
+}
+
 const receiver = await startReceiver();
 const exportedSpans: OtlpSpan[] = [];
 const exportedLogs: OtlpLogRecord[] = [];
-let resourceAttributes: Record<string, unknown> = {};
+const exportedResources: Array<Record<string, unknown>> = [];
 
 before(async () => {
   if (skip) return;
@@ -149,9 +176,9 @@ before(async () => {
     {
       DEVTEAM_ANALYTICS_HOST: receiver.url,
       DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY,
-      DEVTEAM_ENVIRONMENT: 'test-environment',
-      DEVTEAM_RELEASE_VERSION: 'v0.0.0-test',
-      DEVTEAM_COMMIT_SHA: '',
+      DEVTEAM_ENVIRONMENT: ' test-environment ',
+      DEVTEAM_RELEASE_VERSION: ' v0.0.0-test ',
+      DEVTEAM_COMMIT_SHA: ` ${COMMIT_SHA}\n`,
     },
     `${receiver.url}/fetched?token=${FETCH_QUERY_VALUE}`,
   );
@@ -172,19 +199,10 @@ before(async () => {
   );
   await app.stop();
 
-  for (const { body } of receiver.received.filter(({ path }) => path.startsWith('/v1/ingest/otlp/'))) {
-    const payload = JSON.parse(body) as {
-      resourceSpans?: Array<{ resource: { attributes: OtlpAttribute[] }; scopeSpans: Array<{ spans: OtlpSpan[] }> }>;
-      resourceLogs?: Array<{ resource: { attributes: OtlpAttribute[] }; scopeLogs: Array<{ logRecords: OtlpLogRecord[] }> }>;
-    };
-    for (const resource of payload.resourceSpans ?? []) {
-      resourceAttributes = attributes(resource.resource.attributes);
-      exportedSpans.push(...resource.scopeSpans.flatMap((scope) => scope.spans));
-    }
-    for (const resource of payload.resourceLogs ?? []) {
-      exportedLogs.push(...resource.scopeLogs.flatMap((scope) => scope.logRecords));
-    }
-  }
+  const exported = exportedIn(receiver.received);
+  exportedSpans.push(...exported.spans);
+  exportedLogs.push(...exported.logs);
+  exportedResources.push(...exported.resources);
 });
 
 after(() => receiver.close());
@@ -222,11 +240,37 @@ test('exports traces and logs to the ingest paths with the ingest key', { skip }
   }
 });
 
-test('stamps the service, environment and release on the resource, leaving out an empty commit', { skip }, () => {
-  assert.equal(resourceAttributes['service.name'], 'hulaki-agent');
-  assert.equal(resourceAttributes['deployment.environment'], 'test-environment');
-  assert.equal(resourceAttributes['service.version'], 'v0.0.0-test');
-  assert.equal('devteam.commit_sha' in resourceAttributes, false);
+test('stamps the service, environment, release and full commit, trimmed, on every span and log batch', { skip }, () => {
+  assert.ok(exportedResources.length >= 2, 'exported span and log batches');
+  for (const resource of exportedResources) {
+    assert.equal(resource['service.name'], 'hulaki-agent');
+    assert.equal(resource['deployment.environment'], 'test-environment');
+    assert.equal(resource['service.version'], 'v0.0.0-test');
+    assert.equal(resource['devteam.commit_sha'], COMMIT_SHA);
+  }
+});
+
+test('leaves out an empty version and commit and falls back to the local environment', { skip }, async () => {
+  const before = receiver.received.length;
+  const app = await startTestApp(
+    {
+      DEVTEAM_ANALYTICS_HOST: receiver.url,
+      DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY,
+      DEVTEAM_ENVIRONMENT: '  ',
+      DEVTEAM_RELEASE_VERSION: '',
+      DEVTEAM_COMMIT_SHA: '',
+    },
+    `${receiver.url}/fetched-without-release`,
+  );
+  await app.stop();
+
+  const { resources } = exportedIn(receiver.received.slice(before));
+  assert.ok(resources.length > 0, 'the job was exported');
+  for (const resource of resources) {
+    assert.equal(resource['deployment.environment'], 'local');
+    assert.equal('service.version' in resource, false);
+    assert.equal('devteam.commit_sha' in resource, false);
+  }
 });
 
 test('names a request span by its route template and leaves the health check untraced', { skip }, () => {
