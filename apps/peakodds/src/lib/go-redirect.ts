@@ -6,7 +6,10 @@
 export interface GoLinkRow {
   readonly slug: string;
   readonly default_url: string;
-  /** The instant the link stops resolving, as ISO 8601 text; null when it never does. */
+  /**
+   * When the link stops resolving, as ISO 8601 text; null when it never does.
+   * The column is a DATE, so a 'YYYY-MM-DD' expiry ends at 00:00 UTC that day.
+   */
   readonly expires_at: string | null;
 }
 
