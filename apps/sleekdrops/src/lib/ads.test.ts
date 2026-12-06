@@ -22,6 +22,7 @@
 import { after, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { FEATURES } from './analytics.ts';
 import { CONSENT_KEY, POLICY_VERSION, uniformGrants, type ConsentGrants } from './consent.ts';
 
 const PUBLISHER = 'ca-pub-1234567890123456';
@@ -35,20 +36,6 @@ mock.module(new URL('./ads-env.ts', import.meta.url).href, {
       client: publisher,
       slots: { articleMid: '1', articleEnd: '2', sidebar: '3', feed: '4' },
     }),
-  },
-});
-
-/** Every handled failure the module reported, as the analytics wrapper received it. */
-const captured: Array<{ error: unknown; attributes: unknown }> = [];
-
-/* The real feature map, loaded before the wrapper is replaced, so the test pins
-   the name the module reports under rather than a copy of it. */
-const { FEATURES } = await import('./analytics.ts');
-
-mock.module(new URL('./analytics.ts', import.meta.url).href, {
-  namedExports: {
-    FEATURES,
-    captureError: (error: unknown, attributes: unknown) => captured.push({ error, attributes }),
   },
 });
 
@@ -310,8 +297,13 @@ test('the static build, which has no document, loads nothing and throws nothing'
 });
 
 test('a unit whose fill request throws is reported with its error and the ad-fill feature', async () => {
-  captured.length = 0;
+  const captured: Array<{ error: unknown; attributes: unknown }> = [];
+  const captureError = (error: unknown, attributes?: unknown): void => {
+    captured.push({ error, attributes });
+  };
   const error = new Error('adsbygoogle.push() error: All ins elements already have ads');
-  await ads.reportAdFillFailure(error);
+  await ads.reportAdFillFailure(error, {
+    loadReporter: async () => ({ captureError, FEATURES }),
+  });
   assert.deepEqual(captured, [{ error, attributes: { feature: FEATURES.adFill } }]);
 });
