@@ -13,8 +13,8 @@ import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
 import { PEAKODDS_SHAPES } from './formats.js';
 import type { PlatformSeed } from '../types.js';
 
-// Mirrors apps/peakodds/src/lib/fetch-published-posts.ts, which filters the
-// site build's posts read by this id.
+// Mirrors apps/peakodds/src/lib/content-source.ts, which filters the site
+// build's reads of the shared content tables by this id.
 export const PEAKODDS_PLATFORM_ID = 'peakodds';
 
 /**

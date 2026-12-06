@@ -34,10 +34,11 @@ jobs:
     timeout-minutes: 20
     env:
       PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
-      # Public by design: the publishable key reads published posts and nothing
-      # else, so these are repository variables rather than secrets.
-      PEAKODDS_SUPABASE_URL: ${{ vars.PEAKODDS_SUPABASE_URL }}
-      PEAKODDS_SUPABASE_PUBLISHABLE_KEY: ${{ vars.PEAKODDS_SUPABASE_PUBLISHABLE_KEY }}
+      # The shared Supabase project every site reads, the same variables the
+      # SleekDrops deploys use. Public by design: the publishable key reads
+      # published posts and nothing else, so these are variables, not secrets.
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       PEAKODDS_SITE_URL: ${{ vars.PEAKODDS_SITE_URL }}
       # Optional. Unset, the site is built with no analytics and no consent banner.
       PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}
@@ -54,7 +55,7 @@ jobs:
           HAS_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         run: |
           missing=()
-          for name in PEAKODDS_CLOUDFLARE_PROJECT_NAME PEAKODDS_SUPABASE_URL PEAKODDS_SUPABASE_PUBLISHABLE_KEY PEAKODDS_SITE_URL; do
+          for name in PEAKODDS_CLOUDFLARE_PROJECT_NAME SUPABASE_URL SUPABASE_PUBLISHABLE_KEY PEAKODDS_SITE_URL; do
             [ -n "${!name}" ] || missing+=("variable $name")
           done
           [ "$HAS_API_TOKEN" = true ] || missing+=("secret CLOUDFLARE_API_TOKEN")

@@ -318,7 +318,7 @@ Each site build reads the same Supabase project through its Data API with the
 public publishable key, and keeps only its own platform's rows: `apps/sleekdrops`
 (SleekDrops) filters on `platform_id=eq.sleekdrops` in
 `apps/sleekdrops/src/lib/content-source.mjs`, and `apps/peakodds` on
-`platform_id=eq.peakodds` in `apps/peakodds/src/lib/fetch-published-posts.ts`.
+`platform_id=eq.peakodds` in `apps/peakodds/src/lib/content-source.ts`.
 So each site's `/go/` links and posts come only from its own rows, whatever
 slugs the other platform uses.
 

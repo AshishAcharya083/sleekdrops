@@ -55,7 +55,7 @@ test('the editions match the PeakOdds site: Australia in Sydney time, and Global
 });
 
 test('the platform id matches the id the PeakOdds site build filters its posts by', () => {
-  // The same literal as apps/peakodds/src/lib/fetch-published-posts.test.ts.
+  // The same literal as apps/peakodds/src/lib/content-source.test.ts.
   assert.equal(PEAKODDS_PLATFORM_ID, 'peakodds');
 });
 
