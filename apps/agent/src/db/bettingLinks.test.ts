@@ -3,6 +3,7 @@
 // form (apps/admin/src/betting-links.ts) assert too.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './noDatabase.js';
 import { BettingLinkError, parseBettingLinkCreate } from './bettingLinks.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
 
