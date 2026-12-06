@@ -146,7 +146,16 @@ function bootAgent(
   { script = ENTRYPOINT, preload, command }: BootOptions = {},
 ): Booted {
   // PORT 0 by default keeps a booting agent off a port another suite may want.
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', ...overrides };
+  // The analytics host and key are cleared so a test agent never exports to a
+  // real host; set empty rather than unset, because dotenv only fills in what
+  // is absent and would otherwise take them from apps/agent/.env.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PORT: '0',
+    DEVTEAM_ANALYTICS_HOST: '',
+    DEVTEAM_ANALYTICS_INGEST_KEY: '',
+    ...overrides,
+  };
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) delete env[key];
   }
