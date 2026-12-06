@@ -1,0 +1,47 @@
+name: Check the deploy is configured
+description: >-
+  Check that every setting a deploy needs is set in the step's environment.
+  When one is missing, warn with the names of every missing setting and set
+  the ready output to false, so the deploy can stop green until the hosting
+  is set up instead of failing every push.
+
+inputs:
+  required:
+    description: >-
+      The names of the environment variables the deploy needs, separated by
+      spaces or new lines. Pass secrets through the step's env.
+    required: true
+  site:
+    description: The site's name, for the warning.
+    required: true
+  guide:
+    description: The repository path of the document that explains the setup.
+    required: true
+
+outputs:
+  ready:
+    description: "'true' when every required setting is set, otherwise 'false'."
+    value: ${{ steps.check.outputs.ready }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the required settings
+      id: check
+      shell: bash
+      env:
+        REQUIRED: ${{ inputs.required }}
+        SITE: ${{ inputs.site }}
+        GUIDE: ${{ inputs.guide }}
+      run: |
+        missing=()
+        for name in $REQUIRED; do
+          [ -n "${!name:-}" ] || missing+=("$name")
+        done
+        if [ ${#missing[@]} -gt 0 ]; then
+          printf -v list '%s, ' "${missing[@]}"
+          echo "::warning::$SITE was not deployed. Missing: ${list%, }. See $GUIDE."
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        fi

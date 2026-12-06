@@ -2,7 +2,7 @@
 
 ## Environment
 
-`apps/peakodds/.env` (copied from `.env.example`) holds three required values and two optional ones.
+`apps/peakodds/.env` (copied from `.env.example`) holds three required values and three optional ones.
 Real environment variables win over the file.
 
 | Variable | What it is |
@@ -12,6 +12,7 @@ Real environment variables win over the file.
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
 | `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
+| `PUBLIC_SITE_ENV` | Which deployment the build is. Only `production` lets search engines index the site; empty or anything else builds a preview. The rule is `src/lib/site-env.ts`. |
 
 Both Supabase values are in the Supabase dashboard under Project Settings, API.
 
@@ -51,6 +52,8 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
 - `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
+- A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` disallows crawling and names no sitemap.
+  The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
 - `404.html` is served, with a 404 status, for any address the build has no page for.
 
 To try the redirect and the headers locally, build the site and serve it with the Pages runtime:
@@ -70,20 +73,28 @@ Pull requests that touch the app run both in `.github/workflows/pr-checks-peakod
 
 ## Deploy
 
-`.github/workflows/deploy-peakodds.yml` builds the site and uploads `dist/` to Cloudflare Pages by direct upload.
+Two workflows build the site and upload `dist/` to the same Cloudflare Pages project by direct upload.
+
+`.github/workflows/deploy-peakodds.yml` publishes the live site from `main`, with `PUBLIC_SITE_ENV=production`.
 It runs:
 
 - on a push to `main` that changes `apps/peakodds` or the files it is built with;
 - on a `peakodds-content-updated` repository dispatch, which the agent sends after a PeakOdds publish;
 - by hand, from the Actions tab.
 
-Until every value below is set, the workflow ends with a warning naming what is missing and deploys nothing.
+`.github/workflows/deploy-peakodds-develop.yml` publishes the dev copy from `develop` to the project's `develop` branch, served at `develop.<project>.pages.dev`.
+It builds a preview (`PUBLIC_SITE_ENV=preview`) whose canonical URLs still name the live site, with the same content and the same consent-gated analytics.
+It runs on a push to `develop` that changes `apps/peakodds` or the files it is built with, and by hand.
+It does not listen for the content dispatch, so a PeakOdds publish rebuilds only the live site.
+
+Until every value below is set, both workflows end with a warning naming what is missing and deploy nothing.
 
 ## One-time hosting setup
 
 A person with access to Cloudflare and the GitHub repository does this once.
 
 1. In Cloudflare, create a Pages project for direct upload with `main` as its production branch.
+   Every other branch, such as `develop`, is a preview deployment.
 2. In the repository's Actions settings, add these variables:
    - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the Pages project's name.
    - `PEAKODDS_SITE_URL`: the site's public origin, such as `https://peakodds.com`.
