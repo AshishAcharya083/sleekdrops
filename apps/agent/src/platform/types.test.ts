@@ -11,4 +11,3 @@ test('only a known monetisation mode is accepted', () => {
   for (const mode of MONETISATION_MODES) assert.equal(isMonetisationMode(mode), true);
   for (const value of ['bookmaker', 'Amazon', '', null, undefined]) assert.equal(isMonetisationMode(value), false);
 });
-
