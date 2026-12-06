@@ -4,12 +4,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SpanKind } from '@opentelemetry/api';
 import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
-import {
-  BatchSpanProcessor,
-  TracerProvider,
-  type ReadableSpan,
-  type SpanExporter,
-} from '@opentelemetry/sdk-trace';
+import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 import {
   checkTelemetryDelivery,
   TELEMETRY_CHECK_TIMEOUT_MS,
@@ -17,6 +12,7 @@ import {
   type TelemetryCheckDeps,
 } from './telemetryCheck.js';
 import { SESSION_ATTRIBUTE, SESSION_HEADER } from './telemetrySession.js';
+import { batchedTracer, type BatchedTracer } from './telemetryTesting.js';
 
 const ADMIN_TOKEN = 'admin-token-value-5d21';
 const SESSION_ID = 'aaaabbbbccccddddeeeeffff00001111';
@@ -45,9 +41,9 @@ function fakeIngest(answerFor: (attempt: number) => ExportResult): FakeIngest {
   };
 }
 
-const providers: TracerProvider[] = [];
+const pipelines: BatchedTracer[] = [];
 afterEach(async () => {
-  await Promise.all(providers.splice(0).map((provider) => provider.shutdown()));
+  await Promise.all(pipelines.splice(0).map((pipeline) => pipeline.shutdown()));
 });
 
 /**
@@ -57,10 +53,9 @@ afterEach(async () => {
  */
 function harness(ingest: FakeIngest, { tagged = true } = {}) {
   const exporter = new WatchedSpanExporter(ingest);
-  const processor = new BatchSpanProcessor({ exporter, scheduledDelayMillis: 3_600_000 });
-  const provider = new TracerProvider({ spanProcessors: [processor] });
-  providers.push(provider);
-  const tracer = provider.getTracer('test');
+  const batched = batchedTracer(exporter);
+  pipelines.push(batched);
+  const { tracer } = batched;
   const requests: Array<{ url: string; headers: Record<string, string> }> = [];
   let clockMs = 0;
   const deps: Required<TelemetryCheckDeps> = {
@@ -82,7 +77,7 @@ function harness(ingest: FakeIngest, { tagged = true } = {}) {
     },
     newSessionId: () => SESSION_ID,
   };
-  return { pipeline: { exporter, flush: () => processor.forceFlush() }, requests, deps };
+  return { pipeline: { exporter, flush: batched.flush }, requests, deps };
 }
 
 test('passes once the ingest accepts the export holding the tagged request span', async () => {
