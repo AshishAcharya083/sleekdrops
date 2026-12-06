@@ -14,10 +14,15 @@
  * asynchronous work is the entity id (topic/article) that the enqueue-point log
  * line records next to the trace id.
  *
- * There is no server-side analytics SDK and no server ingest key here - stdout
- * is the sink, and correlation is achieved by the shared trace id alone.
+ * Every line also goes to the OpenTelemetry logs pipeline, which exports it to
+ * Hera Analytics when telemetry is on (telemetry.ts) and drops it otherwise.
+ * There it carries the active span's trace id and, inside a request the admin
+ * panel sent its session with, that session as session_id.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { logs, SeverityNumber, type AttributeValue, type Attributes } from '@opentelemetry/api';
+import { databaseErrorSummary } from './telemetryPrivacy.js';
+import { activeSessionId, SERVICE_NAME, SESSION_ATTRIBUTE } from './telemetrySession.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -94,6 +99,77 @@ function write(level: LogLevel, scope: string, message: string, fields?: LogFiel
   if (level === 'error') console.error(line);
   else if (level === 'warn') console.warn(line);
   else console.log(line);
+  emitLogRecord(level, scope, message, fields);
+}
+
+const SEVERITY: Record<LogLevel, SeverityNumber> = {
+  debug: SeverityNumber.DEBUG,
+  info: SeverityNumber.INFO,
+  warn: SeverityNumber.WARN,
+  error: SeverityNumber.ERROR,
+};
+
+/** Delegates to whichever provider telemetry.ts registers; a no-op until then. */
+const otelLogger = logs.getLogger(SERVICE_NAME);
+
+/**
+ * The line as an OpenTelemetry log record, emitted in the active context so
+ * it carries the active span's trace and span id.
+ */
+function emitLogRecord(level: LogLevel, scope: string, message: string, fields?: LogFields): void {
+  otelLogger.emit({
+    severityNumber: SEVERITY[level],
+    severityText: level.toUpperCase(),
+    body: message,
+    attributes: logRecordAttributes(scope, fields),
+  });
+}
+
+/**
+ * The line's scope, fields and session as record attributes, held to the same
+ * rules as the stdout line - except that a database error field's text is
+ * replaced by its summary wherever it appears, its own stack included.
+ */
+function logRecordAttributes(scope: string, fields?: LogFields): Attributes {
+  const attributes: Attributes = { scope };
+  const databaseErrors = databaseErrorTexts(fields);
+  for (const [key, value] of Object.entries(fields ?? {})) {
+    if (value === undefined || value === null || RESERVED_KEYS.has(key) || key === SESSION_ATTRIBUTE) continue;
+    attributes[key] = withSummaries(attributeValue(value), databaseErrors);
+  }
+  const sessionId = activeSessionId();
+  if (sessionId) attributes[SESSION_ATTRIBUTE] = sessionId;
+  return attributes;
+}
+
+/** Primitives as they are; anything else as the JSON text the stdout line would show. */
+function attributeValue(value: unknown): AttributeValue {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return value;
+  }
+  if (value instanceof Error) return value.message;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return '[unserialisable]';
+  }
+}
+
+/** Each database error field's message, mapped to the summary it is exported as. */
+function databaseErrorTexts(fields?: LogFields): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const value of Object.values(fields ?? {})) {
+    const summary = databaseErrorSummary(value);
+    if (summary && value instanceof Error && value.message) texts.set(value.message, summary);
+  }
+  return texts;
+}
+
+function withSummaries(value: AttributeValue, databaseErrors: Map<string, string>): AttributeValue {
+  if (typeof value !== 'string') return value;
+  let text = value;
+  for (const [message, summary] of databaseErrors) text = text.split(message).join(summary);
+  return text;
 }
 
 /** A logger bound to one scope, e.g. `createLogger('api')`. */

@@ -25,15 +25,20 @@ async function sourceFiles(directory: string): Promise<string[]> {
   return nested.flat();
 }
 
-/** Non-test source files, as paths relative to src/, with their text. */
-async function productionSources(): Promise<Array<{ path: string; source: string }>> {
-  const files = (await sourceFiles(SOURCE_ROOT)).filter((file) => !/\.test\.[cm]?[jt]s$/.test(file));
+/** Every source file, tests included, as paths relative to src/, with their text. */
+async function agentSources(): Promise<Array<{ path: string; source: string }>> {
+  const files = await sourceFiles(SOURCE_ROOT);
   return Promise.all(
     files.map(async (file) => ({
       path: relative(SOURCE_ROOT, file).split('\\').join('/'),
       source: await readFile(file, 'utf8'),
     })),
   );
+}
+
+/** Non-test source files, as paths relative to src/, with their text. */
+async function productionSources(): Promise<Array<{ path: string; source: string }>> {
+  return (await agentSources()).filter(({ path }) => !/\.test\.[cm]?[jt]s$/.test(path));
 }
 
 // [agent.hero-object-names] ---------------------------------------------------
@@ -89,6 +94,62 @@ test('a heroes/ path literal is caught however it is quoted', () => {
         "const i = 'heroes';",
       ].join('\n'),
     ),
+    [],
+  );
+});
+
+// [agent.telemetry] -----------------------------------------------------------
+
+/** The telemetry modules, and the logger's bridge to the OpenTelemetry logs pipeline. */
+const TELEMETRY_MODULE = /^lib\/telemetry[^/]*\.ts$/;
+const LOG_BRIDGE = 'lib/log.ts';
+const OTEL_SCOPE = '@opentelemetry';
+/** A static or dynamic import, a side-effect import or a require of an @opentelemetry package. */
+const OTEL_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"`]@opentelemetry\/[^'"`]*/g;
+
+function telemetryImports({ path, source }: RepoFile): string[] {
+  if (TELEMETRY_MODULE.test(path) || path === LOG_BRIDGE) return [];
+  return [...source.matchAll(OTEL_IMPORT)].map(
+    (match) =>
+      `[agent.telemetry] ${path} imports ${match[0].replace(/^.*?['"`]/, '')}` +
+      ' - start, configure and use OpenTelemetry only through lib/telemetry.ts (withJobSpan for background work)',
+  );
+}
+
+test('only the telemetry modules and the logger bridge import an @opentelemetry package', async () => {
+  const sources = await agentSources();
+  assert.ok(sources.some(({ path }) => path === 'lib/telemetry.ts'), 'found no telemetry module to exempt');
+  assert.ok(sources.some(({ path }) => path.endsWith('.test.ts')), 'found no test files to check');
+
+  assert.deepEqual(sources.flatMap(telemetryImports), []);
+});
+
+test('an @opentelemetry import is caught however it is written, outside the telemetry modules', () => {
+  const imports = [
+    `import { trace } from '${OTEL_SCOPE}/api';`,
+    `import type { Span } from "${OTEL_SCOPE}/api";`,
+    `const sdk = await import('${OTEL_SCOPE}/sdk-node');`,
+    `import '${OTEL_SCOPE}/instrumentation-pg';`,
+    `export { context } from '${OTEL_SCOPE}/api';`,
+    `const { NodeSDK } = require('${OTEL_SCOPE}/sdk-node');`,
+  ].join('\n');
+  const caught = telemetryImports({ path: 'pipeline/runner.ts', source: imports });
+  assert.equal(caught.length, 6);
+  assert.equal(
+    caught[0],
+    `[agent.telemetry] pipeline/runner.ts imports ${OTEL_SCOPE}/api` +
+      ' - start, configure and use OpenTelemetry only through lib/telemetry.ts (withJobSpan for background work)',
+  );
+  assert.equal(telemetryImports({ path: 'distribution/worker.test.ts', source: imports }).length, 6);
+
+  for (const exempt of ['lib/telemetry.ts', 'lib/telemetryTesting.ts', 'lib/log.ts']) {
+    assert.deepEqual(telemetryImports({ path: exempt, source: imports }), [], exempt);
+  }
+  assert.deepEqual(
+    telemetryImports({
+      path: 'pipeline/runner.ts',
+      source: `import { withJobSpan } from '../lib/telemetry.js';\n// spans come from ${OTEL_SCOPE} packages`,
+    }),
     [],
   );
 });
