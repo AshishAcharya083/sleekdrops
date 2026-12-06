@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { runAssembler } from './assembler.js';
 import { promptContextFromSeed } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
+import { BOOKMAKER_NAMED_MESSAGE } from '../content/compliance.js';
 import { citedSourceIndexes } from '../content/sources.js';
 import { todayInSydney } from '../content/contract.js';
 import { offerLinkRow } from '../content/offers.js';
@@ -922,4 +924,65 @@ test('on a betting site a transactional piece with no links still assembles', as
 
   assert.deepEqual(affiliateLinks, []);
   assert.deepEqual(droppedSlugs, ['ninja-air-fryer']);
+});
+
+// ── A PeakOdds betting-app link ──────────────────────────────────────────────
+// PeakOdds earns through betting-app links editors attach. A bookmaker named
+// as the text of such a link is the link itself, so the piece assembles; named
+// anywhere the link does not excuse it, the bookmaker still fails assembly.
+
+const peakoddsCtx = promptContextFromSeed(peakoddsSeed, 'au');
+
+const bet365Offer: ProductOffer = {
+  ...bettingOffer,
+  go_slug: 'bet365-au',
+  product_name: 'bet365',
+  url: 'https://www.bet365.com.au/#/AS/B36/',
+  merchant: 'bet365',
+};
+
+const peakoddsBrief: ContentBrief = {
+  ...brief,
+  seoTitle: 'Swans v Lions: where the line sits',
+  dek: 'A ruck-less Lions side, and why the line is the lean.',
+  slug: 'swans-v-lions-line',
+  kind: 'explainer',
+  tags: ['afl', 'swans'],
+};
+
+function peakoddsArticle(overrides: Partial<ArticleRow> = {}): ArticleRow {
+  return article({
+    category: 'AFL',
+    post_type: 'article',
+    outline: peakoddsBrief,
+    slug: peakoddsBrief.slug,
+    draft_md:
+      '## The line\n\nThe Lions have lost their first-choice ruck, and the prices are subject to change. ' +
+      'Compare the Swans line at [bet365](/go/bet365-au) before the bounce.',
+    ...overrides,
+  });
+}
+
+test('a PeakOdds article naming the bookmaker its attached betting-app link goes to assembles with that row', async () => {
+  const { affiliateLinks, body, offerSlugs, droppedSlugs } = await runAssembler(peakoddsCtx, peakoddsArticle(), [
+    bet365Offer,
+  ]);
+
+  assert.deepEqual(affiliateLinks, [offerLinkRow(bet365Offer, peakoddsBrief.slug)]);
+  assert.equal(affiliateLinks[0].manual, true);
+  assert.equal(affiliateLinks[0].default_url, 'https://www.bet365.com.au/#/AS/B36/');
+  assert.deepEqual(offerSlugs, ['bet365-au']);
+  assert.deepEqual(droppedSlugs, []);
+  assert.match(body, /\[bet365\]\(\/go\/bet365-au\)/);
+});
+
+test('a PeakOdds headline naming that bookmaker still fails assembly', async () => {
+  await assert.rejects(
+    runAssembler(
+      peakoddsCtx,
+      peakoddsArticle({ outline: { ...peakoddsBrief, seoTitle: 'Swans v Lions: the bet365 line' } }),
+      [bet365Offer],
+    ),
+    (error: Error) => error.message.includes(`title: ${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`),
+  );
 });

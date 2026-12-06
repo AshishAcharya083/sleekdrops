@@ -5,10 +5,13 @@
 // domain, has no phrase rules and an empty footer, so its articles pass through
 // byte for byte; PeakOdds blocks every bookmaker host, rejects certainty,
 // inducement, income and staking language and bookmaker names, and gets its edition's
-// responsible-gambling footer appended to every article.
-import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
+// responsible-gambling footer appended to every article. The one bookmaker name
+// it lets through is the link text of a /go/ link editors attached to that
+// bookmaker, and never one that sends the reader offshore.
+import type { AffiliateLink } from './contract.js';
+import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
-import { PEAKODDS_PHRASE_RULES } from '../platform/peakodds/phrases.js';
+import { bookmakerDomainsForName, PEAKODDS_PHRASE_RULES } from '../platform/peakodds/phrases.js';
 import type { PhraseRule, PhraseRules } from '../platform/peakodds/phrases.js';
 import type { Edition, Platform } from '../platform/types.js';
 
@@ -25,11 +28,33 @@ export interface ComplianceOptions {
   sourceUrls?: readonly string[];
   /** The clock an "As at" time is judged against. */
   now?: Date;
+  /**
+   * The article's resolved affiliate rows. A bookmaker named in a /go/ link
+   * whose row editors attached to that same bookmaker is the link, not copy.
+   */
+  links?: readonly AffiliateLinkDestination[];
 }
+
+type AffiliateLinkDestination = Pick<AffiliateLink, 'slug' | 'default_url' | 'manual'>;
 
 const PHRASE_RULES: Readonly<Record<string, PhraseRules>> = {
   [PEAKODDS_PLATFORM_ID]: PEAKODDS_PHRASE_RULES,
 };
+
+/** What tells a bookmaker link editors attached from a bookmaker named in copy. */
+interface BookmakerLinkRules {
+  /** Operators no link may send a reader to, attached or not. */
+  offshoreDomains: readonly string[];
+  /** The blocked hostnames of the bookmaker a brand names. */
+  domainsForName: (name: string) => readonly string[];
+}
+
+const BOOKMAKER_LINK_RULES: Readonly<Record<string, BookmakerLinkRules>> = {
+  [PEAKODDS_PLATFORM_ID]: { offshoreDomains: OFFSHORE_BOOKMAKER_DOMAINS, domainsForName: bookmakerDomainsForName },
+};
+
+export const BOOKMAKER_NAMED_MESSAGE = 'names a bookmaker';
+export const OFFSHORE_LINK_MESSAGE = 'links an offshore operator';
 
 const FOOTER_START = '<!-- compliance-footer -->';
 const FOOTER_END = '<!-- /compliance-footer -->';
@@ -94,13 +119,17 @@ function isRestored(text: string, end: number): boolean {
   return RESTORED_CERTAINTY.test(text.slice(end, end + 60));
 }
 
-function phraseHits(text: string, rules: readonly PhraseRule[]): string[] {
+/** True when a match at this index is not a breach after all. */
+type HitExcuse = (index: number, matched: string) => boolean;
+
+function phraseHits(text: string, rules: readonly PhraseRule[], isExcused: HitExcuse = () => false): string[] {
   const hits = new Set<string>();
   for (const rule of rules) {
     for (const match of text.matchAll(rule.pattern)) {
       if (rule.negatable && isNegated(text, match.index) && !isRestored(text, match.index + match[0].length)) {
         continue;
       }
+      if (isExcused(match.index, match[0])) continue;
       hits.add(`"${match[0]}" (${rule.label})`);
     }
   }
@@ -110,6 +139,79 @@ function phraseHits(text: string, rules: readonly PhraseRule[]): string[] {
 /** A money amount: "$20", "A$1.5m", "£500", "20 dollars", "USD 100". Not "pounds": that is a fighter's weight as often as a price. */
 const CURRENCY_AMOUNT =
   /(?:\b(?:A|AU|US|NZ|C)\$|[$£€¥])\s?\d(?:[\d,.]*\d)?(?:\s?(?:m|bn|k|million|billion)\b)?|\b\d[\d,.]*\s?(?:m|bn|k|million|billion)?\s?(?:AUD|USD|GBP|EUR|NZD|dollars?|euros?)\b|\b(?:AUD|USD|GBP|EUR|NZD)\s?\d(?:[\d,.]*\d)?/gi;
+
+// ------------------------------------------------------------------ attached bookmaker links
+
+function destinationHost(link: AffiliateLinkDestination): string | null {
+  try {
+    return new URL(link.default_url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/** Every offshore operator an affiliate row sends readers to, each once. */
+function offshoreDestinations(
+  links: readonly AffiliateLinkDestination[],
+  rules: BookmakerLinkRules,
+): string[] {
+  const found = new Set<string>();
+  for (const link of links) {
+    const host = destinationHost(link);
+    const domain = host ? isBlockedHost(host, rules.offshoreDomains) : null;
+    if (domain) found.add(domain);
+  }
+  return [...found];
+}
+
+/**
+ * A `[text](/go/<slug>)` link as a reader sees it. The text holds no '[' or line
+ * break, so an earlier unclosed '[' cannot stretch it over running prose, and
+ * no '!' precedes it, so an image is not taken for a link.
+ */
+const RENDERED_GO_LINK = /(?<!!)\[([^[\]\n]+)\]\(\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)\)/g;
+
+/** A `[text](/go/<slug>)` link in the text whose row editors attached to a licensed bookmaker. */
+interface AttachedBookmakerLink {
+  start: number;
+  end: number;
+  /** The blocked domain the row sends readers to. */
+  domain: string;
+}
+
+function attachedBookmakerLinks(
+  text: string,
+  links: readonly AffiliateLinkDestination[],
+  blocked: readonly string[],
+  rules: BookmakerLinkRules,
+): AttachedBookmakerLink[] {
+  const domainBySlug = new Map<string, string>();
+  for (const link of links) {
+    const host = link.manual ? destinationHost(link) : null;
+    if (!host || isBlockedHost(host, rules.offshoreDomains)) continue;
+    const domain = isBlockedHost(host, blocked);
+    if (domain) domainBySlug.set(link.slug, domain);
+  }
+  if (domainBySlug.size === 0) return [];
+  return [...text.matchAll(RENDERED_GO_LINK)].flatMap((match) => {
+    const domain = domainBySlug.get(match[2]);
+    return domain ? [{ start: match.index, end: match.index + match[0].length, domain }] : [];
+  });
+}
+
+/**
+ * A bookmaker name is excused only inside an attached link - its text or its
+ * /go/ target - and only when it names the bookmaker that link sends readers to.
+ */
+function attachedLinkExcuse(attached: readonly AttachedBookmakerLink[], rules: BookmakerLinkRules): HitExcuse {
+  return (index, name) =>
+    attached.some(
+      (link) =>
+        index >= link.start &&
+        index + name.length <= link.end &&
+        rules.domainsForName(name).includes(link.domain),
+    );
+}
 
 // ------------------------------------------------------------------ picks table
 
@@ -325,6 +427,14 @@ export function complianceProblems(
     problems.push(`cites a blocked domain as a source: ${inSources.join(', ')}`);
   }
 
+  const links = options.links ?? [];
+  const linkRules = BOOKMAKER_LINK_RULES[ctx.platform.id];
+  const offshore = linkRules ? offshoreDestinations(links, linkRules) : [];
+  if (offshore.length > 0) problems.push(`${OFFSHORE_LINK_MESSAGE}: ${offshore.join(', ')}`);
+  const bookmakerExcuse: HitExcuse | undefined = linkRules
+    ? attachedLinkExcuse(attachedBookmakerLinks(text, links, blocked, linkRules), linkRules)
+    : undefined;
+
   // An edition with no currency serves readers in many, so it quotes none.
   if (ctx.edition.currency === null) {
     const amounts = [...new Set([...text.matchAll(CURRENCY_AMOUNT)].map((m) => `"${m[0].trim()}"`))];
@@ -338,10 +448,10 @@ export function complianceProblems(
       ['inducement', 'inducement terms'],
       ['income', 'betting framed as income'],
       ['staking', 'staking advice'],
-      ['bookmaker', 'names a bookmaker'],
+      ['bookmaker', BOOKMAKER_NAMED_MESSAGE],
     ];
     for (const [key, name] of categories) {
-      const hits = phraseHits(text, rules[key]);
+      const hits = phraseHits(text, rules[key], key === 'bookmaker' ? bookmakerExcuse : undefined);
       if (hits.length > 0) problems.push(`${name}: ${hits.join(', ')}`);
     }
   }

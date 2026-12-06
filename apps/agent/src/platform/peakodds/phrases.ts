@@ -89,6 +89,90 @@ const BOOKMAKER_NAMES = [
   'Roobet',
 ] as const;
 
+type BookmakerName = (typeof BOOKMAKER_NAMES)[number] | 'TAB';
+
+/**
+ * Each brand the bookmaker rule catches, with the hostnames in
+ * `blockedLinkDomains` that belong to it. The compliance check reads it to
+ * excuse a brand named in the link text of an editor-attached /go/ link only
+ * when the link's destination is that same bookmaker.
+ */
+export const BOOKMAKER_DOMAINS_BY_NAME: Readonly<Record<BookmakerName, readonly string[]>> = {
+  Sportsbet: ['sportsbet.com.au'],
+  TAB: ['tab.com.au', 'tab.co.nz'],
+  Ladbrokes: ['ladbrokes.com.au', 'ladbrokes.com'],
+  Neds: ['neds.com.au'],
+  PointsBet: ['pointsbet.com.au'],
+  bet365: ['bet365.com.au', 'bet365.com'],
+  Unibet: ['unibet.com.au', 'unibet.com', 'unibet.co.uk'],
+  Betfair: ['betfair.com.au', 'betfair.com'],
+  Palmerbet: ['palmerbet.com'],
+  BlueBet: ['bluebet.com.au'],
+  Betr: ['betr.com.au'],
+  PlayUp: ['playup.com.au'],
+  TopSport: ['topsport.com.au'],
+  BetDeluxe: ['betdeluxe.com.au'],
+  BoomBet: ['boombet.com.au'],
+  Picklebet: ['picklebet.com'],
+  BetRight: ['betright.com.au'],
+  Colossalbet: ['colossalbet.com.au'],
+  Elitebet: ['elitebet.com.au'],
+  Realbookie: ['realbookie.com.au'],
+  GetSetBet: ['getsetbet.com.au'],
+  'Southern Cross Bet': ['southerncrossbet.com.au'],
+  'William Hill': ['williamhill.com'],
+  'Paddy Power': ['paddypower.com'],
+  'Sky Bet': ['skybet.com'],
+  Betfred: ['betfred.com'],
+  Betway: ['betway.com'],
+  '888sport': ['888sport.com'],
+  BoyleSports: ['boylesports.com'],
+  BetVictor: ['betvictor.com'],
+  Sportingbet: ['sportingbet.com'],
+  bwin: ['bwin.com'],
+  Betsson: ['betsson.com'],
+  Betano: ['betano.com'],
+  'LiveScore Bet': ['livescorebet.com'],
+  Smarkets: ['smarkets.com'],
+  DraftKings: ['draftkings.com'],
+  FanDuel: ['fanduel.com'],
+  BetMGM: ['betmgm.com'],
+  'Caesars Sportsbook': ['sportsbook.caesars.com'],
+  BetRivers: ['betrivers.com'],
+  'ESPN Bet': ['espnbet.com'],
+  'Fanatics Sportsbook': ['sportsbook.fanatics.com'],
+  'Hard Rock Bet': ['hardrock.bet'],
+  Bet99: ['bet99.com'],
+  '1xBet': ['1xbet.com'],
+  BetOnline: ['betonline.ag'],
+  Bovada: ['bovada.lv'],
+  MyBookie: ['mybookie.ag'],
+  Cloudbet: ['cloudbet.com'],
+  '22Bet': ['22bet.com'],
+  Mostbet: ['mostbet.com'],
+  Melbet: ['melbet.com'],
+  Parimatch: ['parimatch.com'],
+  Roobet: ['roobet.com'],
+};
+
+/** A brand as the bookmaker rule matches it: any case, a space written as a hyphen or left out. */
+function brandKey(name: string): string {
+  return name.toLowerCase().replace(/[ -]/g, '');
+}
+
+const DOMAINS_BY_BRAND_KEY: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries(BOOKMAKER_DOMAINS_BY_NAME).map(([name, domains]) => [brandKey(name), domains]),
+);
+
+/**
+ * The blocked hostnames of the bookmaker a brand names, as the bookmaker rule
+ * matched it ("bet365", "Paddy-Power", "TAB"); empty for a name that is no
+ * bookmaker brand.
+ */
+export function bookmakerDomainsForName(name: string): readonly string[] {
+  return DOMAINS_BY_BRAND_KEY.get(brandKey(name)) ?? [];
+}
+
 function namePattern(name: string): string {
   return name.replace(/ /g, '[ -]?');
 }

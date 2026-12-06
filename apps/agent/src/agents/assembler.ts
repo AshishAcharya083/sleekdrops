@@ -335,6 +335,7 @@ export async function runAssembler(
     ...complianceProblems(body, ctx, {
       postType: article.post_type,
       sourceUrls: sources.map((source) => source.url),
+      links: finalLinks,
     }),
     // The headline and dek are model-written too, and the most visible text
     // on the page and in every distribution post.
