@@ -99,7 +99,8 @@ const DROPPED_ATTRIBUTES = new Set([
   'gcp.vertex.agent.tool_response',
 ]);
 
-export type JobSpanAttributes = Record<string, string | number | boolean | null | undefined>;
+export type JobSpanAttributeValue = string | number | boolean;
+export type JobSpanAttributes = Record<string, JobSpanAttributeValue | null | undefined>;
 
 export interface JobSpan {
   /** Adds or overwrites attributes; null/undefined values are skipped, never sent as empty. */
