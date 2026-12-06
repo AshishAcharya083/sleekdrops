@@ -45,9 +45,13 @@ import { register as registerInThread, supportsSyncHooks } from 'import-in-the-m
 import { config } from '../config.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { createLogger, formatLogLine } from './log.js';
-import { SESSION_ATTRIBUTE, SESSION_HEADER, sessionIdFromHeader, sessionIdOfSpan } from './telemetrySession.js';
-
-const SERVICE_NAME = 'hulaki-agent';
+import {
+  SERVICE_NAME,
+  SESSION_ATTRIBUTE,
+  SESSION_HEADER,
+  sessionIdFromHeader,
+  sessionIdOfSpan,
+} from './telemetrySession.js';
 
 const TRACES_PATH = '/v1/ingest/otlp/v1/traces';
 const LOGS_PATH = '/v1/ingest/otlp/v1/logs';
@@ -103,7 +107,7 @@ export type JobSpanAttributeValue = string | number | boolean;
 export type JobSpanAttributes = Record<string, JobSpanAttributeValue | null | undefined>;
 
 export interface JobSpan {
-  /** Adds or overwrites attributes; null/undefined values are skipped, never sent as empty. */
+  /** Adds or overwrites attributes; null, undefined and empty-string values are skipped, never sent as blanks. */
   setAttributes(attributes: JobSpanAttributes): void;
   /** Marks the span as an error (status ERROR, status message = message). Never throws. Last call wins. */
   fail(message: string): void;

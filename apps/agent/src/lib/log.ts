@@ -21,7 +21,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { logs, SeverityNumber, type AttributeValue, type Attributes } from '@opentelemetry/api';
-import { activeSessionId, SESSION_ATTRIBUTE } from './telemetrySession.js';
+import { activeSessionId, SERVICE_NAME, SESSION_ATTRIBUTE } from './telemetrySession.js';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -109,7 +109,7 @@ const SEVERITY: Record<LogLevel, SeverityNumber> = {
 };
 
 /** Delegates to whichever provider telemetry.ts registers; a no-op until then. */
-const otelLogger = logs.getLogger('hulaki-agent');
+const otelLogger = logs.getLogger(SERVICE_NAME);
 
 /**
  * The line as an OpenTelemetry log record, emitted in the active context so

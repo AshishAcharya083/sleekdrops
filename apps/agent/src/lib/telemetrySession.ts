@@ -1,7 +1,11 @@
-// The Hera Analytics session a request belongs to. Its own module, with no
-// imports of the agent's, so the logger (log.ts) and the telemetry setup
-// (telemetry.ts) share one rule without importing each other.
+// The Hera Analytics session a request belongs to, and the service it is
+// recorded under. Its own module, with no imports of the agent's, so the
+// logger (log.ts) and the telemetry setup (telemetry.ts) share one rule
+// without importing each other.
 import { trace, type Span } from '@opentelemetry/api';
+
+/** The service.name every span and log record is exported under. */
+export const SERVICE_NAME = 'hulaki-agent';
 
 /** The header the admin panel sends its Hera Analytics session id in. */
 export const SESSION_HEADER = 'X-Devteam-Trace-Id';
