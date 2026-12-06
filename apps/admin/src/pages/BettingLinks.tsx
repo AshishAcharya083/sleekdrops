@@ -116,7 +116,7 @@ export function BettingLinks() {
           <h2>Betting links</h2>
           {links.length > 0 && (
             <button className="btn small" onClick={() => openEditor({ mode: 'add' })}>
-              + Add a link
+              <span aria-hidden="true">+</span> Add a link
             </button>
           )}
         </div>
