@@ -15,6 +15,7 @@ import {
   claimSchema,
   ENABLED_BADGE_KINDS,
   frontmatterSchema,
+  goSlugsIn,
   isWebUrl,
   launchSchema,
   METHOD_VERSIONS,
@@ -128,4 +129,12 @@ test("the trust vocabulary mirrors the site's", () => {
     trust.BADGE_KINDS.filter((kind) => trust.BADGE_REGISTRY[kind].enabled),
   );
   assert.equal(SUB_SCORE_TOLERANCE, trust.SUB_SCORE_TOLERANCE);
+});
+
+// Pinned by the same example in apps/peakodds/src/lib/unresolved-go-links.ts's test.
+test('a body yields each /go/ slug it links once, in the order it first appears', () => {
+  assert.deepEqual(goSlugsIn('See [Sportsbet](/go/sportsbet) or /go/tab-au and /go/sportsbet again.'), [
+    'sportsbet',
+    'tab-au',
+  ]);
 });

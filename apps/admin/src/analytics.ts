@@ -51,9 +51,24 @@ export const EVENTS = {
   connectionSettingChanged: 'Connection Setting Changed',
   platformSwitched: 'Platform Switched',
   platformProfileSaved: 'Platform Profile Saved',
+  bettingLinkAdded: 'Betting Link Added',
+  bettingLinkEdited: 'Betting Link Edited',
+  bettingLinkRemoved: 'Betting Link Removed',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
+
+/**
+ * The operator action a failure report names, as snake_case <object>_<verb>.
+ * apps/admin/docs/analytics-events.md lists each one beside the events.
+ */
+export const ACTIONS = {
+  bettingLinkAdd: 'betting_link_add',
+  bettingLinkEdit: 'betting_link_edit',
+  bettingLinkRemove: 'betting_link_remove',
+} as const;
+
+export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
 
 /** Request header carrying the client trace id to the agent API. */
 export const TRACE_HEADER = 'X-Trace-Id';

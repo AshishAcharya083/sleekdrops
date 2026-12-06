@@ -11,6 +11,7 @@
 // and where it goes, so they change in code, not from the panel.
 import { z } from 'zod';
 import { pool, q } from '../db/pool.js';
+import { describeIssue } from '../lib/inputIssue.js';
 import { clearPlatformCache } from './registry.js';
 import type { AgentId, Platform } from './types.js';
 
@@ -96,14 +97,6 @@ const updateSchema = z.object({
   author: z.string().trim().min(1).max(MAX_AUTHOR_CHARS),
   profile: z.unknown(),
 });
-
-function describeIssue(prefix: string, issue: z.ZodIssue): string {
-  const path = [prefix, ...issue.path].filter((part) => part !== '').join('.');
-  if (issue.code === 'unrecognized_keys') {
-    return `${issue.keys.map((key) => [path, key].join('.')).join(', ')} not editable`;
-  }
-  return `${path}: ${issue.message}`;
-}
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 

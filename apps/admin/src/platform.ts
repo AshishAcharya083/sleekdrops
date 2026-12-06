@@ -133,9 +133,19 @@ export const offersEnabled = (platform: PlatformInfo): boolean => platform.monet
 
 export const channelsEnabled = (platform: PlatformInfo): boolean => platform.distribution_enabled;
 
-/** The tabs the selected platform shows: Channels only while it distributes. */
+/** Betting links are the /go/ links staff manage by hand, so only a betting platform has them. */
+export const bettingLinksEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'betting';
+
+/**
+ * The tabs the selected platform shows: Channels only while it distributes,
+ * Betting links only while it earns through betting links.
+ */
 export function visibleTabs<T extends string>(tabs: readonly T[], platform: PlatformInfo): T[] {
-  return tabs.filter((tab) => tab !== 'Channels' || channelsEnabled(platform));
+  return tabs.filter(
+    (tab) =>
+      (tab !== 'Channels' || channelsEnabled(platform)) &&
+      (tab !== 'Betting links' || bettingLinksEnabled(platform)),
+  );
 }
 
 export function findEdition(platform: PlatformInfo, editionId: string | null | undefined): EditionInfo | null {

@@ -46,7 +46,8 @@ const CURRENCY_PREFIX: Record<string, string> = {
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const GO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** A /go/ slug: lowercase words and digits joined by single hyphens. */
+export const GO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Longest URL we will store - well past any real deep link. */
 const MAX_URL_CHARS = 2000;

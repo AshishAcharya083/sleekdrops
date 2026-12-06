@@ -255,6 +255,7 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
 .input.invalid, .textarea.invalid {
   border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft);
 }
+.input[readonly] { color: var(--muted); background: var(--panel); }
 .select-row { display: flex; gap: 12px; }
 .select-row .field { flex: 1; min-width: 0; }
 .field-error { display: flex; align-items: center; gap: 6px; color: var(--red); font-size: 12px; margin-top: 6px; }
@@ -369,6 +370,7 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
 }
 .drawer-foot .foot-status { font-size: 12px; }
 .drawer-foot .action-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.drawer-foot .action-group.push-end { margin-left: auto; }
 
 /* Success state (replaces the form body after a draft is saved) */
 .success-wrap { text-align: center; padding: 26px 8px 12px; }
@@ -727,6 +729,13 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
   border: 1px dashed var(--border-strong);
 }
 .stale-note { font-size: 12px; margin: 6px 2px 0; }
+
+/* EmptyState: what a list shows in place of its rows. */
+.empty-state h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); font-weight: 600; }
+.empty-state p { margin: 6px 0 12px; font-size: 13px; }
+.empty-state p:last-child { margin-bottom: 0; }
+.empty-state .skel { width: 40%; }
+.empty-state .skel + .skel { width: 65%; margin-top: 8px; }
 .chan-glyph {
   width: 36px; height: 36px; border-radius: 8px; background: var(--panel-3);
   border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;

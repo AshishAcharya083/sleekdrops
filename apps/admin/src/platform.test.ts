@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  bettingLinksEnabled,
   createPlatformSelection,
   fmtEventTime,
   isEventExpired,
@@ -223,4 +224,24 @@ test("a published slug links to its own platform's site, exactly as the agent di
 
 test('a platform with no site URL shows its slugs without a link', () => {
   assert.equal(siteArticleUrl({ site_url: null }, 'grand-final-preview'), null);
+});
+
+test('Betting links shows only on a platform that earns through betting links', () => {
+  const tabs = ['Overview', 'Published', 'Betting links', 'Channels', 'Settings'] as const;
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'betting' })), true);
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'amazon' })), false);
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'none' })), false);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'betting', distribution_enabled: false })), [
+    'Overview',
+    'Published',
+    'Betting links',
+    'Settings',
+  ]);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'amazon' })), [
+    'Overview',
+    'Published',
+    'Channels',
+    'Settings',
+  ]);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'none' })), ['Overview', 'Published', 'Channels', 'Settings']);
 });

@@ -556,6 +556,30 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   consent-gated (`apps/sleekdrops/src/lib/analytics.ts`), so referral counts are a
   floor, not a total.
 
+## Betting links
+
+A platform whose monetisation is `betting` (PeakOdds) earns through betting-app
+links staff manage by hand on the admin's Betting links tab. Each one is an
+`affiliate_links` row of that platform with a `partner_name`, so the site's
+`/go/<slug>` redirect resolves it like any other link. Pipeline-authored and
+Amazon rows have no partner name and are not listed or editable there.
+`src/db/bettingLinks.ts` holds the rules; the admin API routes are:
+
+- `GET /api/betting-links` - the platform's betting links, by edition, partner
+  name and slug: `{ betting_links }`
+- `POST /api/betting-links` - add one from `{ slug, partner_name, default_url,
+  edition_id }`: `{ betting_link }`. 409 when the platform already has a `/go/`
+  link with that slug, a pipeline-authored one included
+- `PUT /api/betting-links/:slug` - change its partner name, destination and
+  edition (the slug never changes): `{ betting_link }`
+- `DELETE /api/betting-links/:slug` - 204. 409, naming the posts, while any
+  published post of the platform still links `/go/<slug>`
+
+The destination must be an https address with no Associates `tag=` that is not
+itself a `/go/` link, and the edition one of the platform's own. Invalid input
+is a 400, a slug the platform has no betting link for a 404, and every route
+answers 409 for a platform that does not earn through betting links.
+
 ## State model (PostgreSQL)
 
 - `platforms` - one brand per row (SleekDrops is `sleekdrops`): byline,

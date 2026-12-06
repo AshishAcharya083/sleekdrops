@@ -84,6 +84,7 @@ test('every polling tab is covered by that guarantee', () => {
   assert.deepEqual(
     pollingPages.map((p) => p.name).sort(),
     [
+      'BettingLinks.tsx',
       'Channels.tsx',
       'Offers.tsx',
       'Overview.tsx',
