@@ -16,6 +16,8 @@ minimumReleaseAgeExclude:
   - wrangler@4.93.1
   - '@getdevteam/analytics-core@0.13.4'
   - '@getdevteam/analytics-web@0.13.4'
+patchedDependencies:
+  '@getdevteam/analytics-web@0.13.4': patches/@getdevteam__analytics-web@0.13.4.patch
 
 # One version of each package more than one app installs, referenced from an
 # app's package.json as `catalog:`.
