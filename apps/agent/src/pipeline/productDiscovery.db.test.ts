@@ -3,10 +3,10 @@
 // no products on a Transactional piece sends an Amazon platform looking for
 // some; a betting platform links only what staff attached, so it has nothing
 // to discover and nothing to fail on.
+import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
-import { withEnv } from '../lib/testEnv.js';
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { ArticleRow } from './types.js';
 
@@ -17,9 +17,9 @@ if (reachable) {
   process.env.DATABASE_URL = scratch.url;
 }
 
-// Configuration is read once, on first import: with no search key the SERP
-// reads come back empty instead of reaching the network.
-const { pool, q, setSetting } = await withEnv({ TAVILY_API_KEY: undefined }, () => import('../db/pool.js'));
+// testOffline cleared the search key, so the SERP reads come back empty
+// instead of reaching the network.
+const { pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertArticle } = await import('../db/testFixtures.js');
