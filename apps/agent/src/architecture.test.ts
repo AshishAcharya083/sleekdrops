@@ -537,3 +537,222 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
     '[ci.site-deploys] peakodds-develop.yml runs on a push to develop and on repository_dispatch - content rebuilds reach production only',
   ]);
 });
+
+// [repo.hosting-spec] ---------------------------------------------------------
+
+const HOSTING_SPEC = '.devteam/app.yml';
+const HOSTED_DOCKERFILE = 'Dockerfile';
+const HOSTING_SPEC_FILE = /(?:^|\/)\.devteam\/app\.ya?ml$/;
+const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
+/** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
+const RELEASE_IDENTITY_NAMES = ['DEVTEAM_RELEASE_VERSION', 'DEVTEAM_COMMIT_SHA', 'DEVTEAM_ENVIRONMENT'];
+const ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
+
+function hostingFileProblems(paths: string[]): string[] {
+  return paths.flatMap((path) => {
+    if (HOSTING_SPEC_FILE.test(path) && path !== HOSTING_SPEC) {
+      return [`[repo.hosting-spec] ${path} is a second hosting manifest - declare every hosted service in ${HOSTING_SPEC}`];
+    }
+    if (DOCKERFILE.test(path) && path !== HOSTED_DOCKERFILE) {
+      return [`[repo.hosting-spec] ${path} is a second Dockerfile - build every hosted service from the root ${HOSTED_DOCKERFILE}`];
+    }
+    return [];
+  });
+}
+
+/** Every key and string anywhere in a parsed YAML value. */
+function yamlWords(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(yamlWords);
+  if (isMap(value)) return Object.entries(value).flatMap(([key, nested]) => [key, ...yamlWords(nested)]);
+  return [];
+}
+
+function namesAt(map: YamlMap, key: string): string[] {
+  const value = map[key];
+  return Array.isArray(value) ? value.filter((name) => typeof name === 'string') : [];
+}
+
+function hostingSpecProblems(source: string): string[] {
+  const spec: unknown = parseYaml(source);
+  if (!isMap(spec)) return [`[repo.hosting-spec] ${HOSTING_SPEC} is not a YAML mapping`];
+  const words = new Set(yamlWords(spec));
+  const releaseNames = RELEASE_IDENTITY_NAMES.filter((name) => words.has(name)).map(
+    (name) => `[repo.hosting-spec] ${HOSTING_SPEC} declares ${name} - Hera sets the release identity itself at run time`,
+  );
+  const services = Object.entries(mapAt(spec, 'services')).filter((entry): entry is [string, YamlMap] => isMap(entry[1]));
+  const buildEnv = services.flatMap(([name, service]) =>
+    namesAt(service, 'buildEnv').length > 0
+      ? [`[repo.hosting-spec] service ${name} compiles ${namesAt(service, 'buildEnv').join(', ')} into its image - keep buildEnv empty`]
+      : [],
+  );
+  const agent = services.find(([name]) => name === 'agent')?.[1];
+  const adminToken = !agent
+    ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares no agent service`]
+    : !namesAt(agent, 'env').includes(ADMIN_TOKEN_NAME)
+      ? [`[repo.hosting-spec] the agent service's env does not list ${ADMIN_TOKEN_NAME} - the hosted admin API must require its token`]
+      : namesAt(agent, 'optionalEnv').includes(ADMIN_TOKEN_NAME)
+        ? [`[repo.hosting-spec] the agent service lists ${ADMIN_TOKEN_NAME} as optional - a deploy must wait for it rather than serve an open admin API`]
+        : [];
+  return [...releaseNames, ...buildEnv, ...adminToken];
+}
+
+interface DockerStage {
+  name: string | undefined;
+  base: string;
+  users: string[];
+}
+
+/** The Dockerfile's stages in order, each with its base image or stage and its USER lines. */
+function dockerStages(source: string): DockerStage[] {
+  const stages: DockerStage[] = [];
+  for (const line of source.split('\n').map((raw) => raw.trim())) {
+    const from = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
+    if (from) stages.push({ base: from[1], name: from[2]?.toLowerCase(), users: [] });
+    const user = /^USER\s+(\S+)/i.exec(line);
+    if (user) stages.at(-1)?.users.push(user[1]);
+  }
+  return stages;
+}
+
+/** The user a stage runs as: its own last USER, else the one of the stage it builds on. */
+function stageUser(stages: DockerStage[], stage: DockerStage): string | undefined {
+  const own = stage.users.at(-1);
+  if (own !== undefined) return own;
+  const parent = stages.find((candidate) => candidate.name === stage.base.toLowerCase() && candidate !== stage);
+  return parent ? stageUser(stages, parent) : undefined;
+}
+
+function dockerfileProblems(source: string): string[] {
+  const copiesPrebuiltAdmin = source
+    .split('\n')
+    .filter((line) => /^\s*(?:COPY|ADD)\s/i.test(line) && !/--from=/i.test(line) && /(?:^|[\s"'./])apps\/admin\/dist\b/.test(line))
+    .map((line) => `[repo.hosting-spec] ${HOSTED_DOCKERFILE} copies the admin dist from the build context ("${line.trim()}") - build it in a stage and copy it --from that stage`);
+  const stages = dockerStages(source);
+  const finalStage = stages.at(-1);
+  const user = finalStage ? stageUser(stages, finalStage) : undefined;
+  const uid = /^(\d+)(?::\d+)?$/.exec(user ?? '')?.[1];
+  const runsAsRoot =
+    uid !== undefined && Number(uid) !== 0
+      ? []
+      : [`[repo.hosting-spec] ${HOSTED_DOCKERFILE}'s final stage runs as ${user ?? 'no USER'} - set a numeric non-root USER such as USER 1000`];
+  return [...copiesPrebuiltAdmin, ...runsAsRoot];
+}
+
+test('the one hosting spec and its one Dockerfile keep secrets and the release identity out of the image and run as non-root', () => {
+  const paths = repoFilePaths();
+  assert.ok(paths.includes(HOSTING_SPEC), `[repo.hosting-spec] found no ${HOSTING_SPEC} to check`);
+  assert.ok(paths.includes(HOSTED_DOCKERFILE), `[repo.hosting-spec] found no ${HOSTED_DOCKERFILE} to check`);
+
+  assert.deepEqual(
+    [
+      ...hostingFileProblems(paths),
+      ...hostingSpecProblems(readRepoFile(HOSTING_SPEC)),
+      ...dockerfileProblems(readRepoFile(HOSTED_DOCKERFILE)),
+    ],
+    [],
+  );
+});
+
+test('a second hosting manifest or Dockerfile is caught wherever it sits', () => {
+  assert.deepEqual(
+    hostingFileProblems([
+      '.devteam/app.yml',
+      'Dockerfile',
+      '.devteam/app.yaml',
+      'apps/agent/.devteam/app.yml',
+      'apps/agent/Dockerfile',
+      'Dockerfile.production',
+      'deploy/agent.dockerfile',
+      'apps/agent/src/dockerfile.ts',
+    ]),
+    [
+      '[repo.hosting-spec] .devteam/app.yaml is a second hosting manifest - declare every hosted service in .devteam/app.yml',
+      '[repo.hosting-spec] apps/agent/.devteam/app.yml is a second hosting manifest - declare every hosted service in .devteam/app.yml',
+      '[repo.hosting-spec] apps/agent/Dockerfile is a second Dockerfile - build every hosted service from the root Dockerfile',
+      '[repo.hosting-spec] Dockerfile.production is a second Dockerfile - build every hosted service from the root Dockerfile',
+      '[repo.hosting-spec] deploy/agent.dockerfile is a second Dockerfile - build every hosted service from the root Dockerfile',
+    ],
+  );
+});
+
+const GOOD_SPEC = [
+  '# Hera sets DEVTEAM_RELEASE_VERSION itself.',
+  'version: 1',
+  'services:',
+  '  agent:',
+  '    kind: api',
+  '    env: [ADMIN_TOKEN, DEVTEAM_ANALYTICS_HOST]',
+  '    buildEnv: []',
+];
+
+test('a release identity name declared anywhere in the spec is caught, and one in a comment is not', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n')), []);
+  assert.deepEqual(
+    hostingSpecProblems(
+      [
+        ...GOOD_SPEC,
+        '    envDefaults: { DEVTEAM_ENVIRONMENT: dev }',
+        '  nightly:',
+        '    kind: cron',
+        '    env: [DEVTEAM_COMMIT_SHA]',
+        '    optionalEnv: [DEVTEAM_RELEASE_VERSION]',
+      ].join('\n'),
+    ),
+    RELEASE_IDENTITY_NAMES.map(
+      (name) => `[repo.hosting-spec] .devteam/app.yml declares ${name} - Hera sets the release identity itself at run time`,
+    ),
+  );
+});
+
+test('a name compiled into an image through buildEnv is caught', () => {
+  assert.deepEqual(
+    hostingSpecProblems(GOOD_SPEC.join('\n').replace('buildEnv: []', 'buildEnv: [DEVTEAM_ANALYTICS_INGEST_KEY]')),
+    ['[repo.hosting-spec] service agent compiles DEVTEAM_ANALYTICS_INGEST_KEY into its image - keep buildEnv empty'],
+  );
+});
+
+test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('ADMIN_TOKEN, ', '')), [
+    "[repo.hosting-spec] the agent service's env does not list ADMIN_TOKEN - the hosted admin API must require its token",
+  ]);
+  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [ADMIN_TOKEN]'].join('\n')), [
+    '[repo.hosting-spec] the agent service lists ADMIN_TOKEN as optional - a deploy must wait for it rather than serve an open admin API',
+  ]);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
+    '[repo.hosting-spec] .devteam/app.yml declares no agent service',
+  ]);
+});
+
+const GOOD_DOCKERFILE = [
+  'FROM node:22-slim AS workspace',
+  'FROM workspace AS admin',
+  'RUN pnpm --filter @hulaki/admin build',
+  'FROM workspace AS runtime',
+  'COPY --from=admin /app/apps/admin/dist apps/admin/dist',
+  'USER 1000',
+];
+
+test('a Dockerfile copying the admin dist from the build context is caught', () => {
+  assert.deepEqual(dockerfileProblems(GOOD_DOCKERFILE.join('\n')), []);
+  const prebuilt = GOOD_DOCKERFILE.join('\n').replace(
+    'COPY --from=admin /app/apps/admin/dist apps/admin/dist',
+    'COPY apps/admin/dist apps/admin/dist\nADD ./apps/admin/dist/ /app/public',
+  );
+  assert.deepEqual(dockerfileProblems(prebuilt), [
+    '[repo.hosting-spec] Dockerfile copies the admin dist from the build context ("COPY apps/admin/dist apps/admin/dist") - build it in a stage and copy it --from that stage',
+    '[repo.hosting-spec] Dockerfile copies the admin dist from the build context ("ADD ./apps/admin/dist/ /app/public") - build it in a stage and copy it --from that stage',
+  ]);
+});
+
+test('a final stage with no USER, a named user or root is caught, and a USER inherited from its base stage passes', () => {
+  const withUser = (lines: string[]) => dockerfileProblems(lines.join('\n'));
+  const message = (user: string) =>
+    `[repo.hosting-spec] Dockerfile's final stage runs as ${user} - set a numeric non-root USER such as USER 1000`;
+
+  assert.deepEqual(withUser(GOOD_DOCKERFILE.slice(0, -1)), [message('no USER')]);
+  assert.deepEqual(withUser([...GOOD_DOCKERFILE.slice(0, -1), 'USER node']), [message('node')]);
+  assert.deepEqual(withUser([...GOOD_DOCKERFILE.slice(0, -1), 'USER 0']), [message('0')]);
+  assert.deepEqual(withUser(['FROM node:22-slim', 'USER 1000', 'FROM node:22-slim AS runtime']), [message('no USER')]);
+  assert.deepEqual(withUser(['FROM node:22-slim AS base', 'USER 1000:1000', 'FROM base AS runtime']), []);
+});

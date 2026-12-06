@@ -10,3 +10,4 @@ apps/sleekdrops/*
 !apps/sleekdrops/package.json
 infrastructure
 *.log
+apps/admin/dist
