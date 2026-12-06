@@ -12,6 +12,7 @@ import net from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { startIngestFake } from './lib/telemetryIngestFake.js';
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ENTRYPOINT = join(PACKAGE_ROOT, 'src', 'index.ts');
@@ -579,49 +580,6 @@ test('the migrate CLI waits for the database instead of failing on the first ref
   }
 });
 
-/** An OTLP endpoint that holds every trace export until `release()`, then answers each with `status`. */
-async function gatedIngest(status: number): Promise<{
-  url: string;
-  traceBodies: string[];
-  /** Resolves once `count` trace exports have arrived. */
-  traceExports: (count: number) => Promise<void>;
-  release: () => void;
-  close: () => Promise<void>;
-}> {
-  const traceBodies: string[] = [];
-  const waiters: Array<() => void> = [];
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const ingest = createServer((request, response) => {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk: string) => (body += chunk));
-    request.on('end', () => {
-      const answer = () => response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
-      if (!request.url?.endsWith('/v1/traces')) return answer();
-      traceBodies.push(body);
-      for (const notify of waiters.splice(0)) notify();
-      void released.then(answer);
-    });
-  });
-  await new Promise<void>((resolve) => ingest.listen(0, '127.0.0.1', resolve));
-  const { port } = ingest.address() as net.AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}`,
-    traceBodies,
-    traceExports: (count) =>
-      new Promise((resolve) => {
-        const check = (): void => (traceBodies.length >= count ? resolve() : void waiters.push(check));
-        check();
-      }),
-    release,
-    close: async () => {
-      ingest.closeAllConnections();
-      await new Promise<void>((resolve) => ingest.close(() => resolve()));
-    },
-  };
-}
-
 const HOSTED_COMMIT_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
 
 /** The container CMD as Hera Development runs it: telemetry on, the dev environment and a commit with no version. */
@@ -646,7 +604,8 @@ test(
   { skip: skipLive, timeout: 90_000 },
   async () => {
     const scratch = await scratchDatabase();
-    const ingest = await gatedIngest(200);
+    let release!: () => void;
+    const ingest = await startIngestFake({ gate: new Promise<void>((resolve) => (release = resolve)) });
     const port = await freePort();
     const agent = bootHosted(scratch.url.href, ingest.url, port);
     try {
@@ -656,7 +615,7 @@ test(
       assert.deepEqual(await pending.json(), { ok: false, error: 'telemetry check pending' });
       assert.doesNotMatch(agent.output(), /polling/, 'work started before the telemetry check passed');
 
-      ingest.release();
+      release();
       await agent.waitFor(/telemetry check passed/);
       const ready = await fetch(`http://127.0.0.1:${port}/api/health`);
       assert.equal(ready.status, 200);
@@ -664,7 +623,7 @@ test(
 
       const sessionId = /"message":"telemetry check passed".*"session_id":"([0-9a-f]{32})"/.exec(agent.output())?.[1];
       assert.ok(sessionId, 'the passed line names the session it checked');
-      const exported = ingest.traceBodies.join('\n');
+      const exported = ingest.traceBodies().join('\n');
       assert.ok(exported.includes(`"stringValue":"${sessionId}"`), 'the tagged request span was exported');
       for (const value of ['dev', HOSTED_COMMIT_SHA.slice(0, 7), HOSTED_COMMIT_SHA]) {
         assert.ok(exported.includes(`"stringValue":"${value}"`), `the resource carries ${value}`);
@@ -684,8 +643,7 @@ test(
   { skip: skipLive, timeout: 90_000 },
   async () => {
     const scratch = await scratchDatabase();
-    const ingest = await gatedIngest(401);
-    ingest.release();
+    const ingest = await startIngestFake({ status: 401 });
     const port = await freePort();
     const agent = bootHosted(scratch.url.href, ingest.url, port);
     try {
