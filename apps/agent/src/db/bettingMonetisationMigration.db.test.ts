@@ -17,7 +17,7 @@ if (reachable) {
 
 const { pool, q } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
-const { insertPeakOddsBeforeBetting, sqlState } = await import('./testFixtures.js');
+const { checkConstraintValues, insertPeakOddsBeforeBetting, sqlState } = await import('./testFixtures.js');
 
 before(async () => {
   if (!reachable) return;
@@ -31,13 +31,9 @@ after(async () => {
   if (reachable) await scratch.drop();
 });
 
-/** The values the platforms monetisation CHECK allows, as Postgres holds them. */
-async function allowedMonetisationModes(): Promise<string[]> {
-  const [constraint] = await q<{ def: string }>(
-    `SELECT pg_get_constraintdef(oid) def FROM pg_constraint
-      WHERE conrelid = 'platforms'::regclass AND conname = 'platforms_monetisation_check'`,
-  );
-  return [...constraint.def.matchAll(/'([^']*)'::text/g)].map(([, value]) => value);
+/** The platforms monetisation CHECK's allowed values, and every platform's stored mode. */
+async function monetisationSnapshot(): Promise<{ modes: string[]; rows: Array<{ id: string; monetisation: string }> }> {
+  return { modes: await checkConstraintValues('platforms', 'platforms_monetisation_check'), rows: await storedModes() };
 }
 
 async function storedModes(): Promise<Array<{ id: string; monetisation: string }>> {
@@ -45,7 +41,7 @@ async function storedModes(): Promise<Array<{ id: string; monetisation: string }
 }
 
 test('the database allows exactly the monetisation modes the agent knows', { skip }, async () => {
-  assert.deepEqual(await allowedMonetisationModes(), [...MONETISATION_MODES]);
+  assert.deepEqual(await checkConstraintValues('platforms', 'platforms_monetisation_check'), [...MONETISATION_MODES]);
 });
 
 test('PeakOdds earns through betting links after the upgrade, and SleekDrops through Amazon', { skip }, async () => {
@@ -62,7 +58,7 @@ test('a monetisation mode the agent does not know is still refused', { skip }, a
 
 test('running the migration again changes nothing', { skip }, async () => {
   const sql = readFileSync(new URL(`./migrations/${BETTING_MONETISATION_MIGRATION}`, import.meta.url), 'utf8');
-  const migrated = { modes: await allowedMonetisationModes(), rows: await storedModes() };
+  const migrated = await monetisationSnapshot();
   await q(sql);
-  assert.deepEqual({ modes: await allowedMonetisationModes(), rows: await storedModes() }, migrated);
+  assert.deepEqual(await monetisationSnapshot(), migrated);
 });

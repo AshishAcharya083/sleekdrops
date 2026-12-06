@@ -55,6 +55,23 @@ export async function sqlState(sql: string, params: unknown[] = []): Promise<str
   }
 }
 
+/**
+ * The values a `CHECK (col IN (...))` constraint allows, in the order Postgres
+ * holds them. Throws when the constraint is missing or lists no quoted values,
+ * so a parity test can never pass by comparing an empty list.
+ */
+export async function checkConstraintValues(table: string, constraint: string): Promise<string[]> {
+  const [row] = await q<{ def: string }>(
+    `SELECT pg_get_constraintdef(oid) def FROM pg_constraint
+      WHERE conrelid = $1::regclass AND conname = $2 AND contype = 'c'`,
+    [table, constraint],
+  );
+  if (!row) throw new Error(`${table} has no CHECK constraint named ${constraint}`);
+  const values = [...row.def.matchAll(/'([^']*)'::text/g)].map(([, value]) => value);
+  if (values.length === 0) throw new Error(`${constraint} lists no quoted values: ${row.def}`);
+  return values;
+}
+
 /** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */
 export type FixtureQuery = <T extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<T[]>;
 
