@@ -1,7 +1,10 @@
 ---
 // The document shell every PeakOdds page renders inside: its title,
-// description and canonical URL, and named slots the site's header, footer
-// and consent notice fill. It loads no analytics and sets no cookies.
+// description, canonical URL and robots tag, and named slots the site's
+// header, footer and consent notice fill. It loads no analytics and sets no cookies.
+import { robotsMeta } from '@lib/robots';
+import { isIndexable } from '@lib/site-env';
+
 interface Props {
   title: string;
   description: string;
@@ -9,14 +12,17 @@ interface Props {
   canonicalPath: string;
   /** The page's language, for <html lang>. */
   locale?: string;
+  /** Keeps this page out of search results even on production, such as the 404 page. */
+  noindex?: boolean;
 }
 
-const { title, description, canonicalPath, locale = 'en-GB' } = Astro.props;
+const { title, description, canonicalPath, locale = 'en-GB', noindex = false } = Astro.props;
 
 if (!Astro.site) {
   throw new Error('PEAKODDS_SITE_URL is not set, so the page has no canonical URL. Set it in apps/peakodds/.env.');
 }
 const canonicalUrl = new URL(canonicalPath, Astro.site).href;
+const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
 ---
 
 <!doctype html>
@@ -27,6 +33,7 @@ const canonicalUrl = new URL(canonicalPath, Astro.site).href;
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl} />
+    {robots && <meta name="robots" content={robots} />}
     <slot name="head" />
   </head>
   <body>

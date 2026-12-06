@@ -14,8 +14,7 @@ const meta = pageMeta(edition, { heading: 'Page not found', summary: 'There is n
 const actions = EDITIONS.map((option) => ({ label: editionHomeLabel(option.id), href: editionHref(option.id) }));
 ---
 
-<SiteLayout {...meta} canonicalPath="/404" edition={edition}>
-  <meta slot="head" name="robots" content="noindex" />
+<SiteLayout {...meta} canonicalPath="/404" edition={edition} noindex>
   <div class="not-found">
     <Eyebrow parts={['404']} />
     <h1>Page not found</h1>
