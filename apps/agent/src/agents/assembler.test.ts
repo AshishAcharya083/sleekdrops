@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { runAssembler } from './assembler.js';
 import { promptContextFromSeed } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
+import { BOOKMAKER_NAMED_MESSAGE } from '../content/compliance.js';
 import { citedSourceIndexes } from '../content/sources.js';
 import { todayInSydney } from '../content/contract.js';
 import { offerLinkRow } from '../content/offers.js';
@@ -928,8 +930,6 @@ test('on a betting site a transactional piece with no links still assembles', as
 // PeakOdds earns through betting-app links editors attach. A bookmaker named
 // as the text of such a link is the link itself, so the piece assembles; named
 // anywhere the link does not excuse it, the bookmaker still fails assembly.
-import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { BOOKMAKER_NAMED_MESSAGE } from '../content/compliance.js';
 
 const peakoddsCtx = promptContextFromSeed(peakoddsSeed, 'au');
 
