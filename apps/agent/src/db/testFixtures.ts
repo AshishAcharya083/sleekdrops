@@ -2,7 +2,7 @@
 // insertArticle records what it created so a suite can remove it again; a
 // suite removes the posts it inserted by their slugs.
 import { randomUUID } from 'node:crypto';
-import type { QueryResultRow } from 'pg';
+import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
 import { q } from './pool.js';
 
@@ -42,6 +42,17 @@ export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unk
 export async function deleteInsertedArticles(): Promise<void> {
   if (insertedArticleIds.length === 0) return;
   await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/** The SQLSTATE `sql` fails with, or null when it succeeds. */
+export async function sqlState(sql: string, params: unknown[] = []): Promise<string | null> {
+  try {
+    await q(sql, params);
+    return null;
+  } catch (err) {
+    if (err instanceof pg.DatabaseError && err.code) return err.code;
+    throw err;
+  }
 }
 
 /** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */

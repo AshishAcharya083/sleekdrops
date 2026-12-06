@@ -21,7 +21,7 @@ if (reachable) {
 const { pool, q } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { insertPost } = await import('./testFixtures.js');
+const { insertPost, sqlState } = await import('./testFixtures.js');
 
 const LEGACY_POST = 'best-anc-headphones';
 const LEGACY_LINK = 'sony-wh-1000xm6';
@@ -68,17 +68,6 @@ after(async () => {
   await pool.end();
   if (reachable) await scratch.drop();
 });
-
-/** The Postgres error code a statement fails with. */
-async function failureCode(sql: string, params: unknown[] = []): Promise<string> {
-  try {
-    await q(sql, params);
-  } catch (err) {
-    if (err instanceof pg.DatabaseError && err.code) return err.code;
-    throw err;
-  }
-  assert.fail(`expected the statement to fail: ${sql}`);
-}
 
 const CHECK_VIOLATION = '23514';
 const FOREIGN_KEY_VIOLATION = '23503';
@@ -131,7 +120,7 @@ test('another platform owns a post and a link of the same slug without touching 
   ]);
 
   assert.equal(
-    await failureCode(
+    await sqlState(
       "INSERT INTO affiliate_links (platform_id, slug, default_url) VALUES ('sleekdrops', $1, 'https://example.com/')",
       [LEGACY_LINK],
     ),
@@ -141,7 +130,7 @@ test('another platform owns a post and a link of the same slug without touching 
 });
 
 test("a post's category must be one of its own platform's", { skip }, async () => {
-  const code = await failureCode(
+  const code = await sqlState(
     `INSERT INTO posts (platform_id, edition_id, slug, status, title, category, post_type, author, pub_date,
                         frontmatter_json, body_md)
      VALUES ('sleekdrops', 'au', 'afl-on-sleekdrops', 'published', 'AFL', 'AFL', 'article', 'desk', '2026-09-14',
@@ -151,7 +140,7 @@ test("a post's category must be one of its own platform's", { skip }, async () =
 
   await insertPost(q, { platform_id: 'peakodds', edition_id: 'au', slug: 'grand-final-preview', category: 'AFL' });
   assert.equal(
-    await failureCode("UPDATE posts SET category = 'Tech' WHERE platform_id = 'peakodds' AND slug = 'grand-final-preview'"),
+    await sqlState("UPDATE posts SET category = 'Tech' WHERE platform_id = 'peakodds' AND slug = 'grand-final-preview'"),
     CHECK_VIOLATION,
     'an edit made after the insert is checked too',
   );
@@ -163,7 +152,7 @@ test("a post's category must be one of its own platform's", { skip }, async () =
 
 test('a row names an existing edition of its own platform, and a post always names one', { skip }, async () => {
   assert.equal(
-    await failureCode(
+    await sqlState(
       `INSERT INTO posts (platform_id, edition_id, slug, status, title, category, post_type, author, pub_date,
                           frontmatter_json, body_md)
        VALUES ('sleekdrops', 'global', 'no-such-edition', 'published', 'x', 'Tech', 'article', 'desk', '2026-09-14',
@@ -173,13 +162,13 @@ test('a row names an existing edition of its own platform, and a post always nam
     'SleekDrops has no global edition',
   );
   assert.equal(
-    await failureCode(
+    await sqlState(
       "INSERT INTO affiliate_links (platform_id, edition_id, slug, default_url) VALUES ('sleekdrops', 'global', 'x', 'https://example.com/')",
     ),
     FOREIGN_KEY_VIOLATION,
   );
   assert.equal(
-    await failureCode(
+    await sqlState(
       `INSERT INTO posts (platform_id, slug, status, title, category, post_type, author, pub_date,
                           frontmatter_json, body_md)
        VALUES ('sleekdrops', 'no-edition', 'published', 'x', 'Tech', 'article', 'desk', '2026-09-14', '{}', 'Body.')`,
@@ -190,7 +179,7 @@ test('a row names an existing edition of its own platform, and a post always nam
 
 test('a write that names no platform fails rather than landing on SleekDrops', { skip }, async () => {
   assert.equal(
-    await failureCode("INSERT INTO affiliate_links (slug, default_url) VALUES ('unowned', 'https://example.com/')"),
+    await sqlState("INSERT INTO affiliate_links (slug, default_url) VALUES ('unowned', 'https://example.com/')"),
     NOT_NULL_VIOLATION,
   );
 });

@@ -25,6 +25,7 @@ const { clearPlatformCache, getEdition, listPlatforms, loadPlatform, UnknownPlat
 const { PLATFORM_SEEDS, seedPlatforms } = await import('./profiles.js');
 const { SLEEKDROPS_PLATFORM_ID, sleekdropsSeed } = await import('./sleekdrops/index.js');
 const { createApp } = await import('../api/server.js');
+const { sqlState } = await import('../db/testFixtures.js');
 
 const AUTH = { Authorization: 'Bearer test-admin-token', 'Content-Type': 'application/json' };
 
@@ -131,13 +132,6 @@ async function seedTestPlatform(seed: PlatformSeed): Promise<void> {
   } finally {
     seeds.splice(seeds.indexOf(seed), 1);
   }
-}
-
-/** The SQLSTATE a statement fails with, or null when it succeeds. */
-async function sqlState(sql: string, params: unknown[] = []): Promise<string | null> {
-  return q(sql, params)
-    .then(() => null)
-    .catch((err: { code?: string }) => err.code ?? 'no code');
 }
 
 test('every pre-018 row is backfilled to SleekDrops and its Australia edition', { skip }, async () => {

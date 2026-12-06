@@ -3,7 +3,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import pg from 'pg';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { MONETISATION_MODES } from '../platform/types.js';
 
@@ -18,7 +17,7 @@ if (reachable) {
 
 const { pool, q } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
-const { insertPeakOddsBeforeBetting } = await import('./testFixtures.js');
+const { insertPeakOddsBeforeBetting, sqlState } = await import('./testFixtures.js');
 
 before(async () => {
   if (!reachable) return;
@@ -43,17 +42,6 @@ async function allowedMonetisationModes(): Promise<string[]> {
 
 async function storedModes(): Promise<Array<{ id: string; monetisation: string }>> {
   return q('SELECT id, monetisation FROM platforms ORDER BY id');
-}
-
-/** The SQLSTATE `sql` fails with, or null when it succeeds. */
-async function sqlState(sql: string): Promise<string | null> {
-  try {
-    await q(sql);
-    return null;
-  } catch (err) {
-    if (err instanceof pg.DatabaseError) return err.code ?? null;
-    throw err;
-  }
 }
 
 test('the database allows exactly the monetisation modes the agent knows', { skip }, async () => {
