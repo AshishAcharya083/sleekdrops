@@ -6,8 +6,14 @@
  * Distribution rows carry no platform of their own: an item belongs to the
  * platform of the channel it posts to.
  */
+import type { Context } from 'hono';
 import { q } from '../db/pool.js';
 import { isUuid } from '../distribution/admin.js';
+
+/** The one reply for a missing row and for another platform's row alike. */
+export function notFound(c: Context, resource: string): Response {
+  return c.json({ error: `no ${resource} with that id` }, 404);
+}
 
 async function exists(sql: string, params: unknown[]): Promise<boolean> {
   return (await q(sql, params)).length > 0;

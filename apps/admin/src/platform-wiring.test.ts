@@ -67,7 +67,7 @@ test('a switch empties every poll and drops a response for the previous platform
 test('every page is remounted under the selected platform, and none renders without one', () => {
   assert.match(app, /<PlatformContext\.Provider value=\{platform\}>\s*<Fragment key=\{platform\.id\}>/);
   assert.match(app, /\{platform \? \(\s*<PlatformContext\.Provider/, 'pages wait for a platform');
-  for (const page of ['Overview', 'Topics', 'Pipeline', 'Published', 'Channels', 'Sessions', 'SettingsPage']) {
+  for (const page of ['Overview', 'Topics', 'Pipeline', 'Published', 'BettingLinks', 'Channels', 'Sessions', 'SettingsPage']) {
     const at = app.indexOf(`<${page}`);
     assert.ok(at > app.indexOf('<Fragment key={platform.id}>'), `${page} is inside the keyed tree`);
     assert.ok(at < app.indexOf('</Fragment>'), `${page} is inside the keyed tree`);

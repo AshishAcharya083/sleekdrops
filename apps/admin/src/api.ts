@@ -405,6 +405,40 @@ export interface PublishedPost {
   event_starts_at: string | null;
 }
 
+/** A betting site's hand-managed /go/ link, as the betting-links routes return it. */
+export interface BettingLink {
+  slug: string;
+  /** The betting app's display name. */
+  partner_name: string;
+  default_url: string;
+  /** Null only on a row edited outside the panel to serve every edition. */
+  edition_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** POST body; a PUT sends the same fields without the slug, which never changes. */
+export interface BettingLinkPayload {
+  slug: string;
+  partner_name: string;
+  default_url: string;
+  edition_id: string;
+}
+
+/** GET /api/betting-links */
+export interface BettingLinkList {
+  betting_links: BettingLink[];
+}
+
+/** POST /api/betting-links and PUT /api/betting-links/:slug */
+export interface BettingLinkReply {
+  betting_link: BettingLink;
+}
+
+export const BETTING_LINKS_PATH = '/api/betting-links';
+
+export const bettingLinkPath = (slug: string): string => `${BETTING_LINKS_PATH}/${encodeURIComponent(slug)}`;
+
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {
   dispatched: boolean;
@@ -631,6 +665,8 @@ async function request<T>(path: string, init: RequestInit, headers: Record<strin
     captureError(error, attributes);
     throw error;
   }
+  // A route with nothing left to show answers 204 with no body.
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 

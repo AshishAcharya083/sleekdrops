@@ -1,0 +1,15 @@
+/* Betting links tab (pages/BettingLinks.tsx). */
+
+/* Six short columns: a narrower floor than the session-sized default. */
+.betting-links .card.table-scroll table { min-width: 760px; }
+.betting-links td { vertical-align: middle; }
+.betting-links .link-actions { gap: 6px; flex-wrap: nowrap; justify-content: flex-end; }
+
+/* Last known good, not fresh: the same striped fill the channel list uses,
+   with the text at full contrast. */
+.betting-links table.stale tbody tr {
+  background: repeating-linear-gradient(
+    -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
+  );
+}
+.betting-links.section { margin-top: 0; }

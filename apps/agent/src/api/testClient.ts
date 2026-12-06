@@ -15,7 +15,7 @@ export interface ApiRequest {
   body?: unknown;
 }
 
-/** A reply whose JSON the test types as the route's contract says it is. */
+/** A reply whose JSON the test types as the route's contract says it is; null for an empty body. */
 export interface ApiReply<T> {
   status: number;
   body: T;
@@ -40,5 +40,7 @@ export async function call<T = unknown>(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );
-  return { status: res.status, body: (await res.json()) as T };
+  // A 204 carries no body to parse.
+  const text = await res.text();
+  return { status: res.status, body: (text === '' ? null : JSON.parse(text)) as T };
 }
