@@ -730,7 +730,7 @@ It receives exactly three settings:
 
 | Setting | Why |
 | --- | --- |
-| `ADMIN_TOKEN` | required: a deploy waits for it rather than serve an open admin API; Hera generates it |
+| `ADMIN_TOKEN` | required: set it in Development's config; a deploy waits until it is set rather than serve an open admin API |
 | `DEVTEAM_ANALYTICS_HOST` | where telemetry goes |
 | `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key |
 
@@ -746,6 +746,14 @@ missing-credential message, and a publish fails naming its missing publish
 target.
 `apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
 these rules (`[repo.hosting-spec]`).
+
+Hosted log lines can reach Hera Analytics twice.
+The agent exports them over OTLP as `hulaki-agent`, and Hera also forwards a
+sample of the container's stdout to the logs ingest under the service name
+`agent`.
+The forwarded copies carry `commit_sha` but not `deployment.environment` or
+`service.version`, so filter on `hulaki-agent` to read each line once; the
+duplicates are expected, not a fault.
 
 ### The boot telemetry check
 
