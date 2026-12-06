@@ -408,7 +408,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 
 ## Logs
 
-`analytics.log.info/warn/error` lines are emitted at panel boot, once per API request and on the settings save.
+`analytics.log.info/warn/error` lines are emitted at panel boot and once per API request.
 Each line carries the session's trace id plus the distinct and session ids, so the logs around an error are findable by the same id.
 
 Every request through `api()` writes exactly one line, once its outcome is known ([`src/api-log.ts`](../src/api-log.ts)):

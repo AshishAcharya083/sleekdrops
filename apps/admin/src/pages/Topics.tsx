@@ -6,7 +6,6 @@ import { ApiErrorBanner, Badge, EditionEvent } from '../components';
 import { usePlatform, usePoll } from '../hooks';
 import { ManualTopicDrawer } from './ManualTopicDrawer';
 
-
 /** The busy key of each topic action, and the failure action its report names. */
 type TopicAction = 'scout' | 'approve' | 'reject' | 'approve-draft';
 
@@ -16,6 +15,7 @@ const TOPIC_ERROR_ACTIONS: Record<TopicAction, ErrorAction> = {
   reject: ACTIONS.topicReject,
   'approve-draft': ACTIONS.topicApprove,
 };
+
 export function Topics() {
   const platform = usePlatform();
   const { data, error, refresh } = usePoll<{ topics: Topic[] }>('/api/topics');

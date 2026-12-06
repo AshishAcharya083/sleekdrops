@@ -5,8 +5,9 @@
  * those into structured entries, and locally they stay greppable (`| jq`,
  * `grep '"trace_id":"…"'`). Every line carries the scope it came from and, when
  * a request is in flight, that request's trace id: the same id the admin panel
- * sent as X-Trace-Id and reports to DevTeam Analytics, so a client-side error
- * leads straight to the server-side lines of its request.
+ * sent as X-Devteam-Trace-Id (an older panel: X-Trace-Id) and reports to
+ * DevTeam Analytics, so a client-side error leads straight to the server-side
+ * lines of its request.
  *
  * The trace id travels through AsyncLocalStorage for the lifetime of the HTTP
  * request. It deliberately does not reach the pipeline worker: an HTTP request

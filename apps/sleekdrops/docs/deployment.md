@@ -265,13 +265,6 @@ These are read by the publishing pipeline, **not** by the website build. Add the
 | `R2_BUCKET`             | The bucket name, e.g. `sleekdrops-images`.                         |
 | `R2_PUBLIC_URL`         | Custom domain bound to the bucket, e.g. `https://images.sleekdrops.com`. |
 
-### Optional / future
-
-| Secret                 | When                                                                  |
-| ---------------------- | --------------------------------------------------------------------- |
-| `PUBLISH_API_URL`      | Backend endpoint the publishing pipeline POSTs to.                    |
-| `PUBLISH_API_TOKEN`    | Bearer token for the publish API.                                     |
-
 ---
 
 ## One-time Cloudflare Pages setup
