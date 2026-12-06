@@ -9,18 +9,20 @@ export interface DataApiRequest {
 }
 
 /**
- * A fetch that answers like the Supabase Data API over one shared `posts`
- * table: it keeps the rows every `column=eq.value` filter matches, orders them
+ * A fetch that answers like the Supabase Data API over the shared `tables`, by
+ * name: it keeps the rows every `column=eq.value` filter matches, orders them
  * by `order=<column>.asc`, pages them by `limit` and `offset`, and records what
  * it was asked.
  */
-export function fakeDataApi(posts: readonly Row[]) {
+export function fakeDataApi(tables: Readonly<Record<string, readonly Row[]>>) {
   const requests: DataApiRequest[] = [];
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     requests.push({ url, init });
-    if (url.pathname !== '/rest/v1/posts') return new Response('{"message":"no such table"}', { status: 404 });
-    return Response.json(selectRows(posts, url.searchParams));
+    const table = url.pathname.replace(/^\/rest\/v1\//, '');
+    const rows = Object.hasOwn(tables, table) ? tables[table] : undefined;
+    if (!rows) return new Response('{"message":"no such table"}', { status: 404 });
+    return Response.json(selectRows(rows, url.searchParams));
   };
   return { fetch, requests };
 }

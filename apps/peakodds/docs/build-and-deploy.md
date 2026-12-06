@@ -8,7 +8,7 @@ Real environment variables win over the file.
 | Variable | What it is |
 | --- | --- |
 | `SUPABASE_URL` | The URL of the shared Supabase project the agent publishes every site's posts into, `https://<project-ref>.supabase.co`. The same value `apps/sleekdrops` uses. The build reads only PeakOdds' published rows, with the filters in `src/lib/content-source.ts`. |
-| `SUPABASE_PUBLISHABLE_KEY` | That project's publishable key, the same one `apps/sleekdrops` uses. It can read published posts and nothing else, so it is not a secret. |
+| `SUPABASE_PUBLISHABLE_KEY` | That project's publishable key, the same one `apps/sleekdrops` uses. It can read published posts and affiliate links and nothing else, so it is not a secret. |
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
 | `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
@@ -27,8 +27,10 @@ pnpm --filter @hulaki/peakodds build
 The build runs in three steps:
 
 1. `prebuild` runs `scripts/fetch-content.mjs`.
-   It reads every published PeakOdds row of the shared `posts` table, 1,000 at a time, and writes them to `.content-cache/posts.json`, which git ignores.
+   It reads every published PeakOdds row of the shared `posts` table and every PeakOdds row of the shared `affiliate_links` table, 1,000 at a time.
+   It writes the posts to `.content-cache/posts.json` and the links to `functions/_data/affiliate-links.mjs`, both ignored by git.
    Each request gives up after `FETCH_TIMEOUT_MS` (30 seconds).
+   The links module starts with a marker line, and the script replaces or removes a file at that path only when it carries the marker.
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
@@ -36,8 +38,10 @@ The build runs in three steps:
 The build stops with a message naming the problem when:
 
 - either Supabase variable is missing or empty (the message names both);
-- Supabase refuses the posts query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
+- Supabase refuses the posts or affiliate links query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
+- a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
+- a file not written by the script sits at `functions/_data/affiliate-links.mjs`;
 - `PEAKODDS_SITE_URL` is not set.
 
 `pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
@@ -48,12 +52,16 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - `/` is answered by the Pages Function in `functions/index.js`, which wrangler bundles from the same folder as `dist/`.
   It redirects to the edition the reader picked (the `peakodds_edition` cookie), or else to `/au` for visitors in Australia and `/global` for everyone else.
   The rule is `src/lib/edition-redirect.ts`.
+- `/go/<slug>` is answered by `functions/go/[slug].js`, over the links the build generated.
+  A GET or HEAD for a PeakOdds slug whose row has not expired and whose `default_url` is https gets a 302 to that `default_url`, with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
+  Any other slug gets a plain 404, and any other method a 405.
+  The rule is `src/lib/go-redirect.ts`.
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
 - `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
 - `404.html` is served, with a 404 status, for any address the build has no page for.
 
-To try the redirect and the headers locally, build the site and serve it with the Pages runtime:
+To try the redirects and the headers locally, build the site and serve it with the Pages runtime:
 
 ```sh
 pnpm --filter @hulaki/peakodds exec wrangler pages dev dist --compatibility-date=2026-05-01

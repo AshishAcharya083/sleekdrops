@@ -1,8 +1,10 @@
 // The PeakOdds site is a gambling site, so nothing from SleekDrops' apps - its
 // affiliate links, go-links, ads and sponsored-link rules above all - may
 // reach it. Apps share no code by import ([repo.app-boundaries]); this test
-// holds apps/peakodds to that, and holds every read of a shared content table
-// to the filters in content-source.ts ([peakodds.content-source]).
+// holds apps/peakodds to that, holds every read of a shared content table to
+// the filters in content-source.ts ([peakodds.content-source]), and keeps
+// PeakOdds' own go-link code in its /go/ redirect modules while ad and
+// sponsored-link code stays out of the site altogether ([peakodds.monetisation]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -14,7 +16,9 @@ const APP_ROOT = resolve(dirname(THIS_FILE), '../..');
 const WORKFLOWS_ROOT = resolve(APP_ROOT, '../../.github/workflows');
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.astro']);
 const WORKFLOW_EXTENSIONS = new Set(['.yml', '.yaml']);
-const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', '.astro', '.content-cache', '.wrangler']);
+// functions/_data holds the links module each build generates from database
+// rows, which is data, not code.
+const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', '.astro', '.content-cache', '.wrangler', '_data']);
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g;
 const WORKSPACE_PACKAGE = /^@hulaki\//;
 
@@ -61,6 +65,47 @@ function contentSourceBreaches(file: string, source: string): string[] {
   });
 }
 
+// The only files that may hold go-link code: the /go/<slug> redirect and its
+// rule, and the build's affiliate_links read (with the filter content-source.ts
+// owns), its missing-slug check and the generator of the redirect's links.
+const GO_LINK_FILES = new Set([
+  'functions/go/[slug].js',
+  'src/lib/go-redirect.ts',
+  'src/lib/go-redirect.test.ts',
+  'scripts/fetch-content.mjs',
+  'src/lib/content-source.ts',
+  'src/lib/fetch-affiliate-links.ts',
+  'src/lib/fetch-affiliate-links.test.ts',
+  'src/lib/unresolved-go-links.ts',
+  'src/lib/unresolved-go-links.test.ts',
+  'src/lib/affiliate-links-module.ts',
+  'src/lib/affiliate-links-module.test.ts',
+]);
+const GO_LINK_CODE = /\/go\/|\bgo(?:Href|Links?|Redirect|Slugs?)\b|\bGO_(?:LINKS?|SLUG)\b|\baffiliate[-_]links\b/i;
+const AD_CODE = /adsense|adsbygoogle|googletag|doubleclick|mediavine|\bAdUnit\b|\bdata-ad-|\bads\.txt\b/i;
+const SPONSORED_CODE = /\bsponsor/i;
+
+/**
+ * The [peakodds.monetisation] breaches in `source`, a file at `file`: go-link
+ * code outside GO_LINK_FILES, and ad or sponsored-link code anywhere.
+ */
+function monetisationBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file);
+  const holdsGoLinks = GO_LINK_FILES.has(path.split(sep).join('/'));
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(!holdsGoLinks && GO_LINK_CODE.test(line)
+        ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read`]
+        : []),
+      ...(AD_CODE.test(line) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
+      ...(SPONSORED_CODE.test(line)
+        ? [`[peakodds.monetisation] ${at} has sponsored-link code - PeakOdds earns only through its /go/ links`]
+        : []),
+    ];
+  });
+}
+
 async function sourceFiles(directory: string, extensions: ReadonlySet<string> = SOURCE_EXTENSIONS): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
@@ -81,7 +126,7 @@ test('no PeakOdds module imports from another app', async () => {
     await Promise.all(
       files.map(async (file) =>
         importsLeavingApp(file, await readFile(file, 'utf8')).map(
-          (specifier) => `${relative(APP_ROOT, file)} imports ${specifier}`,
+          (specifier) => `[repo.app-boundaries] ${relative(APP_ROOT, file)} imports ${specifier}`,
         ),
       ),
     )
@@ -159,5 +204,83 @@ test('a stray platform filter, platform id or retired Supabase setting is caught
   assert.deepEqual(
     contentSourceBreaches(join(APP_ROOT, 'src/lib/content-source.ts'), "const PLATFORM_FILTER = 'platform_id=eq.peakodds';"),
     [],
+  );
+});
+
+test('go-link code lives only in the /go/ redirect modules, and ad or sponsored-link code nowhere', async () => {
+  // This file is left out: its examples below are the breaches it looks for.
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const checked = new Set(files.map((file) => relative(APP_ROOT, file).split(sep).join('/')));
+  const unchecked = [...GO_LINK_FILES].filter((path) => !checked.has(path));
+  assert.deepEqual(unchecked, [], 'every allowed go-link file exists and is walked');
+  const breaches = (
+    await Promise.all(files.map(async (file) => monetisationBreaches(file, await readFile(file, 'utf8'))))
+  ).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('go-link code outside the redirect modules is caught however it is written', () => {
+  const article = join(APP_ROOT, 'src/components/article/BetButton.astro');
+  assert.deepEqual(
+    monetisationBreaches(
+      article,
+      [
+        '<a href="/go/sportsbet-au">Sportsbet</a>',
+        "import { goRedirect } from '@lib/go-redirect';",
+        'const href = goHref(link.slug);',
+        "import { GO_LINKS } from '../../functions/_data/affiliate-links.mjs';",
+        'const rows = await selectAllRows(source, { table: "affiliate_links" });',
+        '<a href={editionHref(edition)}>Back to the edition</a>',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.monetisation] src/components/article/BetButton.astro:1 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:2 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:3 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:4 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:5 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+    ],
+  );
+  assert.deepEqual(monetisationBreaches(join(APP_ROOT, 'functions/go/[slug].js'), "import { GO_LINKS } from '../_data/affiliate-links.mjs';"), []);
+});
+
+test('ad or sponsored-link code is caught even inside the go-link modules', () => {
+  const redirect = join(APP_ROOT, 'src/lib/go-redirect.ts');
+  assert.deepEqual(
+    monetisationBreaches(
+      redirect,
+      [
+        "const AD_CLIENT = import.meta.env.PUBLIC_ADSENSE_CLIENT;",
+        '<ins class="adsbygoogle" data-ad-slot="123"></ins>',
+        "import AdUnit from '@components/ads/AdUnit.astro';",
+        '<a href={link.default_url} rel="sponsored nofollow">Bet now</a>',
+        "headers: { Location: link.default_url, 'X-Robots-Tag': 'noindex, nofollow' },",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.monetisation] src/lib/go-redirect.ts:1 has ad code - PeakOdds carries no ads',
+      '[peakodds.monetisation] src/lib/go-redirect.ts:2 has ad code - PeakOdds carries no ads',
+      '[peakodds.monetisation] src/lib/go-redirect.ts:3 has ad code - PeakOdds carries no ads',
+      '[peakodds.monetisation] src/lib/go-redirect.ts:4 has sponsored-link code - PeakOdds earns only through its /go/ links',
+    ],
+  );
+});
+
+test('an import from apps/sleekdrops is caught in the go-link modules too', () => {
+  assert.deepEqual(
+    importsLeavingApp(
+      join(APP_ROOT, 'functions/go/[slug].js'),
+      [
+        "import { handleRedirect } from '../../../sleekdrops/functions/_lib/redirect.mjs';",
+        "import links from '../../../sleekdrops/functions/_data/affiliate-links.mjs';",
+        "import { GO_LINKS } from '../_data/affiliate-links.mjs';",
+        "import { goRedirect } from '../../src/lib/go-redirect.ts';",
+      ].join('\n'),
+    ),
+    ['../../../sleekdrops/functions/_lib/redirect.mjs', '../../../sleekdrops/functions/_data/affiliate-links.mjs'],
+  );
+  assert.deepEqual(
+    importsLeavingApp(join(APP_ROOT, 'src/lib/go-redirect.ts'), "import { goHref } from '@hulaki/sleekdrops/src/lib/affiliates';"),
+    ['@hulaki/sleekdrops/src/lib/affiliates'],
   );
 });
