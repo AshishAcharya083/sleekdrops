@@ -19,6 +19,7 @@ import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
 import { withDeadline } from '../lib/deadline.js';
 import { createLogger } from '../lib/log.js';
+import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import {
   claudeConfigured,
@@ -482,14 +483,33 @@ export interface StageDeps {
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Run the article's current stage to its outcome, as one `pipeline.stage`
+ * span: the queries and model calls it makes nest under it, and a run that
+ * fails or times out marks it as an error with the message it recorded.
+ */
 export async function runStage(
   article: ArticleRow,
   execute: StageExecutor = executeStage,
   deps: StageDeps = {},
 ): Promise<void> {
-  const sleep = deps.sleep ?? wait;
   const stage = article.stage;
   if (stage === 'done') return;
+  await withJobSpan(
+    'pipeline.stage',
+    { article_id: article.id, stage, platform_id: article.platform_id },
+    (span) => runStageAttempts(article, stage, execute, deps, span),
+  );
+}
+
+async function runStageAttempts(
+  article: ArticleRow,
+  stage: Exclude<Stage, 'done'>,
+  execute: StageExecutor,
+  deps: StageDeps,
+  span: JobSpan,
+): Promise<void> {
+  const sleep = deps.sleep ?? wait;
   const agent = STAGE_AGENT[stage];
   const budgetSeconds = stageBudgetSeconds(stage);
 
@@ -526,6 +546,7 @@ export async function runStage(
       ...LEASE_RELEASED,
     });
     console.error(`[pipeline] ${article.id} ${stage} could not start: ${message}`);
+    span.fail(message);
     return;
   }
 
@@ -681,6 +702,7 @@ export async function runStage(
             stage_attempts: attempt,
             ...LEASE_RELEASED,
           });
+          span.fail(err.message);
           log.warn('stage timed out', {
             article_id: article.id,
             stage,
@@ -714,6 +736,7 @@ export async function runStage(
             ...LEASE_RELEASED,
           });
           console.error(`[pipeline] ${article.id} ${stage} FAILED (${failureClass}): ${message}`);
+          span.fail(message);
           return;
         }
 

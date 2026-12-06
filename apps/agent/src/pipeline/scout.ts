@@ -5,11 +5,13 @@
 // recoverable instead of leaving an operator-facing lock to diagnose and clear.
 import { config } from '../config.js';
 import { pool, q } from '../db/pool.js';
+import { withJobSpan, type JobSpan } from '../lib/telemetry.js';
 import { UsageTracker } from '../llm/index.js';
 import { runTopicScout } from '../agents/topicScout.js';
 import { resolvePromptContext } from '../agents/context.js';
 import { activePlatforms } from './platforms.js';
 import { modelFor } from './runner.js';
+import { scrubSecrets } from './stageTimeout.js';
 
 /** How long a sweep's heartbeat may go quiet before it stops holding the lock. */
 const STALE_MINUTES = 30;
@@ -148,11 +150,21 @@ export async function claimNextScoutRun(platformId: string): Promise<ClaimedScou
   }
 }
 
-async function runClaimedScout({
-  id,
-  platform_id: platformId,
-  edition_id: editionId,
-}: ClaimedScoutRun): Promise<void> {
+/**
+ * Run one claimed request to its outcome, as one `pipeline.scout` span: the
+ * queries and model calls it makes nest under it, and a failed run marks it as
+ * an error with the message it recorded.
+ */
+export async function runClaimedScout(run: ClaimedScoutRun): Promise<void> {
+  await withJobSpan('pipeline.scout', { scout_run_id: run.id, platform_id: run.platform_id }, (span) =>
+    runScout(run, span),
+  );
+}
+
+async function runScout(
+  { id, platform_id: platformId, edition_id: editionId }: ClaimedScoutRun,
+  span: JobSpan,
+): Promise<void> {
   const tracker = new UsageTracker();
   const heartbeat = setInterval(() => {
     void renewScoutHeartbeat(id).catch((err) =>
@@ -194,7 +206,7 @@ async function runClaimedScout({
     );
     console.log(`[scout] run ${id} found ${topics.length} topic(s)`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = scrubSecrets(err instanceof Error ? err.message : String(err));
     await q(`UPDATE scout_runs SET status = 'failed', error = $2, ended_at = now() WHERE id = $1`, [
       id,
       message,
@@ -214,6 +226,7 @@ async function runClaimedScout({
       );
     }
     console.error(`[scout] run ${id} failed: ${message}`);
+    span.fail(message);
   } finally {
     clearInterval(heartbeat);
   }
