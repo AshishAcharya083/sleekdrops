@@ -1,0 +1,90 @@
+name: Deploy admin panel (develop)
+
+# The agent-platform admin panel has a develop and a production copy in one
+# Pages project, sleekdrops-admin, the way the website does: develop is
+# published here as a preview at develop.sleekdrops-admin.pages.dev, and main
+# goes live at sleekdrops-admin.pages.dev (deploy-admin-production.yml).
+# Either copy talks to whichever agent API you point it at via the "API base"
+# field in its header (e.g. http://localhost:8787 while the platform runs on
+# your machine).
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'apps/admin/**'
+      - '.github/workflows/deploy-admin-develop.yml'
+      - '.github/actions/setup/**'
+      - '.github/actions/pages-production-branch/**'
+      - '.github/actions/pages-deploy/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+# A newer develop commit replaces an older one's deploy.
+concurrency:
+  group: deploy-admin-develop
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build & deploy admin (develop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The DevTeam analytics key and host live on the `develop` environment (the
+    # website deploys read them the same way). Without this the panel shipped
+    # with both values empty and disabled its analytics sink on boot.
+    environment:
+      name: develop
+      # Pages serves the production branch (main) at the bare host and every
+      # other branch at <branch>.sleekdrops-admin.pages.dev.
+      url: https://develop.sleekdrops-admin.pages.dev
+
+    steps:
+      # GitHub reads a local action from the workspace, so fetch the shared
+      # actions first; the setup action then checks out the whole repository.
+      - name: Check out the shared actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
+
+      - name: Build admin panel
+        run: pnpm --filter @hulaki/admin build
+        env:
+          # Baked-in default API base. The agent platform runs on the operator's
+          # machine against Supabase now (Cloud Run is gone with the GCP
+          # project), so the default is that local platform; set the
+          # AGENT_API_BASE repository variable once it has a host. The panel's
+          # header field still overrides either.
+          VITE_API_BASE: ${{ vars.AGENT_API_BASE || 'http://localhost:8787' }}
+          # DevTeam Analytics - the same project the website reports to. Unset
+          # values disable the sink silently, so the panel still deploys.
+          VITE_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          VITE_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+
+      # The project was created with develop as its production branch. Until
+      # main is, this develop deploy would replace the live panel, so every
+      # deploy makes sure first.
+      - name: Make main the production branch
+        uses: ./.github/actions/pages-production-branch
+        with:
+          project-name: sleekdrops-admin
+          production-branch: main
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy to Cloudflare Pages
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: sleekdrops-admin
+          branch: develop
+          directory: dist
+          working-directory: apps/admin
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
