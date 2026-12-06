@@ -1,10 +1,11 @@
-// Copies PeakOdds' published posts from its Supabase project into
+// Copies PeakOdds' published posts from the shared Supabase project into
 // .content-cache/posts.json, where src/lib/posts.ts reads them during the
 // build. Run by the dev and prebuild scripts; safe to re-run.
 //
-// Env vars (apps/peakodds/.env locally, repository variables in CI):
-//   PEAKODDS_SUPABASE_URL              - https://<project-ref>.supabase.co
-//   PEAKODDS_SUPABASE_PUBLISHABLE_KEY  - the project's publishable key
+// Env vars (apps/peakodds/.env locally, repository variables in CI), the same
+// ones the SleekDrops build reads:
+//   SUPABASE_URL              - https://<project-ref>.supabase.co
+//   SUPABASE_PUBLISHABLE_KEY  - the project's publishable key
 
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';

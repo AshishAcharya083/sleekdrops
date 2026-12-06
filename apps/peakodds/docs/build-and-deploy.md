@@ -7,8 +7,8 @@ Real environment variables win over the file.
 
 | Variable | What it is |
 | --- | --- |
-| `PEAKODDS_SUPABASE_URL` | The URL of the Supabase project the agent publishes into, `https://<project-ref>.supabase.co`. The build reads only rows whose `platform_id` is `peakodds`. |
-| `PEAKODDS_SUPABASE_PUBLISHABLE_KEY` | That project's publishable key. It can read published posts and nothing else, so it is not a secret. |
+| `SUPABASE_URL` | The URL of the shared Supabase project the agent publishes every site's posts into, `https://<project-ref>.supabase.co`. The same value `apps/sleekdrops` uses. The build reads only PeakOdds' published rows, with the filters in `src/lib/content-source.ts`. |
+| `SUPABASE_PUBLISHABLE_KEY` | That project's publishable key, the same one `apps/sleekdrops` uses. It can read published posts and nothing else, so it is not a secret. |
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
 | `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
@@ -27,7 +27,7 @@ pnpm --filter @hulaki/peakodds build
 The build runs in three steps:
 
 1. `prebuild` runs `scripts/fetch-content.mjs`.
-   It reads every published row of the `posts` table, 1,000 at a time, and writes them to `.content-cache/posts.json`, which git ignores.
+   It reads every published PeakOdds row of the shared `posts` table, 1,000 at a time, and writes them to `.content-cache/posts.json`, which git ignores.
    Each request gives up after `FETCH_TIMEOUT_MS` (30 seconds).
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
@@ -35,7 +35,8 @@ The build runs in three steps:
 
 The build stops with a message naming the problem when:
 
-- either Supabase variable is missing or empty;
+- either Supabase variable is missing or empty (the message names both);
+- Supabase refuses the posts query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
 - `PEAKODDS_SITE_URL` is not set.
 
@@ -85,10 +86,10 @@ A person with access to Cloudflare and the GitHub repository does this once.
 1. In Cloudflare, create a Pages project for direct upload with `main` as its production branch.
 2. In the repository's Actions settings, add these variables:
    - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the Pages project's name.
-   - `PEAKODDS_SUPABASE_URL` and `PEAKODDS_SUPABASE_PUBLISHABLE_KEY`: as above.
    - `PEAKODDS_SITE_URL`: the site's public origin, such as `https://peakodds.com`.
    - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project PeakOdds reports to.
      The deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
-3. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
+3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
+4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
    The token needs Cloudflare Pages edit access to the account the new project is in.
-4. Add the domain to the Pages project under Custom domains.
+5. Add the domain to the Pages project under Custom domains.

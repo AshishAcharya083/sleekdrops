@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
-  "description": "PeakOdds - independent sports-betting previews and guides, AU and Global editions. Astro site built from PeakOdds' own Supabase content.",
+  "description": "PeakOdds - independent sports-betting previews and guides, AU and Global editions. Astro site built from PeakOdds' rows in the shared Supabase content tables.",
   "engines": {
     "node": ">=22.12.0"
   },

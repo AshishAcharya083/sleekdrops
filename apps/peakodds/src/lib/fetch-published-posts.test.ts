@@ -1,34 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contentSourceFromEnv, fetchPublishedPosts, FETCH_TIMEOUT_MS, PEAKODDS_PLATFORM_ID } from './fetch-published-posts.ts';
+import { PEAKODDS_PLATFORM_ID, postsFilter } from './content-source.ts';
+import { contentSourceFromEnv, fetchPublishedPosts, FETCH_TIMEOUT_MS } from './fetch-published-posts.ts';
+import { fakeDataApi } from './service-fakes.ts';
 
-const SOURCE = { supabaseUrl: 'https://peakodds.supabase.co', publishableKey: 'sb_publishable_test' };
+const SOURCE = { supabaseUrl: 'https://shared.supabase.co', publishableKey: 'sb_publishable_test' };
+const SHARED_SETTINGS = { SUPABASE_URL: 'https://shared.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' };
 
-/** A fetch that answers each call from `pages` in turn and records what it was asked. */
-function fakeSupabase(pages: unknown[][]) {
-  const requests: { url: URL; init: RequestInit | undefined }[] = [];
-  const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    requests.push({ url: new URL(String(input)), init });
-    const page = pages[requests.length - 1];
-    assert.ok(page, `unexpected request ${requests.length}`);
-    return new Response(JSON.stringify(page), { status: 200 });
-  };
-  return { fetch, requests };
+function peakoddsPost(slug: string) {
+  return { slug, platform_id: PEAKODDS_PLATFORM_ID, status: 'published' };
 }
 
 test('published posts are read a page at a time until a short page', async () => {
-  const supabase = fakeSupabase([[{ slug: 'a' }, { slug: 'b' }], [{ slug: 'c' }, { slug: 'd' }], [{ slug: 'e' }]]);
+  const supabase = fakeDataApi(['a', 'b', 'c', 'd', 'e'].map(peakoddsPost));
 
   const rows = await fetchPublishedPosts(SOURCE, { fetch: supabase.fetch, pageSize: 2 });
 
-  assert.deepEqual(rows, [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: 'd' }, { slug: 'e' }]);
+  assert.deepEqual(
+    rows.map((row) => (row as { slug: string }).slug),
+    ['a', 'b', 'c', 'd', 'e'],
+  );
   assert.deepEqual(
     supabase.requests.map(({ url }) => url.searchParams.get('offset')),
     ['0', '2', '4'],
   );
   const [first] = supabase.requests;
-  assert.equal(first.url.origin + first.url.pathname, 'https://peakodds.supabase.co/rest/v1/posts');
-  assert.equal(first.url.searchParams.get('status'), 'eq.published');
+  assert.equal(first.url.origin + first.url.pathname, 'https://shared.supabase.co/rest/v1/posts');
   assert.equal(first.url.searchParams.get('order'), 'slug.asc');
   assert.equal(first.url.searchParams.get('limit'), '2');
   assert.match(first.url.searchParams.get('select') ?? '', /edition_id/);
@@ -36,34 +33,50 @@ test('published posts are read a page at a time until a short page', async () =>
   assert.ok(first.init?.signal instanceof AbortSignal, 'every request is bounded by a timeout');
 });
 
-test('every page reads only PeakOdds rows of the shared posts table', async () => {
-  const supabase = fakeSupabase([[{ slug: 'a' }, { slug: 'b' }], []]);
+test('every page of the posts query carries the PeakOdds and published filters', async () => {
+  const supabase = fakeDataApi(['a', 'b'].map(peakoddsPost));
 
   await fetchPublishedPosts(SOURCE, { fetch: supabase.fetch, pageSize: 2 });
 
-  assert.deepEqual(
-    supabase.requests.map(({ url }) => url.searchParams.get('platform_id')),
-    ['eq.peakodds', 'eq.peakodds'],
-  );
+  assert.equal(supabase.requests.length, 2);
+  for (const { url } of supabase.requests) {
+    for (const [column, filter] of new URLSearchParams(postsFilter())) {
+      assert.equal(url.searchParams.get(column), filter, `${url} keeps ${column}=${filter}`);
+    }
+  }
 });
 
-test('the platform id matches the one the agent publishes PeakOdds posts under', () => {
-  // The same literal as apps/agent/src/platform/peakodds/peakodds.test.ts.
-  assert.equal(PEAKODDS_PLATFORM_ID, 'peakodds');
+test('a SleekDrops post or a PeakOdds draft in the shared table never reaches the PeakOdds build', async () => {
+  const supabase = fakeDataApi([
+    peakoddsPost('afl-round-1-preview'),
+    { slug: 'best-air-fryers', platform_id: 'sleekdrops', status: 'published' },
+    { ...peakoddsPost('nrl-draft'), status: 'draft' },
+  ]);
+
+  const rows = await fetchPublishedPosts(SOURCE, { fetch: supabase.fetch });
+
+  assert.deepEqual(rows, [peakoddsPost('afl-round-1-preview')]);
 });
 
 test('a full last page is followed by one more request that comes back empty', async () => {
-  const supabase = fakeSupabase([[{ slug: 'a' }, { slug: 'b' }], []]);
+  const supabase = fakeDataApi(['a', 'b'].map(peakoddsPost));
   assert.equal((await fetchPublishedPosts(SOURCE, { fetch: supabase.fetch, pageSize: 2 })).length, 2);
   assert.equal(supabase.requests.length, 2);
 });
 
-test('a refused query fails with the status and Supabase’s answer', async () => {
+test('a refused query fails naming the service, the query and the status, with Supabase’s answer', async () => {
   const fetch = async () => new Response('{"message":"permission denied for table posts"}', { status: 401 });
-  await assert.rejects(
-    fetchPublishedPosts(SOURCE, { fetch }),
-    { message: 'Supabase posts query failed (HTTP 401): {"message":"permission denied for table posts"}' },
-  );
+  await assert.rejects(fetchPublishedPosts(SOURCE, { fetch }), {
+    message: 'Supabase posts query failed (HTTP 401): {"message":"permission denied for table posts"}',
+  });
+});
+
+test('a refused query quotes no more than 300 characters of an HTML error page', async () => {
+  const page = `<!DOCTYPE html><html><body>${'Bad gateway. '.repeat(400)}</body></html>`;
+  const fetch = async () => new Response(page, { status: 502 });
+  await assert.rejects(fetchPublishedPosts(SOURCE, { fetch }), {
+    message: `Supabase posts query failed (HTTP 502): ${page.slice(0, 300).trim()}`,
+  });
 });
 
 test('a query that times out fails naming the limit', async () => {
@@ -75,24 +88,23 @@ test('a query that times out fails naming the limit', async () => {
   });
 });
 
-test('the content source comes from the PeakOdds variables, without a trailing slash', () => {
+test('the content source comes from the shared Supabase settings, without a trailing slash', () => {
   assert.deepEqual(
-    contentSourceFromEnv({
-      PEAKODDS_SUPABASE_URL: ' https://peakodds.supabase.co/ ',
-      PEAKODDS_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
-    }),
+    contentSourceFromEnv({ SUPABASE_URL: ' https://shared.supabase.co/ ', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' }),
     SOURCE,
   );
 });
 
-test('a missing or empty Supabase variable fails the build naming it', () => {
-  assert.throws(() => contentSourceFromEnv({}), /^Error: Missing PEAKODDS_SUPABASE_URL and PEAKODDS_SUPABASE_PUBLISHABLE_KEY\./);
-  assert.throws(
-    () => contentSourceFromEnv({ PEAKODDS_SUPABASE_URL: 'https://peakodds.supabase.co', PEAKODDS_SUPABASE_PUBLISHABLE_KEY: '' }),
-    /^Error: Missing PEAKODDS_SUPABASE_PUBLISHABLE_KEY\./,
-  );
-  assert.throws(
-    () => contentSourceFromEnv({ PEAKODDS_SUPABASE_URL: '  ', PEAKODDS_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test' }),
-    /^Error: Missing PEAKODDS_SUPABASE_URL\./,
-  );
+test('missing or empty shared Supabase settings fail the build naming both variables', () => {
+  const bothNamed = /needs both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY/;
+  for (const [env, missing] of [
+    [{}, 'SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY'],
+    [{ ...SHARED_SETTINGS, SUPABASE_PUBLISHABLE_KEY: '' }, 'SUPABASE_PUBLISHABLE_KEY'],
+    [{ ...SHARED_SETTINGS, SUPABASE_URL: '  ' }, 'SUPABASE_URL'],
+  ] as const) {
+    assert.throws(
+      () => contentSourceFromEnv(env),
+      (error: Error) => error.message.startsWith(`Missing ${missing}.`) && bothNamed.test(error.message),
+    );
+  }
 });
