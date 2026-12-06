@@ -4,7 +4,6 @@ import {
   api,
   BETTING_LINKS_PATH,
   bettingLinkPath,
-  findEdition,
   fmtEventTime,
   type BettingLink,
   type BettingLinkList,
@@ -224,7 +223,8 @@ function LinkRow({
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  const edition = findEdition(platform, link.edition_id) ?? platform.editions[0] ?? null;
+  // One zone for the whole column, whichever edition the row is for.
+  const timesEdition = platform.editions[0] ?? null;
   return (
     <tr>
       <td>{link.partner_name}</td>
@@ -235,7 +235,7 @@ function LinkRow({
       <td>
         <span className="badge gray">{editionLabel(platform.editions, link.edition_id)}</span>
       </td>
-      <td className="muted">{fmtEventTime(link.updated_at, edition)}</td>
+      <td className="muted">{fmtEventTime(link.updated_at, timesEdition)}</td>
       <td>
         <div className="row link-actions">
           <button className="btn secondary small" onClick={onEdit} aria-label={`Edit ${goPath(link.slug)}`}>
