@@ -11,8 +11,8 @@ import { q } from '../db/pool.js';
 import { isUuid } from '../distribution/admin.js';
 
 /** The one reply for a missing row and for another platform's row alike. */
-export function notFound(c: Context, resource: string): Response {
-  return c.json({ error: `no ${resource} with that id` }, 404);
+export function notFound(c: Context, resource: string, key: 'id' | 'slug' = 'id'): Response {
+  return c.json({ error: `no ${resource} with that ${key}` }, 404);
 }
 
 async function exists(sql: string, params: unknown[]): Promise<boolean> {

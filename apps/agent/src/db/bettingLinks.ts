@@ -31,6 +31,8 @@ export const BETTING_LINKS_UNAVAILABLE_ERROR = 'this site does not earn through 
 export const BETTING_LINK_SLUG_TAKEN_ERROR = 'this site already has a /go/ link with that slug';
 export const BETTING_LINK_IN_USE_ERROR = 'published posts still link to it';
 export const BETTING_LINK_GO_DESTINATION_ERROR = 'must not point at a /go/ link';
+export const BETTING_LINK_HTTPS_ERROR = 'must be an https address';
+export const BETTING_LINK_TAGGED_DESTINATION_ERROR = 'must not carry an Amazon Associates tag';
 
 /** A betting-link request the operator can correct, with the status it answers. */
 export class BettingLinkError extends Error {
@@ -75,6 +77,12 @@ function linkFieldsSchema(platform: Pick<Platform, 'editions'>) {
       .string()
       .trim()
       .refine(isWebUrl, 'must be a web address')
+      .refine((url) => !isWebUrl(url) || new URL(url).protocol === 'https:', BETTING_LINK_HTTPS_ERROR)
+      // With https settled, the only other manual-destination problem is a tag.
+      .refine(
+        (url) => !isWebUrl(url) || manualDestinationProblems('', url).length === 0,
+        BETTING_LINK_TAGGED_DESTINATION_ERROR,
+      )
       .refine((url) => !isWebUrl(url) || !new URL(url).pathname.startsWith('/go/'), BETTING_LINK_GO_DESTINATION_ERROR),
     edition_id: z.string().refine((id) => editionIds.includes(id), `must be one of ${editionIds.join(', ')}`),
   });
@@ -88,28 +96,14 @@ function parsed<T>(result: z.SafeParseReturnType<unknown, T>): T {
   return result.data;
 }
 
-/** https only and no Associates tag, as for any destination a person attached. */
-function requireManualDestination(slug: string, url: string): void {
-  const [problem] = manualDestinationProblems(slug, url);
-  if (problem) throw new BettingLinkError(400, `default_url: ${problem}`);
-}
-
 /** A POST body, checked against the editions of the site it is for. */
 export function parseBettingLinkCreate(body: unknown, platform: Pick<Platform, 'editions'>): BettingLinkInput {
-  const input = parsed(linkFieldsSchema(platform).extend({ slug: slugSchema }).strict().safeParse(body));
-  requireManualDestination(input.slug, input.default_url);
-  return input;
+  return parsed(linkFieldsSchema(platform).extend({ slug: slugSchema }).strict().safeParse(body));
 }
 
-/** A PUT body for the link at `slug`; a body that tries to rename it is refused. */
-export function parseBettingLinkUpdate(
-  body: unknown,
-  platform: Pick<Platform, 'editions'>,
-  slug: string,
-): BettingLinkFields {
-  const input = parsed(linkFieldsSchema(platform).strict().safeParse(body));
-  requireManualDestination(slug, input.default_url);
-  return input;
+/** A PUT body; a body that tries to rename the link is refused. */
+export function parseBettingLinkUpdate(body: unknown, platform: Pick<Platform, 'editions'>): BettingLinkFields {
+  return parsed(linkFieldsSchema(platform).strict().safeParse(body));
 }
 
 /** The site's betting links by edition, then partner, then slug. */

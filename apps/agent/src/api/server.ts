@@ -1488,9 +1488,9 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const body = await c.req.json().catch(() => null);
     try {
       requireBettingLinks(platform);
-      const fields = parseBettingLinkUpdate(body, platform, slug);
+      const fields = parseBettingLinkUpdate(body, platform);
       const link = await updateBettingLink(platform.id, slug, fields);
-      if (!link) return notFound(c, 'betting link');
+      if (!link) return notFound(c, 'betting link', 'slug');
       log.info('betting link updated', { platform_id: platform.id, slug, edition_id: link.edition_id });
       return c.json({ betting_link: link });
     } catch (err) {
@@ -1503,7 +1503,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const slug = c.req.param('slug');
     try {
       requireBettingLinks(platform);
-      if (!(await removeBettingLink(platform.id, slug))) return notFound(c, 'betting link');
+      if (!(await removeBettingLink(platform.id, slug))) return notFound(c, 'betting link', 'slug');
       log.info('betting link removed', { platform_id: platform.id, slug });
       return c.body(null, 204);
     } catch (err) {

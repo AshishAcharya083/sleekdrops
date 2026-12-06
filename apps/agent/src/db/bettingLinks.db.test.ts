@@ -23,8 +23,10 @@ const { insertPost } = await import('./testFixtures.js');
 const { createApp } = await import('../api/server.js');
 const {
   BETTING_LINK_GO_DESTINATION_ERROR,
+  BETTING_LINK_HTTPS_ERROR,
   BETTING_LINK_IN_USE_ERROR,
   BETTING_LINK_SLUG_TAKEN_ERROR,
+  BETTING_LINK_TAGGED_DESTINATION_ERROR,
   BETTING_LINKS_UNAVAILABLE_ERROR,
 } = await import('./bettingLinks.js');
 
@@ -148,7 +150,7 @@ test('pipeline-authored and Amazon rows stay out of the betting-links list and c
     method: 'PUT',
     body: { partner_name: 'Neds', default_url: 'https://www.neds.com.au/join', edition_id: 'au' },
   });
-  assert.deepEqual(edit, { status: 404, body: { error: 'no betting link with that id' } });
+  assert.deepEqual(edit, { status: 404, body: { error: 'no betting link with that slug' } });
   const remove = await call<ErrorReply>(app, PEAKODDS, '/api/betting-links/pipeline-offer', { method: 'DELETE' });
   assert.equal(remove.status, 404);
   assert.equal((await storedRow(PEAKODDS, 'pipeline-offer'))?.default_url, 'https://www.neds.com.au/');
@@ -215,9 +217,9 @@ test("another site's row answers like a missing one and is never changed", { ski
     method: 'PUT',
     body: { partner_name: 'TAB', default_url: 'https://www.tab.com.au/', edition_id: 'au' },
   });
-  assert.deepEqual(edit, { status: 404, body: { error: 'no betting link with that id' } });
+  assert.deepEqual(edit, { status: 404, body: { error: 'no betting link with that slug' } });
   const remove = await call<ErrorReply>(app, PEAKODDS, '/api/betting-links/shared-slug', { method: 'DELETE' });
-  assert.deepEqual(remove, { status: 404, body: { error: 'no betting link with that id' } });
+  assert.deepEqual(remove, { status: 404, body: { error: 'no betting link with that slug' } });
   assert.ok(!(await listedSlugs()).includes('shared-slug'));
 
   // The same slug is free on PeakOdds, and adding it leaves SleekDrops' row alone.
@@ -252,7 +254,16 @@ test('a betting link the site cannot serve is refused with 400 naming the field'
     ['a one-letter slug', { slug: 's' }, /^slug: /],
     ['a blank partner name', { partner_name: '   ' }, /^partner_name: /],
     ['a destination that is not a web address', { default_url: 'javascript:alert(1)' }, /^default_url: must be a web address$/],
-    ['a plain-http destination', { default_url: 'http://www.tab.com.au/' }, /^default_url: .*must be https/],
+    [
+      'a plain-http destination',
+      { default_url: 'http://www.tab.com.au/' },
+      new RegExp(`^default_url: ${BETTING_LINK_HTTPS_ERROR}$`),
+    ],
+    [
+      'a destination carrying an Associates tag',
+      { default_url: 'https://www.tab.com.au/?tag=x-20' },
+      new RegExp(`^default_url: ${BETTING_LINK_TAGGED_DESTINATION_ERROR}$`),
+    ],
     [
       'a destination that is another /go/ link',
       { default_url: 'https://peakodds.example/go/tab-au' },
