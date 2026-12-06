@@ -44,6 +44,11 @@
 import { adsEnv } from './ads-env.ts';
 import { CONSENT_KEY, parseConsent, resolveConsent } from './consent.ts';
 import { hasPrivacySignal } from './privacy-signal.ts';
+// Type-only: the wrapper itself is loaded on the failure path alone (see reportAdsFailure).
+import type { FeatureKey } from './analytics.ts';
+
+/** The `FEATURES` keys an ad-loading failure is reported under. */
+type AdsFeature = Extract<FeatureKey, 'adsLoader' | 'adFill'>;
 
 /** The partner's loader, which reads the publisher id off its own query string. */
 const ADS_SCRIPT_SRC = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
@@ -148,9 +153,9 @@ export function isAdsGranted(): boolean {
  * healthy path is unchanged - and the report is dropped silently if that fetch
  * fails too, because an unreportable failure must still not break the page.
  */
-function reportAdsFailure(error: unknown, feature: 'ads-loader' | 'ad-fill' = 'ads-loader'): void {
+function reportAdsFailure(error: unknown, feature: AdsFeature = 'adsLoader'): void {
   void import('./analytics.ts')
-    .then(({ captureError }) => captureError(error, { feature }))
+    .then(({ captureError, FEATURES }) => captureError(error, { feature: FEATURES[feature] }))
     .catch(() => {
       /* the reporter itself is unreachable - nothing left to report it with */
     });
@@ -158,7 +163,7 @@ function reportAdsFailure(error: unknown, feature: 'ads-loader' | 'ad-fill' = 'a
 
 /** Report a unit whose `adsbygoogle.push` threw, so it was collapsed instead of filled. */
 export function reportAdFillFailure(error: unknown): void {
-  reportAdsFailure(error, 'ad-fill');
+  reportAdsFailure(error, 'adFill');
 }
 
 /** One `[ads]` warning per document, however many units asked for one. */

@@ -137,6 +137,32 @@ export function isEventName(value: string): value is EventName {
 }
 
 /**
+ * The `feature` a handled failure is reported under, one per failing operation.
+ * Errors are filtered by it in the analytics platform, so every captureError()
+ * call names its feature from this map - docs/analytics-events.md documents each.
+ */
+export const FEATURES = {
+  webShare: 'web-share',
+  clipboard: 'clipboard',
+  lightbox: 'lightbox',
+  themeStorage: 'theme-storage',
+  consentStorage: 'consent-storage',
+  experimentsPayload: 'experiments-payload',
+  experimentsRefresh: 'experiments-refresh',
+  experimentsInit: 'experiments-init',
+  experimentsRead: 'experiments-read',
+  experimentsApply: 'experiments-apply',
+  adsLoader: 'ads-loader',
+  adFill: 'ad-fill',
+} as const;
+
+export type FeatureKey = keyof typeof FEATURES;
+export type ErrorFeature = (typeof FEATURES)[FeatureKey];
+
+/** What a failure report may carry: structural props, with its feature named from FEATURES. */
+export type ErrorAttributes = EventProps & { feature?: ErrorFeature };
+
+/**
  * Platform event marking that a visitor was bucketed into an experiment. It is
  * how the A/B Testing tab measures a result, so its name and its
  * `experiment_key` / `variant_key` properties are a contract with the platform
@@ -192,7 +218,7 @@ function writeConsent(grants: ConsentGrants): void {
     // page load, but the visitor will be re-prompted on the next one, so the
     // failure is reported rather than swallowed - it is the difference between
     // "nobody accepts" and "everybody is asked twice".
-    captureError(error, { feature: 'consent-storage' });
+    captureError(error, { feature: FEATURES.consentStorage });
   }
 }
 
@@ -373,7 +399,7 @@ function startExperimentsForVisitor(): void {
         });
       },
       log: serverLog,
-      captureError,
+      captureError: (error, feature) => captureError(error, { feature: FEATURES[feature] }),
     });
   });
 }
@@ -621,13 +647,13 @@ function reportError(props: ErrorProps): void {
  * the platform's Logs view beside the log lines around it - which is what makes
  * a stack trace investigable rather than merely counted.
  *
- * `attributes` is for structural context - `{ feature: 'clipboard' }`, a screen,
+ * `attributes` is for structural context - `{ feature: FEATURES.clipboard }`, a screen,
  * a slug - never for anything free-form.
  *
  * Never throws: a reporting failure must not surface to the user or break
  * rendering, which is what lets a call site use it in place of an empty catch.
  */
-export function captureError(error: unknown, attributes?: EventProps): void {
+export function captureError(error: unknown, attributes?: ErrorAttributes): void {
   reportError(errorToProps(error, attributes));
 }
 

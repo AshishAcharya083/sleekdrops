@@ -41,8 +41,13 @@ mock.module(new URL('./ads-env.ts', import.meta.url).href, {
 /** Every handled failure the module reported, as the analytics wrapper received it. */
 const captured: Array<{ error: unknown; attributes: unknown }> = [];
 
+/* The real feature map, loaded before the wrapper is replaced, so the test pins
+   the name the module reports under rather than a copy of it. */
+const { FEATURES } = await import('./analytics.ts');
+
 mock.module(new URL('./analytics.ts', import.meta.url).href, {
   namedExports: {
+    FEATURES,
     captureError: (error: unknown, attributes: unknown) => captured.push({ error, attributes }),
   },
 });
@@ -309,5 +314,5 @@ test('a unit whose fill request throws is reported with its error and the ad-fil
   const error = new Error('adsbygoogle.push() error: All ins elements already have ads');
   ads.reportAdFillFailure(error);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(captured, [{ error, attributes: { feature: 'ad-fill' } }]);
+  assert.deepEqual(captured, [{ error, attributes: { feature: FEATURES.adFill } }]);
 });

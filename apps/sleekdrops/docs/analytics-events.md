@@ -474,7 +474,7 @@ A reporting failure is swallowed: it can never surface to the visitor or break r
 | `source` | string | Script filename, for an uncaught error. |
 | `lineno` / `colno` | number | Location, for an uncaught error. |
 | `handled` | boolean | `true` for a `captureError()` report, `false` for an unhandled rejection. |
-| `feature` | string | The operation that failed, for a handled report: `web-share`, `clipboard`, `lightbox`, `theme-storage`, `consent-storage`, `experiments-payload`, `experiments-refresh`, `experiments-init`, `experiments-read`, `experiments-apply`, `ads-loader` (the ad partner script failed to load or inject), `ad-fill` (an ad unit's fill request threw, so the unit was collapsed). |
+| `feature` | string | The operation that failed, for a handled report, named from the `FEATURES` map in [`src/lib/analytics.ts`](../src/lib/analytics.ts): `web-share`, `clipboard`, `lightbox`, `theme-storage`, `consent-storage`, `experiments-payload`, `experiments-refresh`, `experiments-init`, `experiments-read`, `experiments-apply`, `ads-loader` (the ad partner script failed to load or inject), `ad-fill` (an ad unit's fill request threw, so the unit was collapsed). |
 
 A share sheet the visitor dismisses rejects with `AbortError` and is **not** reported: it is a choice, not a fault, and reporting it would bury the real failures under it.
 

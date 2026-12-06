@@ -30,6 +30,7 @@ import {
   track,
   trackPageView,
   EVENTS,
+  FEATURES,
   getTraceId,
   initErrorCapture,
   isEventName,
@@ -238,7 +239,7 @@ if (!window.__sdChromeInit) {
       /* The mode applies to this page either way, but it will not survive the
          next navigation - "dark mode keeps resetting" is a real complaint with
          no other trace, so the write failure is reported rather than dropped. */
-      captureError(error, { feature: 'theme-storage', theme: next });
+      captureError(error, { feature: FEATURES.themeStorage, theme: next });
     }
     track(EVENTS.themeToggled, { theme: next });
   }
@@ -411,7 +412,7 @@ if (!window.__sdChromeInit) {
       await navigator.clipboard.writeText(value);
       flashLabel(btn, flashedLabel);
     } catch (error) {
-      captureError(error, { feature: 'clipboard', screen: screenName });
+      captureError(error, { feature: FEATURES.clipboard, screen: screenName });
       window.prompt(promptLabel, value);
     }
   };
@@ -434,7 +435,7 @@ if (!window.__sdChromeInit) {
           /* A dismissed share sheet rejects with AbortError and is a choice, not
              a fault - reporting it would bury the real failures under it. Every
              other rejection is a broken share on this device and is reported. */
-          if (!isAbort(error)) captureError(error, { feature: 'web-share', screen: screenName });
+          if (!isAbort(error)) captureError(error, { feature: FEATURES.webShare, screen: screenName });
         }
       }
       await copyToClipboard(btn, url, 'Copy this link:', 'Link copied');
@@ -602,7 +603,7 @@ if (!window.__sdChromeInit) {
           openLightbox();
         } catch (error) {
           document.body.style.overflow = '';
-          captureError(error, { feature: 'lightbox', screen: screenName });
+          captureError(error, { feature: FEATURES.lightbox, screen: screenName });
         }
       };
 
