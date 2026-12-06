@@ -13,35 +13,76 @@ import {
   type ReadableSpan,
 } from '@opentelemetry/sdk-trace';
 
+export type RecordedSpanStatus = { code: 'unset' | 'ok' | 'error'; message?: string };
+
 export interface RecordedSpan {
   name: string;
-  attributes: Record<string, string | number | boolean>;
-  status: 'unset' | 'ok' | 'error';
-  statusMessage: string | undefined;
   traceId: string;
   spanId: string;
   parentSpanId: string | undefined;
+  attributes: Record<string, unknown>;
+  status: RecordedSpanStatus;
 }
 
 export interface SpanRecording {
-  /** Ended spans recorded so far, in end order. */
+  /** Every span that has ended since recordSpans() or the last reset(), in the order they ended. */
   spans(): RecordedSpan[];
-  /** Uninstalls the recorder and restores the previous global provider/context manager. */
+  /** Forgets what has been recorded so far. */
+  reset(): void;
+  /** Unregisters the recorder. Call it in after(). */
   stop(): Promise<void>;
 }
 
-const STATUS: Record<SpanStatusCode, RecordedSpan['status']> = {
+const STATUS_CODE: Record<SpanStatusCode, RecordedSpanStatus['code']> = {
   [SpanStatusCode.UNSET]: 'unset',
   [SpanStatusCode.OK]: 'ok',
   [SpanStatusCode.ERROR]: 'error',
 };
 
+interface Recorder {
+  exporter: InMemorySpanExporter;
+  provider: TracerProvider;
+  recordings: number;
+}
+
+/** The global provider can be registered once, so every recording in a process shares one recorder. */
+let recorder: Recorder | null = null;
+
 /**
- * Start recording. One recording at a time, and never alongside started
- * telemetry: the global provider can be registered once, so a second one
- * throws rather than recording nothing.
+ * Start recording. Recordings made while another is running share its
+ * recorder and see only the spans that end after they start; the recorder is
+ * unregistered when the last of them stops. Throws when a provider other than
+ * the recorder - started telemetry - is already registered, rather than
+ * recording nothing.
  */
 export function recordSpans(): SpanRecording {
+  const active = (recorder ??= installRecorder());
+  active.recordings += 1;
+  const finished = () => active.exporter.getFinishedSpans();
+  let recordedBefore = finished().length;
+  /** Set by stop(): a stopped recording keeps what it saw and sees nothing more. */
+  let stoppedWith: RecordedSpan[] | undefined;
+  const spans = () => stoppedWith ?? finished().slice(recordedBefore).map(recorded);
+  return {
+    spans,
+    reset: () => {
+      if (stoppedWith) stoppedWith = [];
+      else recordedBefore = finished().length;
+    },
+    stop: async () => {
+      if (stoppedWith) return;
+      stoppedWith = spans();
+      active.recordings -= 1;
+      if (active.recordings > 0) return;
+      recorder = null;
+      await active.provider.shutdown();
+      trace.disable();
+      context.disable();
+    },
+  };
+}
+
+function installRecorder(): Recorder {
   const exporter = new InMemorySpanExporter();
   const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
   const contextManager = new AsyncLocalStorageContextManager().enable();
@@ -53,28 +94,18 @@ export function recordSpans(): SpanRecording {
     context.disable();
     throw new Error('recordSpans: a tracer provider is already registered');
   }
-  return {
-    spans: () => exporter.getFinishedSpans().map(recorded),
-    stop: async () => {
-      await provider.shutdown();
-      trace.disable();
-      context.disable();
-    },
-  };
+  return { exporter, provider, recordings: 0 };
 }
 
 function recorded(span: ReadableSpan): RecordedSpan {
-  const attributes: RecordedSpan['attributes'] = {};
-  for (const [key, value] of Object.entries(span.attributes)) {
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') attributes[key] = value;
-  }
+  const status: RecordedSpanStatus = { code: STATUS_CODE[span.status.code] };
+  if (span.status.message !== undefined) status.message = span.status.message;
   return {
     name: span.name,
-    attributes,
-    status: STATUS[span.status.code],
-    statusMessage: span.status.message,
     traceId: span.spanContext().traceId,
     spanId: span.spanContext().spanId,
     parentSpanId: span.parentSpanContext?.spanId,
+    attributes: { ...span.attributes },
+    status,
   };
 }

@@ -43,7 +43,7 @@ describe('with spans recorded', () => {
     const span = lastSpan();
     assert.equal(span?.name, 'test.attributes');
     assert.deepEqual(span?.attributes, { article_id: 'a-1', outcome: 'posted', attempt: 2 });
-    assert.equal(span?.status, 'unset');
+    assert.deepEqual(span?.status, { code: 'unset' });
   });
 
   test('fail marks the span as an error, and the last message wins', async () => {
@@ -52,8 +52,8 @@ describe('with spans recorded', () => {
       span.fail('second');
     });
 
-    assert.equal(lastSpan()?.status, 'error');
-    assert.equal(lastSpan()?.statusMessage, 'second');
+    assert.equal(lastSpan()?.status.code, 'error');
+    assert.equal(lastSpan()?.status.message, 'second');
   });
 
   test('a throwing job marks its span with the scrubbed message and rethrows the same error', async () => {
@@ -65,8 +65,8 @@ describe('with spans recorded', () => {
       (err) => err === failure,
     );
 
-    assert.equal(lastSpan()?.status, 'error');
-    assert.equal(lastSpan()?.statusMessage, 'rejected key [redacted Anthropic credential]');
+    assert.equal(lastSpan()?.status.code, 'error');
+    assert.equal(lastSpan()?.status.message, 'rejected key [redacted Anthropic credential]');
   });
 
   test('a job started inside another span starts a trace of its own', async () => {
@@ -76,5 +76,33 @@ describe('with spans recorded', () => {
     assert.equal(inner.name, 'test.inner');
     assert.equal(inner.parentSpanId, undefined);
     assert.notEqual(inner.traceId, outer.traceId);
+  });
+
+  test('reset forgets the spans recorded so far', async () => {
+    await withJobSpan('test.before-reset', {}, async () => {});
+    recording.reset();
+    await withJobSpan('test.after-reset', {}, async () => {});
+
+    assert.deepEqual(
+      recording.spans().map((span) => span.name),
+      ['test.after-reset'],
+    );
+  });
+
+  test('a second recording shares the recorder and sees only the spans that end after it starts', async () => {
+    await withJobSpan('test.first-only', {}, async () => {});
+    const second = recordSpans();
+    await withJobSpan('test.both', {}, async () => {});
+    await second.stop();
+    await withJobSpan('test.after-second-stopped', {}, async () => {});
+
+    assert.deepEqual(
+      second.spans().map((span) => span.name),
+      ['test.both'],
+    );
+    assert.deepEqual(
+      recording.spans().slice(-3).map((span) => span.name),
+      ['test.first-only', 'test.both', 'test.after-second-stopped'],
+    );
   });
 });

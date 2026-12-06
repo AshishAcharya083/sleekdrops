@@ -53,7 +53,7 @@ test('a stage run is one root span carrying its article, stage and platform', { 
   const [span, ...others] = spansNamed('pipeline.stage', 'article_id', article.id);
   assert.equal(others.length, 0);
   assert.deepEqual(span.attributes, { article_id: article.id, stage: 'publish', platform_id: 'sleekdrops' });
-  assert.equal(span.status, 'unset');
+  assert.deepEqual(span.status, { code: 'unset' });
   assert.equal(span.parentSpanId, undefined, 'a stage starts a trace of its own');
 });
 
@@ -69,9 +69,9 @@ test('a failed stage marks its span as an error with the failure it recorded', {
   ]);
   assert.equal(row.status, 'failed');
   const [span] = spansNamed('pipeline.stage', 'article_id', article.id);
-  assert.equal(span.status, 'error');
-  assert.equal(span.statusMessage, row.error);
-  assert.match(span.statusMessage ?? '', /the rebuild target refused the dispatch/);
+  assert.equal(span.status.code, 'error');
+  assert.equal(span.status.message, row.error);
+  assert.match(span.status.message ?? '', /the rebuild target refused the dispatch/);
 });
 
 test('a failed scout run marks its span as an error with the failure it recorded', { skip: scoutSkip }, async () => {
@@ -93,7 +93,7 @@ test('a failed scout run marks its span as an error with the failure it recorded
   const [span, ...others] = spansNamed('pipeline.scout', 'scout_run_id', run.id);
   assert.equal(others.length, 0);
   assert.deepEqual(span.attributes, { scout_run_id: run.id, platform_id: 'sleekdrops' });
-  assert.equal(span.status, 'error');
-  assert.equal(span.statusMessage, row.error);
-  assert.match(span.statusMessage ?? '', /not configured/);
+  assert.equal(span.status.code, 'error');
+  assert.equal(span.status.message, row.error);
+  assert.match(span.status.message ?? '', /not configured/);
 });
