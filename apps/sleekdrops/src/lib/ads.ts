@@ -152,9 +152,10 @@ export function isAdsGranted(): boolean {
  * comment). The chunk is fetched only when a load has actually failed, so the
  * healthy path is unchanged - and the report is dropped silently if that fetch
  * fails too, because an unreportable failure must still not break the page.
+ * The returned promise settles once the report is handed over and never rejects.
  */
-function reportAdsFailure(error: unknown, feature: AdsFeature = 'adsLoader'): void {
-  void import('./analytics.ts')
+function reportAdsFailure(error: unknown, feature: AdsFeature = 'adsLoader'): Promise<void> {
+  return import('./analytics.ts')
     .then(({ captureError, FEATURES }) => captureError(error, { feature: FEATURES[feature] }))
     .catch(() => {
       /* the reporter itself is unreachable - nothing left to report it with */
@@ -162,8 +163,8 @@ function reportAdsFailure(error: unknown, feature: AdsFeature = 'adsLoader'): vo
 }
 
 /** Report a unit whose `adsbygoogle.push` threw, so it was collapsed instead of filled. */
-export function reportAdFillFailure(error: unknown): void {
-  reportAdsFailure(error, 'adFill');
+export function reportAdFillFailure(error: unknown): Promise<void> {
+  return reportAdsFailure(error, 'adFill');
 }
 
 /** One `[ads]` warning per document, however many units asked for one. */
@@ -251,7 +252,7 @@ export function loadAds(): boolean {
     // load error is the only signal that the slots are dead.
     script.onerror = (): void => {
       console.warn('[ads] partner script failed to load');
-      reportAdsFailure(new Error(`ad partner script failed to load: ${ADS_SCRIPT_SRC}`));
+      void reportAdsFailure(new Error(`ad partner script failed to load: ${ADS_SCRIPT_SRC}`));
     };
     document.head.appendChild(script);
   } catch (error) {
@@ -259,7 +260,7 @@ export function loadAds(): boolean {
     // injection leaves the next unit free to try rather than reporting a
     // partner this document never got.
     console.warn('[ads] partner script could not be injected');
-    reportAdsFailure(error);
+    void reportAdsFailure(error);
     return false;
   }
   state.loaded = true;

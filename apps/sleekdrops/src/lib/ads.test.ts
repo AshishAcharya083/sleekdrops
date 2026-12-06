@@ -312,7 +312,6 @@ test('the static build, which has no document, loads nothing and throws nothing'
 test('a unit whose fill request throws is reported with its error and the ad-fill feature', async () => {
   captured.length = 0;
   const error = new Error('adsbygoogle.push() error: All ins elements already have ads');
-  ads.reportAdFillFailure(error);
-  await new Promise((resolve) => setImmediate(resolve));
+  await ads.reportAdFillFailure(error);
   assert.deepEqual(captured, [{ error, attributes: { feature: FEATURES.adFill } }]);
 });
