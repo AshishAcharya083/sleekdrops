@@ -673,6 +673,7 @@ async function runStageAttempts(
           // that outcome gets overwritten, so this run records only its own
           // session, and there is nothing left to retry.
           await finishSession('failed', `${stage} stopped`, LEASE_LOST_MESSAGE);
+          span.fail(LEASE_LOST_MESSAGE);
           log.warn('stage stopped: lease lost', {
             article_id: article.id,
             stage,

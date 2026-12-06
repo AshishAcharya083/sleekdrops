@@ -13,6 +13,7 @@ const { pool, q } = await import('../db/pool.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
 const { llmCredentials } = await import('../llm/index.js');
 const { runStage } = await import('./runner.js');
+const { LEASE_LOST_MESSAGE } = await import('./lease.js');
 const { runClaimedScout } = await import('./scout.js');
 
 const recording = recordSpans();
@@ -72,6 +73,16 @@ test('a failed stage marks its span as an error with the failure it recorded', {
   assert.equal(span.status.code, 'error');
   assert.equal(span.status.message, row.error);
   assert.match(span.status.message ?? '', /the rebuild target refused the dispatch/);
+});
+
+test('a stage run that lost its lease marks its span as an error', { skip }, async () => {
+  const article = await claimedPublishArticle();
+  await q("UPDATE articles SET claimed_by = 'another-worker' WHERE id = $1", [article.id]);
+
+  await runStage(article, async () => ({ next: { stage: 'done', status: 'done' }, summary: 'published' }));
+
+  const [span] = spansNamed('pipeline.stage', 'article_id', article.id);
+  assert.deepEqual(span.status, { code: 'error', message: LEASE_LOST_MESSAGE });
 });
 
 test('a failed scout run marks its span as an error with the failure it recorded', { skip: scoutSkip }, async () => {
