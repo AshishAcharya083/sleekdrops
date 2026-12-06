@@ -30,10 +30,11 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
       run: |
+        response="$RUNNER_TEMP/pages-project.json"
         projects="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
         # Prints the HTTP status, or 000 when Cloudflare could not be reached.
         call() {
-          curl -sS -o /tmp/pages-project.json -w '%{http_code}' -X "$1" "$2" \
+          curl -sS -o "$response" -w '%{http_code}' -X "$1" "$2" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             -H 'Content-Type: application/json' \
             --data "$3" || true
@@ -45,7 +46,7 @@ runs:
         fi
 
         if [ "$status" != "200" ]; then
-          jq -c '.errors' /tmp/pages-project.json 2>/dev/null || cat /tmp/pages-project.json 2>/dev/null || true
+          jq -c '.errors' "$response" 2>/dev/null || cat "$response" 2>/dev/null || true
           echo "::error::Cloudflare refused to set $PROJECT_NAME's production branch to $PRODUCTION_BRANCH (HTTP $status). Check that CLOUDFLARE_API_TOKEN has Pages edit access to CLOUDFLARE_ACCOUNT_ID."
           exit 1
         fi
