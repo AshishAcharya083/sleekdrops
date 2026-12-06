@@ -9,9 +9,7 @@ test('a production build lets crawlers in and names its sitemap', () => {
 });
 
 test('a preview build disallows crawling and names no sitemap', () => {
-  const body = robotsTxt(false, SITE);
-  assert.equal(body, 'User-agent: *\nDisallow: /\n');
-  assert.doesNotMatch(body, /Sitemap/);
+  assert.equal(robotsTxt(false, SITE), 'User-agent: *\nDisallow: /\n');
 });
 
 test('a production build with no site origin fails rather than name a sitemap nowhere', () => {
