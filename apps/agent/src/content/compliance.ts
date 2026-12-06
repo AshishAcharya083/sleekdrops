@@ -8,7 +8,6 @@
 // responsible-gambling footer appended to every article. The one bookmaker name
 // it lets through is the link text of a /go/ link editors attached to that
 // bookmaker, and never one that sends the reader offshore.
-import { GO_MARKDOWN_LINK } from './contract.js';
 import type { AffiliateLink } from './contract.js';
 import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
@@ -165,6 +164,13 @@ function offshoreDestinations(
   return [...found];
 }
 
+/**
+ * A `[text](/go/<slug>)` link as a reader sees it. The text holds no '[' or line
+ * break, so an earlier unclosed '[' cannot stretch it over running prose, and
+ * no '!' precedes it, so an image is not taken for a link.
+ */
+const RENDERED_GO_LINK = /(?<!!)\[([^[\]\n]+)\]\(\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)\)/g;
+
 /** A `[text](/go/<slug>)` link in the text whose row editors attached to a licensed bookmaker. */
 interface AttachedBookmakerLink {
   start: number;
@@ -187,7 +193,7 @@ function attachedBookmakerLinks(
     if (domain) domainBySlug.set(link.slug, domain);
   }
   if (domainBySlug.size === 0) return [];
-  return [...text.matchAll(GO_MARKDOWN_LINK)].flatMap((match) => {
+  return [...text.matchAll(RENDERED_GO_LINK)].flatMap((match) => {
     const domain = domainBySlug.get(match[2]);
     return domain ? [{ start: match.index, end: match.index + match[0].length, domain }] : [];
   });

@@ -493,3 +493,20 @@ test('SleekDrops passes through untouched with or without links', () => {
   assert.deepEqual(complianceProblems(body, sleekdrops, { links }), []);
   assert.deepEqual(complianceProblems(body, sleekdrops), []);
 });
+
+test('a bookmaker in prose after an unclosed bracket is not excused by a later attached link', () => {
+  const named = [`${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`];
+  for (const body of [
+    'An aside [bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).',
+    'An aside [bet365 has the Swans at 1.90.\n\nCompare the line at [bet365](/go/bet365-au).',
+  ]) {
+    assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), named, body);
+  }
+});
+
+test('a bookmaker named as the alt text of a /go/ image is not excused', () => {
+  const body = 'Compare the line here: ![bet365](/go/bet365-au)';
+  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
+    `${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`,
+  ]);
+});
