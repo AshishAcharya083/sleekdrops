@@ -20,13 +20,15 @@ interface Props {
   /** Site-relative, such as '/au/afl'. */
   canonicalPath: string;
   edition: Edition;
+  /** Keeps this page out of search results even on production. */
+  noindex?: boolean;
 }
 
-const { title, description, canonicalPath, edition } = Astro.props;
+const { title, description, canonicalPath, edition, noindex } = Astro.props;
 const hasAnalytics = analyticsConfig(import.meta.env) !== null;
 ---
 
-<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale}>
+<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale} noindex={noindex}>
   <meta slot="head" name="color-scheme" content="light dark" />
   <link slot="head" rel="icon" href="/brand/peakodds-favicon.svg" type="image/svg+xml" />
   <slot name="head" slot="head" />
