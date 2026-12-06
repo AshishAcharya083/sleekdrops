@@ -19,8 +19,8 @@ export type BettingLinkErrors = Partial<Record<BettingLinkField, string>>;
 /** Adding a link sets its slug; editing one never changes it. */
 export type BettingLinkFormMode = 'add' | 'edit';
 
-// Mirrors apps/agent/src/db/bettingLinks.ts (linkFieldsSchema and slugSchema),
-// pinned by the same examples in betting-links.test.ts and bettingLinks.db.test.ts.
+// Mirrors apps/agent/src/db/bettingLinks.ts (linkFieldsSchema and slugSchema).
+// Each side's sibling test pins the same valid and invalid slug examples.
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SLUG_MIN = 2;
 const MAX_CHARS = 80;

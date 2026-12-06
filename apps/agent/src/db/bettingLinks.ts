@@ -57,8 +57,9 @@ export function requireBettingLinks(platform: Pick<Platform, 'monetisation'>): v
   if (!managesBettingLinks(platform)) throw new BettingLinkError(409, BETTING_LINKS_UNAVAILABLE_ERROR);
 }
 
-// Mirrors apps/admin/src/betting-links.ts (bettingLinkErrors), pinned by the
-// same examples in bettingLinks.db.test.ts and betting-links.test.ts.
+// Mirrors apps/peakodds/src/lib/go-redirect.ts (the slug the redirect resolves)
+// and apps/admin/src/betting-links.ts (bettingLinkErrors). Each side's sibling
+// test pins the same valid and invalid slug examples.
 const slugSchema = z
   .string()
   .min(2)

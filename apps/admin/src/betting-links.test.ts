@@ -45,17 +45,24 @@ test('a new link starts on the first edition with every other field empty', () =
   });
 });
 
+// The same slug examples apps/agent/src/db/bettingLinks.test.ts pins.
+test('a slug the site serves as /go/<slug> can be added', () => {
+  for (const slug of ['sportsbet', 'tab-au', 'bet365-global', 'ab']) {
+    assert.equal(bettingLinkErrors(form({ slug }), EDITIONS, 'add').slug, undefined, slug);
+  }
+  assert.equal(bettingLinkErrors(form({ slug: 'a'.repeat(80) }), EDITIONS, 'add').slug, undefined);
+});
+
 test('a slug the site cannot serve as /go/<slug> is refused while adding', () => {
-  for (const slug of ['Sportsbet', 'sportsbet--au', '-sportsbet', 'sports bet']) {
+  for (const slug of ['Sportsbet', 'bet_365', '-tab', 'tab-', 'tab--au']) {
     assert.equal(
       bettingLinkErrors(form({ slug }), EDITIONS, 'add').slug,
       'Use lowercase letters and digits joined by single hyphens.',
       slug,
     );
   }
-  assert.equal(bettingLinkErrors(form({ slug: 's' }), EDITIONS, 'add').slug, 'Use 2 to 80 characters.');
+  assert.equal(bettingLinkErrors(form({ slug: 'a' }), EDITIONS, 'add').slug, 'Use 2 to 80 characters.');
   assert.equal(bettingLinkErrors(form({ slug: 'a'.repeat(81) }), EDITIONS, 'add').slug, 'Use 2 to 80 characters.');
-  assert.equal(bettingLinkErrors(form({ slug: 'a'.repeat(80) }), EDITIONS, 'add').slug, undefined);
 });
 
 test('an edit never checks the slug, which it cannot change', () => {
