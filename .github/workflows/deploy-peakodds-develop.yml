@@ -32,6 +32,11 @@ jobs:
     name: Build & deploy PeakOdds (develop)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: develop
+      # Pages serves the production branch (main) at the bare host and every
+      # other branch at <branch>.<project>.pages.dev.
+      url: https://develop.${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}.pages.dev
     env:
       PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
       # The same shared Supabase content production reads, through
