@@ -19,6 +19,18 @@ inputs:
     description: Where the host comes from, as the error names it.
     required: false
     default: DEVTEAM_ANALYTICS_HOST variable
+  flags-host:
+    description: The feedback-control host the build is given.
+    required: false
+    default: ''
+  flags-host-name:
+    description: Where the feedback-control host comes from, as the error names it.
+    required: false
+    default: DEVTEAM_FLAGS_HOST variable
+  require-flags-host:
+    description: Set to 'true' to also fail when the feedback-control host is empty.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -32,6 +44,9 @@ runs:
         INGEST_KEY_NAME: ${{ inputs.ingest-key-name }}
         ANALYTICS_HOST: ${{ inputs.host }}
         ANALYTICS_HOST_NAME: ${{ inputs.host-name }}
+        FLAGS_HOST: ${{ inputs.flags-host }}
+        FLAGS_HOST_NAME: ${{ inputs.flags-host-name }}
+        REQUIRE_FLAGS_HOST: ${{ inputs.require-flags-host }}
       run: |
         missing=0
         require() {
@@ -42,4 +57,7 @@ runs:
         }
         require "$INGEST_KEY" "$INGEST_KEY_NAME"
         require "$ANALYTICS_HOST" "$ANALYTICS_HOST_NAME"
+        if [ "$REQUIRE_FLAGS_HOST" = 'true' ]; then
+          require "$FLAGS_HOST" "$FLAGS_HOST_NAME"
+        fi
         exit "$missing"
