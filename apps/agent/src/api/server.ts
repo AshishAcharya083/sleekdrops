@@ -10,6 +10,16 @@ import { cors } from 'hono/cors';
 import { config } from '../config.js';
 import { slugify, todayInSydney } from '../content/contract.js';
 import { offerCoverage, validateOfferInput } from '../content/offers.js';
+import {
+  BettingLinkError,
+  createBettingLink,
+  listBettingLinks,
+  parseBettingLinkCreate,
+  parseBettingLinkUpdate,
+  removeBettingLink,
+  requireBettingLinks,
+  updateBettingLink,
+} from '../db/bettingLinks.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
 import {
@@ -104,7 +114,14 @@ import {
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
-import { articleBelongs, channelBelongs, platformQueueItemIds, queueItemBelongs, topicBelongs } from './scope.js';
+import {
+  articleBelongs,
+  channelBelongs,
+  notFound,
+  platformQueueItemIds,
+  queueItemBelongs,
+  topicBelongs,
+} from './scope.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
 
@@ -247,8 +264,10 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
 }
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
-function channelAdminFailure(c: Context<ApiEnv>, err: unknown): Response {
-  if (err instanceof ChannelAdminError) return c.json({ error: err.message }, err.status);
+function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
+  if (err instanceof ChannelAdminError || err instanceof BettingLinkError) {
+    return c.json({ error: err.message }, err.status);
+  }
   throw err;
 }
 
@@ -1440,6 +1459,60 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json({ ok: true, removedLinks: result.removedLinks, dispatched, dispatchError });
   });
 
+  // ── Betting links (a betting site's hand-managed /go/ destinations) ──────
+  app.get('/api/betting-links', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireBettingLinks(platform);
+      return c.json({ betting_links: await listBettingLinks(platform.id) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/betting-links', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireBettingLinks(platform);
+      const input = parseBettingLinkCreate(body, platform);
+      const link = await createBettingLink(platform.id, input);
+      log.info('betting link added', { platform_id: platform.id, slug: link.slug, edition_id: link.edition_id });
+      return c.json({ betting_link: link }, 201);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.put('/api/betting-links/:slug', async (c) => {
+    const platform = c.get('platform');
+    const slug = c.req.param('slug');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireBettingLinks(platform);
+      const fields = parseBettingLinkUpdate(body, platform);
+      const link = await updateBettingLink(platform.id, slug, fields);
+      if (!link) return notFound(c, 'betting link', 'slug');
+      log.info('betting link updated', { platform_id: platform.id, slug, edition_id: link.edition_id });
+      return c.json({ betting_link: link });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.delete('/api/betting-links/:slug', async (c) => {
+    const platform = c.get('platform');
+    const slug = c.req.param('slug');
+    try {
+      requireBettingLinks(platform);
+      if (!(await removeBettingLink(platform.id, slug))) return notFound(c, 'betting link', 'slug');
+      log.info('betting link removed', { platform_id: platform.id, slug });
+      return c.body(null, 204);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
   // ── Distribution (social channels + the post queue) ──────────────────────
   // Read-only, and deliberately shaped around the two questions an operator
   // has: can each channel still post (token staleness, computed in
@@ -1503,7 +1576,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ channel: await connectChannel(c.get('platform').id, body) }, 201);
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1516,7 +1589,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ channel: await replaceCredential(id, body.token) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1528,7 +1601,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ ok: true, ...(await disconnectChannel(id)) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1593,7 +1666,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ ok: true, item: await overridePlacement(id, body.placement) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 

@@ -47,7 +47,12 @@ const env = import.meta.env as ImportMetaEnv | undefined;
  */
 export const PRODUCTION = 'production';
 
-/** This deployment, from the raw variable. Anything unrecognised is a preview. */
+/**
+ * This deployment, from the raw variable. Anything unrecognised is a preview.
+ *
+ * Mirrors apps/peakodds/src/lib/site-env.ts (deploymentOf). Both sibling tests
+ * assert the same literal examples.
+ */
 export function deploymentOf(raw: string | undefined): SiteDeployment {
   return (raw ?? '').trim() === PRODUCTION ? 'production' : 'preview';
 }

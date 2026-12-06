@@ -196,3 +196,18 @@ export async function fetchPublishedPosts(
   );
   return rows.map((r) => ({ slug: r.slug, title: r.title ?? r.slug }));
 }
+
+/**
+ * Slugs of a platform's published posts whose body links /go/<goSlug>. The
+ * substring match only narrows the rows read; goSlugsIn decides, so a link to
+ * /go/bet365-au never counts as one to /go/bet365.
+ */
+export async function publishedPostsLinking(platformId: string, goSlug: string): Promise<string[]> {
+  const rows = await q<{ slug: string; body_md: string }>(
+    `SELECT slug, body_md FROM posts
+     WHERE platform_id = $1 AND status = 'published' AND strpos(body_md, $2) > 0
+     ORDER BY slug`,
+    [platformId, `/go/${goSlug}`],
+  );
+  return rows.filter((row) => goSlugsIn(row.body_md).includes(goSlug)).map((row) => row.slug);
+}

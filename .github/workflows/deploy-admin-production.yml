@@ -1,0 +1,79 @@
+name: Deploy admin panel (production)
+
+# Publishes main to the live admin panel at sleekdrops-admin.pages.dev, the
+# production branch of the sleekdrops-admin Pages project. Develop is published
+# to the same project as a preview by deploy-admin-develop.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/admin/**'
+      - '.github/workflows/deploy-admin-production.yml'
+      - '.github/actions/setup/**'
+      - '.github/actions/pages-production-branch/**'
+      - '.github/actions/pages-deploy/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+# One production deploy at a time. A newer run waits rather than cancelling
+# one that is mid-upload.
+concurrency:
+  group: deploy-admin-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-deploy:
+    name: Build & deploy admin (production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://sleekdrops-admin.pages.dev
+
+    steps:
+      # GitHub reads a local action from the workspace, so fetch the shared
+      # actions first; the setup action then checks out the whole repository.
+      - name: Check out the shared actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
+
+      - name: Build admin panel
+        run: pnpm --filter @hulaki/admin build
+        env:
+          # The same default API base as develop; the panel's header field
+          # overrides it.
+          VITE_API_BASE: ${{ vars.AGENT_API_BASE || 'http://localhost:8787' }}
+          # DevTeam Analytics is off in production, as on the live website,
+          # until the processor publishes verifiable privacy, jurisdiction and
+          # retention terms. Empty values disable the sink.
+          VITE_DEVTEAM_ANALYTICS_INGEST_KEY: ''
+          VITE_DEVTEAM_ANALYTICS_HOST: ''
+
+      # The project was created with develop as its production branch, so make
+      # sure main is before this deploy is meant to go live.
+      - name: Make main the production branch
+        uses: ./.github/actions/pages-production-branch
+        with:
+          project-name: sleekdrops-admin
+          production-branch: main
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy to Cloudflare Pages
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: sleekdrops-admin
+          branch: main
+          directory: dist
+          working-directory: apps/admin
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

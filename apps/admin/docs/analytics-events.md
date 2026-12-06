@@ -274,6 +274,39 @@ A new version of the selected platform's profile was written.
 
 Owning screen: `pages/PlatformProfile.tsx`.
 
+### Betting Link Added
+
+A betting site's operator added a betting-app link on the Betting links tab.
+
+| Property | Type | Notes |
+|---|---|---|
+| `slug` | string | The link's `/go/` slug. Never the destination URL or the partner name. |
+| `edition_id` | string | The edition the link is for. |
+
+Owning screen: `pages/BettingLinks.tsx`.
+
+### Betting Link Edited
+
+A betting-app link's partner name, destination or edition was changed.
+
+| Property | Type | Notes |
+|---|---|---|
+| `slug` | string | The link's `/go/` slug, which never changes. |
+| `edition_id` | string | The edition the link is for after the edit. |
+
+Owning screen: `pages/BettingLinks.tsx`.
+
+### Betting Link Removed
+
+A betting-app link was removed. A link a published post still uses is refused by the agent and tracks nothing.
+
+| Property | Type | Notes |
+|---|---|---|
+| `slug` | string | The removed link's `/go/` slug. |
+| `edition_id` | string | The edition it was for. |
+
+Owning screen: `pages/BettingLinks.tsx`.
+
 ### `$error` (SDK)
 
 Every failure the panel sees is reported with `captureError`, so it ships a stack trace: the React error boundary, every catch site, the central failure path of `api()`, and the `window.onerror` / `unhandledrejection` listeners.
@@ -287,7 +320,7 @@ Message and stack are redacted; attributes are scrubbed like any other payload.
 | `http_status` | number | Response status. |
 | `duration_ms` | number | Time to the failure. |
 | `server_trace_id` | string | The agent's trace id for that request - see below. |
-| `action` | string | The operator action the call site was performing. |
+| `action` | string | The operator action the call site was performing. Named from `ACTIONS` in `analytics.ts` where the call site uses it: `betting_link_add`, `betting_link_edit` or `betting_link_remove`. |
 | `component_stack` | string | React component stack, redacted and truncated. Error boundary only. |
 | `handled` | boolean | `false` for the global window listeners. |
 

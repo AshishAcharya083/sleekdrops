@@ -103,9 +103,12 @@ image bucket.
 | Hero images                                       | Supabase Storage, public bucket `images`                      | the image stage and the admin hero-image drops   |
 | Pipeline state                                    | the same Supabase database (topics, articles, sessions, ...)  | the agent's migrations, applied on boot          |
 | Agent platform (API + worker + scheduler + admin) | the operator's machine (`./up.sh`), against Supabase          | —                                                |
-| Admin panel (hosted copy)                         | sleekdrops-admin.pages.dev                                    | push to `develop` touching `apps/admin`          |
-| Website (develop)                                 | sleekdrops.pages.dev                                          | push to `develop` touching `apps/sleekdrops`     |
+| Admin panel (develop)                             | develop.sleekdrops-admin.pages.dev                            | push to `develop` touching `apps/admin`          |
+| Admin panel (production)                          | sleekdrops-admin.pages.dev                                    | push to `main` touching `apps/admin`             |
+| Website (develop)                                 | develop.sleekdrops.pages.dev                                  | push to `develop` touching `apps/sleekdrops`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
+| PeakOdds (develop)                                | develop.<PeakOdds Pages project>.pages.dev                    | push to `develop` touching `apps/peakodds`       |
+| PeakOdds (production)                             | the PeakOdds domain                                           | push to `main` or `peakodds-content-updated` dispatch |
 
 The website build reads the posts and affiliate links through Supabase's Data
 API with the project's **publishable key** (`SUPABASE_URL`,
@@ -174,7 +177,8 @@ exempt publisher Page. Until they are answered the default placement is
 depends on the cap.
 
 The agent serves the admin panel itself on http://localhost:8787. The hosted
-copy (sleekdrops-admin.pages.dev) defaults to that same local platform, baked in
+copies (sleekdrops-admin.pages.dev from `main`, develop.sleekdrops-admin.pages.dev
+from `develop`) default to that same local platform, baked in
 at build time via `VITE_API_BASE` from the `AGENT_API_BASE` repository
 variable; paste the platform's `ADMIN_TOKEN` into its header field once, and
 point the **API base** field elsewhere when the agent has a host.

@@ -450,6 +450,7 @@ export type AffiliateLink = z.infer<typeof affiliateLinkSchema>;
 
 // Same regexes the site build enforces (fetch-content.mjs).
 export const RAW_MERCHANT = /(amazon\.[a-z.]+\/(dp|gp\/product)\/|amzn\.to\/|[?&]tag=)/i;
+// Mirrors apps/peakodds/src/lib/unresolved-go-links.ts
 export const GO_LINK = /\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)/g;
 
 // ---------------------------------------------------------------------------

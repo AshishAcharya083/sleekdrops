@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 import { ciFilePaths, readRepoFile, repoFilePaths, repoFolders } from './lib/workflowSource.js';
 
 const SOURCE_ROOT = dirname(fileURLToPath(import.meta.url));
@@ -335,5 +336,204 @@ test('an apps/web folder and an apps/web path are caught wherever they appear', 
   assert.deepEqual(genericSiteFolderLines({ path: '.github/workflows/deploy-develop.yml', source: workflow }), [
     `[repo.site-folders] .github/workflows/deploy-develop.yml:1 names apps/web in "- 'apps/web/**'" - name the site folder, such as apps/sleekdrops`,
     '[repo.site-folders] .github/workflows/deploy-develop.yml:3 names apps/web in "# Mirrors apps/web." - name the site folder, such as apps/sleekdrops',
+  ]);
+});
+
+// [ci.site-deploys] -----------------------------------------------------------
+
+/**
+ * Every app published to Cloudflare Pages. A merge to develop publishes its dev
+ * copy and a merge to main its production copy; a public site's dev copy is a
+ * preview build that search engines may not index.
+ */
+const PAGES_SITES = [
+  { app: 'apps/sleekdrops', public: true },
+  { app: 'apps/peakodds', public: true },
+  { app: 'apps/admin', public: false },
+] as const;
+const RELEASE_BRANCHES = [
+  { branch: 'develop', siteEnv: 'preview' },
+  { branch: 'main', siteEnv: 'production' },
+] as const;
+const PAGES_DEPLOY_ACTION = './.github/actions/pages-deploy';
+const WRANGLER_ACTION = /^cloudflare\/wrangler-action@/;
+
+/** One Pages upload in a workflow job, and what starts that workflow. */
+interface PagesDeploy {
+  workflow: string;
+  app: string;
+  branch: string;
+  pushBranches: string[];
+  /** Every PUBLIC_SITE_ENV the job sets, at workflow, job or step level. */
+  siteEnvs: string[];
+}
+
+type YamlMap = Record<string, unknown>;
+
+function isMap(value: unknown): value is YamlMap {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function mapAt(map: YamlMap, key: string): YamlMap {
+  const value = map[key];
+  return isMap(value) ? value : {};
+}
+
+function stringAt(map: YamlMap, key: string): string | undefined {
+  const value = map[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function workflowTriggers(workflow: YamlMap): { pushBranches: string[]; dispatch: boolean } {
+  const on = workflow.on;
+  if (typeof on === 'string') return { pushBranches: [], dispatch: on === 'repository_dispatch' };
+  if (Array.isArray(on)) return { pushBranches: [], dispatch: on.includes('repository_dispatch') };
+  if (!isMap(on)) return { pushBranches: [], dispatch: false };
+  const branches = mapAt(on, 'push').branches;
+  return {
+    pushBranches: Array.isArray(branches) ? branches.filter((branch) => typeof branch === 'string') : [],
+    dispatch: 'repository_dispatch' in on,
+  };
+}
+
+/** The app folder and branch of a step that uploads to Cloudflare Pages, or null for any other step. */
+function pagesUpload(step: YamlMap): { app: string; branch: string } | null {
+  const uses = stringAt(step, 'uses') ?? '';
+  const inputs = mapAt(step, 'with');
+  if (uses === PAGES_DEPLOY_ACTION) {
+    return { app: stringAt(inputs, 'working-directory') ?? '.', branch: stringAt(inputs, 'branch') ?? '' };
+  }
+  const command = stringAt(inputs, 'command') ?? '';
+  if (WRANGLER_ACTION.test(uses) && /\bpages deploy\b/.test(command)) {
+    return { app: stringAt(inputs, 'workingDirectory') ?? '.', branch: /--branch="?([^"\s]+)/.exec(command)?.[1] ?? '' };
+  }
+  return null;
+}
+
+function siteEnvsOf(...envs: YamlMap[]): string[] {
+  return envs.flatMap((env) => (env.PUBLIC_SITE_ENV === undefined ? [] : [String(env.PUBLIC_SITE_ENV).trim()]));
+}
+
+function pagesDeploys({ path, source }: RepoFile): PagesDeploy[] {
+  const workflow: unknown = parseYaml(source);
+  if (!isMap(workflow)) return [];
+  const { pushBranches } = workflowTriggers(workflow);
+  return Object.values(mapAt(workflow, 'jobs')).flatMap((job) => {
+    if (!isMap(job)) return [];
+    const steps = (Array.isArray(job.steps) ? job.steps : []).filter(isMap);
+    const siteEnvs = siteEnvsOf(mapAt(workflow, 'env'), mapAt(job, 'env'), ...steps.map((step) => mapAt(step, 'env')));
+    return steps.flatMap((step) => {
+      const upload = pagesUpload(step);
+      return upload ? [{ workflow: path, ...upload, pushBranches, siteEnvs }] : [];
+    });
+  });
+}
+
+function siteDeployProblems(workflows: RepoFile[]): string[] {
+  const deploys = workflows.flatMap(pagesDeploys);
+  const missing = PAGES_SITES.flatMap(({ app }) =>
+    RELEASE_BRANCHES.filter(
+      ({ branch }) => !deploys.some((deploy) => deploy.app === app && deploy.branch === branch && deploy.pushBranches.includes(branch)),
+    ).map(
+      ({ branch }) =>
+        `[ci.site-deploys] no workflow deploys ${app} with --branch=${branch} on a push to ${branch}` +
+        ' - every Pages site publishes develop to its dev copy and main to production',
+    ),
+  );
+  const mismatched = deploys.flatMap((deploy) =>
+    deploy.pushBranches.length > 0 && !deploy.pushBranches.includes(deploy.branch)
+      ? [
+          `[ci.site-deploys] ${deploy.workflow} deploys ${deploy.app} with --branch=${deploy.branch} on a push to ${deploy.pushBranches.join(', ')}` +
+            ' - deploy each branch under its own name',
+        ]
+      : [],
+  );
+  const wrongSiteEnv = deploys.flatMap((deploy) => {
+    const site = PAGES_SITES.find(({ app }) => app === deploy.app);
+    const expected = RELEASE_BRANCHES.find(({ branch }) => branch === deploy.branch)?.siteEnv;
+    if (!site?.public || expected === undefined) return [];
+    if (deploy.siteEnvs.length > 0 && deploy.siteEnvs.every((value) => value === expected)) return [];
+    const found = deploy.siteEnvs.length > 0 ? deploy.siteEnvs.join(', ') : 'nothing';
+    return [
+      `[ci.site-deploys] ${deploy.workflow} builds ${deploy.app} for --branch=${deploy.branch} with PUBLIC_SITE_ENV ${found}` +
+        ` - set PUBLIC_SITE_ENV: ${expected}, since only the production build may be indexed`,
+    ];
+  });
+  const developRebuilds = workflows.flatMap(({ path, source }) => {
+    const workflow: unknown = parseYaml(source);
+    if (!isMap(workflow)) return [];
+    const { pushBranches, dispatch } = workflowTriggers(workflow);
+    return pushBranches.includes('develop') && dispatch
+      ? [`[ci.site-deploys] ${path} runs on a push to develop and on repository_dispatch - content rebuilds reach production only`]
+      : [];
+  });
+  return [...missing, ...mismatched, ...wrongSiteEnv, ...developRebuilds];
+}
+
+test('every Pages site deploys develop as a preview and main as production, and no develop deploy rebuilds on content', () => {
+  const workflows = ciFilePaths()
+    .filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path))
+    .map((path) => ({ path, source: readRepoFile(path) }));
+  assert.ok(workflows.length > 0, '[ci.site-deploys] found no workflows to check');
+
+  assert.deepEqual(siteDeployProblems(workflows), []);
+});
+
+test('a lost deploy, a misnamed branch, a dev build marked production and a develop content rebuild are all caught', () => {
+  const workflow = (branch: string, body: string[]): string =>
+    [`on:`, `  push:`, `    branches: [${branch}]`, ...body].join('\n');
+  const pagesDeploy = (app: string, branch: string): string[] => [
+    `      - uses: ${PAGES_DEPLOY_ACTION}`,
+    `        with:`,
+    `          branch: ${branch}`,
+    `          working-directory: ${app}`,
+  ];
+  const wranglerDeploy = (app: string, branch: string): string[] => [
+    `      - uses: cloudflare/wrangler-action@v3`,
+    `        with:`,
+    `          workingDirectory: ${app}`,
+    `          command: pages deploy dist --project-name=site --branch=${branch}`,
+  ];
+  const job = (siteEnv: string | null, steps: string[]): string[] => [
+    'jobs:',
+    '  deploy:',
+    ...(siteEnv === null ? [] : ['    env:', `      PUBLIC_SITE_ENV: ${siteEnv}`]),
+    '    steps:',
+    ...steps,
+  ];
+  const healthy: RepoFile[] = [
+    { path: 'sleekdrops-develop.yml', source: workflow('develop', job('preview', wranglerDeploy('apps/sleekdrops', 'develop'))) },
+    { path: 'sleekdrops-main.yml', source: workflow('main', job('production', wranglerDeploy('apps/sleekdrops', 'main'))) },
+    { path: 'peakodds-develop.yml', source: workflow('develop', job('preview', pagesDeploy('apps/peakodds', 'develop'))) },
+    {
+      path: 'peakodds-main.yml',
+      source: workflow('main', ['  repository_dispatch:', ...job('production', pagesDeploy('apps/peakodds', 'main'))]),
+    },
+    { path: 'admin-develop.yml', source: workflow('develop', job(null, pagesDeploy('apps/admin', 'develop'))) },
+    { path: 'admin-main.yml', source: workflow('main', job(null, pagesDeploy('apps/admin', 'main'))) },
+  ];
+  assert.deepEqual(siteDeployProblems(healthy), []);
+
+  const broken: RepoFile[] = [
+    { path: 'sleekdrops-develop.yml', source: workflow('develop', job('production', wranglerDeploy('apps/sleekdrops', 'develop'))) },
+    { path: 'sleekdrops-main.yml', source: workflow('main', job(null, wranglerDeploy('apps/sleekdrops', 'main'))) },
+    {
+      path: 'peakodds-develop.yml',
+      source: workflow('develop', ['  repository_dispatch:', ...job('preview', pagesDeploy('apps/peakodds', 'develop'))]),
+    },
+    { path: 'peakodds-main.yml', source: workflow('main', job('production', pagesDeploy('apps/peakodds', 'main'))) },
+    { path: 'admin-develop.yml', source: workflow('develop', job(null, pagesDeploy('apps/admin', 'main'))) },
+  ];
+  assert.deepEqual(siteDeployProblems(broken), [
+    '[ci.site-deploys] no workflow deploys apps/admin with --branch=develop on a push to develop' +
+      ' - every Pages site publishes develop to its dev copy and main to production',
+    '[ci.site-deploys] no workflow deploys apps/admin with --branch=main on a push to main' +
+      ' - every Pages site publishes develop to its dev copy and main to production',
+    '[ci.site-deploys] admin-develop.yml deploys apps/admin with --branch=main on a push to develop - deploy each branch under its own name',
+    '[ci.site-deploys] sleekdrops-develop.yml builds apps/sleekdrops for --branch=develop with PUBLIC_SITE_ENV production' +
+      ' - set PUBLIC_SITE_ENV: preview, since only the production build may be indexed',
+    '[ci.site-deploys] sleekdrops-main.yml builds apps/sleekdrops for --branch=main with PUBLIC_SITE_ENV nothing' +
+      ' - set PUBLIC_SITE_ENV: production, since only the production build may be indexed',
+    '[ci.site-deploys] peakodds-develop.yml runs on a push to develop and on repository_dispatch - content rebuilds reach production only',
   ]);
 });

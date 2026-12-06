@@ -1,0 +1,53 @@
+name: Set a Pages project's production branch
+description: >-
+  Make a Cloudflare Pages project serve the given branch on its production
+  domain, creating the project for direct upload if it does not exist yet.
+  Idempotent, so every deploy can run it. Any other answer from the Cloudflare
+  API fails the job.
+
+inputs:
+  project-name:
+    description: The Cloudflare Pages project.
+    required: true
+  production-branch:
+    description: The branch whose deploys go live on the project's production domain.
+    required: true
+  api-token:
+    description: A Cloudflare API token with Pages edit access to the account.
+    required: true
+  account-id:
+    description: The Cloudflare account the project belongs to.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set the production branch
+      shell: bash
+      env:
+        PROJECT_NAME: ${{ inputs.project-name }}
+        PRODUCTION_BRANCH: ${{ inputs.production-branch }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+      run: |
+        response="$RUNNER_TEMP/pages-project.json"
+        projects="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects"
+        # Prints the HTTP status, or 000 when Cloudflare could not be reached.
+        call() {
+          curl -sS -o "$response" -w '%{http_code}' -X "$1" "$2" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$3" || true
+        }
+
+        status=$(call PATCH "$projects/$PROJECT_NAME" "$(jq -nc --arg branch "$PRODUCTION_BRANCH" '{production_branch: $branch}')")
+        if [ "$status" = "404" ]; then
+          status=$(call POST "$projects" "$(jq -nc --arg name "$PROJECT_NAME" --arg branch "$PRODUCTION_BRANCH" '{name: $name, production_branch: $branch}')")
+        fi
+
+        if [ "$status" != "200" ]; then
+          jq -c '.errors' "$response" 2>/dev/null || cat "$response" 2>/dev/null || true
+          echo "::error::Cloudflare refused to set $PROJECT_NAME's production branch to $PRODUCTION_BRANCH (HTTP $status). Check that CLOUDFLARE_API_TOKEN has Pages edit access to CLOUDFLARE_ACCOUNT_ID."
+          exit 1
+        fi
+        echo "$PROJECT_NAME serves $PRODUCTION_BRANCH on its production domain."
