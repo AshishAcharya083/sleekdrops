@@ -17,7 +17,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 6 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
-| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant |
+| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped |
 | 10 | `image_agent` | image | Hero image: Tavily image search → Gemini vision check (related, watermark-free) → else generate with the Gemini image model; uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
@@ -560,10 +560,14 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
 
 - `platforms` - one brand per row (SleekDrops is `sleekdrops`): byline,
   brand text, audience, categories, post types, article shapes, editorial
-  rules, monetisation (`amazon` | `none`), blocked link domains and topic
+  rules, monetisation, blocked link domains and topic
   classes, scout queries, per-agent goals, the profile version in force, and
   its publish target as the *names* of the env variables holding the GitHub
-  repo, site URL and rebuild hook (null = repository dispatch)
+  repo, site URL and rebuild hook (null = repository dispatch).
+  Monetisation is one of `MONETISATION_MODES` in `src/platform/types.ts`:
+  `amazon` earns through Amazon go-links built from the research (SleekDrops);
+  `betting` earns only through go-links whose destination staff attached, with
+  no Amazon link built or required (PeakOdds); `none` carries no affiliate links
 - `editions` - one audience of a platform (SleekDrops has `au`): time zone,
   currency, locale, its own scout queries and a compliance footer. A new
   edition is a row, not a code or schema change

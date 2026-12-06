@@ -163,7 +163,7 @@ because someone paid for it.`,
     postTypes: ['article', 'guide', 'preview'],
     articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
     editorialRules: EDITORIAL_RULES,
-    monetisation: 'none',
+    monetisation: 'betting',
     blockedLinkDomains: BOOKMAKER_DOMAINS,
     blockedTopics: ['racing'],
     scoutQueries: [

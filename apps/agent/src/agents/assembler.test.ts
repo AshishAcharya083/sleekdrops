@@ -9,7 +9,8 @@ import { promptContextFromSeed } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import { citedSourceIndexes } from '../content/sources.js';
 import { todayInSydney } from '../content/contract.js';
-import type { ArticleRow, ContentBrief } from '../pipeline/types.js';
+import { offerLinkRow } from '../content/offers.js';
+import type { ArticleRow, ContentBrief, ProductOffer } from '../pipeline/types.js';
 
 const ctx = promptContextFromSeed(sleekdropsSeed, 'au');
 
@@ -854,4 +855,71 @@ test('a cohort rating the page may show still lands as an aggregator source, wit
     'context',
     'the claim and its source row say the same thing about the same rating',
   );
+});
+
+// ── A betting site ───────────────────────────────────────────────────────────
+// A platform monetised through betting-app links earns only through a
+// destination staff attached. Nothing the research or the draft names may be
+// turned into an Amazon link, and a piece with nothing to click is not a fault.
+
+const bettingCtx = promptContextFromSeed(
+  { ...sleekdropsSeed, platform: { ...sleekdropsSeed.platform, monetisation: 'betting' } },
+  'au',
+);
+
+const bettingOffer: ProductOffer = {
+  id: 'c3e1a2b4-0000-4000-8000-000000000001',
+  article_id: '0d1c8f5a-3c2b-4a5e-9f10-2b3c4d5e6f70',
+  go_slug: 'acme-bet',
+  product_name: 'Acme Bet',
+  url: 'https://partners.acmebet.example/join?ref=tipsters',
+  price: null,
+  currency: 'AUD',
+  price_observed_on: null,
+  preorder: false,
+  release_date: null,
+  merchant: 'Acme Bet',
+  source: 'editor',
+  entered_by: 'operator',
+  note: null,
+  created_at: '2026-09-18T01:00:00Z',
+  updated_at: '2026-09-18T01:00:00Z',
+};
+
+test('on a betting site a /go/ link keeps only the destination staff attached', async () => {
+  const { affiliateLinks, body, offerSlugs, healedSlugs, droppedSlugs } = await runAssembler(
+    bettingCtx,
+    article({
+      research: oneProduct,
+      keyword_plan: plan('Transactional'),
+      draft_md:
+        '## Where to bet\n\n[Acme Bet](/go/acme-bet) prices the match. ' +
+        'The [Ninja Air Fryer](/go/ninja-air-fryer) and the [Shark Detect Pro](/go/shark-detect-pro) are not on offer.',
+    }),
+    [bettingOffer],
+  );
+
+  assert.deepEqual(affiliateLinks, [offerLinkRow(bettingOffer, brief.slug)]);
+  assert.equal(affiliateLinks[0].manual, true);
+  assert.equal(affiliateLinks[0].default_url, 'https://partners.acmebet.example/join?ref=tipsters');
+  assert.deepEqual(offerSlugs, ['acme-bet']);
+  assert.deepEqual(healedSlugs, []);
+  assert.deepEqual(droppedSlugs, ['ninja-air-fryer', 'shark-detect-pro']);
+  assert.match(body, /\[Acme Bet\]\(\/go\/acme-bet\)/);
+  assert.match(body, /The Ninja Air Fryer and the Shark Detect Pro are not on offer\./);
+  assert.doesNotMatch(JSON.stringify(affiliateLinks), /amazon/i);
+});
+
+test('on a betting site a transactional piece with no links still assembles', async () => {
+  const { affiliateLinks, droppedSlugs } = await runAssembler(
+    bettingCtx,
+    article({
+      research: oneProduct,
+      keyword_plan: plan('Transactional'),
+      draft_md: '## Our pick\n\nThe [Ninja Air Fryer](/go/ninja-air-fryer) is the one to buy.',
+    }),
+  );
+
+  assert.deepEqual(affiliateLinks, []);
+  assert.deepEqual(droppedSlugs, ['ninja-air-fryer']);
 });

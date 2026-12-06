@@ -2,7 +2,7 @@
 // insertArticle records what it created so a suite can remove it again; a
 // suite removes the posts it inserted by their slugs.
 import { randomUUID } from 'node:crypto';
-import type { QueryResultRow } from 'pg';
+import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
 import { q } from './pool.js';
 
@@ -42,6 +42,34 @@ export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unk
 export async function deleteInsertedArticles(): Promise<void> {
   if (insertedArticleIds.length === 0) return;
   await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/** The SQLSTATE `sql` fails with, or null when it succeeds. */
+export async function sqlState(sql: string, params: unknown[] = []): Promise<string | null> {
+  try {
+    await q(sql, params);
+    return null;
+  } catch (err) {
+    if (err instanceof pg.DatabaseError && err.code) return err.code;
+    throw err;
+  }
+}
+
+/**
+ * The values a `CHECK (col IN (...))` constraint allows, in the order Postgres
+ * holds them. Throws when the constraint is missing or lists no quoted values,
+ * so a parity test can never pass by comparing an empty list.
+ */
+export async function checkConstraintValues(table: string, constraint: string): Promise<string[]> {
+  const [row] = await q<{ def: string }>(
+    `SELECT pg_get_constraintdef(oid) def FROM pg_constraint
+      WHERE conrelid = $1::regclass AND conname = $2 AND contype = 'c'`,
+    [table, constraint],
+  );
+  if (!row) throw new Error(`${table} has no CHECK constraint named ${constraint}`);
+  const values = [...row.def.matchAll(/'([^']*)'::text/g)].map(([, value]) => value);
+  if (values.length === 0) throw new Error(`${constraint} lists no quoted values: ${row.def}`);
+  return values;
 }
 
 /** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */
@@ -94,4 +122,30 @@ export async function insertPost(
     Object.values(row).map((value) => (typeof value === 'object' ? JSON.stringify(value) : value)),
   );
   return row;
+}
+
+/**
+ * PeakOdds' platform row as its seed wrote it before migration 025 made it
+ * 'betting', for an upgrade test whose schema predates 025 and so refuses the
+ * current seed: SleekDrops' row under PeakOdds' id, name, categories and
+ * publish target, with monetisation 'none'.
+ */
+export async function insertPeakOddsBeforeBetting(): Promise<void> {
+  await q(
+    `INSERT INTO platforms
+       (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
+        editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
+        agent_goals, publish_target)
+     SELECT 'peakodds', 'PeakOdds', byline_name, brand_text, audience, '["AFL"]', post_types,
+            article_shapes, editorial_rules, 'none', blocked_link_domains, blocked_topics,
+            scout_queries, agent_goals, publish_target || $1::jsonb
+       FROM platforms WHERE id = 'sleekdrops'`,
+    [
+      JSON.stringify({
+        githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
+        siteUrlEnv: 'PEAKODDS_SITE_URL',
+        dispatchEventType: 'peakodds-content-updated',
+      }),
+    ],
+  );
 }

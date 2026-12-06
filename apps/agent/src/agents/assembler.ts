@@ -15,6 +15,10 @@
 // Product Advertising API, so a hand-attached destination is the only one that
 // exists - and its price is the only one the page can quote, which it does as
 // a dated RRP rather than as a live figure.
+//
+// Only a platform that builds Amazon links (buildsAmazonLinks) gets the dossier
+// rows, the healing and the commercial gate. On any other platform an attached
+// offer is the only destination a /go/ link can have; the rest are stripped.
 import {
   amazonSearchUrl,
   estimateReadTime,
@@ -29,6 +33,7 @@ import { pageClaims, pickEvidence } from '../content/claims.js';
 import { appendComplianceFooter, complianceProblems, previewOddsAsAt } from '../content/compliance.js';
 import { offerLinkRow, pickOfferFrom } from '../content/offers.js';
 import { articleSources, stripUnresolvedCitations } from '../content/sources.js';
+import { buildsAmazonLinks } from '../platform/types.js';
 import { productSearchTerm, verifyAmazonProductUrl } from '../tools/amazon.js';
 import { editionToday, type PromptContext } from './context.js';
 import type { AffiliateLinkRow, ArticleRow, ProductOffer } from '../pipeline/types.js';
@@ -96,6 +101,10 @@ export async function runAssembler(
   // the day an offer's price is judged current against.
   const today = editionToday(ctx.edition);
   const offerBySlug = new Map(offers.map((offer) => [offer.go_slug, offer]));
+  const amazonLinks = buildsAmazonLinks(ctx.platform.monetisation);
+  // The slugs the dossier and healing may back: none, on a platform that
+  // builds no Amazon links.
+  const amazonSlugs = amazonLinks ? slugsInBody : [];
 
   // The deterministic parts never go through the LLM. A re-assembly (e.g. the
   // admin-feedback loop) keeps the original pubDate and any hero image already
@@ -154,7 +163,7 @@ export async function runAssembler(
   }
 
   // One affiliate row per remaining /go/ slug in the body, from the dossier.
-  for (const slug of slugsInBody) {
+  for (const slug of amazonSlugs) {
     if (bySlug.has(slug)) continue;
     const product = products.find((p) => p.goSlug === slug);
     if (!product) continue; // no dossier product behind this slug → stripped below
@@ -189,7 +198,7 @@ export async function runAssembler(
   // page does not already make.
   const healable = goLinkSearchTerms(body);
   const healedSlugs: string[] = [];
-  for (const slug of slugsInBody) {
+  for (const slug of amazonSlugs) {
     if (bySlug.has(slug)) continue;
     const named = healable.get(slug);
     if (!named) continue; // the link names no product → stripped below
@@ -340,10 +349,11 @@ export async function runAssembler(
   // launch-window piece settles its commission 6-12+ weeks after the traffic,
   // so nobody can tell at publish time what a page earns. It is the page
   // failing to do what a "which should I buy" piece exists to do.
-  // A platform that carries no affiliate links has nothing to click by design.
+  // A platform that builds no Amazon links has nothing it could have built a
+  // link from, so only an attached offer could have put one on the page.
   const intent = article.keyword_plan?.intent;
   if (
-    ctx.platform.monetisation !== 'none' &&
+    amazonLinks &&
     finalLinks.length === 0 &&
     intent &&
     MONETISED_INTENTS.has(intent)

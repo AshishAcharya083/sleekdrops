@@ -27,7 +27,15 @@ export const PLATFORM_STORAGE_KEY = 'sleekdrops_platform';
 /** The one route the panel calls before it knows which platform it is on. */
 export const PLATFORMS_PATH = '/api/platforms';
 
-export type MonetisationMode = 'amazon' | 'none';
+/**
+ * How a platform earns from its /go/ links: 'amazon' through Amazon links built
+ * from the research, 'betting' only through links staff attached, 'none' not at all.
+ *
+ * Mirrors apps/agent/src/platform/types.ts (MONETISATION_MODES), pinned on both
+ * sides by a test of the same literal list.
+ */
+export const MONETISATION_MODES = ['amazon', 'betting', 'none'] as const;
+export type MonetisationMode = (typeof MONETISATION_MODES)[number];
 
 /** One edition of a platform, as GET /api/platforms reports it. */
 export interface EditionInfo {
@@ -120,8 +128,8 @@ export function resolveSelection(
   return platforms.find((p) => p.id === storedId) ?? platforms[0] ?? null;
 }
 
-/** Offers are affiliate links; a platform with no monetisation has none. */
-export const offersEnabled = (platform: PlatformInfo): boolean => platform.monetisation !== 'none';
+/** Offers are Amazon affiliate destinations, so only an Amazon platform has them. */
+export const offersEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'amazon';
 
 export const channelsEnabled = (platform: PlatformInfo): boolean => platform.distribution_enabled;
 
