@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import net from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -302,6 +303,40 @@ test('SIGTERM while boot is still waiting for the database exits at once', { tim
     await agent.exited;
   }
 });
+
+// The telemetry flush at shutdown must not hold up a boot-time exit, and the
+// boot must not go on to claim work while that flush runs.
+test(
+  'SIGTERM during the database wait exits at once even when the telemetry host never answers',
+  { timeout: 60_000 },
+  async () => {
+    const silentHost = createServer(() => {});
+    await new Promise<void>((resolve) => silentHost.listen(0, '127.0.0.1', resolve));
+    const { port } = silentHost.address() as net.AddressInfo;
+    const agent = bootAgent(
+      {
+        DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unreachable',
+        DEVTEAM_ANALYTICS_HOST: `http://127.0.0.1:${port}`,
+        DEVTEAM_ANALYTICS_INGEST_KEY: 'test-ingest-key',
+      },
+      { command: containerCommand() },
+    );
+    try {
+      await agent.waitFor(/database not reachable yet, retrying/);
+      const signalledAt = Date.now();
+      agent.child.kill('SIGTERM');
+      assert.equal(await agent.exited, 143, 'exits with the SIGTERM status from its own handler');
+      const took = Date.now() - signalledAt;
+      assert.ok(took < 2_000, `exited ${took}ms after SIGTERM, waiting on the telemetry host`);
+      assert.doesNotMatch(agent.output(), /listening|polling/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      silentHost.closeAllConnections();
+      await new Promise<void>((resolve) => silentHost.close(() => resolve()));
+    }
+  },
+);
 
 // The demo ordering itself: the app starts first and the database only answers
 // seconds later. A TCP proxy stands in for the database container - it refuses
