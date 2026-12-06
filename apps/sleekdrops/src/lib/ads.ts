@@ -148,12 +148,17 @@ export function isAdsGranted(): boolean {
  * healthy path is unchanged - and the report is dropped silently if that fetch
  * fails too, because an unreportable failure must still not break the page.
  */
-function reportAdsFailure(error: unknown): void {
+function reportAdsFailure(error: unknown, feature: 'ads-loader' | 'ad-fill' = 'ads-loader'): void {
   void import('./analytics.ts')
-    .then(({ captureError }) => captureError(error, { feature: 'ads-loader' }))
+    .then(({ captureError }) => captureError(error, { feature }))
     .catch(() => {
       /* the reporter itself is unreachable - nothing left to report it with */
     });
+}
+
+/** Report a unit whose `adsbygoogle.push` threw, so it was collapsed instead of filled. */
+export function reportAdFillFailure(error: unknown): void {
+  reportAdsFailure(error, 'ad-fill');
 }
 
 /** One `[ads]` warning per document, however many units asked for one. */

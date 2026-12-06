@@ -38,6 +38,15 @@ mock.module(new URL('./ads-env.ts', import.meta.url).href, {
   },
 });
 
+/** Every handled failure the module reported, as the analytics wrapper received it. */
+const captured: Array<{ error: unknown; attributes: unknown }> = [];
+
+mock.module(new URL('./analytics.ts', import.meta.url).href, {
+  namedExports: {
+    captureError: (error: unknown, attributes: unknown) => captured.push({ error, attributes }),
+  },
+});
+
 const ads = await import('./ads.ts');
 
 /** The partner's command queue, with the personalisation flag it carries. */
@@ -293,4 +302,12 @@ test('the static build, which has no document, loads nothing and throws nothing'
   assert.equal(ads.loadAds(), false);
   assert.equal(ads.isAdsGranted(), false);
   assert.equal(ads.adsMode(), 'none');
+});
+
+test('a unit whose fill request throws is reported with its error and the ad-fill feature', async () => {
+  captured.length = 0;
+  const error = new Error('adsbygoogle.push() error: All ins elements already have ads');
+  ads.reportAdFillFailure(error);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(captured, [{ error, attributes: { feature: 'ad-fill' } }]);
 });

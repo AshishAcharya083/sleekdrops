@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
+import { ACTIONS, EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
 import {
   api,
   getApiBase,
@@ -75,7 +75,7 @@ export function App() {
         }
       })
       .catch((e: unknown) => {
-        captureError(e, { route: PLATFORMS_PATH, action: 'platforms_load' });
+        captureError(e, { route: PLATFORMS_PATH, action: ACTIONS.platformsLoad });
         if (request === platformsRequest.current) setPlatformsError(toApiError(e));
       });
   }, []);

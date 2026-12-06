@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
   OfferCoverageResponse,
   OfferCoverageRow,
@@ -196,7 +196,7 @@ function CoverageScreen({
   const article = data?.article;
   const awaitingApproval = article?.status === 'waiting_approval';
 
-  const act = async (path: string, action: string) => {
+  const act = async (path: string, action: string, errorAction: ErrorAction) => {
     setBusy(true);
     onActionError(null);
     try {
@@ -206,11 +206,11 @@ function CoverageScreen({
         article_id: articleId,
         stage: article?.stage,
         status: article?.status,
-        surface: 'offers',
+        surface: SURFACES.offers,
       });
       onActed();
     } catch (e) {
-      captureError(e, { action, article_id: articleId, surface: 'offers' });
+      captureError(e, { action: errorAction, article_id: articleId, surface: SURFACES.offers });
       onActionError((e as Error).message);
     } finally {
       setBusy(false);
@@ -233,7 +233,7 @@ function CoverageScreen({
       setNote(null);
       onActed();
     } catch (e) {
-      captureError(e, { action: 'article_feedback', article_id: articleId, surface: 'offers' });
+      captureError(e, { action: ACTIONS.articleFeedbackSend, article_id: articleId, surface: SURFACES.offers });
       onActionError((e as Error).message);
     } finally {
       setBusy(false);
@@ -340,7 +340,7 @@ function CoverageScreen({
                   <button
                     className="btn violet-outline"
                     disabled={busy}
-                    onClick={() => act('reassemble', 'reassemble')}
+                    onClick={() => act('reassemble', 'reassemble', ACTIONS.articleReassemble)}
                   >
                     Rebuild from offers
                   </button>
@@ -542,7 +542,7 @@ function CoverageScreen({
               <button
                 className="btn"
                 disabled={!reviewed || busy}
-                onClick={() => act('approve-publish', 'approve_publish')}
+                onClick={() => act('approve-publish', 'approve_publish', ACTIONS.articlePublishApprove)}
               >
                 Approve &amp; publish
               </button>
@@ -707,7 +707,7 @@ function OfferEditor({
       onSaved();
       onClose();
     } catch (e) {
-      captureError(e, { action: 'offer_saved', article_id: articleId, surface: 'offers' });
+      captureError(e, { action: ACTIONS.offerSave, article_id: articleId, surface: SURFACES.offers });
       setError((e as Error).message);
     } finally {
       setSaving(false);
@@ -728,7 +728,7 @@ function OfferEditor({
       onSaved();
       onClose();
     } catch (e) {
-      captureError(e, { action: 'offer_detached', article_id: articleId, surface: 'offers' });
+      captureError(e, { action: ACTIONS.offerDetach, article_id: articleId, surface: SURFACES.offers });
       setError((e as Error).message);
     } finally {
       setSaving(false);

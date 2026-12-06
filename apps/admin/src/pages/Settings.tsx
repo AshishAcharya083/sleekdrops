@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { EVENTS, captureError, log, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, log, track } from '../analytics';
 import type { LinkPlacement, Settings } from '../api';
 import { api } from '../api';
 import { providerLabel } from '../channels';
@@ -53,7 +53,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     api<Settings>('/api/settings')
       .then(setSettings)
       .catch((e: Error) => {
-        captureError(e, { action: 'settings_load', surface: 'settings' });
+        captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
         setErr(e.message);
       });
   }, []);
@@ -92,7 +92,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       log('info', 'platform settings saved', shape);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
-      captureError(e, { action: 'settings_save', surface: 'settings' });
+      captureError(e, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
       setErr((e as Error).message);
     }
   };

@@ -1,56 +1,60 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import { resolveAnalyticsEnv } from './analytics-env.ts';
+import { readWorkflow, workflowEnv } from './workflow-source.ts';
 
-const workflow = (name: string): string =>
-  readFileSync(fileURLToPath(new URL(`../../../../.github/workflows/${name}`, import.meta.url)), 'utf8');
+const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
 test('a configured preview enables DevTeam analytics without a prompt', () => {
   assert.deepEqual(
     resolveAnalyticsEnv('preview', {
       key: ' dtp_develop ',
       host: ' https://ingest.test/ ',
-      feedback: 'true',
+      release: { version: ' v0.24.0-3-gabc1234 ', commit: COMMIT },
+      feedbackHost: ' https://flags.test ',
     }),
     {
       key: 'dtp_develop',
       host: 'https://ingest.test/',
-      feedback: true,
+      release: { version: 'v0.24.0-3-gabc1234', commit: COMMIT },
+      feedbackControl: { host: 'https://flags.test' },
       defaultConsent: 'granted',
     },
+  );
+});
+
+test('a configured preview without release values or a flags host leaves both options out', () => {
+  assert.deepEqual(
+    resolveAnalyticsEnv('preview', {
+      key: 'dtp_develop',
+      host: 'https://ingest.test',
+      release: { version: '', commit: '' },
+      feedbackHost: '',
+    }),
+    { key: 'dtp_develop', host: 'https://ingest.test', defaultConsent: 'granted' },
   );
 });
 
 test('an unconfigured preview has no DevTeam sink, and analytics still defaults on', () => {
   // GA4 is configured separately (PUBLIC_GA4_ID); a preview without a DevTeam
   // key must not read as a preview without analytics.
-  assert.deepEqual(resolveAnalyticsEnv('preview', { host: 'https://ingest.test', feedback: 'true' }), {
-    key: '',
-    host: '',
-    feedback: false,
-    defaultConsent: 'granted',
-  });
+  assert.deepEqual(
+    resolveAnalyticsEnv('preview', { host: 'https://ingest.test', feedbackHost: 'https://flags.test' }),
+    { key: '', host: '', defaultConsent: 'granted' },
+  );
 });
 
-test('production refuses a DevTeam key and feedback even when supplied', () => {
+test('production refuses a DevTeam key and feedback control even when supplied', () => {
   assert.deepEqual(
     resolveAnalyticsEnv('production', {
       key: 'dtp_must_not_ship',
       host: 'https://ingest.test',
-      feedback: 'true',
+      feedbackHost: 'https://flags.test',
     }),
-    {
-      key: '',
-      host: '',
-      feedback: false,
-      defaultConsent: 'granted',
-    },
+    { key: '', host: '', defaultConsent: 'granted' },
   );
 });
-
 test('REGRESSION: production defaults analytics on, so GA4 counts every visit', () => {
   // From 2026-09-12 to 2026-09-28 production resolved this to `denied`, which
   // loaded gtag.js only for a visitor who opened the footer dialog and switched
@@ -63,20 +67,41 @@ test('REGRESSION: production defaults analytics on, so GA4 counts every visit', 
   assert.equal(resolveAnalyticsEnv('preview', {}).defaultConsent, 'granted');
 });
 
-test('the develop workflow supplies the configured analytics environment', () => {
-  const develop = workflow('deploy-develop.yml');
-  assert.match(
-    develop,
-    /^\s*PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY:\s*\$\{\{ secrets\.DEVTEAM_ANALYTICS_INGEST_KEY \}\}\s*$/m,
+test('the develop deploy supplies the configured analytics environment', () => {
+  assert.equal(
+    workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY'),
+    '${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}',
   );
-  assert.match(
-    develop,
-    /^\s*PUBLIC_DEVTEAM_ANALYTICS_HOST:\s*\$\{\{ vars\.DEVTEAM_ANALYTICS_HOST \}\}\s*$/m,
+  assert.equal(workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_ANALYTICS_HOST'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
+  assert.equal(workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_FLAGS_HOST'), '${{ vars.DEVTEAM_FLAGS_HOST }}');
+  assert.equal(workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_ANALYTICS_FEEDBACK'), undefined);
+});
+
+test('the develop deploy names the release it builds', () => {
+  const develop = readWorkflow('deploy-develop.yml');
+  assert.match(develop, /^\s*uses: \.\/\.github\/actions\/release-values\s*$/m);
+  assert.equal(workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_RELEASE_VERSION'), '${{ env.DEVTEAM_RELEASE_VERSION }}');
+  assert.equal(workflowEnv('deploy-develop.yml', 'PUBLIC_DEVTEAM_COMMIT_SHA'), '${{ env.DEVTEAM_COMMIT_SHA }}');
+  assert.ok(
+    develop.indexOf('./.github/actions/release-values') < develop.indexOf('pnpm --filter @hulaki/sleekdrops build'),
+    'the release has to be named before the build reads it',
   );
 });
 
-test('the production workflow supplies no DevTeam analytics configuration', () => {
-  const production = workflow('deploy-production.yml');
-  assert.match(production, /^\s*PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY:\s*''\s*$/m);
-  assert.match(production, /^\s*PUBLIC_DEVTEAM_ANALYTICS_HOST:\s*''\s*$/m);
+test('the develop deploy refuses to build without the analytics key or host', () => {
+  const develop = readWorkflow('deploy-develop.yml');
+  assert.match(develop, /^\s*uses: \.\/\.github\/actions\/require-analytics\s*$/m);
+  assert.equal(workflowEnv('deploy-develop.yml', 'ingest-key'), '${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}');
+  assert.equal(workflowEnv('deploy-develop.yml', 'host'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
+  assert.ok(
+    develop.indexOf('./.github/actions/require-analytics') < develop.indexOf('pnpm --filter @hulaki/sleekdrops build'),
+    'the guard has to run before the build',
+  );
+});
+
+test('the production deploy supplies no DevTeam analytics configuration and no guard', () => {
+  assert.equal(workflowEnv('deploy-production.yml', 'PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY'), "''");
+  assert.equal(workflowEnv('deploy-production.yml', 'PUBLIC_DEVTEAM_ANALYTICS_HOST'), "''");
+  const production = readWorkflow('deploy-production.yml');
+  assert.doesNotMatch(production, /require-analytics|release-values/);
 });

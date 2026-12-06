@@ -34,6 +34,7 @@ const ALLOWED_PROPS = new Set<string>([
   'field',
   'mode',
   'source',
+  'target',
   // entity dimensions (opaque ids and enums, never operator prose)
   'topic_id',
   'article_id',
@@ -50,6 +51,8 @@ const ALLOWED_PROPS = new Set<string>([
   'version',
   // request dimensions
   'method',
+  'operation',
+  'outcome',
   'http_status',
   'duration_ms',
   'server_trace_id',

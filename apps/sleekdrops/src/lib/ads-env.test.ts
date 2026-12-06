@@ -16,8 +16,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import {
   MEDIAVINE_SCRIPT_ORIGIN,
@@ -27,10 +25,7 @@ import {
   publisherId,
   publisherIdForDeployment,
 } from './ads-env.ts';
-
-/** A deploy workflow, read as text from the repo root. */
-const workflow = (name: string): string =>
-  readFileSync(fileURLToPath(new URL(`../../../../.github/workflows/${name}`, import.meta.url)), 'utf8');
+import { readWorkflow, workflowEnv } from './workflow-source.ts';
 
 test('a publisher id is passed through, whitespace and all', () => {
   assert.equal(publisherId('ca-pub-1234567890123456'), 'ca-pub-1234567890123456');
@@ -84,10 +79,10 @@ test('only production may expose a valid AdSense publisher id', () => {
  * `vars.ADSENSE_CLIENT` lookup on develop silently starts resolving to it.
  */
 test('the develop deploy pins the publisher id empty rather than reading a variable', () => {
-  const assignment = /^\s*PUBLIC_ADSENSE_CLIENT:\s*(.*)$/m.exec(workflow('deploy-develop.yml'));
+  const assignment = workflowEnv('deploy-develop.yml', 'PUBLIC_ADSENSE_CLIENT');
   assert.ok(assignment, 'deploy-develop.yml no longer sets PUBLIC_ADSENSE_CLIENT at all');
   assert.match(
-    assignment[1].trim(),
+    assignment,
     /^(''|"")$/,
     'develop must pin PUBLIC_ADSENSE_CLIENT to the empty string - a vars.* lookup ' +
       'here inherits any repo- or org-level ADSENSE_CLIENT that is ever added',
@@ -98,7 +93,7 @@ test('the production deploy still reads its publisher id from configuration', ()
   // The other half: pinning develop empty must not have been done by pinning
   // both, which would disable ads everywhere and read as an AdSense outage.
   assert.match(
-    workflow('deploy-production.yml'),
+    readWorkflow('deploy-production.yml'),
     /PUBLIC_ADSENSE_CLIENT:\s*\$\{\{\s*vars\.ADSENSE_CLIENT\s*\}\}/,
   );
 });
@@ -164,11 +159,11 @@ test('the two partners are configured independently', () => {
  * repo-level `MEDIAVINE_SITE_ID` is the natural mistake.
  */
 test('the develop deploy pins the Mediavine site id empty rather than reading a variable', () => {
-  const develop = workflow('deploy-develop.yml');
-  const assignment = /^\s*PUBLIC_MEDIAVINE_SITE_ID:\s*(.*)$/m.exec(develop);
+  const develop = readWorkflow('deploy-develop.yml');
+  const assignment = workflowEnv('deploy-develop.yml', 'PUBLIC_MEDIAVINE_SITE_ID');
   assert.ok(assignment, 'deploy-develop.yml no longer sets PUBLIC_MEDIAVINE_SITE_ID at all');
   assert.match(
-    assignment[1].trim(),
+    assignment,
     /^(''|"")$/,
     'develop must pin PUBLIC_MEDIAVINE_SITE_ID to the empty string - a vars.* lookup ' +
       'here inherits any repo- or org-level MEDIAVINE_SITE_ID that is ever added',
@@ -177,7 +172,7 @@ test('the develop deploy pins the Mediavine site id empty rather than reading a 
 });
 
 test('the production deploy reads its Mediavine site id and ads.txt source from configuration', () => {
-  const production = workflow('deploy-production.yml');
+  const production = readWorkflow('deploy-production.yml');
   assert.match(production, /PUBLIC_MEDIAVINE_SITE_ID:\s*\$\{\{\s*vars\.MEDIAVINE_SITE_ID\s*\}\}/);
   assert.match(production, /ADS_TXT_URL:\s*\$\{\{\s*vars\.ADS_TXT_URL\s*\}\}/);
 });

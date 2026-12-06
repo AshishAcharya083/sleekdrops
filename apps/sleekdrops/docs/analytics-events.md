@@ -7,7 +7,7 @@ Keep this doc and the code in sync.
 Event names live as constants in [`src/lib/analytics.ts`](../src/lib/analytics.ts) (the `EVENTS` map); changing a name means changing it in both places.
 
 The agent-platform admin panel reports into the **same** DevTeam project and extends this vocabulary rather than starting a second one.
-Its events, its `X-Trace-Id` correlation contract with the agent API, and its own scrub live in [`apps/admin/docs/analytics-events.md`](../../admin/docs/analytics-events.md).
+Its events, its `X-Devteam-Trace-Id` correlation contract with the agent API, and its own scrub live in [`apps/admin/docs/analytics-events.md`](../../admin/docs/analytics-events.md).
 Names there follow the Title Case convention used here, so the Analytics tab reads as one taxonomy; nothing in this document applies to the panel, which has no consent banner and no GA4.
 
 ## How tracking is wired
@@ -76,6 +76,29 @@ Together with the dispatcher's runtime check they close every path an unnamed ev
 
 A/B testing follows the same chokepoint discipline: [`src/lib/experiments.ts`](../src/lib/experiments.ts) is the only module that touches the GrowthBook SDK, it is started only from the consent-grant path and stopped from the withdrawal path, and every feature read falls back to the caller's code-side default.
 The flag payload is treated as data, never as code: it is read over `https` only (a plaintext host on a secure page is refused with one warning), and GrowthBook's auto-experiments — DOM mutations, JS injection and URL redirects — are disabled, so a flag can change only a value the site itself asked for.
+
+## Release tags
+
+Every event and log line the DevTeam sink sends names the release it came from, so a release check can compare a deploy's errors with the one before it.
+The develop deploy names the release in [`.github/actions/release-values`](../../../.github/actions/release-values/action.yml) - `git describe --tags` of the built commit and its SHA - and forwards both to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
+[`src/lib/analytics-env.ts`](../src/lib/analytics-env.ts) turns them into the SDK's `release` option through `releaseOption()` in [`src/lib/analytics-options.ts`](../src/lib/analytics-options.ts); an empty value is left out, never sent as an empty string.
+
+SDK 0.13.x carries them in these fields:
+
+| Batch | Version | Commit |
+|---|---|---|
+| Events (`/v1/ingest/events`) | `events[].context.app_version` | `events[].context.commit_sha` |
+| Logs (`/v1/ingest/logs`) | `resource.app_version` | `resource.commit_sha` |
+
+When only a commit is known, `app_version` is `sha-<first 12 characters of the commit>`.
+`src/lib/analytics.test.ts` drives the site's client through the ingest fake in `src/lib/service-fakes.ts` and asserts both batches carry them.
+
+## In-app feedback
+
+The SDK's feedback widget - a floating button that screenshots the page, lets the visitor mark it up and sends the report to the project's User feedback tab - is shown to whoever the environment's feedback audience includes (Everyone, Nobody or a percentage, set in the Analytics tab).
+The SDK reads that audience from `<PUBLIC_DEVTEAM_FLAGS_HOST>/api/analytics/feedback/config` through its `feedbackControl` option, every 30 seconds and when the tab regains focus, so a change reaches a page that is already open.
+The option is created only while the DevTeam sink is configured and analytics is granted; an empty flags host keeps feedback off.
+The dialog's heading is site copy, passed through the SDK's `feedback.title` option.
 
 ## No identity
 
@@ -399,6 +422,20 @@ A kind that is not in the badge registry is a rendering bug: the click is droppe
 Malformed props JSON still sends the event with `badge_kind`.
 Dispatch: `chrome.ts` via `wireTrustAnalytics()`.
 
+### Source Link Clicked
+
+A reader followed one of an article's sources out to the page it cites, in a new tab.
+Fires on every click of a source link on the evidence surfaces: the numbered sources block, the claim trail's citations, the evidence panel's rows and the launch notice's on-sale date citation.
+
+| Property | Type | Notes |
+|---|---|---|
+| `placement` | string | `source-list` (`Sources.astro`), `claim-trail` (`ClaimTrail.astro`), `evidence-panel` (`EvidencePanel.astro`) or `launch-notice` (`LaunchNotice.astro`). |
+| `source_tier` | string | The source's tier (`expert`, `primary`, `owner`, `aggregator` or `unknown`), on the sources block and evidence panel rows that have one; left out otherwise. |
+
+The URL and publisher are never sent: the event measures how readers use the evidence, not which pages they open.
+Hook: `data-track={EVENTS.sourceLinkClicked}` with props from `sourceLinkTrackProps()` in [`src/lib/sources.ts`](../src/lib/sources.ts).
+Dispatch: the delegated `[data-track]` listener in `chrome.ts`.
+
 ### $experiment_viewed
 
 Platform event: the visitor was bucketed into a running experiment.
@@ -422,7 +459,7 @@ Its name and its diagnostic properties are a contract with the platform rather t
 Two sources feed it, both through the same pipeline:
 
 - **Uncaught** - the `window` `error` and `unhandledrejection` listeners registered by `initErrorCapture()`.
-- **Handled** - `captureError(error, attributes)` in [`src/lib/analytics.ts`](../src/lib/analytics.ts), called from every catch block that would otherwise swallow a user-visible failure: the Web Share and clipboard fallbacks, the image lightbox and the theme write in `chrome.ts`, the flag payload fetch, refresh and apply in `experiments.ts`, the ad partner loader in `ads.ts`, and the consent storage write in `analytics.ts` itself.
+- **Handled** - `captureError(error, attributes)` in [`src/lib/analytics.ts`](../src/lib/analytics.ts), called from every catch block that would otherwise swallow a user-visible failure: the Web Share and clipboard fallbacks, the image lightbox and the theme write in `chrome.ts`, the flag payload fetch, refresh and apply in `experiments.ts`, the ad partner loader in `ads.ts` and an ad unit whose fill request throws in `AdUnit.astro`, and the consent storage write in `analytics.ts` itself.
 
 Catches that are *not* wired to it are the ones where nothing was lost: a storage read that already degrades to "no decision on file", a JSON parse with a defined fallback, and the reporter's own guard - which has to stay silent, since it is what keeps a reporting failure from reaching the visitor.
 
@@ -437,7 +474,7 @@ A reporting failure is swallowed: it can never surface to the visitor or break r
 | `source` | string | Script filename, for an uncaught error. |
 | `lineno` / `colno` | number | Location, for an uncaught error. |
 | `handled` | boolean | `true` for a `captureError()` report, `false` for an unhandled rejection. |
-| `feature` | string | The operation that failed, for a handled report: `web-share`, `clipboard`, `lightbox`, `theme-storage`, `consent-storage`, `experiments-payload`, `experiments-refresh`, `experiments-init`, `experiments-read`, `experiments-apply`. |
+| `feature` | string | The operation that failed, for a handled report: `web-share`, `clipboard`, `lightbox`, `theme-storage`, `consent-storage`, `experiments-payload`, `experiments-refresh`, `experiments-init`, `experiments-read`, `experiments-apply`, `ads-loader` (the ad partner script failed to load or inject), `ad-fill` (an ad unit's fill request threw, so the unit was collapsed). |
 
 A share sheet the visitor dismisses rejects with `AbortError` and is **not** reported: it is a choice, not a fault, and reporting it would bury the real failures under it.
 
@@ -562,6 +599,7 @@ Every row additionally carries the `event_id` and `visit_id` keys and the `theme
 | `Methodology Viewed` | `<body data-page-view>` with `screen: 'how-we-rate'`, via `wireTrustAnalytics()` | `method_version` |
 | `Score Explainer Expanded` | `details[data-score-explainer]` toggle handler, via `wireTrustAnalytics()` | `slug`, `band` |
 | `Trust Badge Clicked` | `[data-trust-badge]` click handler, via `wireTrustAnalytics()` | `badge_kind`, `slug`, `placement` |
+| `Source Link Clicked` | `Sources.astro`, `ClaimTrail.astro`, `EvidencePanel.astro`, `LaunchNotice.astro` source links | `placement`, `source_tier` (when the row has one) |
 
 Suppression is enforced in one place (`track()` in `analytics.ts`): events are buffered while the decision is unknown, flushed when the deployment default or a stored choice grants analytics, dropped on denial, and `boot()` denies outright on a GPC/DNT signal.
 Withdrawal is reachable from every page: the **Privacy preferences** control in the footer dispatches the `consent:open-preferences` document event owned by [`src/lib/consent-preferences.ts`](../src/lib/consent-preferences.ts), which reopens the consent island's dialog pre-filled from `consentStatus()` - the decision in force - so a visitor can turn analytics back off long after the banner is gone.

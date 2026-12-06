@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { PublishedPost, RebuildResult } from '../api';
 import { api, apiUpload, findEdition, fmtTime, siteArticleUrl } from '../api';
 import { ApiErrorBanner, Badge, EditionEvent } from '../components';
@@ -48,7 +48,7 @@ export function Published() {
       );
       refresh();
     } catch (e) {
-      captureError(e, { action: 'published_delete', slug: post.slug, surface: 'published' });
+      captureError(e, { action: ACTIONS.publishedPostDelete, slug: post.slug, surface: SURFACES.published });
       setErr((e as Error).message);
     } finally {
       setBusy(null);
@@ -155,7 +155,12 @@ export function Published() {
 function PostLink({ url, slug }: { url: string | null; slug: string }) {
   if (!url) return <>{slug}</>;
   return (
-    <a href={url} target="_blank" rel="noreferrer">
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug, surface: SURFACES.published })}
+    >
       {slug}
     </a>
   );
@@ -209,7 +214,7 @@ function PostHeroDrawer({
       onSaved(rebuildNote(file ? 'New hero image saved' : 'Alt text saved', res));
       onClose();
     } catch (e) {
-      captureError(e, { action, slug: post.slug, surface: 'published' });
+      captureError(e, { action: file ? ACTIONS.heroImageAttach : ACTIONS.heroAltSave, slug: post.slug, surface: SURFACES.published });
       setError((e as Error).message);
       setStatus(null);
     } finally {
@@ -238,7 +243,7 @@ function PostHeroDrawer({
       onSaved(rebuildNote('Hero image removed', res));
       onClose();
     } catch (e) {
-      captureError(e, { action: 'hero_image_removed', slug: post.slug, surface: 'published' });
+      captureError(e, { action: ACTIONS.heroImageRemove, slug: post.slug, surface: SURFACES.published });
       setError((e as Error).message);
     } finally {
       setBusy(false);

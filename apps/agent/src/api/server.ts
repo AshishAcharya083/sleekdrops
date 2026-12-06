@@ -121,7 +121,7 @@ import {
   queueItemBelongs,
   topicBelongs,
 } from './scope.js';
-import { TRACE_HEADER, traceMiddleware } from './trace.js';
+import { DEVTEAM_TRACE_HEADER, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
@@ -536,15 +536,15 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       c.res.headers.set('Access-Control-Allow-Private-Network', 'true');
     }
   });
-  // Explicit CORS: X-Trace-Id and X-Platform have to survive the preflight from
-  // the Cloudflare Pages origin, and the browser has to be allowed to read the
-  // echoed trace id back.
+  // Explicit CORS: X-Devteam-Trace-Id (X-Trace-Id from an older panel) and
+  // X-Platform have to survive the preflight from the Cloudflare Pages origin,
+  // and the browser has to be allowed to read the echoed trace id back.
   app.use(
     '*',
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', TRACE_HEADER, PLATFORM_HEADER],
+      allowHeaders: ['Content-Type', 'Authorization', DEVTEAM_TRACE_HEADER, TRACE_HEADER, PLATFORM_HEADER],
       exposeHeaders: [TRACE_HEADER],
       maxAge: 86_400,
     }),

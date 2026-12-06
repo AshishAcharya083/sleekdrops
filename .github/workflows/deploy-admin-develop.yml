@@ -16,6 +16,8 @@ on:
       - '.github/actions/setup/**'
       - '.github/actions/pages-production-branch/**'
       - '.github/actions/pages-deploy/**'
+      - '.github/actions/release-values/**'
+      - '.github/actions/require-analytics/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -54,6 +56,19 @@ jobs:
       - name: Set up the workspace
         uses: ./.github/actions/setup
 
+      # The version and commit the analytics SDK reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        uses: ./.github/actions/release-values
+
+      # A panel built without these reports nothing, and once shipped like that
+      # nobody notices, so the deploy stops here instead.
+      - name: Require the analytics configuration
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+
       - name: Build admin panel
         run: pnpm --filter @hulaki/admin build
         env:
@@ -63,10 +78,16 @@ jobs:
           # AGENT_API_BASE repository variable once it has a host. The panel's
           # header field still overrides either.
           VITE_API_BASE: ${{ vars.AGENT_API_BASE || 'http://localhost:8787' }}
-          # DevTeam Analytics - the same project the website reports to. Unset
-          # values disable the sink silently, so the panel still deploys.
+          # DevTeam Analytics - the same project the website reports to. The
+          # 'Require the analytics configuration' step refuses to build without either.
           VITE_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
           VITE_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          # The release the analytics SDK reports, from the 'Name the release' step.
+          VITE_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          VITE_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
+          # Serves the environment's feedback audience, which decides who sees
+          # the in-app feedback widget. Empty keeps feedback off.
+          VITE_DEVTEAM_FLAGS_HOST: ${{ vars.DEVTEAM_FLAGS_HOST }}
 
       # The project was created with develop as its production branch. Until
       # main is, this develop deploy would replace the live panel, so every

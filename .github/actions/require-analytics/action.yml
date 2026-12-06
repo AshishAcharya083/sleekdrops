@@ -1,0 +1,45 @@
+name: Require analytics
+description: >-
+  Fail the deploy before it builds when the analytics ingest key or host is
+  empty. A build without them still runs - with analytics silently off - so
+  only a deploy meant to report can tell that something is missing.
+
+inputs:
+  ingest-key:
+    description: The analytics ingest key the build is given.
+    required: true
+  host:
+    description: The analytics host the build is given.
+    required: true
+  ingest-key-name:
+    description: Where the ingest key comes from, as the error names it.
+    required: false
+    default: DEVTEAM_ANALYTICS_INGEST_KEY secret
+  host-name:
+    description: Where the host comes from, as the error names it.
+    required: false
+    default: DEVTEAM_ANALYTICS_HOST variable
+
+runs:
+  using: composite
+  steps:
+    - name: Check the analytics configuration
+      shell: bash
+      # Passed through the environment, never interpolated into the script, so
+      # neither value can change what the script runs.
+      env:
+        INGEST_KEY: ${{ inputs.ingest-key }}
+        INGEST_KEY_NAME: ${{ inputs.ingest-key-name }}
+        ANALYTICS_HOST: ${{ inputs.host }}
+        ANALYTICS_HOST_NAME: ${{ inputs.host-name }}
+      run: |
+        missing=0
+        require() {
+          if [ -z "$(printf '%s' "$1" | tr -d '[:space:]')" ]; then
+            echo "::error::$2 is empty in the GitHub develop environment - analytics would ship silently off"
+            missing=1
+          fi
+        }
+        require "$INGEST_KEY" "$INGEST_KEY_NAME"
+        require "$ANALYTICS_HOST" "$ANALYTICS_HOST_NAME"
+        exit "$missing"

@@ -19,14 +19,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import { deploymentOf } from './site-env.ts';
-
-/** A deploy workflow, read as text from the repo root. */
-const workflow = (name: string): string =>
-  readFileSync(fileURLToPath(new URL(`../../../../.github/workflows/${name}`, import.meta.url)), 'utf8');
+import { readWorkflow, workflowEnv } from './workflow-source.ts';
 
 test('only the exact string production is a production deployment', () => {
   assert.equal(deploymentOf('production'), 'production');
@@ -56,17 +51,17 @@ test('the production deploy marks itself indexable', () => {
   // This line is load-bearing for the whole site's search presence: removing it
   // does not break the build, it silently de-lists sleekdrops.com.
   assert.match(
-    workflow('deploy-production.yml'),
+    readWorkflow('deploy-production.yml'),
     /^\s*PUBLIC_SITE_ENV:\s*production\s*$/m,
     'deploy-production.yml must set PUBLIC_SITE_ENV: production, or the live site noindexes itself',
   );
 });
 
 test('the develop deploy does not', () => {
-  const assignment = /^\s*PUBLIC_SITE_ENV:\s*(.*)$/m.exec(workflow('deploy-develop.yml'));
+  const assignment = workflowEnv('deploy-develop.yml', 'PUBLIC_SITE_ENV');
   assert.ok(assignment, 'deploy-develop.yml no longer sets PUBLIC_SITE_ENV at all');
   assert.equal(
-    deploymentOf(assignment[1]),
+    deploymentOf(assignment),
     'preview',
     'develop must not be marked production - it renders the same pages as the live site',
   );

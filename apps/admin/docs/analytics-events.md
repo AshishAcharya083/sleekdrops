@@ -24,6 +24,14 @@ It is a deliberate simplification of the website's wrapper: same chokepoint and 
 Either value being empty disables analytics silently after one `console.warn` - the panel keeps working and never throws.
 No key, host or fallback value is hardcoded in source.
 
+The develop deploy (`.github/workflows/deploy-admin-develop.yml`) is the one that reports, so it fails before it builds when either value is empty in the GitHub `develop` environment ([`.github/actions/require-analytics`](../../../.github/actions/require-analytics/action.yml)).
+The production deploy keeps both empty and has no such check.
+
+- **Release.** The develop deploy names the release in [`.github/actions/release-values`](../../../.github/actions/release-values/action.yml) and forwards it as `VITE_DEVTEAM_RELEASE_VERSION` (`git describe --tags` of the built commit) and `VITE_DEVTEAM_COMMIT_SHA`.
+  `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes them as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
+- **Feedback.** `VITE_DEVTEAM_FLAGS_HOST` (the `DEVTEAM_FLAGS_HOST` variable) is where the SDK's `feedbackControl` option reads the environment's feedback audience, which decides who sees the in-app feedback widget.
+  An empty host keeps feedback off.
+
 ## No secrets, no operator prose
 
 `scrubProps()` is allowlist-based, not blocklist-based: only known-structural dimensions survive, so anything a caller forgets about is dropped by default.
@@ -296,6 +304,19 @@ A betting-app link's partner name, destination or edition was changed.
 
 Owning screen: `pages/BettingLinks.tsx`.
 
+### Live Link Opened
+
+The operator followed a link out of the panel to something live: a published article on the site, or the social post a channel published.
+
+| Property | Type | Notes |
+|---|---|---|
+| `target` | string | `site_article` or `social_post`. |
+| `slug` | string | `site_article` only: the article's slug. |
+| `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
+| `surface` | string | `published` or `channels`. |
+
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`.
+
 ### Betting Link Removed
 
 A betting-app link was removed. A link a published post still uses is refused by the agent and tracks nothing.
@@ -320,26 +341,99 @@ Message and stack are redacted; attributes are scrubbed like any other payload.
 | `http_status` | number | Response status. |
 | `duration_ms` | number | Time to the failure. |
 | `server_trace_id` | string | The agent's trace id for that request - see below. |
-| `action` | string | The operator action the call site was performing. Named from `ACTIONS` in `analytics.ts` where the call site uses it: `betting_link_add`, `betting_link_edit` or `betting_link_remove`. |
+| `action` | string | The operator action the call site was performing, named from `ACTIONS` in `analytics.ts` - see [Error actions](#error-actions). |
 | `component_stack` | string | React component stack, redacted and truncated. Error boundary only. |
 | `handled` | boolean | `false` for the global window listeners. |
 
 An error object is reported at most once, and identical signatures are dropped inside a 10s window, so the 4s `usePoll` loop against an unreachable API reports once rather than fifteen times a minute.
 
+## Surfaces
+
+Every event and failure report that says where in the panel it happened names its `surface` prop from the `SURFACES` map in `src/analytics.ts`.
+`src/taxonomy.test.ts` fails when a value is missing here or listed here without a constant.
+
+- `topics` - the Topics tab.
+- `draft-row` - a draft topic's row on the Topics tab.
+- `manual-drawer` - the manual topic drawer.
+- `pipeline` - the Pipeline tab and its article detail panel.
+- `overview-stuck` - the Overview's stuck-run surface.
+- `offers` - the offer coverage and editor.
+- `published` - the Published tab.
+- `channels` - the Channels tab and its distribution queue.
+- `settings` - the Settings tab and the platform profile.
+
+## Error actions
+
+Every `captureError` call names the operator action it failed in from the `ACTIONS` map, as snake_case `<object>_<verb>`; `captureError` only accepts a map value.
+`src/taxonomy.test.ts` fails when a value is missing here or listed here without a constant.
+
+- `platforms_load` - loading the platform list for the header switcher.
+- `data_poll` - a tab's periodic `usePoll` read.
+- `scout_run_queue` - queueing a topic search.
+- `topic_approve` - approving topics, from the list or a draft row.
+- `topic_reject` - rejecting topics.
+- `manual_topic_draft` - saving a manual topic as a draft.
+- `manual_topic_approve` - approving a manual topic from the drawer.
+- `article_load` - loading the article detail panel.
+- `article_cancel` - cancelling a run, from the detail panel or the stuck surface.
+- `article_publish_approve` - approving an article for publishing.
+- `article_republish` - republishing an article.
+- `article_rerun` - re-running an article from the start.
+- `article_reassemble` - reassembling an article from the offer coverage screen.
+- `stage_retry` - retrying an article from a stage.
+- `stage_test` - running a stage in isolation.
+- `article_feedback_send` - sending editor feedback.
+- `hero_image_attach` - attaching a hero image.
+- `hero_alt_save` - re-labelling a hero image.
+- `hero_image_remove` - removing a hero image.
+- `offer_save` - attaching or updating an offer.
+- `offer_detach` - detaching an offer.
+- `published_post_delete` - deleting a live post.
+- `settings_load` - loading the settings.
+- `settings_save` - saving the settings.
+- `platform_profile_load` - loading the platform profile.
+- `platform_profile_history_load` - loading the profile's version history.
+- `platform_profile_save` - saving the platform profile.
+- `placement_default_save` - changing a channel's default link placement.
+- `distribution_item_load` - loading a queue item's detail.
+- `distribution_item_retry` - retrying queue items.
+- `distribution_item_release` - releasing held queue items.
+- `distribution_placement_save` - overriding a queue item's placement.
+- `channel_connect` - connecting a channel.
+- `channel_token_replace` - replacing or reconnecting a channel's token.
+- `channel_disconnect` - disconnecting a channel.
+- `betting_link_add` - adding a betting-app link.
+- `betting_link_edit` - editing a betting-app link.
+- `betting_link_remove` - removing a betting-app link.
+
 ## Logs
 
-`analytics.log.info/warn/error` lines are emitted around panel boot, every API request, every API failure and the settings save.
+`analytics.log.info/warn/error` lines are emitted at panel boot, once per API request and on the settings save.
 Each line carries the session's trace id plus the distinct and session ids, so the logs around an error are findable by the same id.
+
+Every request through `api()` writes exactly one line, once its outcome is known ([`src/api-log.ts`](../src/api-log.ts)):
+
+| Outcome | Severity | When |
+|---|---|---|
+| `ok` | info | The agent answered below 400. |
+| `refused` | warn | The agent answered 4xx. |
+| `failed` | error | The agent answered 5xx, or never answered. |
+| `timeout` | error | The request was aborted. |
+
+The body is `api request <outcome>`, and the attributes are `operation` (`api_request`), `outcome`, `method`, `route`, `duration_ms`, `status` (left out when the agent never answered) and, on a refusal or failure, `server_trace_id`.
+A refusal or failure is also reported with `captureError`, so it carries its stack.
 Log attributes go through the same scrub, and bodies - which interpolate the request path - are redacted the same way error messages are, so nothing reaches the Logs view that the event pipeline would have dropped.
 
-## The `X-Trace-Id` contract
+## The `X-Devteam-Trace-Id` contract
 
 This is how a client error found in the Analytics tab leads to the server-side logs of the same request.
 
-1. `apps/admin/src/api.ts` - the panel's single fetch chokepoint - sends `X-Trace-Id: <analytics.getTraceId()>` on **every** call to the agent API.
+1. `apps/admin/src/api.ts` - the panel's single fetch chokepoint - sends `X-Devteam-Trace-Id: <analytics.getTraceId()>` on **every** call to the agent API.
    When analytics is disabled the trace id is empty and the header is omitted entirely.
 2. `apps/agent/src/api/trace.ts` runs as Hono middleware on `/api/*`.
-   It adopts the caller's id when it matches `^[A-Za-z0-9-]{8,64}$`, and mints a fresh 32-hex-character id otherwise - an unvalidated id would land in log lines.
+   It adopts `X-Devteam-Trace-Id`, lower-cased, when it is 32 hex characters.
+   A panel built before that header sends `X-Trace-Id`, which is still adopted when it matches `^[A-Za-z0-9-]{8,64}$`.
+   Anything else gets a fresh 32-hex-character id - an unvalidated id would land in log lines.
 3. The id is held in `AsyncLocalStorage` for the duration of the request, so every line `apps/agent/src/lib/log.ts` writes carries it as `trace_id`.
    One `request` line per call records method, path, status and duration.
 4. The id is echoed back on the response as `X-Trace-Id`, and CORS exposes that header so the browser can read it.
@@ -366,4 +460,4 @@ Last verified: 2026-08-04.
 
 Run `./up.sh`, open the panel, and confirm in the browser console (`[analytics]` prefix) that each instrumented action emits exactly one event.
 Then force a failure (wrong admin token, or stop the API) and confirm a single `[analytics] error captured` line with a stack, and that `.run/agent.log` holds a line with the identical `trace_id`.
-Finally, rebuild with an empty `VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Trace-Id`.
+Finally, rebuild with an empty `VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.

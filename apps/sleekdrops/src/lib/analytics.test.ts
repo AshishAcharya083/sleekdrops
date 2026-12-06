@@ -34,6 +34,12 @@ import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web
 
 import type { AnalyticsScope } from './analytics-scope.ts';
 import { CONSENT_KEY, POLICY_VERSION, parseConsent, type ConsentStatus } from './consent.ts';
+import {
+  analyticsIngestFake,
+  type IngestedEvent,
+  type IngestedLog,
+  type IngestedLogBatch,
+} from './service-fakes.ts';
 
 /**
  * The one thing the real module cannot resolve outside a Vite build: the ingest
@@ -43,12 +49,15 @@ import { CONSENT_KEY, POLICY_VERSION, parseConsent, type ConsentStatus } from '.
 let devteamKey = 'dtp_test';
 let defaultConsent: ConsentStatus = 'denied';
 
+/** The release a develop deploy hands the build. */
+const RELEASE = { version: 'v0.24.0-3-gabc1234', commit: '0123456789abcdef0123456789abcdef01234567' };
+
 mock.module(new URL('./analytics-env.ts', import.meta.url).href, {
   namedExports: {
     analyticsEnv: () => ({
       key: devteamKey,
       host: 'http://analytics.test',
-      feedback: false,
+      release: RELEASE,
       defaultConsent,
     }),
   },
@@ -122,18 +131,8 @@ const SESSION_START = '$session_start';
 const HERO_CTA = 'Hero CTA Clicked';
 const SDK_KEY_PREFIX = 'devteam_analytics.';
 
-interface WireEvent {
-  event_id: string;
-  name: string;
-  session_id: string;
-  properties?: Record<string, unknown>;
-}
-
-/** One log line as the platform received it; `body` is the message. */
-interface WireLog {
-  severity: string;
-  body: string;
-}
+type WireEvent = IngestedEvent;
+type WireLog = IngestedLog;
 
 /**
  * One browser tab: a localStorage that survives every page load in it (where the
@@ -148,6 +147,7 @@ function openTab() {
     cookies: new Map<string, string>(),
     events: [] as WireEvent[],
     logs: [] as WireLog[],
+    logBatches: [] as IngestedLogBatch[],
   };
 }
 
@@ -176,14 +176,9 @@ const storageOf = (map: Map<string, string>) => ({
   removeItem: (key: string): void => void map.delete(key),
 });
 
-const ingestInto =
-  (tab: Tab) =>
-  (_url: string, init: { body: string }): Promise<{ ok: boolean; status: number }> => {
-    const payload = JSON.parse(init.body) as { events?: WireEvent[]; logs?: WireLog[] };
-    tab.events.push(...(payload.events ?? []));
-    tab.logs.push(...(payload.logs ?? []));
-    return Promise.resolve({ ok: true, status: 200 });
-  };
+/** The analytics ingest, recording what it received into `tab`. */
+const ingestInto = (tab: Tab) =>
+  analyticsIngestFake({ events: tab.events, logs: tab.logs, logBatches: tab.logBatches }).fetch;
 
 /** The `<script>` elements a page load appended to `document.head`. */
 type AppendedScript = { src?: string; async?: boolean };
@@ -450,7 +445,7 @@ test('REPRODUCTION: two loads in one visit are what produced the reported four e
   first.track(PAGE_VIEW, { path: '/' });
   await tick();
   // Nothing has been delivered yet: the SDK flushes at 20 events or every 5s, so
-  // the first load's events are sitting in localStorage when the second starts.
+  // the first load's events are still queued when the second starts.
   assert.deepEqual(tab.events, []);
 
   clock += 300;
@@ -458,13 +453,13 @@ test('REPRODUCTION: two loads in one visit are what produced the reported four e
   second.track(PAGE_VIEW, { path: '/' });
   await tick();
   await second.flush();
-
-  // The reported signature, exactly - including the interleaved order, which is
-  // the restored queue landing in front of the new load's own events.
-  assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW, SESSION_START, PAGE_VIEW]);
-  assert.equal(distinct(tab.events.map((event) => event.session_id)).length, 2);
   await first.shutdown();
   await second.shutdown();
+
+  // The reported signature: each load opened a session of its own, so one visit
+  // reached the platform as two sessions, each with its page view.
+  assert.deepEqual([...names(tab)].sort(), [PAGE_VIEW, PAGE_VIEW, SESSION_START, SESSION_START].sort());
+  assert.equal(distinct(tab.events.map((event) => event.session_id)).length, 2);
 });
 
 test('two module copies in one document share one client, and so open one session', async () => {
@@ -505,6 +500,27 @@ test('a configured preview starts analytics silently when no decision is stored'
     'the deployment default must not be stored as if the visitor chose it',
   );
   assert.equal(linesSaying('analytics enabled').length, 1);
+});
+
+test('every batch the site sends names the release it was built from', async () => {
+  const tab = openTab();
+  loadPage(tab, '/');
+
+  chrome.grantConsent();
+  chrome.trackPageView({ referrer: '' });
+  chrome.serverLog('info', 'release check');
+  await flush();
+
+  assert.ok(tab.events.length > 0, 'expected the page view to be sent');
+  tab.events.forEach((event) => {
+    assert.equal(event.context?.app_version, RELEASE.version, `${event.name} carries the version`);
+    assert.equal(event.context?.commit_sha, RELEASE.commit, `${event.name} carries the commit`);
+  });
+  assert.ok(tab.logBatches.length > 0, 'expected the log line to be sent');
+  tab.logBatches.forEach((batch) => {
+    assert.equal(batch.resource.app_version, RELEASE.version);
+    assert.equal(batch.resource.commit_sha, RELEASE.commit);
+  });
 });
 
 test('a page view buffered by one module copy is flushed by the other, once', async () => {

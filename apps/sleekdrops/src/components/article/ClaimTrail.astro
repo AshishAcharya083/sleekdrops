@@ -11,7 +11,8 @@ import {
   varianceLabel,
   VARIANCE_THRESHOLD_LABEL,
 } from '@lib/evidence';
-import { citationRel } from '@lib/sources';
+import { EVENTS } from '@lib/analytics';
+import { citationRel, sourceLinkTrackProps } from '@lib/sources';
 import type { ClaimData, SourceData } from '../../content/config';
 
 /**
@@ -92,6 +93,8 @@ const panelShown = evidenceState(entries, sources) !== 'legacy';
                     href={entry.claimed.sourceUrl}
                     target="_blank"
                     rel={citationRel(entry.claimed.sourceUrl)}
+                    data-track={EVENTS.sourceLinkClicked}
+                    data-track-props={sourceLinkTrackProps('claim-trail')}
                   >
                     {citationLabel(entry.claimed.by, undefined, 'Check the claim')}
                   </a>
@@ -149,6 +152,8 @@ const panelShown = evidenceState(entries, sources) !== 'legacy';
                     href={entry.claimed.sourceUrl}
                     target="_blank"
                     rel={citationRel(entry.claimed.sourceUrl)}
+                    data-track={EVENTS.sourceLinkClicked}
+                    data-track-props={sourceLinkTrackProps('claim-trail')}
                   >
                     {citationLabel(entry.claimed.by, undefined, 'Check the claim')}
                   </a>
@@ -165,6 +170,8 @@ const panelShown = evidenceState(entries, sources) !== 'legacy';
                   href={entry.sourceUrl}
                   target="_blank"
                   rel={citationRel(entry.sourceUrl)}
+                  data-track={EVENTS.sourceLinkClicked}
+                  data-track-props={sourceLinkTrackProps('claim-trail')}
                 >
                   {citationLabel(entry.attribution, entry.date)}
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7"/><polyline points="9 7 17 7 17 15"/></svg>

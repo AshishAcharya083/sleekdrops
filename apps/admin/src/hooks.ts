@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { captureError, track, type ErrorAction, type EventName, type EventProps } from './analytics';
+import { ACTIONS, captureError, track, type ErrorAction, type EventName, type EventProps } from './analytics';
 import { api, getPlatform, onPlatformChange, type PlatformInfo } from './api';
 import { toApiError, type ApiError } from './api-error';
 
@@ -42,7 +42,7 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
         setError(null);
       })
       .catch((e: unknown) => {
-        captureError(e, { route: path, action: 'poll' });
+        captureError(e, { route: path, action: ACTIONS.dataPoll });
         if (alive.current && getPlatform() === requestedFor) setError(toApiError(e));
       });
   }, [path]);

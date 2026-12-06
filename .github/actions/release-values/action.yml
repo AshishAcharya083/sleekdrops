@@ -1,0 +1,53 @@
+name: Release values
+description: >-
+  Name the release this job builds, so the analytics SDK can report which
+  version and commit it is running: DEVTEAM_RELEASE_VERSION (the commit's
+  `git describe --tags`), DEVTEAM_COMMIT_SHA and DEVTEAM_ENVIRONMENT go to
+  the job environment for the build step to forward under its framework's
+  public prefix. Runs after the setup action has checked the code out.
+
+inputs:
+  environment:
+    description: The analytics environment this deploy reports into.
+    required: false
+    default: dev
+
+outputs:
+  version:
+    description: The built commit's `git describe --tags`, or empty when no tag is reachable.
+    value: ${{ steps.release.outputs.version }}
+  commit:
+    description: The built commit's full SHA.
+    value: ${{ steps.release.outputs.commit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Name the release
+      id: release
+      shell: bash
+      env:
+        RELEASE_ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        # `git describe` needs the tags and the history that reaches them, which
+        # a default checkout (one commit, no tags) does not have.
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          git fetch --force --tags --unshallow --quiet
+        else
+          git fetch --force --tags --quiet
+        fi
+        commit=$(git rev-parse HEAD)
+        version=$(git describe --tags 2>/dev/null || true)
+        if [ -z "$version" ]; then
+          echo "::warning::No tag is reachable from $commit, so this build reports its commit but no release version."
+        fi
+        {
+          echo "DEVTEAM_RELEASE_VERSION=$version"
+          echo "DEVTEAM_COMMIT_SHA=$commit"
+          echo "DEVTEAM_ENVIRONMENT=$RELEASE_ENVIRONMENT"
+        } >> "$GITHUB_ENV"
+        {
+          echo "version=$version"
+          echo "commit=$commit"
+        } >> "$GITHUB_OUTPUT"
+        echo "Release ${version:-<untagged>} at $commit ($RELEASE_ENVIRONMENT)"
