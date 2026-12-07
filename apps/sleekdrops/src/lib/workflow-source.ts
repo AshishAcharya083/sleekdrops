@@ -2,7 +2,8 @@
  * Test support: the GitHub Actions workflows, read as text from the repo root,
  * so every test that pins a deploy's configuration reads it one way.
  *
- * Mirrors apps/admin/src/workflow-source.ts (pinned by workflow-source.test.ts in both apps).
+ * Mirrors apps/admin/src/workflow-source.ts and apps/peakodds/src/lib/workflow-source.ts (pinned by
+ * workflow-source.test.ts in each app).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

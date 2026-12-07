@@ -102,3 +102,14 @@ test('with storage blocked an accept still applies to the page it was made on', 
   assert.equal(analytics.starts, 1);
   assert.equal(createConsent(blocked, () => DECIDED_AT).choice(), null);
 });
+
+test('a choice turns analytics on only when it changes from not granted to granted', () => {
+  const store = freshStore();
+  const consent = createConsent(store, () => DECIDED_AT);
+  assert.equal(consent.decide('denied'), false, 'a first refusal');
+  assert.equal(consent.decide('granted'), true, 'a refusal changed to an accept');
+  assert.equal(consent.decide('granted'), false, 'an accept saved again');
+  assert.equal(createConsent(store, () => DECIDED_AT).decide('granted'), false, 'an accept saved again on a later page');
+  assert.equal(consent.decide('denied'), false, 'a withdrawal');
+  assert.equal(createConsent(freshStore(), () => DECIDED_AT).decide('granted'), true, 'a first accept');
+});

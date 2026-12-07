@@ -5,7 +5,7 @@
  * it is no option at all, so the client is created exactly as an unconfigured
  * build would create it.
  *
- * Mirrors apps/admin/src/analytics-options.ts
+ * Mirrors apps/admin/src/analytics-options.ts and apps/peakodds/src/lib/analytics-options.ts
  */
 
 /** The release values a build was given, as read from its environment. */

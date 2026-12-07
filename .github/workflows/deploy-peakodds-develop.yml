@@ -14,6 +14,8 @@ on:
       - '.github/actions/setup/**'
       - '.github/actions/deploy-settings/**'
       - '.github/actions/pages-deploy/**'
+      - '.github/actions/release-values/**'
+      - '.github/actions/require-analytics/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -49,10 +51,14 @@ jobs:
       # Marks this build a preview. Only 'production' is indexable, so this
       # line going missing still fails safe.
       PUBLIC_SITE_ENV: preview
-      # The same analytics as production, started only after a reader accepts
-      # them in the consent banner. Unset, no analytics and no banner.
-      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}
+      # The Development analytics environment the develop environment holds,
+      # started only after a reader accepts analytics in the consent banner.
+      # 'Require the analytics configuration' fails the deploy when the key,
+      # host or flags host is empty.
+      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
       PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+      # Where the feedback control reads which readers may see it.
+      PUBLIC_DEVTEAM_FLAGS_HOST: ${{ vars.DEVTEAM_FLAGS_HOST }}
 
     steps:
       # GitHub reads a local action from the workspace, so fetch the shared
@@ -81,8 +87,32 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/setup
 
+      # The version and commit analytics reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/release-values
+        with:
+          environment: dev
+
+      # This deploy reports to the Development analytics environment, so a
+      # missing key, host or flags host fails it here rather than shipping a
+      # dev copy that reports nothing.
+      - name: Require the analytics configuration
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          flags-host: ${{ vars.DEVTEAM_FLAGS_HOST }}
+          require-flags-host: 'true'
+
       - name: Build
         if: steps.config.outputs.ready == 'true'
+        env:
+          # The release the analytics client reports, from 'Name the release'.
+          PUBLIC_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          PUBLIC_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
         run: pnpm --filter @hulaki/peakodds build
 
       # Any branch but the project's production branch (main) becomes a preview

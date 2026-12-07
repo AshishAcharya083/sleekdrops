@@ -33,6 +33,11 @@ const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PeakOdds col
         Page analytics, only if you accept them: the pages you view, the page that sent you, your device type and browser,
         and a random ID kept on your device to count return visits.
       </li>
+      <li>
+        Error reports and feedback, covered by the same analytics choice: what went wrong on a page, which page and which
+        browser, and anything you send through the feedback button. The feedback form shows you a screenshot of the page,
+        which is sent only if you choose to send your feedback.
+      </li>
     </ul>
     <p>We never ask for your name, email address or anything about your betting, and we do not sell or share data for advertising.</p>
     <h2>Where you are</h2>
@@ -42,14 +47,14 @@ const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PeakOdds col
     </p>
     <h2>Who handles it</h2>
     <p>
-      The site is served by Cloudflare, which handles your IP address to deliver pages and keep the site safe. Analytics, if
-      you accept them, are sent to our analytics provider.
+      The site is served by Cloudflare, which handles your IP address to deliver pages and keep the site safe. Analytics,
+      error reports and feedback, if you accept analytics, are sent to our analytics provider.
     </p>
     <h2>Your choices</h2>
     <p>
       Turn analytics on or off at any time on the <a href={editionHref(edition.id, 'cookies')}>cookies page</a>. Turning
-      them off deletes the analytics ID from your device. Clearing this site's data in your browser removes everything we
-      stored there.
+      them off stops error reports and the feedback button too, and deletes what analytics stored on your device. Clearing
+      this site's data in your browser removes everything we stored there.
     </p>
   </TrustPage>
 </SiteLayout>

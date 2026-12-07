@@ -4,19 +4,38 @@
 // while when the ingest is unreachable, and may outlast the page.
 import { clearStore, prefixedStore, type KeyValueStore } from './browser-store.ts';
 import type { StopConsented } from './consent.ts';
+import type { EventClient, EventQueue } from './analytics-events.ts';
 
-/** Everything the analytics client keeps on the device sits under this prefix. */
+/** Everything the analytics client keeps in the storage it is handed sits under this prefix. */
 export const ANALYTICS_STORAGE_PREFIX = 'peakodds_analytics.';
 
-export interface StoppableClient {
+/**
+ * The keys the SDK's feedback control writes straight to localStorage rather
+ * than to the storage it is handed: where the reader dragged the feedback
+ * button, and that the shake-to-report hint was shown.
+ */
+export const FEEDBACK_CONTROL_STORAGE_KEYS = ['devteam_analytics.feedback_button', 'devteam_analytics.shake_hint_shown'] as const;
+
+export interface AnalyticsClient extends EventClient {
   shutdown(): Promise<void>;
 }
 
 /** Builds a client that keeps its state in `storage`. */
-export type CreateClient = (storage: KeyValueStore) => StoppableClient;
+export type CreateClient = (storage: KeyValueStore) => AnalyticsClient;
 
-/** Starts the analytics client loaded by `loadClient` over `store`, returning how to stop it and delete its data. */
-export function startConsentedAnalytics(store: KeyValueStore, loadClient: () => Promise<CreateClient>): StopConsented {
+/** What the page's event queue is told as the client starts and stops. */
+export type EventDelivery = Pick<EventQueue, 'hold' | 'deliverTo' | 'drop'>;
+
+/**
+ * Starts the analytics client loaded by `loadClient` over `store`, holding
+ * `events` until it runs and then sending them through it. Returns how to stop
+ * it, drop the events and delete its data.
+ */
+export function startConsentedAnalytics(
+  store: KeyValueStore,
+  loadClient: () => Promise<CreateClient>,
+  events: EventDelivery,
+): StopConsented {
   const stored = prefixedStore(store, ANALYTICS_STORAGE_PREFIX);
   let withdrawn = false;
   // Writes are dropped once consent is withdrawn, so a client still shutting
@@ -27,16 +46,25 @@ export function startConsentedAnalytics(store: KeyValueStore, loadClient: () => 
       if (!withdrawn) stored.setItem(key, value);
     },
   };
-  let client: StoppableClient | undefined;
+  let client: AnalyticsClient | undefined;
+  events.hold();
   loadClient()
     .then((createClient) => {
-      if (!withdrawn) client = createClient(storage);
+      if (withdrawn) return;
+      client = createClient(storage);
+      events.deliverTo(client);
     })
-    .catch((error: unknown) => console.error('[analytics] could not load the analytics client', error));
+    .catch((error: unknown) => {
+      // A withdrawn start's events were dropped when it stopped; the queue may
+      // already be holding for the start that replaced it.
+      if (!withdrawn) events.drop();
+      console.error('[analytics] could not load the analytics client', error);
+    });
 
   return () => {
     withdrawn = true;
-    clearStore(stored);
+    events.drop();
+    clearAnalyticsData(store);
     client
       ?.shutdown()
       .catch((error: unknown) => console.error('[analytics] the analytics client did not shut down cleanly', error));
@@ -46,4 +74,5 @@ export function startConsentedAnalytics(store: KeyValueStore, loadClient: () => 
 /** Deletes whatever the analytics client stored, such as data left by a withdrawal the page did not outlive. */
 export function clearAnalyticsData(store: KeyValueStore): void {
   clearStore(prefixedStore(store, ANALYTICS_STORAGE_PREFIX));
+  for (const key of FEEDBACK_CONTROL_STORAGE_KEYS) store.removeItem(key);
 }
