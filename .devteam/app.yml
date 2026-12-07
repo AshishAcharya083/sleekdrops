@@ -1,0 +1,20 @@
+# Hera Cloud hosting for this repository: the agent's admin API, pipeline
+# worker and scheduler, with the built admin panel, as one container.
+# Hera sets DEVTEAM_RELEASE_VERSION, DEVTEAM_COMMIT_SHA, DEVTEAM_ENVIRONMENT,
+# PORT and the database values itself, so none of them is declared here.
+version: 1
+services:
+  agent:
+    kind: api
+    public: true
+    path: .
+    dockerfile: Dockerfile
+    port: 8787
+    health: /api/health
+    # Boot (a 30s database wait, migrations, seeding) plus the boot telemetry
+    # check's 120s bound (TELEMETRY_CHECK_TIMEOUT_MS in apps/agent/src/lib/telemetryCheck.ts).
+    startupSeconds: 300
+    env: [ADMIN_TOKEN, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY]
+    buildEnv: []
+data:
+  postgres: { enabled: true, urlEnv: DATABASE_URL }

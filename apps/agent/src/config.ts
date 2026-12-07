@@ -170,8 +170,8 @@ export const config = {
   /**
    * Traces and logger lines exported to Hera Analytics (lib/telemetry.ts).
    * Off unless both the host and the ingest key are set. The key is a
-   * credential supplied at run time, never baked into an image; the release
-   * values are build arguments of the Dockerfile.
+   * credential supplied at run time, never baked into an image; on Hera Cloud
+   * the environment, release version and commit are set by Hera at run time.
    */
   telemetry: {
     analyticsHost: env('DEVTEAM_ANALYTICS_HOST').replace(/\/+$/, ''),

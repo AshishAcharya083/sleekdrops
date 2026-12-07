@@ -12,6 +12,7 @@ import net from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { startIngestFake } from './lib/telemetryIngestFake.js';
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ENTRYPOINT = join(PACKAGE_ROOT, 'src', 'index.ts');
@@ -578,3 +579,90 @@ test('the migrate CLI waits for the database instead of failing on the first ref
     await migration.exited;
   }
 });
+
+const HOSTED_COMMIT_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+
+/** The container CMD as Hera Development runs it: telemetry on, the dev environment and a commit with no version. */
+function bootHosted(databaseUrl: string, ingestUrl: string, port: number): Booted {
+  return bootAgent(
+    {
+      DATABASE_URL: databaseUrl,
+      PORT: String(port),
+      ADMIN_TOKEN: 'hosted-admin-token-3c9a',
+      DEVTEAM_ANALYTICS_HOST: ingestUrl,
+      DEVTEAM_ANALYTICS_INGEST_KEY: 'hosted-ingest-key-81f2',
+      DEVTEAM_ENVIRONMENT: 'dev',
+      DEVTEAM_RELEASE_VERSION: '',
+      DEVTEAM_COMMIT_SHA: HOSTED_COMMIT_SHA,
+    },
+    { command: containerCommand() },
+  );
+}
+
+test(
+  'a hosted boot answers health 503 until Hera Analytics accepts its tagged request trace, then serves and works',
+  { skip: skipLive, timeout: 90_000 },
+  async () => {
+    const scratch = await scratchDatabase();
+    let release!: () => void;
+    const ingest = await startIngestFake({ gate: new Promise<void>((resolve) => (release = resolve)) });
+    const port = await freePort();
+    const agent = bootHosted(scratch.url.href, ingest.url, port);
+    try {
+      await agent.waitFor(/admin API \+ panel listening/);
+      const pending = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(pending.status, 503);
+      assert.deepEqual(await pending.json(), { ok: false, error: 'telemetry check pending' });
+      assert.doesNotMatch(agent.output(), /polling/, 'work started before the telemetry check passed');
+
+      release();
+      await agent.waitFor(/telemetry check passed/);
+      const ready = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(ready.status, 200);
+      await agent.waitFor(/post insights polling/);
+
+      const sessionId = /"message":"telemetry check passed".*"session_id":"([0-9a-f]{32})"/.exec(agent.output())?.[1];
+      assert.ok(sessionId, 'the passed line names the session it checked');
+      const exported = ingest.traceBodies().join('\n');
+      assert.ok(exported.includes(`"stringValue":"${sessionId}"`), 'the tagged request span was exported');
+      for (const value of ['dev', HOSTED_COMMIT_SHA.slice(0, 7), HOSTED_COMMIT_SHA]) {
+        assert.ok(exported.includes(`"stringValue":"${value}"`), `the resource carries ${value}`);
+      }
+      assert.doesNotMatch(agent.output(), /hosted-admin-token-3c9a|hosted-ingest-key-81f2/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      await ingest.close();
+      await scratch.drop();
+    }
+  },
+);
+
+test(
+  'a hosted boot whose trace export is refused keeps health at 503 and claims no work',
+  { skip: skipLive, timeout: 90_000 },
+  async () => {
+    const scratch = await scratchDatabase();
+    const ingest = await startIngestFake({ status: 401 });
+    const port = await freePort();
+    const agent = bootHosted(scratch.url.href, ingest.url, port);
+    try {
+      await agent.waitFor(/admin API \+ panel listening/);
+      // Past the first refusal, so the check is retrying rather than not yet started.
+      const exitedEarly = agent.exited.then(() => {
+        throw new Error(`the agent exited early. Output:\n${agent.output()}`);
+      });
+      exitedEarly.catch(() => {});
+      await Promise.race([ingest.traceExports(2), exitedEarly]);
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { ok: false, error: 'telemetry check pending' });
+      assert.doesNotMatch(agent.output(), /polling|telemetry check passed/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      await ingest.close();
+      await scratch.drop();
+    }
+  },
+);

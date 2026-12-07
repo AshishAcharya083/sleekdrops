@@ -4,14 +4,17 @@
 // recorder every agent test uses. In-process only: it does not load the http,
 // undici or pg instrumentations - telemetry.db.test.ts proves those against
 // the real bootstrap.
-import { context, SpanStatusCode, trace } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace, type Tracer } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
+  BatchSpanProcessor,
   InMemorySpanExporter,
   SimpleSpanProcessor,
   TracerProvider,
   type ReadableSpan,
+  type SpanExporter,
 } from '@opentelemetry/sdk-trace';
+import { HOUR_MS } from './timeUnits.js';
 
 export type RecordedSpanStatus = { code: 'unset' | 'ok' | 'error'; message?: string };
 
@@ -107,5 +110,31 @@ function recorded(span: ReadableSpan): RecordedSpan {
     parentSpanId: span.parentSpanContext?.spanId,
     attributes: { ...span.attributes },
     status,
+  };
+}
+
+/** Longer than any test runs, so a batch is exported only when it is flushed. */
+const SCHEDULED_EXPORT_DELAY_MS = HOUR_MS;
+
+export interface BatchedTracer {
+  tracer: Tracer;
+  /** Exports every span ended so far through the batch processor. */
+  flush(): Promise<void>;
+  /** Shuts the pipeline down. Call it in afterEach(). */
+  shutdown(): Promise<void>;
+}
+
+/**
+ * A tracer whose spans reach `exporter` through a batch processor, as the
+ * telemetry bootstrap sends them to the ingest. Not registered globally, so it
+ * works beside recordSpans().
+ */
+export function batchedTracer(exporter: SpanExporter): BatchedTracer {
+  const processor = new BatchSpanProcessor({ exporter, scheduledDelayMillis: SCHEDULED_EXPORT_DELAY_MS });
+  const provider = new TracerProvider({ spanProcessors: [processor] });
+  return {
+    tracer: provider.getTracer('test'),
+    flush: () => processor.forceFlush(),
+    shutdown: () => provider.shutdown(),
   };
 }

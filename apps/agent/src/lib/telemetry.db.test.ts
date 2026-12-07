@@ -7,10 +7,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer, type IncomingHttpHeaders } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startIngestFake, type IngestRequest } from './telemetryIngestFake.js';
 
 const { skip } = await import('../db/testDb.js');
 const { config } = await import('../config.js');
@@ -28,12 +27,6 @@ const JOB_SQL_PARAMETER = 'job-sql-parameter-value-7d1c';
 /** Sent where Postgres expects a uuid, so the query fails and its error echoes the value. */
 const FAILING_SQL_PARAMETER = 'failing-sql-parameter-value-93b2';
 const COMMIT_SHA = '0123456789abcdef0123456789abcdef01234567';
-
-interface Received {
-  path: string;
-  headers: IncomingHttpHeaders;
-  body: string;
-}
 
 interface OtlpValue {
   stringValue?: string;
@@ -67,28 +60,6 @@ function attributes(list: OtlpAttribute[]): Record<string, string | number | boo
   return Object.fromEntries(
     list.map(({ key, value }) => [key, value.stringValue ?? value.boolValue ?? Number(value.intValue)]),
   );
-}
-
-/** An OTLP/HTTP endpoint that keeps every request it is sent. */
-async function startReceiver(): Promise<{ url: string; received: Received[]; close(): Promise<void> }> {
-  const received: Received[] = [];
-  const server = createServer((request, response) => {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk: string) => (body += chunk));
-    request.on('end', () => {
-      received.push({ path: request.url ?? '', headers: request.headers, body });
-      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
-    });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}`,
-    received,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
-  };
 }
 
 interface TestApp {
@@ -150,7 +121,7 @@ interface Exported {
   resources: Array<Record<string, unknown>>;
 }
 
-function exportedIn(received: Received[]): Exported {
+function exportedIn(received: IngestRequest[]): Exported {
   const exported: Exported = { spans: [], logs: [], resources: [] };
   for (const { body } of received.filter(({ path }) => path.startsWith('/v1/ingest/otlp/'))) {
     const payload = JSON.parse(body) as {
@@ -169,7 +140,7 @@ function exportedIn(received: Received[]): Exported {
   return exported;
 }
 
-const receiver = await startReceiver();
+const receiver = await startIngestFake();
 const exportedSpans: OtlpSpan[] = [];
 const exportedLogs: OtlpLogRecord[] = [];
 const exportedResources: Array<Record<string, unknown>> = [];

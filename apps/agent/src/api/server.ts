@@ -49,6 +49,7 @@ import {
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import {
@@ -586,6 +587,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   app.use('/api/*', platformMiddleware(options.loadPlatform));
 
   app.get('/api/health', async (c) => {
+    if (telemetryCheckPending()) return c.json({ ok: false, error: 'telemetry check pending' }, 503);
     try {
       await q('SELECT 1');
       return c.json({ ok: true });
@@ -1827,9 +1829,13 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   return app;
 }
 
-export function startServer(): void {
+/** Serve the admin API and panel; resolves with the port once it listens. */
+export function startServer(): Promise<number> {
   const app = createApp();
-  serve({ fetch: app.fetch, port: config.port }, (info) => {
-    log.info('admin API + panel listening', { url: `http://localhost:${info.port}` });
+  return new Promise((resolve) => {
+    serve({ fetch: app.fetch, port: config.port }, (info) => {
+      log.info('admin API + panel listening', { url: `http://localhost:${info.port}` });
+      resolve(info.port);
+    });
   });
 }

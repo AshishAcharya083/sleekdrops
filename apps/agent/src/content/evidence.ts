@@ -8,6 +8,7 @@
 // or the network, which is also what makes it testable.
 import { claimTier, isUs } from './claims.js';
 import { isWebUrl, parseAmazonUrl, slugify } from './contract.js';
+import { DAY_MS } from '../lib/timeUnits.js';
 import type {
   BuyerExclusion,
   ComplaintKind,
@@ -215,8 +216,6 @@ const THIN_OWNER_BAR = { ownerFacts: 1, failureModes: 1, attributedOwnerComplain
  * smartphone results come back from ICRT weeks to months after launch.
  */
 export const LAUNCH_WINDOW_DAYS = 56;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The bar entries the launch window relaxes, and what it relaxes them to. */
 const LAUNCH_WINDOW_BAR = { testedClaims: 0 };

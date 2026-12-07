@@ -680,19 +680,14 @@ container's runtime environment:
 | `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
 | `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
 | `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; `dev` for Hera's Development) |
-| `DEVTEAM_RELEASE_VERSION` | `service.version`, left out when empty |
-| `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, left out when empty |
+| `DEVTEAM_RELEASE_VERSION` | `service.version`; when empty, the first 7 characters of the commit |
+| `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, the full commit, left out when empty |
 
 With either of the first two empty nothing is started and the only sign is one
 `telemetry off` boot line.
-In a container, pass the release values as build arguments and the host and
-key when it runs:
-
-```bash
-docker build --build-arg DEVTEAM_RELEASE_VERSION=$(git describe --tags) \
-  --build-arg DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) --build-arg DEVTEAM_ENVIRONMENT=dev -t hulaki-agent .
-docker run -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... hulaki-agent
-```
+On Hera Cloud the last three are set by Hera when the container runs (see
+[Hosting on Hera Cloud](#hosting-on-hera-cloud)); nothing about a release is
+baked into the image.
 
 Every span and record carries `service.name = hulaki-agent`.
 A request whose `X-Devteam-Trace-Id` header is exactly 32 hex characters - the
@@ -718,6 +713,81 @@ Export runs in background batches, each request bounded by `EXPORT_TIMEOUT_MS`;
 an unreachable ingest host never slows a request or a stage, and its errors go
 to stderr as `telemetry export problem` lines, never back through the exporter.
 SIGTERM and SIGINT flush what is pending inside the shutdown deadline.
+
+## Hosting on Hera Cloud
+
+`.devteam/app.yml` declares one hosted service, `agent`: the admin API, the
+worker, the scheduler and the admin panel in one container, built from the
+repository's root `Dockerfile`.
+The image builds from a clean checkout - the admin panel is built in its own
+stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
+
+In Development it runs on a managed Postgres of its own: Hera creates the
+database and sets `DATABASE_URL` (and the `PG*` values) to it, so the hosted
+agent never connects to the live SleekDrops database, and boot migrates and
+seeds it as it does locally.
+It receives exactly three settings:
+
+| Setting | Why |
+| --- | --- |
+| `ADMIN_TOKEN` | required: set it in Development's config; a deploy waits until it is set rather than serve an open admin API |
+| `DEVTEAM_ANALYTICS_HOST` | where telemetry goes |
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key |
+
+Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
+`DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
+A Development deploy is usually a commit with no version, so `service.version`
+falls back to the commit's first 7 characters and `devteam.commit_sha` carries
+the whole commit.
+
+No engine, research, image-storage or GitHub key is set there, so the worker
+and scheduler start but every stage or scout run fails cleanly with the
+missing-credential message, and a publish fails naming its missing publish
+target.
+`apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
+these rules (`[repo.hosting-spec]`).
+
+Hosted log lines can reach Hera Analytics twice.
+The agent exports them over OTLP as `hulaki-agent`, and Hera also forwards a
+sample of the container's stdout to the logs ingest under the service name
+`agent`.
+The forwarded copies carry `commit_sha` but not `deployment.environment` or
+`service.version`, so filter on `hulaki-agent` to read each line once; the
+duplicates are expected, not a fault.
+
+### The boot telemetry check
+
+With telemetry on and `DEVTEAM_ENVIRONMENT` naming a hosted environment (set,
+and not `local`), boot proves telemetry reaches Hera Analytics before the new
+version goes live (`src/lib/telemetryCheck.ts`).
+Once the admin API listens, the agent sends one `GET /api/platforms` to itself
+with the admin token and a fresh 32-hex `X-Devteam-Trace-Id`, flushes, and
+waits for the ingest to answer 2xx to the trace export carrying that request's
+span (recorded with the id as `session_id`); a refused export is sent again.
+Until then `/api/health` answers 503 with `telemetry check pending`, so Hera
+does not mark the version ready, and the worker, scout, scheduler and
+distribution loops have not started.
+On success it logs `telemetry check passed` with the `session_id` and starts
+them.
+If the ingest has not accepted within `TELEMETRY_CHECK_TIMEOUT_MS` (120s, inside
+app.yml's `startupSeconds` of 300), it logs one `telemetry check failed` line
+with the reason and the ingest's status, and exits 1, so the deploy fails
+instead of going live without telemetry.
+Locally, or with telemetry off, no check runs and health and boot are as above.
+
+The check proves the ingest accepted the span, not that it can be read back:
+that needs a query-capable analytics key, which the container does not get.
+After a deploy, read the span back in Development's analytics by its
+`session_id` from the `telemetry check passed` line.
+
+To build and run the image yourself, give it what Hera would:
+
+```bash
+docker build -t hulaki-agent .
+docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
+  -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
+  -e DEVTEAM_ENVIRONMENT=dev -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
+```
 
 ## Tests
 
