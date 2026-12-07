@@ -708,8 +708,9 @@ waiting, retry, failed, blocked or held for a post; recorded, flagged,
 unavailable or failed for a reading).
 A post is an error only when it finally fails (connection gone, readiness
 window run out, a permanent provider error or retries exhausted), with the
-message stored on its queue row; a reading is an error when its fetch fails or
-the database throws.
+message stored on its queue row, or only the type and code of a Postgres error
+that caused it; a reading is an error when its fetch fails or the database
+throws.
 Any throw is an error too.
 
 What is kept out of spans: URL query strings (stripped from every URL
