@@ -8,10 +8,13 @@
 // that clears the same redirect out of the edge cache.
 //
 // Everything else - every canonical URL, the site root, /go/*, any non-GET -
-// falls through to next() untouched.
+// falls through to next() untouched. Each slash-form request it answers logs one
+// outcome line, delivered on the develop site only (the generated analytics
+// config is empty everywhere else).
 
+import { analyticsConfig } from './_data/analytics-config.mjs';
 import { handleCanonicalRequest } from './_lib/canonical.mjs';
 
 export function onRequest(context) {
-  return handleCanonicalRequest(context);
+  return handleCanonicalRequest(context, analyticsConfig);
 }

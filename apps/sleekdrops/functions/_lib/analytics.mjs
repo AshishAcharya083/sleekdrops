@@ -1,30 +1,30 @@
-// DevTeam Analytics sink for Pages Functions — the server-side half of the
-// site's telemetry.
+// DevTeam Analytics sink for Pages Functions - the server-side half of the
+// site's telemetry, and the only way a Function sends an event or a log line.
 //
 // Why a hand-rolled sink rather than the browser SDK: the SDK batches on a
 // timer, persists a queue to device storage and opens a session per client,
 // none of which has any meaning inside a Worker that handles one request and
-// exits. What is portable is the wire format, so this speaks it directly —
+// exits. What is portable is the wire format, so this speaks it directly -
 // `POST <host>/v1/ingest/{events,logs}` with an `X-DevTeam-Key` header, the same
 // two endpoints @getdevteam/analytics-core posts to.
 //
 // Three properties this module exists to guarantee:
 //
-//  1. **Configuration comes from the runtime environment, never from the repo.**
-//     `context.env` is where Cloudflare hands a Function its Pages secrets; an
-//     empty or missing key disables the sink silently, exactly as an empty
-//     PUBLIC_ ingest key disables it in the browser.
+//  1. **Configuration is decided at build time, never read from the runtime.**
+//     The route hands in functions/_data/analytics-config.mjs, which
+//     scripts/generate-function-analytics.mjs writes through the site's
+//     develop-only gate. A production build writes an empty key and host, so
+//     nothing left in production's runtime settings can switch this on.
 //  2. **Telemetry can never change the response.** Nothing here is awaited on
 //     the request path: the caller builds its Response first and hands
-//     `deliver()` to `context.waitUntil`. `deliver()` resolves rather than
-//     rejects on every failure, and every request is bounded by a timeout, so a
-//     slow or broken ingest host cannot touch the redirect's status, its
-//     Location header or its latency.
-//  3. **No visitor identity leaves here.** A server-side event carries the
-//     per-click random click id, the resolved storefront region and the
-//     structural dimensions of the link — no cookie, no IP, no user agent, no
-//     device or visitor identifier. `distinct_id` is a fixed label naming this
-//     surface, not a person.
+//     `deliver()` to `context.waitUntil` through `handOff`. `deliver()` resolves
+//     rather than rejects on every failure, and every request is bounded by a
+//     timeout, so a slow or broken ingest host cannot touch a Function's status,
+//     headers or latency.
+//  3. **No visitor identity leaves here.** Callers pass structural attributes
+//     only - no cookie, no IP, no user agent, no full URL, no device or visitor
+//     identifier. `distinct_id` is a fixed label naming this surface, not a
+//     person.
 
 import { mintClickId } from './click.mjs';
 
@@ -42,28 +42,38 @@ export const INGEST_TIMEOUT_MS = 2_000;
  */
 export const SERVER_DISTINCT_ID = 'go-redirect';
 
-/** `service_name` on the log resource, so these lines are filterable as a group. */
-export const SERVICE_NAME = 'sleekdrops-web-go';
+/** How many characters of a commit stand in for a version, as the SDK shortens it. */
+const COMMIT_PREFIX_LENGTH = 12;
 
-/**
- * Read the ingest configuration out of the Function's runtime environment.
- * These are Pages *runtime* variables (uploaded by the deploy workflows with
- * `wrangler pages secret put`), not the build-time `PUBLIC_` values Vite inlines
- * into the browser bundle — those never reach a Function.
- */
-function readAnalyticsEnv(env) {
-  const read = (name) => (typeof env?.[name] === 'string' ? env[name].trim() : '');
-  return { key: read('DEVTEAM_ANALYTICS_INGEST_KEY'), host: read('DEVTEAM_ANALYTICS_HOST').replace(/\/+$/, '') };
+/** A generated config value, or '' when it is missing. */
+function setting(value) {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-/** True when both an ingest key and a host are present. */
-function isConfigured({ key, host }) {
-  return key !== '' && host !== '';
+/**
+ * The SDK's release fields: `app_version` is the version, or
+ * `sha-<first 12 characters of the commit>` when only a commit is known. The
+ * browser client stamps the same two fields, so a Function's lines and the
+ * page's lines group under one release.
+ */
+function releaseFields(release) {
+  const version = setting(release?.version);
+  const commit = setting(release?.commit);
+  const appVersion = version || (commit ? `sha-${commit.slice(0, COMMIT_PREFIX_LENGTH)}` : '');
+  return {
+    ...(appVersion ? { app_version: appVersion } : {}),
+    ...(commit ? { commit_sha: commit } : {}),
+  };
 }
 
 /** The platform's trace id shape: a session id with its dashes stripped. */
 export function traceIdFrom(traceId, clickId) {
   return traceId ?? clickId.replace(/-/g, '');
+}
+
+/** A fresh trace id in the platform's 32-hex-character shape. */
+export function mintTraceId(mint = mintClickId) {
+  return traceIdFrom(undefined, mint());
 }
 
 /**
@@ -72,33 +82,6 @@ export function traceIdFrom(traceId, clickId) {
  */
 function defined(properties) {
   return Object.fromEntries(Object.entries(properties).filter(([, value]) => value !== undefined));
-}
-
-/**
- * Build one wire event. `session_id` is the click id: a click handled by a
- * Worker is its own session, and the id is random per click, so this carries no
- * more identity than the click id already does.
- */
-function buildEvent(name, properties, { clickId, eventId, nowMs }) {
-  return {
-    event_id: eventId,
-    name,
-    distinct_id: SERVER_DISTINCT_ID,
-    session_id: clickId,
-    timestamp: new Date(nowMs).toISOString(),
-    properties: defined(properties),
-  };
-}
-
-/** Build one wire log line, carrying the trace id its event carries. */
-function buildLog(severity, body, attributes, { traceId, nowMs }) {
-  return {
-    timestamp: new Date(nowMs).toISOString(),
-    severity,
-    body,
-    trace_id: traceId,
-    attributes: defined(attributes),
-  };
 }
 
 /** An AbortSignal that fires after `ms`, or nothing where the API is absent. */
@@ -114,59 +97,97 @@ function timeoutSignal(ms) {
  * Collect events and log lines for one request, then deliver them in the
  * background.
  *
+ * `config` is the generated analytics config ({ key, host, release }); an empty
+ * key or host disables the sink silently. `options.serviceName` names the
+ * Function on the log resource, so each Function's lines filter as a group.
+ * `fetch`, `now` and `mintClickId` are injection seams for tests.
+ *
  * `deliver()` is what the caller hands to `context.waitUntil`. It never throws
  * and never rejects: an unreachable host, a rejected batch and a timeout are all
- * the same outcome here — the telemetry is lost and the visitor is unaffected.
+ * the same outcome here - the telemetry is lost and the visitor is unaffected.
  */
-export function createTelemetry(env, options = {}) {
-  const config = readAnalyticsEnv(env);
+export function createTelemetry(config, options) {
+  const key = setting(config?.key);
+  const host = setting(config?.host).replace(/\/+$/, '');
+  const release = releaseFields(config?.release);
   const now = options.now ?? (() => Date.now());
-  const mintId = options.mintId ?? mintClickId;
+  const mintId = options.mintClickId ?? mintClickId;
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const events = [];
   const logs = [];
 
   const post = async (path, payload) => {
-    const response = await fetchImpl(`${config.host}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-DevTeam-Key': config.key },
-      body: JSON.stringify(payload),
-      signal: timeoutSignal(INGEST_TIMEOUT_MS),
-    });
+    const url = `${host}${path}`;
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-DevTeam-Key': key },
+        body: JSON.stringify(payload),
+        signal: timeoutSignal(INGEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') {
+        throw new Error(`analytics ingest ${url} did not answer within ${INGEST_TIMEOUT_MS} ms`, { cause: error });
+      }
+      throw error;
+    }
     if (!response.ok) {
-      throw new Error(`${config.host}${path} rejected the batch with HTTP ${response.status}`);
+      throw new Error(`analytics ingest ${url} rejected the batch with HTTP ${response.status}`);
     }
   };
 
   return {
-    event(name, properties, click) {
-      events.push(
-        buildEvent(name, properties, {
-          clickId: click.clickId,
-          eventId: mintId(),
-          nowMs: now(),
-        }),
-      );
+    /** One wire event; `sessionId` is the per-request random id that groups it. */
+    event(name, properties, sessionId) {
+      events.push({
+        event_id: mintId(),
+        name,
+        distinct_id: SERVER_DISTINCT_ID,
+        session_id: sessionId,
+        timestamp: new Date(now()).toISOString(),
+        ...(Object.keys(release).length > 0 ? { context: release } : {}),
+        properties: defined(properties),
+      });
     },
 
-    log(severity, body, attributes, click) {
-      logs.push(
-        buildLog(severity, body, attributes, {
-          traceId: traceIdFrom(click.traceId, click.clickId),
-          nowMs: now(),
-        }),
-      );
+    /** One wire log line under `traceId`. */
+    log(severity, body, attributes, traceId) {
+      logs.push({
+        timestamp: new Date(now()).toISOString(),
+        severity,
+        body,
+        trace_id: traceId,
+        attributes: defined(attributes),
+      });
     },
 
     async deliver() {
-      if (!isConfigured(config) || (events.length === 0 && logs.length === 0)) return;
+      if (key === '' || host === '' || (events.length === 0 && logs.length === 0)) return;
       const batches = [];
       if (events.length > 0) batches.push(post(EVENTS_PATH, { sent_at: new Date(now()).toISOString(), events }));
-      if (logs.length > 0) batches.push(post(LOGS_PATH, { resource: { service_name: SERVICE_NAME }, logs }));
+      if (logs.length > 0) {
+        batches.push(post(LOGS_PATH, { resource: { service_name: options.serviceName, ...release }, logs }));
+      }
       const settled = await Promise.allSettled(batches);
       settled
         .filter((outcome) => outcome.status === 'rejected')
         .forEach((outcome) => console.error('[analytics] ingest failed:', String(outcome.reason)));
     },
   };
+}
+
+/**
+ * Start delivery and hand it to the platform's background queue. Without
+ * waitUntil the Worker may be torn down the moment the Response is returned and
+ * the batch never leaves; with it the visitor already has the Response while the
+ * batch is still in flight.
+ */
+export function handOff(context, telemetry) {
+  const delivery = telemetry.deliver();
+  try {
+    context.waitUntil?.(delivery);
+  } catch {
+    /* no usable waitUntil (local dev, a test) - the delivery promise still settles */
+  }
 }

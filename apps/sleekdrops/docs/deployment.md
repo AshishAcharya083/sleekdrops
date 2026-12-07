@@ -153,7 +153,10 @@ The production workflow passes literal empty values, and `src/lib/analytics-env.
 
 An empty key disables the DevTeam sink. GA4 is unaffected.
 
-The pair is not uploaded to Pages Functions. The deployed `/go` route explicitly supplies no telemetry credentials; affiliate redirects and attribution continue to work without sending click data to this processor.
+The pair is never uploaded to Pages Functions as runtime settings, and the Functions never read their runtime env for it.
+Instead `scripts/generate-function-analytics.mjs` runs in the prebuild and writes the build's own `PUBLIC_` key, host and release values into the gitignored `functions/_data/analytics-config.mjs`, through the same production gate as the browser bundle.
+A production build writes an empty key and host, so its `/go` redirect and canonical middleware send nothing, whatever is left in the project's runtime settings.
+See [`docs/analytics-events.md`](./analytics-events.md#pages-function-logs) for what the develop site's Functions send.
 
 ### Google Analytics 4 (required for GA4 to count anything)
 

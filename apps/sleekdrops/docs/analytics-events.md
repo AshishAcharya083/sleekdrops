@@ -25,7 +25,7 @@ Events are declared in the DOM and dispatched by [`src/scripts/chrome.ts`](../sr
   One event per rendered list, never one per card.
 - **Outbound clicks** - when the dispatched event is `Affiliate Link Clicked`, `chrome.ts` mints a click id, puts it on the event, and rewrites the anchor's `/go/<slug>` href with it, this session's trace id, the placement and the position before the browser follows the link.
   The rules live in the pure [`src/lib/outbound.ts`](../src/lib/outbound.ts); the Function on the other end reads them back with [`functions/_lib/click.mjs`](../functions/_lib/click.mjs).
-- **Server-side redirects** - the handler retains a tested telemetry seam, but the deployed `/go/<slug>` route passes no processor credentials. Server-side click telemetry remains disabled until the processor has public privacy, jurisdiction and retention terms.
+- **Server-side redirects** - the `/go/<slug>` Pages Function sends `Affiliate Redirect Served` and one outcome log line per request on the develop site, through the Functions' own sink (see [Pages Function logs](#pages-function-logs)). Production builds send nothing.
 - **Read completion** - `ArticleBody.astro` ends with a `[data-read-sentinel]`; `chrome.ts` watches it with an `IntersectionObserver` and an active-time stopwatch, and fires `Article Read` once when both halves of the gate hold ([`src/lib/read-completion.ts`](../src/lib/read-completion.ts)).
 - **Trust surfaces** - the methodology page, the score explainer and the deal badges render only plain hooks (the page-view `screen`, `data-score-explainer`, `data-trust-badge`), never an event name.
   `chrome.ts` hands the document to the pure [`src/lib/trust-analytics.ts`](../src/lib/trust-analytics.ts), which fires `Methodology Viewed`, `Score Explainer Expanded` and `Trust Badge Clicked` from them.
@@ -62,7 +62,7 @@ The tag is also configured with a path-only `page_location` and `page_referrer`,
 
 GA4 is requested only when the analytics decision in force is granted. Production defaults that decision to denied until it is explicitly enabled under Privacy preferences; the configured develop preview defaults it to granted. A stored opt-out or GPC/DNT signal keeps analytics off in either deployment.
 A withdrawal sets `ga-disable-<id>` and deletes the `_ga` cookies in the same page load.
-`Affiliate Redirect Served` is retained as a tested handler event, but the deployed route currently provides no telemetry credentials.
+`Affiliate Redirect Served` is sent from the `/go` Pages Function rather than the browser, and reaches the DevTeam sink on the develop site only; it never reaches GA4.
 
 ### The taxonomy is enforced, not just documented
 
@@ -92,6 +92,45 @@ SDK 0.13.x carries them in these fields:
 
 When only a commit is known, `app_version` is `sha-<first 12 characters of the commit>`.
 `src/lib/analytics.test.ts` drives the site's client through the ingest fake in `src/lib/service-fakes.ts` and asserts both batches carry them.
+
+## Pages Function logs
+
+The site's two Pages Functions log one outcome line for each request they answer themselves, under a `service_name` of their own.
+They send through the one sink in [`functions/_lib/analytics.mjs`](../functions/_lib/analytics.mjs) (`createTelemetry`), configured from `functions/_data/analytics-config.mjs`.
+[`scripts/generate-function-analytics.mjs`](../scripts/generate-function-analytics.mjs) writes that file on every build from the same `PUBLIC_` values the browser client reads, through the same gate ([`src/lib/function-analytics-config.ts`](../src/lib/function-analytics-config.ts)).
+So the lines reach DevTeam Analytics on the develop site only: a production build, or one with no ingest key, writes an empty key and host, and its Functions send nothing whatever is left in the project's runtime settings.
+[`src/lib/architecture.test.ts`](../src/lib/architecture.test.ts) (`[web.function-telemetry]`) fails if another Function file speaks the ingest wire format or reads an analytics setting from the runtime env.
+
+Each batch names its release the way the browser client's do (see [Release tags](#release-tags)): logs carry `resource.app_version` and `resource.commit_sha`, and `Affiliate Redirect Served` carries `context.app_version` and `context.commit_sha`.
+Delivery is handed to `context.waitUntil` after the Response is built, is bounded by `INGEST_TIMEOUT_MS`, and never rejects, so telemetry cannot change or delay a response.
+No line carries the full URL with its query string, an IP, a user agent, a cookie or any other visitor identifier.
+
+### `sleekdrops-web-go` - the `/go/<slug>` redirect
+
+Every request logs one line, under the browser's trace id from the link (`tid`), or one derived from the click id when the link had none.
+
+| Outcome | Severity | Response |
+|---|---|---|
+| Redirect served (also sends `Affiliate Redirect Served`) | `info` | 302 |
+| Unknown slug | `error` | 404 |
+| No destination for the visitor's region | `error` | 404 |
+| The Function crashed | `error`, with a `stack` attribute | 500 |
+
+Attributes: `slug`, `network`, `region`, `placement`, `position`, `click_id` and `trace_id`, as listed under [Affiliate Redirect Served](#affiliate-redirect-served); a crash line carries `slug`, `network`, `click_id` and `stack`.
+
+### `sleekdrops-web-canonical` - the trailing-slash middleware
+
+Only the slash-form requests it serves itself log a line; everything it passes on with `next()` (canonical URLs, the site root, `/go/*`, any method but `GET` and `HEAD`) logs nothing.
+Each line has a trace id the middleware mints per request, 32 hex characters like every other trace id.
+
+| Outcome | Severity |
+|---|---|
+| The asset server answered 2xx, or a 3xx passed on | `info` |
+| The asset server answered 4xx, such as a missing page | `warn` |
+| The asset server answered 5xx | `error` |
+| The asset lookup failed, or the `ASSETS` binding is missing or broken, and the request fell back to `next()` | `error` |
+
+Attributes: `path` (the request path, without the query string), `method` and `status`; a fallback line has no `status`.
 
 ## In-app feedback
 
@@ -243,7 +282,7 @@ Owning component: `chrome.ts` (`[data-copy-code]` handler), on `promos/[slug].as
 A click on an outbound affiliate "View deal" / "View price" button, as the **browser** saw it.
 Fires before the `/go/<slug>` (or direct merchant) navigation, and carries the page context the server never sees.
 
-This browser event is the production click metric while server-side telemetry is disabled. It can be dropped by blockers or lose the navigation race.
+This browser event is production's only click metric, because production's Functions send no telemetry. It can be dropped by blockers or lose the navigation race.
 
 | Property | Type | Notes |
 |---|---|---|
@@ -259,7 +298,7 @@ Owning components: `deals/[slug].astro`, `promos/[slug].astro`, `Verdict.astro`,
 
 ### Affiliate Redirect Served
 
-The redirect handler's tested server-side event. **It is not emitted by the deployed route today:** the route deliberately supplies no processor credentials until public privacy, jurisdiction and retention terms are available.
+The redirect's server-side event, **delivered on the develop site**. Production builds generate an empty analytics config for the Functions, so production sends nothing; see [Pages Function logs](#pages-function-logs).
 
 Server-side because the publisher owns nothing after the click and every affiliate network defines publisher performance with clicks as the denominator (EPC = commissions / clicks; network conversion rate = orders / clicks).
 A count taken on the anchor is lost to ad blockers and to the unload race; a redirect the edge actually served is not.
@@ -285,7 +324,7 @@ A row whose `href` points straight at a merchant bypasses the redirect entirely:
 
 No cookie, IP, user agent, device identifier or visitor identifier is sent with it.
 `distinct_id` on the wire is the constant `go-redirect`, naming the surface rather than a person, and `session_id` is the per-click random click id.
-The handler can accept an ingest key and host in tests, but the route supplies an empty environment. An empty key disables the sink silently and the 302 is served unchanged.
+The ingest key, host and release come from the build-generated `functions/_data/analytics-config.mjs`, never from the Function's runtime env. An empty key disables the sink silently and the 302 is served unchanged.
 Delivery is handed to `context.waitUntil` after the Response is built and cannot reject, so a slow or broken ingest host cannot change the redirect's status, its `Location` header or its latency.
 
 ### Article Read
@@ -478,7 +517,7 @@ A reporting failure is swallowed: it can never surface to the visitor or break r
 
 A share sheet the visitor dismisses rejects with `AbortError` and is **not** reported: it is a choice, not a fault, and reporting it would bury the real failures under it.
 
-The `/go` Pages Function has no `captureError` of its own - it is not a browser and has no consent gate to route through - and reports its failures as error-level logs with a `stack` attribute instead. See `Affiliate Redirect Served` above.
+The Pages Functions have no `captureError` of their own - they are not a browser and have no consent gate to route through - and report their failures as error-level log lines instead. See [Pages Function logs](#pages-function-logs).
 
 ### `$exp_<experimentKey>` (sticky property)
 

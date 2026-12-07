@@ -1,12 +1,12 @@
 /**
  * The /go/<slug> redirect Function, driven the way Cloudflare drives it: a real
  * `GET` `Request`, a `params.slug` from the route, a `request.cf.country` from
- * the edge, a `context.env` holding the Pages runtime variables, and a
- * `waitUntil` that keeps the background delivery alive.
+ * the edge, and a `waitUntil` that keeps the background delivery alive.
  *
- * `functions/go/[slug].js` is two lines - it hands the generated link table to
- * `handleRedirect` - and the generated table is gitignored, so the fixture table
- * is passed in here instead. Everything the Function actually decides, and every
+ * `functions/go/[slug].js` is wiring only - it hands the generated link table
+ * and the generated analytics config to `handleRedirect` - and both are
+ * gitignored, so a fixture table and a config shaped like the generator's
+ * output are passed in here instead. Everything the Function actually decides, and every
  * byte it puts on the wire, is exercised below.
  *
  * The first assertion of every test is the visitor's: the redirect is what this
@@ -18,13 +18,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { handleRedirect, REDIRECT_EVENT } from '../../functions/_lib/redirect.mjs';
-import {
-  INGEST_TIMEOUT_MS,
-  SERVER_DISTINCT_ID,
-  SERVICE_NAME,
-} from '../../functions/_lib/analytics.mjs';
+import { handleRedirect, REDIRECT_EVENT, REDIRECT_SERVICE_NAME } from '../../functions/_lib/redirect.mjs';
+import { INGEST_TIMEOUT_MS, SERVER_DISTINCT_ID } from '../../functions/_lib/analytics.mjs';
 import { resolve } from '../../functions/_lib/affiliates.mjs';
+import { functionAnalyticsConfig } from './function-analytics-config.ts';
 import {
   CLICK_ID_PARAM,
   PLACEMENT_PARAM,
@@ -32,6 +29,7 @@ import {
   TRACE_ID_PARAM,
   decorateGoHref,
 } from './outbound.ts';
+import { analyticsIngestFake, ingestAnswer, type IngestFake } from './service-fakes.ts';
 
 const CLICK_ID = '3f6b1c22-9b1a-4f0e-8c2a-2b4f7d1e5a90';
 const TRACE_ID = 'aa11bb22cc33dd44ee55ff6600112233';
@@ -43,37 +41,44 @@ const LINKS = {
   'bad-network': { network: 'constructor', default: 'https://merchant.example/bad-network' },
 };
 
-/** Everything the ingest host received, and how it answered. */
-function openIngest(answer = () => ({ ok: true, status: 202 })) {
-  const requests = [];
-  return {
-    requests,
-    fetch(url, init) {
-      requests.push({ url, init, payload: JSON.parse(init.body) });
-      return Promise.resolve(answer());
-    },
-    batchFor(path) {
-      return requests.find((request) => request.url.endsWith(path))?.payload;
-    },
-  };
-}
+const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
-const ENV = {
-  DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_test',
-  DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
-};
+/** The analytics config the develop build generates. */
+const DEVELOP = functionAnalyticsConfig({
+  PUBLIC_SITE_ENV: 'preview',
+  PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_test',
+  PUBLIC_DEVTEAM_ANALYTICS_HOST: 'https://ingest.test/',
+  PUBLIC_DEVTEAM_RELEASE_VERSION: 'v1.4.0-2-gabc1234',
+  PUBLIC_DEVTEAM_COMMIT_SHA: COMMIT,
+});
+
+/** The analytics config the production build generates, whatever it is handed. */
+const PRODUCTION = functionAnalyticsConfig({
+  PUBLIC_SITE_ENV: 'production',
+  PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_test',
+  PUBLIC_DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
+});
+
+/** The EventContext a Pages Function is handed, plus what it put in the background. */
+interface FunctionContext {
+  request: Request;
+  params: { slug: string };
+  env: Record<string, string>;
+  waitUntil?: (promise: Promise<unknown>) => void;
+  background: Promise<unknown>[];
+}
 
 /**
  * The EventContext a Pages Function is handed. `waitUntil` collects the
  * background promises so a test can await exactly what the platform would keep
  * the Worker alive for.
  */
-function contextFor(path, { country = 'US', env = ENV } = {}) {
+function contextFor(path: string, { country = 'US', env = {} } = {}): FunctionContext {
   const url = new URL(path, 'https://sleekdrops.com');
   const slug = decodeURIComponent(url.pathname.replace(/^\/go\//, ''));
   const request = new Request(url, { method: 'GET' });
   Object.defineProperty(request, 'cf', { value: country ? { country } : undefined });
-  const background = [];
+  const background: Promise<unknown>[] = [];
   return {
     request,
     params: { slug },
@@ -83,19 +88,19 @@ function contextFor(path, { country = 'US', env = ENV } = {}) {
   };
 }
 
-const settle = (context) => Promise.all(context.background);
+const settle = (context: FunctionContext) => Promise.all(context.background);
 
-const eventsSent = (ingest) => ingest.batchFor('/v1/ingest/events')?.events ?? [];
-const logsSent = (ingest) => ingest.batchFor('/v1/ingest/logs')?.logs ?? [];
+const eventsSent = (ingest: IngestFake) => ingest.events;
+const logsSent = (ingest: IngestFake) => ingest.logs;
 
 test('a resolved click is redirected and counted server-side', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor(
     `/go/ninja-blast?${CLICK_ID_PARAM}=${CLICK_ID}&${TRACE_ID_PARAM}=${TRACE_ID}` +
       `&${PLACEMENT_PARAM}=deal-detail&${POSITION_PARAM}=2`,
   );
 
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), `https://www.amazon.com/dp/B08XYZ?tag=sleekdrops-20&ascsubtag=${CLICK_ID}`);
@@ -115,31 +120,65 @@ test('a resolved click is redirected and counted server-side', async () => {
   });
 });
 
-test('the ingest call carries the runtime key and hits the platform’s endpoints', async () => {
-  const ingest = openIngest();
+test('the ingest call carries the generated key and hits the platform’s endpoints', async () => {
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/ninja-blast');
-  handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   await settle(context);
 
   const events = ingest.requests.find((request) => request.url.endsWith('/v1/ingest/events'));
+  assert.ok(events);
+  // The generated host's trailing slash does not double up in the path.
   assert.equal(events.url, 'https://ingest.test/v1/ingest/events');
-  assert.equal(events.init.method, 'POST');
-  assert.equal(events.init.headers['X-DevTeam-Key'], 'dtp_test');
-  assert.equal(events.init.headers['Content-Type'], 'application/json');
-  assert.equal(ingest.batchFor('/v1/ingest/logs').resource.service_name, SERVICE_NAME);
+  assert.equal(events.init?.method, 'POST');
+  assert.equal(events.init?.headers?.['X-DevTeam-Key'], 'dtp_test');
+  assert.equal(events.init?.headers?.['Content-Type'], 'application/json');
+  assert.equal(ingest.logBatches[0].resource.service_name, REDIRECT_SERVICE_NAME);
+  assert.equal(REDIRECT_SERVICE_NAME, 'sleekdrops-web-go');
   // Bounded, so an ingest host that accepts the connection and then hangs still
   // cannot hold the Worker open behind an already-served redirect.
   assert.ok(INGEST_TIMEOUT_MS > 0);
-  assert.ok(events.init.signal instanceof AbortSignal);
+  assert.ok(events.init?.signal instanceof AbortSignal);
+});
+
+test('every batch names the release the browser client names', async () => {
+  const ingest = analyticsIngestFake();
+  const context = contextFor('/go/ninja-blast');
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
+  await settle(context);
+
+  assert.deepEqual(ingest.logBatches[0].resource, {
+    service_name: REDIRECT_SERVICE_NAME,
+    app_version: 'v1.4.0-2-gabc1234',
+    commit_sha: COMMIT,
+  });
+  assert.deepEqual(ingest.events[0].context, { app_version: 'v1.4.0-2-gabc1234', commit_sha: COMMIT });
+});
+
+test('a build with only a commit names the release as the SDK does', async () => {
+  const ingest = analyticsIngestFake();
+  const context = contextFor('/go/ninja-blast');
+  const config = functionAnalyticsConfig({
+    PUBLIC_SITE_ENV: 'preview',
+    PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_test',
+    PUBLIC_DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
+    PUBLIC_DEVTEAM_RELEASE_VERSION: '',
+    PUBLIC_DEVTEAM_COMMIT_SHA: COMMIT,
+  });
+  handleRedirect(context, LINKS, config, { fetch: ingest.fetch });
+  await settle(context);
+
+  assert.equal(ingest.logBatches[0].resource.app_version, `sha-${COMMIT.slice(0, 12)}`);
+  assert.equal(ingest.logBatches[0].resource.commit_sha, COMMIT);
 });
 
 test('the server-side row carries no visitor or device identity', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor(`/go/ninja-blast?${CLICK_ID_PARAM}=${CLICK_ID}`, { country: 'AU' });
   context.request.headers.set('cookie', 'sd-consent=granted');
   context.request.headers.set('user-agent', 'Mozilla/5.0 (a real browser)');
 
-  handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   await settle(context);
 
   const [event] = eventsSent(ingest);
@@ -148,16 +187,17 @@ test('the server-side row carries no visitor or device identity', async () => {
   assert.equal(event.session_id, CLICK_ID);
   // The storefront region, never the country, the IP, the cookie or the agent.
   assert.equal(event.properties.region, 'au');
-  const wire = JSON.stringify(ingest.requests.map((request) => request.payload));
+  const wire = ingest.requests.map((request) => request.init?.body ?? '').join('\n');
+  assert.ok(wire.includes(CLICK_ID), 'the batches reached the ingest');
   ['sd-consent', 'Mozilla', 'user-agent', '"AU"'].forEach((leak) => {
     assert.equal(wire.includes(leak), false, `${leak} must not reach the analytics platform`);
   });
 });
 
 test('a click id is minted when the browser did not supply one', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/ninja-blast');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch, mintClickId: () => CLICK_ID });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch, mintClickId: () => CLICK_ID });
 
   // Minted server-side, and still threaded into the network's sub-id slot - an
   // article link followed without decoration is still joinable to its sale.
@@ -167,17 +207,17 @@ test('a click id is minted when the browser did not supply one', async () => {
 });
 
 test('a click with no trace id still logs under one derived from the click id', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor(`/go/ninja-blast?${CLICK_ID_PARAM}=${CLICK_ID}`);
-  handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   await settle(context);
   assert.equal(logsSent(ingest)[0].trace_id, CLICK_ID.replace(/-/g, ''));
 });
 
 test('a served redirect is logged at info with the slug and network', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor(`/go/ninja-blast?${TRACE_ID_PARAM}=${TRACE_ID}`);
-  handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   await settle(context);
 
   const [line] = logsSent(ingest);
@@ -190,9 +230,9 @@ test('a served redirect is logged at info with the slug and network', async () =
 });
 
 test('an unknown slug is a 404, an error log, and no click count', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/does-not-exist');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   assert.equal(response.status, 404);
   await settle(context);
@@ -206,9 +246,9 @@ test('an unknown slug is a 404, an error log, and no click count', async () => {
 });
 
 test('a slug naming an inherited Object property is an unknown slug', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/constructor');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   assert.equal(response.status, 404);
   await settle(context);
@@ -217,9 +257,9 @@ test('a slug naming an inherited Object property is an unknown slug', async () =
 });
 
 test('a row that resolves to nothing is a 404 and an error log', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/no-destination');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   assert.equal(response.status, 404);
   await settle(context);
@@ -231,7 +271,7 @@ test('a row that resolves to nothing is a 404 and an error log', async () => {
 });
 
 test('a failure inside the Function is logged with a stack trace', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/ninja-blast');
   const exploding = {
     get 'ninja-blast'() {
@@ -239,7 +279,7 @@ test('a failure inside the Function is logged with a stack trace', async () => {
     },
   };
 
-  const response = handleRedirect(context, exploding, { fetch: ingest.fetch });
+  const response = handleRedirect(context, exploding, DEVELOP, { fetch: ingest.fetch });
   assert.equal(response.status, 500);
 
   await settle(context);
@@ -250,12 +290,10 @@ test('a failure inside the Function is logged with a stack trace', async () => {
 });
 
 test('a rejected ingest call cannot change the redirect or fail the request', async () => {
-  const ingest = openIngest(() => {
-    throw new Error('ingest host unreachable');
-  });
+  const ingest = analyticsIngestFake({ respond: () => Promise.reject(new Error('ingest host unreachable')) });
   const context = contextFor(`/go/ninja-blast?${CLICK_ID_PARAM}=${CLICK_ID}`);
 
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), `https://www.amazon.com/dp/B08XYZ?tag=sleekdrops-20&ascsubtag=${CLICK_ID}`);
   // The background work settles rather than rejecting, so waitUntil never sees
@@ -264,50 +302,76 @@ test('a rejected ingest call cannot change the redirect or fail the request', as
 });
 
 test('a rejected batch is not retried into the response either', async () => {
-  const ingest = openIngest(() => ({ ok: false, status: 401 }));
+  const ingest = analyticsIngestFake({ respond: () => ingestAnswer(401) });
   const context = contextFor('/go/ninja-blast');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   assert.equal(response.status, 302);
   await assert.doesNotReject(settle(context));
 });
 
-test('an empty ingest key disables the sink silently and still serves the 302', async () => {
-  const ingest = openIngest();
-  const context = contextFor('/go/ninja-blast', {
-    env: { DEVTEAM_ANALYTICS_INGEST_KEY: '', DEVTEAM_ANALYTICS_HOST: 'https://ingest.test' },
-  });
+test('a production build sends nothing and still serves the 302', async () => {
+  const ingest = analyticsIngestFake();
+  const context = contextFor('/go/ninja-blast');
 
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, PRODUCTION, { fetch: ingest.fetch });
   assert.equal(response.status, 302);
   await settle(context);
   assert.deepEqual(ingest.requests, []);
 });
 
-test('a Function with no analytics environment at all still redirects', async () => {
-  const ingest = openIngest();
-  const context = contextFor('/go/legacy-row', { env: {} });
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+test('ingest settings left in the runtime env cannot switch telemetry on', async () => {
+  // Production's runtime settings may still hold an old key and host; the
+  // Function reads only what the build generated.
+  const ingest = analyticsIngestFake();
+  const context = contextFor('/go/legacy-row', {
+    env: {
+      DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_left_behind',
+      DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
+      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_left_behind',
+      PUBLIC_DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
+    },
+  });
+  const response = handleRedirect(context, LINKS, PRODUCTION, { fetch: ingest.fetch });
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), 'https://merchant.example/legacy');
   await settle(context);
   assert.deepEqual(ingest.requests, []);
 });
 
+test('the redirect is returned before a slow ingest host answers', async () => {
+  const pending: ((answer: ReturnType<typeof ingestAnswer>) => void)[] = [];
+  const ingest = analyticsIngestFake({
+    respond: () => new Promise((resolve) => pending.push(resolve)),
+  });
+  const context = contextFor(`/go/ninja-blast?${CLICK_ID_PARAM}=${CLICK_ID}`);
+
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
+
+  // A plain Response, not a promise: nothing on the request path waited.
+  assert.ok(response instanceof Response);
+  assert.equal(response.status, 302);
+  assert.equal(context.background.length, 1, 'delivery is handed to waitUntil');
+  assert.equal(ingest.requests.length, 2, 'both batches are already in flight');
+
+  pending.forEach((answer) => answer(ingestAnswer(202)));
+  await assert.doesNotReject(settle(context));
+});
+
 test('a Function without waitUntil still serves the redirect', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/ninja-blast');
   delete context.waitUntil;
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
   assert.equal(response.status, 302);
 });
 
 test('a hostile query string cannot widen a reported dimension', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const long = 'x'.repeat(200);
   const context = contextFor(
     `/go/ninja-blast?${PLACEMENT_PARAM}=${long}&${POSITION_PARAM}=99999&${CLICK_ID_PARAM}=${long}`,
   );
-  handleRedirect(context, LINKS, { fetch: ingest.fetch, mintClickId: () => CLICK_ID });
+  handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch, mintClickId: () => CLICK_ID });
   await settle(context);
 
   const { properties } = eventsSent(ingest)[0];
@@ -317,9 +381,9 @@ test('a hostile query string cannot widen a reported dimension', async () => {
 });
 
 test('a legacy row with no network resolves exactly as it did before', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor(`/go/legacy-row?${CLICK_ID_PARAM}=${CLICK_ID}`, { country: 'AU' });
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   // No sub-id slot on a direct link: the destination is byte-identical to what
   // `resolve` produced before click ids existed.
@@ -330,9 +394,9 @@ test('a legacy row with no network resolves exactly as it did before', async () 
 });
 
 test('a row with an unusable network still redirects to its literal default', async () => {
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const context = contextFor('/go/bad-network');
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('Location'), 'https://merchant.example/bad-network');
@@ -344,7 +408,7 @@ test('a browser-decorated link joins the client row, the server row and the sale
   // nothing about the join: chrome.ts writes the href, the Function reads it
   // back, and the network gets the id in its sub-id slot. One click id has to
   // survive all three, or a commission imported next week matches nothing.
-  const ingest = openIngest();
+  const ingest = analyticsIngestFake();
   const href = decorateGoHref('/go/ninja-blast', {
     clickId: CLICK_ID,
     traceId: TRACE_ID,
@@ -353,7 +417,7 @@ test('a browser-decorated link joins the client row, the server row and the sale
   });
   const context = contextFor(href);
 
-  const response = handleRedirect(context, LINKS, { fetch: ingest.fetch });
+  const response = handleRedirect(context, LINKS, DEVELOP, { fetch: ingest.fetch });
 
   // 1. The merchant URL carries the click id in Amazon's sub-id slot.
   assert.equal(
@@ -372,16 +436,17 @@ test('a browser-decorated link joins the client row, the server row and the sale
 });
 
 test('the route file is wiring only - the generated table into the handler', () => {
-  // The generated link table is gitignored, so `functions/go/[slug].js` itself
-  // cannot be imported here. What it must not do is grow logic of its own,
+  // The generated link table and analytics config are gitignored, so
+  // `functions/go/[slug].js` itself cannot be imported here. What it must not do is grow logic of its own,
   // which is the one thing about it these tests would not cover.
   const route = readFileSync(
     fileURLToPath(new URL('../../functions/go/[slug].js', import.meta.url)),
     'utf8',
   );
   assert.match(route, /import links from '\.\.\/_data\/affiliate-links\.mjs';/);
+  assert.match(route, /import \{ analyticsConfig \} from '\.\.\/_data\/analytics-config\.mjs';/);
   assert.match(route, /import \{ handleRedirect \} from '\.\.\/_lib\/redirect\.mjs';/);
-  assert.match(route, /export function onRequest\(context\) \{\s*return handleRedirect\(\{ \.\.\.context, env: \{\} \}, links\);\s*\}/);
+  assert.match(route, /export function onRequest\(context\) \{\s*return handleRedirect\(context, links, analyticsConfig\);\s*\}/);
 });
 
 test('the Function and the site taxonomy name the same server-side event', () => {
