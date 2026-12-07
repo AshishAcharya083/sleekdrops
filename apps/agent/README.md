@@ -700,6 +700,18 @@ a job span are not recorded, so idle worker polling exports nothing.
 Background work gets its span from `withJobSpan` (`pipeline.stage` carries
 `article_id`, `stage` and `platform_id`; `pipeline.scout` carries
 `scout_run_id` and `platform_id`), and a failed run marks it as an error.
+Each channel post is a `distribution.publish` span and each post insights
+reading a `distribution.insights` span, one per queue item, never per poll.
+Both carry `queue_item_id`, `provider`, `slug` and `placement`, plus
+`platform_id` once the channel connection is loaded and `outcome` (posted,
+waiting, retry, failed, blocked or held for a post; recorded, flagged,
+unavailable or failed for a reading).
+A post is an error only when it finally fails (connection gone, readiness
+window run out, a permanent provider error or retries exhausted), with the
+message stored on its queue row, or only the type and code of a Postgres error
+that caused it; a reading is an error when its fetch fails or the database
+throws.
+Any throw is an error too.
 
 What is kept out of spans: URL query strings (stripped from every URL
 attribute), request and response header values (header capture is off, and the
