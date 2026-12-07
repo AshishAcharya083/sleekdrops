@@ -34,10 +34,12 @@
 import { config } from '../config.js';
 import { q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
+import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { getConnection, redactToken, resolveCredential } from './channels.js';
 import { getProvider, registeredProviders } from './providers.js';
 import { gateOpenSql, recordMetrics } from './queue.js';
 import {
+  itemSpanAttributes,
   toDistributionItem,
   UNCLICKABLE_COMMENT_LINK,
   type DistributionItem,
@@ -252,24 +254,39 @@ export interface InsightsDeps {
 }
 
 /**
- * Read one posted item back and store what the network reported.
- *
+ * Read one posted item back and store what the network reported, as the root
+ * span of a trace of its own (`distribution.insights`) carrying the outcome. A
+ * failed fetch marks the span as an error; so does a database throw, which
+ * propagates to insightsTick as the 'failed' reading it counts it as.
+ */
+export function collectItemInsights(item: DistributionItem, deps: InsightsDeps = {}): Promise<InsightOutcome> {
+  return withJobSpan('distribution.insights', itemSpanAttributes(item), async (span) => {
+    try {
+      const outcome = await readItemInsights(item, deps, span);
+      span.setAttributes({ outcome });
+      return outcome;
+    } catch (err) {
+      span.setAttributes({ outcome: 'failed' satisfies InsightOutcome });
+      throw err;
+    }
+  });
+}
+
+/**
  * The placement the flag is judged against comes off the queue row rather than
  * off the payload, because the row is what a renderer that resolved a
  * placement wrote to, and what the comparison across placements later groups
  * by. A provider that throws is answered here rather than propagated: one
  * network refusing to report is not the rest of the batch's problem.
  */
-export async function collectItemInsights(
-  item: DistributionItem,
-  deps: InsightsDeps = {},
-): Promise<InsightOutcome> {
+async function readItemInsights(item: DistributionItem, deps: InsightsDeps, span: JobSpan): Promise<InsightOutcome> {
   const now = deps.now ?? (() => new Date());
   const resolveProvider = deps.resolveProvider ?? getProvider;
   const postedAt = new Date(item.postedAt!);
 
   const provider = resolveProvider(item.provider);
   const connection = provider ? await getConnection(item.channelConnectionId) : null;
+  if (connection) span.setAttributes({ platform_id: connection.platform_id });
   const accessToken = connection
     ? await resolveCredential(connection.platform_id, connection.token_ref, connection.provider)
     : null;
@@ -303,6 +320,7 @@ export async function collectItemInsights(
     // Logged, never written to the row: `last_error` is the panel's account of
     // what happened to the *post*, and a failed reading did not change that.
     const message = redactToken(err instanceof Error ? err.message : String(err), accessToken);
+    span.fail(message);
     await scheduleNextPoll(item.id, retryInsightsPollAt(postedAt, now()), item.insightsFlag);
     log.warn('post insights fetch failed, will retry', {
       queue_item_id: item.id,
@@ -369,7 +387,7 @@ export async function insightsTick(deps: InsightsDeps = {}): Promise<InsightOutc
         queue_item_id: item.id,
         slug: item.slug,
         provider: item.provider,
-        error: err instanceof Error ? err.message : String(err),
+        error: err,
       });
     }
   }

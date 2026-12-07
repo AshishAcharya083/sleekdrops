@@ -9,6 +9,8 @@
 // forever, and nothing that fails writes what it was authenticating with.
 import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
+import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
+import { databaseErrorSummary } from '../lib/telemetryPrivacy.js';
 import { isReapTick } from '../pipeline/worker.js';
 import { siteTargetFor } from '../platform/publishTarget.js';
 import {
@@ -41,6 +43,7 @@ import {
   type PageFetcher,
 } from './readiness.js';
 import {
+  itemSpanAttributes,
   PermanentProviderError,
   ProviderHoldError,
   type DistributionItem,
@@ -71,16 +74,25 @@ export interface DistributionDeps {
 }
 
 /**
- * Take one claimed item as far as it can go this pass.
- *
+ * Take one claimed item as far as it can go this pass, as the root span of a
+ * trace of its own (`distribution.publish`) carrying the outcome. Only a post
+ * that finally failed marks the span as an error; a throw marks it too and
+ * propagates unchanged.
+ */
+export function processItem(item: DistributionItem, deps: DistributionDeps = {}): Promise<ItemOutcome> {
+  return withJobSpan('distribution.publish', itemSpanAttributes(item), async (span) => {
+    const outcome = await publishItem(item, deps, span);
+    span.setAttributes({ outcome });
+    return outcome;
+  });
+}
+
+/**
  * Order matters: the credential is resolved before the gate, because a channel
  * with no usable token should stop consuming polls rather than spend five
  * minutes proving the site is up first.
  */
-export async function processItem(
-  item: DistributionItem,
-  deps: DistributionDeps = {},
-): Promise<ItemOutcome> {
+async function publishItem(item: DistributionItem, deps: DistributionDeps, span: JobSpan): Promise<ItemOutcome> {
   const now = deps.now ?? (() => new Date());
   const resolveProvider = deps.resolveProvider ?? getProvider;
 
@@ -94,9 +106,12 @@ export async function processItem(
 
   const connection = await getConnection(item.channelConnectionId);
   if (!connection) {
-    await markFailed(item.id, 'the channel connection this item was queued for is gone');
+    const message = 'the channel connection this item was queued for is gone';
+    await markFailed(item.id, message);
+    span.fail(message);
     return 'failed';
   }
+  span.setAttributes({ platform_id: connection.platform_id });
 
   const accessToken = await resolveCredential(
     connection.platform_id,
@@ -136,6 +151,7 @@ export async function processItem(
     if (readinessWindowExpired(readinessStartedAt, now())) {
       const message = `readiness gate never opened within ${READINESS_WINDOW_SECONDS}s: ${readiness.reason}`;
       await markFailed(item.id, message);
+      span.fail(message);
       log.warn('distribution item abandoned at the readiness gate', {
         queue_item_id: item.id,
         slug: item.slug,
@@ -192,10 +208,10 @@ export async function processItem(
     }
     const permanent = err instanceof PermanentProviderError;
     if (permanent || retriesExhausted(attempts)) {
-      await markFailed(
-        item.id,
-        permanent ? message : `${message} (${attempts} attempt(s), giving up)`,
-      );
+      const failure = permanent ? message : `${message} (${attempts} attempt(s), giving up)`;
+      await markFailed(item.id, failure);
+      // markPosted runs inside the try too, and a Postgres error's text can echo a bound value.
+      span.fail(databaseErrorSummary(err) ?? failure);
       log.error('distribution failed', {
         queue_item_id: item.id,
         slug: item.slug,

@@ -8,6 +8,7 @@
 // / analytics) because that shape has already been proven against a dozen
 // networks; `fetchInsights` is the local name for its analytics call, and it
 // returns the three aggregate counters distribution_metrics stores.
+import type { JobSpanAttributes } from '../lib/telemetry.js';
 
 /**
  * Where an article's hero image came from. The distinction is a rights
@@ -250,6 +251,11 @@ export function toDistributionItem(row: DistributionQueueRow): DistributionItem 
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** What a queue item's job span starts with: the keys its log lines use. */
+export function itemSpanAttributes(item: DistributionItem): JobSpanAttributes {
+  return { queue_item_id: item.id, provider: item.provider, slug: item.slug, placement: item.placement };
 }
 
 /**
