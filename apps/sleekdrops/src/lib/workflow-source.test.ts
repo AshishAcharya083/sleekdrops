@@ -1,7 +1,8 @@
 /**
- * The parser behind workflowEnv. Mirrors the other app's copy: the same literal
- * examples sit in apps/admin/src/workflow-source.test.ts and
- * apps/sleekdrops/src/lib/workflow-source.test.ts.
+ * The parser behind workflowEnv. Mirrors the other apps' copies: the same
+ * literal examples sit in apps/admin/src/workflow-source.test.ts,
+ * apps/sleekdrops/src/lib/workflow-source.test.ts and
+ * apps/peakodds/src/lib/workflow-source.test.ts.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
