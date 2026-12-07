@@ -33,7 +33,7 @@
 // distribution_metrics comment in 014_distribution.sql.
 import { config } from '../config.js';
 import { q } from '../db/pool.js';
-import { createLogger } from '../lib/log.js';
+import { createLogger, type Logger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { getConnection, redactToken, resolveCredential } from './channels.js';
 import { getProvider, registeredProviders } from './providers.js';
@@ -50,7 +50,7 @@ import {
   type SocialProvider,
 } from './types.js';
 
-const log = createLogger('distribution');
+const distributionLog = createLogger('distribution');
 
 /**
  * When a reading is taken, as seconds after the post landed: an hour, six, a
@@ -251,15 +251,18 @@ export interface InsightsDeps {
   now?: () => Date;
   resolveProvider?: (name: string) => SocialProvider | null;
   availableProviders?: () => string[];
+  log?: Logger;
 }
 
 /**
  * Read one posted item back and store what the network reported, as the root
  * span of a trace of its own (`distribution.insights`) carrying the outcome. A
- * failed fetch marks the span as an error; so does a database throw, which
+ * failed fetch marks the span as an error; so does a database throw, which is
+ * logged inside the span, so its line carries the reading's trace, and then
  * propagates to insightsTick as the 'failed' reading it counts it as.
  */
 export function collectItemInsights(item: DistributionItem, deps: InsightsDeps = {}): Promise<InsightOutcome> {
+  const log = deps.log ?? distributionLog;
   return withJobSpan('distribution.insights', itemSpanAttributes(item), async (span) => {
     try {
       const outcome = await readItemInsights(item, deps, span);
@@ -267,6 +270,12 @@ export function collectItemInsights(item: DistributionItem, deps: InsightsDeps =
       return outcome;
     } catch (err) {
       span.setAttributes({ outcome: 'failed' satisfies InsightOutcome });
+      log.error('post insights reading could not be completed', {
+        queue_item_id: item.id,
+        slug: item.slug,
+        provider: item.provider,
+        error: err,
+      });
       throw err;
     }
   });
@@ -282,6 +291,7 @@ export function collectItemInsights(item: DistributionItem, deps: InsightsDeps =
 async function readItemInsights(item: DistributionItem, deps: InsightsDeps, span: JobSpan): Promise<InsightOutcome> {
   const now = deps.now ?? (() => new Date());
   const resolveProvider = deps.resolveProvider ?? getProvider;
+  const log = deps.log ?? distributionLog;
   const postedAt = new Date(item.postedAt!);
 
   const provider = resolveProvider(item.provider);
@@ -378,17 +388,11 @@ export async function insightsTick(deps: InsightsDeps = {}): Promise<InsightOutc
   for (const item of items) {
     try {
       outcomes.push(await collectItemInsights(item, deps));
-    } catch (err) {
-      // collectItemInsights handles a provider that throws; reaching here means
-      // the database did, and one unreadable row must not cost the rest of the
-      // batch its reading. The lease the claim took expires on its own.
+    } catch {
+      // collectItemInsights handles a provider that throws and logs a database
+      // throw; one unreadable row must not cost the rest of the batch its
+      // reading. The lease the claim took expires on its own.
       outcomes.push('failed');
-      log.error('post insights reading could not be completed', {
-        queue_item_id: item.id,
-        slug: item.slug,
-        provider: item.provider,
-        error: err,
-      });
     }
   }
   return outcomes;

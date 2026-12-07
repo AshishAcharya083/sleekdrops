@@ -10,6 +10,7 @@ import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { DistributionItem, InsightSnapshot, PostReceipt, SocialProvider } from './types.js';
+import type { ItemOutcome } from './worker.js';
 
 process.env.SITE_URL = 'https://sleekdrops.com';
 
@@ -20,6 +21,7 @@ process.env.CHANNEL_STUB_SPANS_TOKEN = TOKEN;
 const MISSING_TOKEN_REF = 'channel-stub-spans-missing';
 
 const { recordSpans } = await import('../lib/telemetryTesting.js');
+const { recordingLogger } = await import('../lib/recordingLogger.js');
 const { skip, reachable } = await import('../db/testDb.js');
 const { pool, q } = await import('../db/pool.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
@@ -227,7 +229,7 @@ test('an item whose connection is gone fails its span and carries no platform', 
 });
 
 const notErrors: Array<{
-  outcome: string;
+  outcome: Exclude<ItemOutcome, 'posted' | 'failed'>;
   behaviour: StubBehaviour;
   tokenRef?: string;
   page?: typeof livePage;
@@ -359,7 +361,7 @@ test('an unavailable reading records its outcome on a span that is not an error'
   assert.deepEqual(span.status, { code: 'unset' });
 });
 
-test('a reading the database refuses is an error span and the rest of the batch is still read', { skip }, async () => {
+test('a reading the database refuses is an error span, logged inside it, and the rest of the batch is still read', { skip }, async () => {
   // A counter Postgres cannot store as an integer makes the metrics insert throw.
   let refusedPostId = '';
   const provider = stub({
@@ -370,8 +372,24 @@ test('a reading the database refuses is an error span and the rest of the batch 
   refusedPostId = refused.remote_post_id;
   const read = await postedItem(provider);
 
-  const outcomes = await insightsTick({ availableProviders: () => [provider] });
+  // The error line must be written while the reading's span is still open,
+  // so it carries that span's trace: a span is recorded only once it ends.
+  const { log, lines } = recordingLogger();
+  const logError = log.error;
+  let spanEndedBeforeErrorLine: boolean | undefined;
+  log.error = (message, fields) => {
+    spanEndedBeforeErrorLine = recording.spans().some((span) => span.attributes.queue_item_id === refused.id);
+    logError(message, fields);
+  };
+
+  const outcomes = await insightsTick({ availableProviders: () => [provider], log });
   assert.deepEqual([...outcomes].sort(), ['failed', 'recorded']);
+
+  const errorLines = lines.filter((line) => line.level === 'error');
+  assert.equal(errorLines.length, 1);
+  assert.equal(errorLines[0].message, 'post insights reading could not be completed');
+  assert.equal(errorLines[0].fields.queue_item_id, refused.id);
+  assert.equal(spanEndedBeforeErrorLine, false, 'the error line is written inside the reading span');
 
   const refusedSpan = recording.spans().find((span) => span.attributes.queue_item_id === refused.id);
   assert.ok(refusedSpan);
