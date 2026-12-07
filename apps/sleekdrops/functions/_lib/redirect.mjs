@@ -60,15 +60,15 @@ function textResponse(body, status) {
 export function handleRedirect(context, links, analyticsConfig, options = {}) {
   const mint = options.mintClickId ?? mintClickId;
   const telemetry = createTelemetry(analyticsConfig, { ...options, serviceName: REDIRECT_SERVICE_NAME });
-  // Minted before anything that can throw, so the catch-all below still has a
-  // click id to key its log line on.
-  let click = { clickId: mint() };
+  const { request, params } = context;
+  // Read before anything that can throw, so the catch-all below still has the
+  // click and trace ids to key its log line on.
+  const click = readClickContext(new URL(request.url), mint);
+  const traceId = traceIdFrom(click.traceId, click.clickId);
   let response;
 
   try {
-    const { request, params } = context;
     const slug = String(params?.slug ?? '');
-    click = readClickContext(new URL(request.url), mint);
     const country = request.cf && request.cf.country; // ISO alpha-2, may be undefined locally
     const region = regionFor(country);
     // Own-property lookup: `links['constructor']` would otherwise hand back a
@@ -79,7 +79,6 @@ export function handleRedirect(context, links, analyticsConfig, options = {}) {
     // Every event and log line from this request is grouped by the same
     // dimensions: what was clicked, how the destination was built, where the
     // visitor resolved to, and the two ids that join this row to the browser's.
-    const traceId = traceIdFrom(click.traceId, click.clickId);
     const attributes = {
       slug,
       network: entry ? networkFor(entry) : 'unknown',
@@ -129,12 +128,12 @@ export function handleRedirect(context, links, analyticsConfig, options = {}) {
       'error',
       `affiliate redirect failed: ${error instanceof Error ? error.message : String(error)}`,
       {
-        slug: String(context?.params?.slug ?? ''),
+        slug: String(params?.slug ?? ''),
         network: 'unknown',
         click_id: click.clickId,
         stack: error instanceof Error ? error.stack : undefined,
       },
-      traceIdFrom(click.traceId, click.clickId),
+      traceId,
     );
     response = textResponse('Affiliate redirect failed', 500);
   }

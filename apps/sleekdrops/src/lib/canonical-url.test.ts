@@ -109,8 +109,8 @@ const PRODUCTION = functionAnalyticsConfig({
   PUBLIC_DEVTEAM_ANALYTICS_HOST: 'https://ingest.test',
 });
 
-/** The middleware as the platform runs it, here on the production config unless given another. */
-function onRequest(
+/** Run the canonical handler on one request, on the production config unless given another. */
+function serve(
   context: Probe['context'],
   config: FunctionAnalyticsConfig = PRODUCTION,
   ingest: IngestFake = analyticsIngestFake(),
@@ -120,7 +120,7 @@ function onRequest(
 
 /** Serve one request on the develop config and wait for its telemetry. */
 async function servedOnDevelop(probe: Probe, ingest = analyticsIngestFake()) {
-  const response = await onRequest(probe.context, DEVELOP, ingest);
+  const response = await serve(probe.context, DEVELOP, ingest);
   await Promise.all(probe.background);
   return { response, ingest };
 }
@@ -134,7 +134,7 @@ const TRACE_ID_SHAPE = /^[0-9a-f]{32}$/;
 
 test('a trailing-slash URL is served the canonical asset, not a redirect', async () => {
   const probe = contextFor('/blog/repro/');
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   // The whole fix: no 3xx anywhere on this leg, so a client holding the old
   // permanent redirect to here finds a page instead of another hop.
@@ -147,7 +147,7 @@ test('a trailing-slash URL is served the canonical asset, not a redirect', async
 
 test('the response carries the asset\'s own headers, _headers policy included', async () => {
   const probe = contextFor('/blog/repro/');
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     assert.equal(response.headers.get(name), value, `${name} must survive the middleware`);
@@ -156,14 +156,14 @@ test('the response carries the asset\'s own headers, _headers policy included', 
 
 test('a missing page keeps its 404 rather than becoming a 200', async () => {
   const probe = contextFor('/blog/gone/');
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   assert.equal(response.status, 404);
 });
 
 test('a HEAD request is served the same way', async () => {
   const probe = contextFor('/blog/repro/', { method: 'HEAD' });
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   assert.equal(response.status, 200);
   assert.deepEqual(probe.assets.paths, ['/blog/repro']);
@@ -172,14 +172,14 @@ test('a HEAD request is served the same way', async () => {
 
 test('the query string rides along to the asset', async () => {
   const probe = contextFor('/blog/repro/?utm_source=news');
-  await onRequest(probe.context);
+  await serve(probe.context);
 
   assert.equal(probe.assets.requests[0].url, `${ORIGIN}/blog/repro?utm_source=news`);
 });
 
 test('a canonical, slash-less URL is passed through untouched', async () => {
   const probe = contextFor('/blog/repro');
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   assert.equal(probe.passedThrough, true);
   assert.equal(await response.text(), 'from the platform');
@@ -189,7 +189,7 @@ test('a canonical, slash-less URL is passed through untouched', async () => {
 test('/go/* is passed through untouched, in both URL forms', async () => {
   for (const path of ['/go/ninja-blast', '/go/ninja-blast/', '/go/']) {
     const probe = contextFor(path);
-    await onRequest(probe.context);
+    await serve(probe.context);
 
     assert.equal(probe.passedThrough, true, `${path} belongs to the affiliate Function`);
     assert.deepEqual(probe.assets.paths, [], `${path} must not be answered from static assets`);
@@ -199,7 +199,7 @@ test('/go/* is passed through untouched, in both URL forms', async () => {
 test('the site root is passed through untouched', async () => {
   // The one trailing slash that is not a duplicate of anything.
   const probe = contextFor('/');
-  await onRequest(probe.context);
+  await serve(probe.context);
 
   assert.equal(probe.passedThrough, true);
   assert.deepEqual(probe.assets.paths, []);
@@ -208,7 +208,7 @@ test('the site root is passed through untouched', async () => {
 test('a non-GET request is passed through untouched', async () => {
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
     const probe = contextFor('/blog/repro/', { method });
-    await onRequest(probe.context);
+    await serve(probe.context);
 
     assert.equal(probe.passedThrough, true, `${method} is not an asset request`);
     assert.deepEqual(probe.assets.paths, [], `${method} must not be answered with a page`);
@@ -223,7 +223,7 @@ test('a broken ASSETS binding degrades to the platform, not to a 500', async () 
     fetch: () => Promise.reject(new Error('binding unavailable')),
   };
 
-  const response = await onRequest(probe.context);
+  const response = await serve(probe.context);
 
   assert.equal(response.status, 200);
   assert.equal(probe.passedThrough, true);
@@ -233,7 +233,7 @@ test('a missing ASSETS binding does the same', async () => {
   const probe = contextFor('/blog/repro/');
   probe.context.env = {} as typeof probe.context.env;
 
-  await onRequest(probe.context);
+  await serve(probe.context);
 
   assert.equal(probe.passedThrough, true);
 });
@@ -350,7 +350,7 @@ test('the line carries no visitor identity', async () => {
 test('a production build sends nothing and serves the page unchanged', async () => {
   const probe = contextFor('/blog/repro/');
   const ingest = analyticsIngestFake();
-  const response = await onRequest(probe.context, PRODUCTION, ingest);
+  const response = await serve(probe.context, PRODUCTION, ingest);
   await Promise.all(probe.background);
 
   assert.equal(response.status, 200);
@@ -363,7 +363,7 @@ test('the page is returned before a slow ingest host answers, and unchanged by a
   const slow = analyticsIngestFake({ respond: () => new Promise((resolve) => pending.push(resolve)) });
   const probe = contextFor('/blog/repro/');
 
-  const response = await onRequest(probe.context, DEVELOP, slow);
+  const response = await serve(probe.context, DEVELOP, slow);
 
   assert.equal(response.status, 200);
   assert.equal(await response.text(), ARTICLE_HTML);
@@ -374,7 +374,7 @@ test('the page is returned before a slow ingest host answers, and unchanged by a
 
   const failing = contextFor('/blog/repro/');
   const unreachable = analyticsIngestFake({ respond: () => Promise.reject(new Error('ingest host unreachable')) });
-  const served = await onRequest(failing.context, DEVELOP, unreachable);
+  const served = await serve(failing.context, DEVELOP, unreachable);
   assert.equal(served.status, 200);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     assert.equal(served.headers.get(name), value);

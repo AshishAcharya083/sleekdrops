@@ -26,7 +26,6 @@
 import {
   existsSync,
   mkdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -38,6 +37,7 @@ import {
   filtersBeforeSharedTables,
   postsFilter,
 } from '../src/lib/content-source.mjs';
+import { scriptEnv } from '../src/lib/script-env.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -53,23 +53,9 @@ function fail(msg) {
   process.exit(1);
 }
 
-// ---------------------------------------------------------------------------
-// Minimal .env loader (no dependency): KEY=VALUE lines, # comments allowed.
-// Real env vars always win over .env values.
-// ---------------------------------------------------------------------------
-const envFile = resolve(ROOT, '.env');
-if (existsSync(envFile)) {
-  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
-    if (m && !(m[1] in process.env)) {
-      process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-    }
-  }
-}
-
-// `||` not `??`: CI sets unset variables to empty strings, which must count as unset.
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-const KEY = (process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+const env = scriptEnv();
+const SUPABASE_URL = (env.SUPABASE_URL ?? '').replace(/\/+$/, '');
+const KEY = env.SUPABASE_PUBLISHABLE_KEY ?? '';
 
 if (!SUPABASE_URL || !KEY) {
   fail(
