@@ -2,7 +2,6 @@
 
 interface ImportMetaEnv {
   readonly SITE_URL?: string;
-  readonly BLOG_API_URL?: string;
   /**
    * Which deployment this build is. Only the exact string `production` is
    * indexable; anything else (unset included) is treated as a preview and
@@ -19,9 +18,18 @@ interface ImportMetaEnv {
   readonly PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY?: string;
   /** DevTeam Analytics ingest host. Defaults to http://localhost:6080. */
   readonly PUBLIC_DEVTEAM_ANALYTICS_HOST?: string;
-  /** `true` renders DevTeam feedback in configured non-production builds. */
-  readonly PUBLIC_DEVTEAM_ANALYTICS_FEEDBACK?: string;
-  /** DevTeam A/B Testing flag-delivery host. Empty disables experiments. */
+  /**
+   * The release version (`git describe --tags` of the built commit) every
+   * DevTeam event and log line is attributed to. Empty sends no version.
+   */
+  readonly PUBLIC_DEVTEAM_RELEASE_VERSION?: string;
+  /** The built commit's SHA, sent with the release. Empty sends no commit. */
+  readonly PUBLIC_DEVTEAM_COMMIT_SHA?: string;
+  /**
+   * DevTeam flag-delivery host: serves A/B testing and the environment's
+   * feedback audience, which decides who sees the in-app feedback widget.
+   * Empty disables experiments and keeps feedback off.
+   */
   readonly PUBLIC_DEVTEAM_FLAGS_HOST?: string;
   /** DevTeam A/B Testing per-environment client key. Empty disables experiments. */
   readonly PUBLIC_DEVTEAM_FLAGS_CLIENT_KEY?: string;

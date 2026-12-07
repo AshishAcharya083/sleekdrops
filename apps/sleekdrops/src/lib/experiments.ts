@@ -39,6 +39,8 @@ import type { GrowthBook } from '@growthbook/growthbook';
 // the node --test runner (see experiments.test.ts), which needs real specifiers.
 import { flagsEnv, type FlagsEnv } from './flags-env.ts';
 import { EXPERIMENT_PROP_PREFIX, isExperimentStamp, type EventProps } from './pii.ts';
+// Type-only, so the runtime never loads the SDK-bound wrapper.
+import type { FeatureKey } from './analytics.ts';
 
 /**
  * Upper bound on how long an already-open tab can keep serving a stale payload.
@@ -62,22 +64,26 @@ const MAX_STICKY_PROPS = 32;
 
 export type ExperimentLogLevel = 'info' | 'warn';
 
+/** The `FEATURES` keys this module reports failures under; `./analytics` maps them to names. */
+export type ExperimentsFeature = Extract<FeatureKey, `experiments${string}`>;
+
 export interface ExperimentHooks {
   /** Called once per experiment the visitor is exposed to, with its variant. */
   onExposure(experimentKey: string, variantKey: string): void;
   /** Console + platform logging, injected so this module stays sink-agnostic. */
   log(level: ExperimentLogLevel, message: string): void;
   /**
-   * Report a handled failure with its stack trace. Injected for the same reason
-   * as `log`: this module must stay sink-agnostic and importable by the bare
-   * `node --test` runner, which cannot resolve the analytics SDK.
+   * Report a handled failure with its stack trace, under the `FEATURES` key of
+   * the operation that failed. Injected for the same reason as `log`: this
+   * module must stay sink-agnostic and importable by the bare `node --test`
+   * runner, which cannot resolve the analytics SDK.
    *
    * Every failure here is silent by design - a feature that cannot be read falls
    * back to its code-side default and the page renders unchanged - which is
    * exactly why it has to be reported: without this, an unreachable flag host
    * looks identical to an experiment nobody converted on.
    */
-  captureError(error: unknown, attributes?: EventProps): void;
+  captureError(error: unknown, feature: ExperimentsFeature): void;
 }
 
 /** localStorage key holding the sticky stamps, alongside `sd-consent`/`sd-theme`. */
@@ -189,7 +195,7 @@ function notify(): void {
       // One bad subscriber must not stop the others re-rendering - and a slot
       // that silently keeps its control copy looks exactly like a variant that
       // did not win, so the failure is reported rather than dropped.
-      activeHooks?.captureError(error, { feature: 'experiments-apply' });
+      activeHooks?.captureError(error, 'experimentsApply');
     }
   });
 }
@@ -220,7 +226,7 @@ export function getFeatureValue<T extends string | number | boolean>(
   try {
     return coerceFeatureValue(growthbook.getFeatureValue(key, defaultValue), defaultValue);
   } catch (error) {
-    activeHooks?.captureError(error, { feature: 'experiments-read' });
+    activeHooks?.captureError(error, 'experimentsRead');
     return defaultValue;
   }
 }
@@ -239,7 +245,7 @@ export function subscribe(apply: () => void): void {
     // one runs before the consent grant that calls start(), so there are no
     // hooks yet and nothing is reported - which is the correct outcome: no
     // telemetry may leave the browser before the visitor has opted in.
-    activeHooks?.captureError(error, { feature: 'experiments-apply' });
+    activeHooks?.captureError(error, 'experimentsApply');
   }
 }
 
@@ -291,9 +297,7 @@ async function load(distinctId: string, hooks: ExperimentHooks, env: FlagsEnv): 
     );
     // The fetch or the parse of the flag payload failed. It degrades silently on
     // the page, so the stack trace is the only way the failure is ever seen.
-    hooks.captureError(error ?? new Error('A/B testing payload fetch timed out'), {
-      feature: 'experiments-payload',
-    });
+    hooks.captureError(error ?? new Error('A/B testing payload fetch timed out'), 'experimentsPayload');
   } else {
     hooks.log('info', 'A/B testing initialized -> ' + env.apiHost);
   }
@@ -305,7 +309,7 @@ async function load(distinctId: string, hooks: ExperimentHooks, env: FlagsEnv): 
     instance.refreshFeatures({ skipCache: true }).catch((error: unknown) => {
       // Offline or platform down - the last known payload (or the defaults)
       // stands, so the page is unaffected and only this report says so.
-      hooks.captureError(error, { feature: 'experiments-refresh' });
+      hooks.captureError(error, 'experimentsRefresh');
     });
   }, REFRESH_MS);
 }
@@ -356,7 +360,7 @@ export function start(distinctId: string, startHooks: ExperimentHooks): void {
     // failure every feature simply keeps its code-side default - but the SDK
     // chunk failing to load is invisible on the page, so it is reported.
     startHooks.log('warn', 'A/B testing disabled - SDK failed to initialise: ' + String(error));
-    startHooks.captureError(error, { feature: 'experiments-init' });
+    startHooks.captureError(error, 'experimentsInit');
   });
 }
 

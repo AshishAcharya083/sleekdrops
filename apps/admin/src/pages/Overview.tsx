@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { ArticleList, Overview as OverviewData, Session, StuckRun } from '../api';
 import {
   api,
@@ -292,11 +292,11 @@ function NeedsAttention({
         article_id: run.article_id,
         stage: run.stage ?? undefined,
         status: run.status,
-        surface: 'overview-stuck',
+        surface: SURFACES.overviewStuck,
       });
       onChanged();
     } catch (e) {
-      captureError(e, { action: 'cancel', article_id: run.article_id, surface: 'overview-stuck' });
+      captureError(e, { action: ACTIONS.articleCancel, article_id: run.article_id, surface: SURFACES.overviewStuck });
       setError(toApiError(e));
     } finally {
       setBusy(null);
@@ -308,7 +308,7 @@ function NeedsAttention({
       article_id: run.article_id,
       stage: run.stage ?? undefined,
       status: run.status,
-      surface: 'overview-stuck',
+      surface: SURFACES.overviewStuck,
     });
     onOpenRun?.(run.article_id);
   };
@@ -321,7 +321,7 @@ function NeedsAttention({
   const openStopped = (articleId: string) => {
     const run = runs?.find((r) => r.article_id === articleId);
     if (run) return open(run);
-    track(EVENTS.stuckRunOpened, { article_id: articleId, surface: 'overview-stuck' });
+    track(EVENTS.stuckRunOpened, { article_id: articleId, surface: SURFACES.overviewStuck });
     onOpenRun?.(articleId);
   };
 

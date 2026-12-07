@@ -1,7 +1,8 @@
 ---
 import { citationLabel, launchStatus, nameList, onSaleSentence } from '@lib/evidence';
 import { formatLong, formatMonth } from '@lib/format';
-import { citationRel, hostLabel } from '@lib/sources';
+import { EVENTS } from '@lib/analytics';
+import { citationRel, hostLabel, sourceLinkTrackProps } from '@lib/sources';
 import type { ClaimData, LaunchData } from '../../content/config';
 
 /**
@@ -149,7 +150,13 @@ const statusLabel =
         citation, naming where it lands. */}
     {launch.sourceUrl && (
       <p class="ln-source">
-        <a href={launch.sourceUrl} target="_blank" rel={citationRel(launch.sourceUrl)}>
+        <a
+          href={launch.sourceUrl}
+          target="_blank"
+          rel={citationRel(launch.sourceUrl)}
+          data-track={EVENTS.sourceLinkClicked}
+          data-track-props={sourceLinkTrackProps('launch-notice')}
+        >
           {citationLabel(hostLabel(launch.sourceUrl), undefined, 'On-sale date')}
         </a>
       </p>

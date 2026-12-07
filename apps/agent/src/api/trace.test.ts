@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateTraceId, resolveTraceId } from './trace.js';
+import { generateTraceId, resolveRequestTraceId, resolveTraceId } from './trace.js';
 
 const generate = () => 'generated-trace-id';
 
@@ -42,4 +42,31 @@ test('generated ids are 32 hex characters and unique per call', () => {
   assert.match(first, /^[0-9a-f]{32}$/);
   assert.notEqual(first, second);
   assert.equal(resolveTraceId(first), first, 'a generated id must itself be acceptable');
+});
+
+const SESSION = '0199B3E7C2F97C9AA4B1D2E3F4A5B6C7';
+
+test('adopts the analytics session the panel sends as X-Devteam-Trace-Id, lower-cased', () => {
+  assert.equal(resolveRequestTraceId({ devteam: SESSION }, generate), SESSION.toLowerCase());
+});
+
+test('still adopts X-Trace-Id from a panel built before the new header', () => {
+  assert.equal(
+    resolveRequestTraceId({ legacy: '3f2504e0-4f89-11d3-9a0c-0305e82c3301' }, generate),
+    '3f2504e0-4f89-11d3-9a0c-0305e82c3301',
+  );
+});
+
+test('prefers the analytics session when a panel sends both headers', () => {
+  assert.equal(
+    resolveRequestTraceId({ devteam: SESSION, legacy: 'abcd1234efgh' }, generate),
+    SESSION.toLowerCase(),
+  );
+});
+
+test('refuses an X-Devteam-Trace-Id that is not 32 hex characters', () => {
+  for (const malformed of ['3f2504e0-4f89-11d3-9a0c-0305e82c3301', 'z'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), 'trace\r\nX: 1']) {
+    assert.equal(resolveRequestTraceId({ devteam: malformed }, generate), 'generated-trace-id', malformed);
+  }
+  assert.equal(resolveRequestTraceId({ devteam: 'not-a-session', legacy: 'abcd1234efgh' }, generate), 'abcd1234efgh');
 });

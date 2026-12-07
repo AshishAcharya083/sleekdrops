@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { EVENTS, captureError, log, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { LinkPlacement, Settings } from '../api';
 import { api } from '../api';
 import { providerLabel } from '../channels';
@@ -53,7 +53,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     api<Settings>('/api/settings')
       .then(setSettings)
       .catch((e: Error) => {
-        captureError(e, { action: 'settings_load', surface: 'settings' });
+        captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
         setErr(e.message);
       });
   }, []);
@@ -76,7 +76,6 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       gemini_key_set: Boolean(settings.llm?.gemini_api_key),
       claude_token_set: Boolean(settings.llm?.claude_token),
     };
-    log('info', 'saving platform settings', shape);
     try {
       // `engines` is derived server-side and read-only; the API ignores it, but
       // sending back a field we were handed invites a round-trip bug later.
@@ -89,10 +88,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       setSaved(true);
       onSaved?.();
       track(EVENTS.settingsSaved, shape);
-      log('info', 'platform settings saved', shape);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
-      captureError(e, { action: 'settings_save', surface: 'settings' });
+      captureError(e, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
       setErr((e as Error).message);
     }
   };

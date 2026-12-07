@@ -36,8 +36,8 @@
  * A/B testing hangs off the same gate at both ends: `./experiments` is started
  * from the grant path with the DevTeam SDK's own distinct id and stopped from the
  * withdrawal path, and the sticky `$exp_*` stamps it hands back are merged into
- * every outgoing payload at the send() / serverLog() chokepoint - the SDK v0.2.0
- * has no global-properties API to do it for us. The `theme`, `visit_id` and
+ * every outgoing payload at the send() / serverLog() chokepoint, where the GA4
+ * payload is built too, so both sinks carry them. The `theme`, `visit_id` and
  * `event_id` stamps ride the same chokepoint.
  *
  * Everything that has to be one-per-document - the client, the consent decision,
@@ -126,6 +126,7 @@ export const EVENTS = {
   methodologyViewed: 'Methodology Viewed',
   scoreExplainerExpanded: 'Score Explainer Expanded',
   trustBadgeClicked: 'Trust Badge Clicked',
+  sourceLinkClicked: 'Source Link Clicked',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -134,6 +135,32 @@ export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 export function isEventName(value: string): value is EventName {
   return (Object.values(EVENTS) as string[]).includes(value);
 }
+
+/**
+ * The `feature` a handled failure is reported under, one per failing operation.
+ * Errors are filtered by it in the analytics platform, so every captureError()
+ * call names its feature from this map - docs/analytics-events.md documents each.
+ */
+export const FEATURES = {
+  webShare: 'web-share',
+  clipboard: 'clipboard',
+  lightbox: 'lightbox',
+  themeStorage: 'theme-storage',
+  consentStorage: 'consent-storage',
+  experimentsPayload: 'experiments-payload',
+  experimentsRefresh: 'experiments-refresh',
+  experimentsInit: 'experiments-init',
+  experimentsRead: 'experiments-read',
+  experimentsApply: 'experiments-apply',
+  adsLoader: 'ads-loader',
+  adFill: 'ad-fill',
+} as const;
+
+export type FeatureKey = keyof typeof FEATURES;
+export type ErrorFeature = (typeof FEATURES)[FeatureKey];
+
+/** What a failure report may carry: structural props, with its feature named from FEATURES. */
+export type ErrorAttributes = EventProps & { feature?: ErrorFeature };
 
 /**
  * Platform event marking that a visitor was bucketed into an experiment. It is
@@ -191,7 +218,7 @@ function writeConsent(grants: ConsentGrants): void {
     // page load, but the visitor will be re-prompted on the next one, so the
     // failure is reported rather than swallowed - it is the difference between
     // "nobody accepts" and "everybody is asked twice".
-    captureError(error, { feature: 'consent-storage' });
+    captureError(error, { feature: FEATURES.consentStorage });
   }
 }
 
@@ -213,9 +240,7 @@ function ensureGa(): void {
 
 /**
  * The heading of the feedback dialog. It is site copy, so it lives here and
- * reaches the widget through the SDK's own `feedback.title` option rather than
- * through the layout patch in patches/: the patch goes away the day the SDK
- * releases the wide modal, and the wording must not go with it.
+ * reaches the widget through the SDK's own `feedback.title` option.
  */
 const FEEDBACK_TITLE = 'Send feedback by drawing or describing';
 
@@ -228,7 +253,7 @@ const FEEDBACK_TITLE = 'Send feedback by drawing or describing';
 function ensureDevteam(): void {
   const s = scope();
   if (s.client) return;
-  const { key, host, feedback: allowUserFeedback } = analyticsEnv();
+  const { key, host, release, feedbackControl } = analyticsEnv();
   if (!key) {
     serverLog('warn', 'DevTeam analytics NOT configured - PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY is empty');
     return;
@@ -243,11 +268,15 @@ function ensureDevteam(): void {
       // Uncaught errors already route through track() as a $client_error event, so
       // the SDK's built-in error capture stays off to avoid duplicate reports.
       autoCaptureErrors: false,
+      // The version and commit every event and log line is attributed to, so a
+      // release check can compare this deploy with the one before it.
+      ...(release === undefined ? {} : { release }),
       // In-app feedback: a floating button that screenshots the page, lets the
-      // visitor circle what is wrong and sends it to the analytics project. It
-      // appears only while analytics is enabled, because this is the only place
-      // a client is created and the grant path is the only caller.
-      allowUserFeedback,
+      // visitor circle what is wrong and sends it to the analytics project. The
+      // environment's feedback audience decides who sees it, read through the
+      // flags host; it appears only while analytics is enabled, because this is
+      // the only place a client is created and the grant path is the only caller.
+      ...(feedbackControl === undefined ? {} : { feedbackControl }),
       feedback: { title: FEEDBACK_TITLE },
       onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
     }),
@@ -370,7 +399,7 @@ function startExperimentsForVisitor(): void {
         });
       },
       log: serverLog,
-      captureError,
+      captureError: (error, feature) => captureError(error, { feature: FEATURES[feature] }),
     });
   });
 }
@@ -411,11 +440,18 @@ function applyGrant(): void {
  * rename upstream makes the withdrawal path stop clearing them, which the
  * consent test asserts against rather than letting it pass silently.
  */
-const SDK_STORAGE_KEYS = ['devteam_analytics.distinct_id', 'devteam_analytics.queue'];
+const SDK_STORAGE_KEYS = [
+  'devteam_analytics.distinct_id',
+  'devteam_analytics.queue',
+  'devteam_analytics.global_props',
+  'devteam_analytics.feedback_button',
+  'devteam_analytics.shake_hint_shown',
+];
 
 /**
  * Everything the analytics purpose stores in the browser, gone: this site's visit
- * id, and the SDK's device id and any batch it had not yet delivered. Withdrawal
+ * id, and the SDK's device id, any batch it had not yet delivered and where the
+ * visitor last left the feedback button. Withdrawal
  * has to leave nothing behind for a later page load to restore, which is also
  * what keeps the visit id inside the consent the visitor actually gave.
  */
@@ -611,13 +647,13 @@ function reportError(props: ErrorProps): void {
  * the platform's Logs view beside the log lines around it - which is what makes
  * a stack trace investigable rather than merely counted.
  *
- * `attributes` is for structural context - `{ feature: 'clipboard' }`, a screen,
+ * `attributes` is for structural context - `{ feature: FEATURES.clipboard }`, a screen,
  * a slug - never for anything free-form.
  *
  * Never throws: a reporting failure must not surface to the user or break
  * rendering, which is what lets a call site use it in place of an empty catch.
  */
-export function captureError(error: unknown, attributes?: EventProps): void {
+export function captureError(error: unknown, attributes?: ErrorAttributes): void {
   reportError(errorToProps(error, attributes));
 }
 

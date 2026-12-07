@@ -7,7 +7,15 @@ import {
   sourceRowId,
   toClaimEntries,
 } from '@lib/evidence';
-import { citationRel, displayUrl, formatSourceDate, TIER_LABELS, TIER_ORDER } from '@lib/sources';
+import { EVENTS } from '@lib/analytics';
+import {
+  citationRel,
+  displayUrl,
+  formatSourceDate,
+  sourceLinkTrackProps,
+  TIER_LABELS,
+  TIER_ORDER,
+} from '@lib/sources';
 import type { ClaimData, SourceData, SourceTier } from '../../content/config';
 
 /**
@@ -176,7 +184,14 @@ const publisherOf = (source: SourceData): string => source.publisher?.trim() || 
                 </p>
               )}
               {source.conditions && <p class="ep-protocol">{source.conditions}</p>}
-              <a class="ep-link" href={source.url} target="_blank" rel={citationRel(source.url)}>
+              <a
+                class="ep-link"
+                href={source.url}
+                target="_blank"
+                rel={citationRel(source.url)}
+                data-track={EVENTS.sourceLinkClicked}
+                data-track-props={sourceLinkTrackProps('evidence-panel', source.tier)}
+              >
                 {displayUrl(source.url)}
               </a>
             </li>
@@ -212,7 +227,14 @@ const publisherOf = (source: SourceData): string => source.publisher?.trim() || 
                 <span class="ep-publisher">{publisherOf(source)}</span>
                 <span class="ep-date">{formatSourceDate(source.date) ?? 'No date shown'}</span>
               </div>
-              <a class="ep-link" href={source.url} target="_blank" rel={citationRel(source.url)}>
+              <a
+                class="ep-link"
+                href={source.url}
+                target="_blank"
+                rel={citationRel(source.url)}
+                data-track={EVENTS.sourceLinkClicked}
+                data-track-props={sourceLinkTrackProps('evidence-panel', source.tier)}
+              >
                 {displayUrl(source.url)}
               </a>
             </li>

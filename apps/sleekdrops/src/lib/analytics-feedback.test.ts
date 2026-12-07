@@ -1,50 +1,89 @@
 /**
  * The in-app feedback dialog, asserted where the visitor actually meets it: on
- * the dialog the **real** SDK mounts into its shadow host once
- * `allowUserFeedback` is on.
+ * the dialog the **real** SDK mounts into its shadow host once the environment's
+ * feedback audience, read from the flags host, includes the visitor.
  *
- * Two things about that dialog come from outside the SDK's release, and each is
- * silent when it breaks. Its wide desktop layout comes from a patch over the
- * SDK's `dist/` (see patches/README.md) - a patch that stops applying leaves the
- * widget working, only back at 560 px with the page screenshot the visitor is
- * meant to annotate shrunk to a thumbnail. Its heading is site copy, passed
- * through the SDK's own `feedback.title` option precisely so that it does *not*
- * ride on that patch, which is deleted the day the SDK releases the layout.
- * The tests below pin all three: the site's heading, the SDK default the site
- * overrides (so a heading baked back into the patch is caught), and the layout -
- * both the wide grid where it fits and the released sizing of the flex column
- * that stands in for it where it does not.
+ * What is pinned here is what the site decides and what it relies on: that the
+ * widget follows the feedback control the build was given - nothing without a
+ * flags host or an audience - that its heading is the site's own copy, passed
+ * through the SDK's `feedback.title` option, and that the installed SDK lays the
+ * dialog out wide where it fits, with the page screenshot the visitor annotates
+ * beside the form rather than shrunk to a thumbnail above it, and as a single
+ * column sized to fit a phone where it does not. It also pins that the screenshot
+ * of a scrolled page is taken where the visitor is looking, which the patch in
+ * `patches/` restores until the SDK fixes it.
  *
  * The SDK builds the dialog with plain DOM calls, so `mountDom` below is a
  * document just complete enough to hold it - nothing about the widget or about
- * `analytics.ts` is stubbed.
+ * `analytics.ts` is stubbed. Only the third-party `modern-screenshot` renderer
+ * the SDK captures with is replaced, so a test can read what it was asked for.
  *
  * Run it with `pnpm --filter @hulaki/sleekdrops test`: substituting the env seam
  * needs node's `--experimental-test-module-mocks`, which that script passes.
  */
 
-import { mock, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
-import { createAnalytics } from '@getdevteam/analytics-web';
+import { analyticsIngestFake, type FeedbackAudience } from './service-fakes.ts';
 
-/** Feedback on, as a build that sets PUBLIC_DEVTEAM_ANALYTICS_FEEDBACK=true has it. */
+/** Feedback control on, as a develop build given a flags host has it. */
+let feedbackControl: { host: string } | undefined = { host: 'http://flags.test' };
+
 mock.module(new URL('./analytics-env.ts', import.meta.url).href, {
   namedExports: {
     analyticsEnv: () => ({
       key: 'dtp_test',
       host: 'http://analytics.test',
-      feedback: true,
+      ...(feedbackControl === undefined ? {} : { feedbackControl }),
       defaultConsent: 'granted',
     }),
   },
 });
 
+/**
+ * `modern-screenshot` as the SDK's feedback chunk imports it. It is the SDK's own
+ * dependency, so it resolves from the SDK's location, to its ESM entry.
+ */
+function screenshotModuleUrl(): string {
+  const sdkRequire = createRequire(import.meta.resolve('@getdevteam/analytics-web'));
+  const manifestPath = sdkRequire.resolve('modern-screenshot/package.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    exports: { '.': { import: string } };
+  };
+  return new URL(manifest.exports['.'].import, pathToFileURL(manifestPath)).href;
+}
+
+/** Settles with the options of the first capture the SDK starts. */
+let screenshotRequest = Promise.withResolvers<Record<string, unknown>>();
+
+mock.module(screenshotModuleUrl(), {
+  namedExports: {
+    createContext: async (_node: unknown, options: Record<string, unknown>) => {
+      screenshotRequest.resolve(options);
+      return {};
+    },
+    domToCanvas: async () => createElement('canvas'),
+    destroyContext: () => {},
+  },
+});
+
 type AnalyticsModule = typeof import('./analytics.ts');
 
-const { grantConsent } = (await import(
+const { denyConsent, grantConsent } = (await import(
   new URL('./analytics.ts', import.meta.url).href
 )) as AnalyticsModule;
+
+// The feedback control polls the flags host until its client shuts down, which
+// the withdrawal path does.
+afterEach(() => {
+  denyConsent();
+  feedbackControl = { host: 'http://flags.test' };
+  screenshotRequest = Promise.withResolvers();
+});
 
 /** One node of the document the SDK builds its dialog in. */
 interface FakeElement {
@@ -72,20 +111,34 @@ interface FakeElement {
   };
   setAttribute(name: string, value: string): void;
   getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
   attachShadow(init: { mode: string }): FakeElement;
   append(...nodes: FakeElement[]): void;
   appendChild(node: FakeElement): FakeElement;
+  replaceChildren(...nodes: FakeElement[]): void;
   insertBefore(node: FakeElement, before: FakeElement | null): FakeElement;
   remove(): void;
-  addEventListener(): void;
+  addEventListener(type: string, listener: () => void): void;
   removeEventListener(): void;
+  dispatch(type: string): void;
   getContext(): null;
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+}
+
+/**
+ * Attach `nodes` to the document, loading each `<iframe>` the way a browser does
+ * once it is in the tree - the SDK's capture waits for its style sandbox to load.
+ */
+function attach(nodes: FakeElement[]): void {
+  for (const node of nodes) {
+    if (node.tagName === 'iframe') queueMicrotask(() => node.dispatch('load'));
+  }
 }
 
 function createElement(tagName: string): FakeElement {
   const classes = new Set<string>();
   const attributes = new Map<string, string>();
+  const listeners = new Map<string, (() => void)[]>();
   const node: FakeElement = {
     tagName,
     className: '',
@@ -112,9 +165,14 @@ function createElement(tagName: string): FakeElement {
     },
     setAttribute: (name, value) => void attributes.set(name, value),
     getAttribute: (name) => attributes.get(name) ?? null,
+    removeAttribute: (name) => void attributes.delete(name),
     attachShadow: () => (node.shadowRoot = createElement('#shadow-root')),
-    append: (...nodes) => void node.childNodes.push(...nodes),
+    append: (...nodes) => {
+      node.childNodes.push(...nodes);
+      attach(nodes);
+    },
     appendChild: (child) => (node.childNodes.push(child), child),
+    replaceChildren: (...nodes) => void node.childNodes.splice(0, Infinity, ...nodes),
     insertBefore: (child, before) => {
       const at = before === null ? -1 : node.childNodes.indexOf(before);
       node.childNodes.splice(at === -1 ? node.childNodes.length : at, 0, child);
@@ -123,8 +181,10 @@ function createElement(tagName: string): FakeElement {
     remove: () => {
       /* detachment is not observed by anything asserted here */
     },
-    addEventListener: () => {},
+    addEventListener: (type, listener) =>
+      void listeners.set(type, [...(listeners.get(type) ?? []), listener]),
     removeEventListener: () => {},
+    dispatch: (type) => listeners.get(type)?.forEach((listener) => listener()),
     getContext: () => null,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
   };
@@ -158,13 +218,29 @@ function createStorage() {
  * Install a document the SDK can mount into, and answer with its `<body>` - the
  * dialog's shadow host is appended there, so it is where the assertions start.
  */
-function mountDom(): FakeElement {
+function mountDom(
+  feedbackAudience: FeedbackAudience = 'everyone',
+  scroll: { x: number; y: number } = { x: 0, y: 0 },
+): FakeElement {
   const body = createElement('body');
   const localStorage = createStorage();
   const sessionStorage = createStorage();
+  const location = {
+    pathname: '/',
+    href: 'https://sleekdrops.com/',
+    origin: 'https://sleekdrops.com',
+    hostname: 'sleekdrops.com',
+    protocol: 'https:',
+  };
   const window = {
     localStorage,
     sessionStorage,
+    location,
+    navigator: { userAgent: 'node' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollX: scroll.x,
+    scrollY: scroll.y,
     addEventListener: (): void => {},
     removeEventListener: (): void => {},
   };
@@ -184,14 +260,12 @@ function mountDom(): FakeElement {
     document,
     localStorage,
     sessionStorage,
-    location: {
-      pathname: '/',
-      href: 'https://sleekdrops.com/',
-      origin: 'https://sleekdrops.com',
-      hostname: 'sleekdrops.com',
-      protocol: 'https:',
-    },
-    fetch: () => Promise.resolve({ ok: true, status: 200 }),
+    location,
+    // What the open dialog reads to place focus and fit the screenshot.
+    HTMLElement: class {},
+    getComputedStyle: () => ({}),
+    // The ingest, and the flags host answering with this environment's audience.
+    fetch: analyticsIngestFake({ feedbackAudience }).fetch,
   });
   return body;
 }
@@ -215,6 +289,19 @@ async function feedbackTitle(body: FakeElement): Promise<string | undefined> {
   return findByClass(body, 'title')?.textContent;
 }
 
+/**
+ * The options the SDK started its screenshot with, once the visitor has pressed
+ * the feedback button. Never settles if no capture starts, so the calling test
+ * needs a timeout.
+ */
+async function pressFeedback(body: FakeElement): Promise<Record<string, unknown>> {
+  await mountedDialog(body);
+  const button = findByClass(body, 'fab');
+  assert.ok(button, 'expected the feedback button');
+  button.dispatch('click');
+  return screenshotRequest.promise;
+}
+
 /** The stylesheet the dialog is drawn with, as the SDK wrote it into the shadow root. */
 async function feedbackStyles(body: FakeElement): Promise<string> {
   await mountedDialog(body);
@@ -223,7 +310,7 @@ async function feedbackStyles(body: FakeElement): Promise<string> {
   return style?.textContent ?? '';
 }
 
-test('the site names the feedback dialog, so the wording does not ride on the layout patch', async () => {
+test('the site names the feedback dialog', async () => {
   const body = mountDom();
 
   grantConsent();
@@ -231,50 +318,51 @@ test('the site names the feedback dialog, so the wording does not ride on the la
   assert.equal(await feedbackTitle(body), 'Send feedback by drawing or describing');
 });
 
-test('the SDK default the site overrides is the SDK default, not the site copy', async () => {
-  const body = mountDom();
+test('no feedback widget is shown while the audience leaves the visitor out', async () => {
+  const body = mountDom('nobody');
 
-  createAnalytics({
-    key: 'dtp_test',
-    host: 'http://analytics.test',
-    trackPageviews: false,
-    autoCaptureErrors: false,
-    allowUserFeedback: true,
-  });
+  grantConsent();
 
-  assert.equal(
-    await feedbackTitle(body),
-    'Send feedback',
-    'the layout patch must stay layout-only - a heading baked back into it would make the site option dead code',
-  );
+  assert.equal(await mountedDialog(body), undefined);
+});
+
+test('a build without a flags host shows no feedback widget', async () => {
+  feedbackControl = undefined;
+  const body = mountDom('everyone');
+
+  grantConsent();
+
+  assert.equal(await mountedDialog(body), undefined);
 });
 
 /**
- * The patch is the whole point of pinning this SDK version, and an unapplied one
- * is silent: the widget still mounts, only back at 560 px with the page
- * screenshot shrunk to a thumbnail. This is what says so out loud.
+ * A dialog back at a single 560 px column on a desktop is silent: the widget
+ * still works, only with the page screenshot the visitor is meant to annotate
+ * shrunk to a thumbnail. This is what says so out loud.
  */
-test('the feedback dialog is laid out wide, so the layout patch is applied', async () => {
+test('the feedback dialog is laid out wide, with the screenshot beside the form', async () => {
   const body = mountDom();
 
   grantConsent();
   const styles = await feedbackStyles(body);
 
-  assert.match(styles, /\.panel\b[^}]*width: min\(1600px/, 'expected the wide desktop dialog');
-  assert.match(styles, /\.panel\.compact\b[^}]*width: min\(560px/, 'expected the compact fallback');
+  assert.match(
+    styles,
+    /\.stage \{[^}]*grid-template-columns: minmax\(0, 1fr\) clamp\(/,
+    'expected the screenshot column beside the form column',
+  );
+  assert.match(styles, /\.stage\.compact \{[^}]*minmax\(0, 560px\)/, 'expected the compact fallback');
   assert.match(styles, /@media \(max-width: 860px\)/, 'expected the single-column mobile layout');
 });
 
 /**
- * The wide layout is a grid, so flex sizing in it is inert - but the fallbacks it
- * keeps (`compact`, and 860 px and under) are still the released flex column, and
- * flex sizing is anything but inert there. A `.preview` that may not shrink keeps
- * the screenshot at its full height and pushes the comment box and Send off the
- * bottom of a phone, behind a scroll inside the dialog that nothing signals; a
- * taller `.comment` minimum adds to it. So the patch must leave both at the
- * released values, which is what this pins.
+ * Where two columns do not fit, the screenshot sits above the form, and flex
+ * sizing decides whether Send stays on a phone's screen: a `.preview` that may
+ * not shrink keeps the screenshot at its full height and pushes the comment box
+ * and Send off the bottom, behind a scroll inside the dialog that nothing
+ * signals, and a taller `.comment` minimum adds to it. This pins both.
  */
-test('the feedback dialog keeps the released flex sizing its mobile fallback needs', async () => {
+test('the feedback dialog keeps the flex sizing its mobile layout needs', async () => {
   const body = mountDom();
 
   grantConsent();
@@ -290,6 +378,26 @@ test('the feedback dialog keeps the released flex sizing its mobile fallback nee
   assert.match(
     styles,
     /\.comment \{[^}]*min-height: 72px/,
-    'the comment box must keep the released minimum height the mobile column is sized around',
+    'the comment box must keep the minimum height the mobile column is sized around',
+  );
+});
+
+/**
+ * The screenshot is taken of the window's viewport, and `restoreScrollPosition`
+ * already scrolls the clone to where the visitor is. Translating the clone by the
+ * scroll on top of that, as published 0.13.4 does, shows the page twice as far
+ * down - the footer or a blank sheet - instead of what the visitor reports on.
+ */
+test('a scrolled page is captured where the visitor is looking', { timeout: 5_000 }, async () => {
+  const body = mountDom('everyone', { x: 0, y: 2400 });
+
+  grantConsent();
+  const request = await pressFeedback(body);
+
+  assert.deepEqual(request.features, { restoreScrollPosition: true });
+  assert.equal(
+    (request.style as { transform?: string } | undefined)?.transform,
+    undefined,
+    'the scroll is applied once, by restoreScrollPosition, not again by a translate',
   );
 });

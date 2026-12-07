@@ -1,25 +1,25 @@
 /**
  * Request tracing for the admin API.
  *
- * The admin panel sends the trace id of its analytics session as X-Trace-Id on
- * every call (apps/admin/src/api.ts). This middleware adopts that id - or mints
- * one when the caller sent none - puts it in scope for the whole request so
- * every log line carries it, logs one line per request, and echoes it back so
- * the browser can attach the server-side id to its own error reports.
+ * The admin panel sends the trace id of its analytics session as
+ * X-Devteam-Trace-Id on every call (apps/admin/src/api.ts); a panel built
+ * before that sends it as X-Trace-Id, which is still accepted. This middleware
+ * adopts that id - or mints one when the caller sent none - puts it in scope
+ * for the whole request so every log line carries it, logs one line per
+ * request, and echoes it back as X-Trace-Id so the browser can attach the
+ * server-side id to its own error reports.
  *
- * The panel's Hera Analytics session arrives as X-Devteam-Trace-Id; the
- * telemetry setup records it as the request span's session_id (see
- * lib/telemetry.ts), and a request that sends only that header has it adopted
- * here as its trace id too.
+ * The same session is recorded as the request span's session_id by the
+ * telemetry setup (see lib/telemetry.ts).
  */
 import { randomUUID } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import { routePath } from 'hono/route';
 import { createLogger, runWithTrace } from '../lib/log.js';
 import { nameRequestSpan } from '../lib/telemetry.js';
-import { SESSION_HEADER } from '../lib/telemetrySession.js';
+import { SESSION_HEADER, sessionIdFromHeader } from '../lib/telemetrySession.js';
 
-/** Header carrying the trace id in both directions. */
+/** Header carrying the trace id back to the panel, and to the agent from a panel built before X-Devteam-Trace-Id. */
 export const TRACE_HEADER = 'X-Trace-Id';
 
 /** Hono environment: the resolved trace id, readable from handlers and onError. */
@@ -50,6 +50,20 @@ export function resolveTraceId(header: string | undefined, generate = generateTr
 }
 
 /**
+ * Resolve the trace id for a request from both headers: the analytics session
+ * in X-Devteam-Trace-Id, lower-cased, when it is 32 hex characters; otherwise
+ * the older X-Trace-Id when it is well-formed; otherwise a fresh id.
+ */
+export function resolveRequestTraceId(
+  headers: { devteam?: string; legacy?: string },
+  generate = generateTraceId,
+): string {
+  const session = sessionIdFromHeader(headers.devteam?.trim());
+  if (session) return session.toLowerCase();
+  return resolveTraceId(headers.legacy, generate);
+}
+
+/**
  * Put the request's trace id in scope, log one line per request, and echo the
  * id on the response. Hono turns an uncaught route error into a response
  * further down the chain, so a failing request still gets its line here - with
@@ -57,7 +71,10 @@ export function resolveTraceId(header: string | undefined, generate = generateTr
  */
 export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
   return async (c, next) => {
-    const traceId = resolveTraceId(c.req.header(TRACE_HEADER) ?? c.req.header(SESSION_HEADER));
+    const traceId = resolveRequestTraceId({
+      devteam: c.req.header(SESSION_HEADER),
+      legacy: c.req.header(TRACE_HEADER),
+    });
     c.set('traceId', traceId);
     const startedAt = Date.now();
     await runWithTrace(traceId, async () => {

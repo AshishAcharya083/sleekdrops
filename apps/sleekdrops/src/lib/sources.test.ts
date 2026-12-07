@@ -21,9 +21,11 @@ import {
   reviewStatus,
   REVIEW_INTERVAL_DAYS,
   sourceCountLabel,
+  sourceLinkTrackProps,
   toSourceEntries,
   unverifiedCount,
 } from './sources.ts';
+import { scrub } from './pii.ts';
 import { buildArticleSchema } from './seo.ts';
 import type { BlogPost } from './posts.ts';
 import type { Author } from '@data/authors';
@@ -83,6 +85,17 @@ test('the count above the list says how many rows are marked', () => {
   // scrolling - an unannounced weak row reads as something we tried to bury.
   assert.equal(unverifiedCount(toSourceEntries(sources)), 2);
   assert.equal(unverifiedCount(toSourceEntries([sources[0]])), 0);
+});
+
+test('a source click-out reports its placement and tier through the scrub, and leaves an unplaced row tierless', () => {
+  const [tiered, untiered] = toSourceEntries(sources);
+  const sent = (props: string) => scrub(JSON.parse(props), 'Source Link Clicked');
+  assert.deepEqual(sent(sourceLinkTrackProps('source-list', tiered.tier)), {
+    placement: 'source-list',
+    source_tier: 'expert',
+  });
+  assert.deepEqual(sent(sourceLinkTrackProps('source-list', untiered.tier)), { placement: 'source-list' });
+  assert.deepEqual(sent(sourceLinkTrackProps('launch-notice')), { placement: 'launch-notice' });
 });
 
 test('a year-only date is shown as a year, and nonsense as no date at all', () => {

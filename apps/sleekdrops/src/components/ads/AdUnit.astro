@@ -144,7 +144,7 @@ const fullWidth = placement === 'sidebar' ? 'false' : 'true';
 </style>
 
 <script>
-  import { adsMode, loadAds } from '@lib/ads';
+  import { adsMode, loadAds, reportAdFillFailure } from '@lib/ads';
 
   /** How far ahead of the viewport a unit is requested. */
   const PREFETCH_MARGIN = '300px';
@@ -177,6 +177,7 @@ const fullWidth = placement === 'sidebar' ? 'false' : 'true';
       // reader; collapsing it is the only thing that can still be got right.
       unit.dataset.adFilled = 'no';
       console.warn('[ads] unit could not be filled', error);
+      void reportAdFillFailure(error);
       return;
     }
     watchFill(unit, ins);

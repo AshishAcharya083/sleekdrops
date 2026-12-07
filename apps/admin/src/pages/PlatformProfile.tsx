@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { PlatformProfile, ProfileForm, ProfileVersion, ProfileVersionList } from '../api';
 import {
   AGENT_GOALS,
@@ -54,7 +54,7 @@ export function PlatformProfileEditor() {
         setSaveError(null);
       })
       .catch((e: unknown) => {
-        captureError(e, { action: 'platform_profile_load', surface: 'settings' });
+        captureError(e, { action: ACTIONS.platformProfileLoad, surface: SURFACES.settings });
         setLoadError(toApiError(e));
       });
   }, []);
@@ -123,9 +123,9 @@ export function PlatformProfileEditor() {
       setNotice(`Saved as version ${saved.version}.`);
       api<ProfileVersionList>('/api/platform/profile/versions')
         .then((h) => setVersions(h.versions))
-        .catch((e: unknown) => captureError(e, { action: 'platform_profile_history', surface: 'settings' }));
+        .catch((e: unknown) => captureError(e, { action: ACTIONS.platformProfileHistoryLoad, surface: SURFACES.settings }));
     } catch (e) {
-      captureError(e, { action: 'platform_profile_save', surface: 'settings' });
+      captureError(e, { action: ACTIONS.platformProfileSave, surface: SURFACES.settings });
       const error = toApiError(e);
       if (error.status === 409) {
         const latest = Number(error.body.current_version);

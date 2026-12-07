@@ -182,6 +182,18 @@ export function toSourceEntries(sources: readonly SourceData[] = []): SourceEntr
   });
 }
 
+/** Where on an article a reader followed a source out, for `Source Link Clicked`. */
+export type SourceLinkPlacement = 'source-list' | 'claim-trail' | 'evidence-panel' | 'launch-notice';
+
+/**
+ * The `data-track-props` for an outbound source link: the block it sits in
+ * and, where the row has one, the source's tier. Never the URL or publisher -
+ * the event counts how readers use the evidence, not which page they opened.
+ */
+export function sourceLinkTrackProps(placement: SourceLinkPlacement, tier?: SourceTier | null): string {
+  return JSON.stringify(tier ? { placement, source_tier: tier } : { placement });
+}
+
 /** "7 sources", and "1 source" - the count the evidence rail and the block share. */
 export function sourceCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'source' : 'sources'}`;

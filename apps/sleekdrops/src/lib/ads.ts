@@ -44,6 +44,16 @@
 import { adsEnv } from './ads-env.ts';
 import { CONSENT_KEY, parseConsent, resolveConsent } from './consent.ts';
 import { hasPrivacySignal } from './privacy-signal.ts';
+// Type-only: the wrapper itself is loaded on the failure path alone (see reportAdsFailure).
+import type * as Analytics from './analytics.ts';
+
+/** The `FEATURES` keys an ad-loading failure is reported under. */
+type AdsFeature = Extract<Analytics.FeatureKey, 'adsLoader' | 'adFill'>;
+
+/** The analytics wrapper's part a failure report needs, loaded only when there is one to send. */
+export interface AdsReportDeps {
+  loadReporter?: () => Promise<Pick<typeof Analytics, 'captureError' | 'FEATURES'>>;
+}
 
 /** The partner's loader, which reads the publisher id off its own query string. */
 const ADS_SCRIPT_SRC = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
@@ -147,13 +157,23 @@ export function isAdsGranted(): boolean {
  * comment). The chunk is fetched only when a load has actually failed, so the
  * healthy path is unchanged - and the report is dropped silently if that fetch
  * fails too, because an unreportable failure must still not break the page.
+ * The returned promise settles once the report is handed over and never rejects.
  */
-function reportAdsFailure(error: unknown): void {
-  void import('./analytics.ts')
-    .then(({ captureError }) => captureError(error, { feature: 'ads-loader' }))
+function reportAdsFailure(
+  error: unknown,
+  feature: AdsFeature = 'adsLoader',
+  { loadReporter = () => import('./analytics.ts') }: AdsReportDeps = {},
+): Promise<void> {
+  return loadReporter()
+    .then(({ captureError, FEATURES }) => captureError(error, { feature: FEATURES[feature] }))
     .catch(() => {
       /* the reporter itself is unreachable - nothing left to report it with */
     });
+}
+
+/** Report a unit whose `adsbygoogle.push` threw, so it was collapsed instead of filled. */
+export function reportAdFillFailure(error: unknown, deps: AdsReportDeps = {}): Promise<void> {
+  return reportAdsFailure(error, 'adFill', deps);
 }
 
 /** One `[ads]` warning per document, however many units asked for one. */
@@ -241,7 +261,7 @@ export function loadAds(): boolean {
     // load error is the only signal that the slots are dead.
     script.onerror = (): void => {
       console.warn('[ads] partner script failed to load');
-      reportAdsFailure(new Error(`ad partner script failed to load: ${ADS_SCRIPT_SRC}`));
+      void reportAdsFailure(new Error(`ad partner script failed to load: ${ADS_SCRIPT_SRC}`));
     };
     document.head.appendChild(script);
   } catch (error) {
@@ -249,7 +269,7 @@ export function loadAds(): boolean {
     // injection leaves the next unit free to try rather than reporting a
     // partner this document never got.
     console.warn('[ads] partner script could not be injected');
-    reportAdsFailure(error);
+    void reportAdsFailure(error);
     return false;
   }
   state.loaded = true;

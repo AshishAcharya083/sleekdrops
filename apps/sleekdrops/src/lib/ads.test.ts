@@ -22,6 +22,7 @@
 import { after, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { FEATURES } from './analytics.ts';
 import { CONSENT_KEY, POLICY_VERSION, uniformGrants, type ConsentGrants } from './consent.ts';
 
 const PUBLISHER = 'ca-pub-1234567890123456';
@@ -293,4 +294,16 @@ test('the static build, which has no document, loads nothing and throws nothing'
   assert.equal(ads.loadAds(), false);
   assert.equal(ads.isAdsGranted(), false);
   assert.equal(ads.adsMode(), 'none');
+});
+
+test('a unit whose fill request throws is reported with its error and the ad-fill feature', async () => {
+  const captured: Array<{ error: unknown; attributes: unknown }> = [];
+  const captureError = (error: unknown, attributes?: unknown): void => {
+    captured.push({ error, attributes });
+  };
+  const error = new Error('adsbygoogle.push() error: All ins elements already have ads');
+  await ads.reportAdFillFailure(error, {
+    loadReporter: async () => ({ captureError, FEATURES }),
+  });
+  assert.deepEqual(captured, [{ error, attributes: { feature: FEATURES.adFill } }]);
 });

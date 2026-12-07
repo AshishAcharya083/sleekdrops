@@ -88,6 +88,9 @@ const ALLOWED_PROPS = new Set<string>([
   'band',
   'badge_kind',
   'method_version',
+  // The tier of a source a reader followed out (`sourceTiers` in
+  // src/content/frontmatter.ts), a closed vocabulary.
+  'source_tier',
 ]);
 
 /**

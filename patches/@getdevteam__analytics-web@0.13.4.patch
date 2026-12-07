@@ -1,0 +1,24 @@
+diff --git a/dist/feedback-Bm3hvEvG.js b/dist/feedback-Bm3hvEvG.js
+index 9b13ccef726d2099867a875dc63bac72b9a2b41f..6f8fbe53dbfe11787019c613176b2e81a70af0d6 100644
+--- a/dist/feedback-Bm3hvEvG.js
++++ b/dist/feedback-Bm3hvEvG.js
+@@ -224,7 +224,6 @@ async function render(exclude, scale, assetWaitMs, expiry) {
+ 			width: window.innerWidth,
+ 			height: window.innerHeight,
+ 			timeout: Math.round(assetWaitMs),
+-			style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` },
+ 			features: { restoreScrollPosition: true },
+ 			onCloneEachNode: yieldBetweenSlices(expiry),
+ 			onCreateForeignObjectSvg: () => throwIfExpired(expiry)
+diff --git a/dist/feedback-Ej261yPf.cjs b/dist/feedback-Ej261yPf.cjs
+index 1903fef10382842600598098221c3e2c798a6e1e..68f3764296be3ae13fd8a7500ea57b3d4c43a8fb 100644
+--- a/dist/feedback-Ej261yPf.cjs
++++ b/dist/feedback-Ej261yPf.cjs
+@@ -224,7 +224,6 @@ async function render(exclude, scale, assetWaitMs, expiry) {
+ 			width: window.innerWidth,
+ 			height: window.innerHeight,
+ 			timeout: Math.round(assetWaitMs),
+-			style: { transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)` },
+ 			features: { restoreScrollPosition: true },
+ 			onCloneEachNode: yieldBetweenSlices(expiry),
+ 			onCreateForeignObjectSvg: () => throwIfExpired(expiry)

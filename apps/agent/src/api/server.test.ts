@@ -118,7 +118,7 @@ test('echoes the trace id the panel sent and logs the request under it', async (
   assert.equal(typeof request.duration_ms, 'number');
 });
 
-test('adopts the analytics session as the trace id when the panel sends only X-Devteam-Trace-Id', async () => {
+test('adopts the analytics session the panel sends as X-Devteam-Trace-Id', async () => {
   const { res, logs } = await call('/api/health', { headers: { [SESSION_HEADER]: CLIENT_TRACE_ID } });
 
   assert.equal(res.headers.get(TRACE_HEADER), CLIENT_TRACE_ID);
@@ -235,13 +235,13 @@ test('a POST that enqueues work is traced the same way', async () => {
   assert.equal(logs.find((l) => l.message === 'unhandled route error')?.method, 'POST');
 });
 
-test('the CORS preflight lets X-Trace-Id and X-Devteam-Trace-Id through and back', async () => {
+test('the CORS preflight lets both trace headers through and back', async () => {
   const { res } = await call('/api/topics/approve', {
     method: 'OPTIONS',
     headers: {
       Origin: 'https://sleekdrops-admin.pages.dev',
       'Access-Control-Request-Method': 'POST',
-      'Access-Control-Request-Headers': `${TRACE_HEADER}, ${SESSION_HEADER}`,
+      'Access-Control-Request-Headers': `${SESSION_HEADER}, ${TRACE_HEADER}`,
     },
   });
 

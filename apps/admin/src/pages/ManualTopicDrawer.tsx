@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { ManualTopicPayload, ReferenceMaterial, Topic } from '../api';
 import { api, apiUpload, findEdition, isoToZonedInput, zonedInputToIso } from '../api';
 import { HeroImageField } from '../HeroImageField';
@@ -223,7 +223,7 @@ export function ManualTopicDrawer({
       track(EVENTS.manualTopicSaved, { ...shape, action: 'draft' });
       setSavedAsDraft(true);
     } catch (e) {
-      captureError(e, { action: 'manual_topic_draft', surface: 'manual-drawer' });
+      captureError(e, { action: ACTIONS.manualTopicDraft, surface: SURFACES.manualDrawer });
       setError((e as Error).message);
     } finally {
       setSubmitting(null);
@@ -248,12 +248,12 @@ export function ManualTopicDrawer({
       track(EVENTS.topicApproved, {
         count: 1,
         source: 'manual',
-        surface: 'manual-drawer',
+        surface: SURFACES.manualDrawer,
         topic_id: id,
       });
       onSaved(`Topic approved - “${title.trim()}” is now generating.`);
     } catch (e) {
-      captureError(e, { action: 'manual_topic_approve', surface: 'manual-drawer' });
+      captureError(e, { action: ACTIONS.manualTopicApprove, surface: SURFACES.manualDrawer });
       setError((e as Error).message);
       setSubmitting(null);
     }

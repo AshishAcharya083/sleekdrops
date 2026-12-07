@@ -1,10 +1,20 @@
 import { useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type { ScoutQueueStatus, Topic } from '../api';
 import { api, findEdition, fmtTime } from '../api';
 import { ApiErrorBanner, Badge, EditionEvent } from '../components';
 import { usePlatform, usePoll } from '../hooks';
 import { ManualTopicDrawer } from './ManualTopicDrawer';
+
+/** The busy key of each topic action, and the failure action its report names. */
+type TopicAction = 'scout' | 'approve' | 'reject' | 'approve-draft';
+
+const TOPIC_ERROR_ACTIONS: Record<TopicAction, ErrorAction> = {
+  scout: ACTIONS.scoutRunQueue,
+  approve: ACTIONS.topicApprove,
+  reject: ACTIONS.topicReject,
+  'approve-draft': ACTIONS.topicApprove,
+};
 
 export function Topics() {
   const platform = usePlatform();
@@ -32,7 +42,7 @@ export function Topics() {
   /** Run an operator action, tracking it once it actually succeeded. */
   const act = async (
     fn: () => Promise<unknown>,
-    label: string,
+    label: TopicAction,
     { ok, onTracked }: { ok?: string; onTracked?: () => void } = {},
   ) => {
     setBusy(label);
@@ -45,7 +55,7 @@ export function Topics() {
       refresh();
       refreshQueue();
     } catch (e) {
-      captureError(e, { action: label, surface: 'topics' });
+      captureError(e, { action: TOPIC_ERROR_ACTIONS[label], surface: SURFACES.topics });
       setNotice((e as Error).message);
     } finally {
       setBusy(null);
@@ -94,7 +104,7 @@ export function Topics() {
           onClick={() =>
             act(() => api('/api/scout', { method: 'POST' }), 'scout', {
               ok: 'Topic search added to the queue.',
-              onTracked: () => track(EVENTS.scoutRunQueued, { surface: 'topics' }),
+              onTracked: () => track(EVENTS.scoutRunQueued, { surface: SURFACES.topics }),
             })
           }
         >
@@ -114,7 +124,7 @@ export function Topics() {
                   track(EVENTS.topicApproved, {
                     count: selected.size,
                     source: 'scout',
-                    surface: 'topics',
+                    surface: SURFACES.topics,
                   }),
               },
             )
@@ -129,7 +139,7 @@ export function Topics() {
             act(
               () => api('/api/topics/reject', { method: 'POST', body: JSON.stringify({ ids: [...selected] }) }),
               'reject',
-              { onTracked: () => track(EVENTS.topicRejected, { count: selected.size, surface: 'topics' }) },
+              { onTracked: () => track(EVENTS.topicRejected, { count: selected.size, surface: SURFACES.topics }) },
             )
           }
         >
@@ -298,7 +308,7 @@ export function Topics() {
                       track(EVENTS.topicApproved, {
                         count: 1,
                         source: 'manual',
-                        surface: 'draft-row',
+                        surface: SURFACES.draftRow,
                         topic_id: topic.id,
                       }),
                   });
