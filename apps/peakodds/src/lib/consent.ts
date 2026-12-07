@@ -18,8 +18,12 @@ export type ConsentedStart = () => StopConsented;
 export interface Consent {
   /** The choice in force, or null while the reader has made none. */
   choice(): AnalyticsChoice | null;
-  /** Records the reader's choice, starting or stopping everything registered with onConsent. */
-  decide(choice: AnalyticsChoice): void;
+  /**
+   * Records the reader's choice, starting or stopping everything registered
+   * with onConsent. True when it turned analytics on: the choice in force
+   * before was not 'granted'.
+   */
+  decide(choice: AnalyticsChoice): boolean;
   /** Runs `start` once the reader has accepted - at once if they already have. */
   onConsent(start: ConsentedStart): void;
 }
@@ -42,15 +46,17 @@ export function createConsent(store: KeyValueStore, now: () => Date): Consent {
   return {
     choice: () => current,
     decide(choice) {
+      const turnedOn = choice === 'granted' && current !== 'granted';
       const record: StoredChoice = { analytics: choice, decidedAt: now().toISOString() };
       store.setItem(CONSENT_KEY, JSON.stringify(record));
       current = choice;
       if (choice === 'granted') {
         starts.forEach(run);
-        return;
+        return turnedOn;
       }
       for (const stop of running.values()) stop();
       running.clear();
+      return false;
     },
     onConsent(start) {
       starts.push(start);

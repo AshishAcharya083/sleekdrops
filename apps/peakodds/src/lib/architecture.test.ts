@@ -5,6 +5,8 @@
 // the filters in content-source.ts ([peakodds.content-source]), and keeps
 // PeakOdds' own go-link code in its /go/ redirect modules while ad and
 // sponsored-link code stays out of the site altogether ([peakodds.monetisation]).
+// It also keeps the analytics SDK behind the one module that loads it after
+// consent, and every event behind trackEvent ([peakodds.analytics-events]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -109,6 +111,35 @@ function monetisationBreaches(file: string, source: string): string[] {
         : []),
     ];
   });
+}
+
+const ANALYTICS_SDK = '@getdevteam/analytics-web';
+const SDK_IMPORT_FILE = 'src/scripts/analytics.ts';
+const EVENTS_MODULE = 'src/lib/analytics-events.ts';
+// A track( call or method, however the client is reached: client.track(...),
+// a destructured track(...), or client['track'](...).
+const TRACK_CALL = /\btrack\s*\(|\[\s*(['"`])track\1\s*\]\s*\(/;
+
+/**
+ * The [peakodds.analytics-events] breaches in `source`, a file at `file`: an
+ * import of the analytics SDK outside scripts/analytics.ts, and a track() call
+ * outside the analytics-events module. Tests are left out of the second:
+ * they drive the event queue's own track, and send nothing.
+ */
+function analyticsEventBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const sdkImports = path === SDK_IMPORT_FILE ? [] : [...source.matchAll(SPECIFIER)].filter((match) => match[1] === ANALYTICS_SDK);
+  const tracksDirectly = path !== EVENTS_MODULE && !path.endsWith('.test.ts');
+  return [
+    ...sdkImports.map(
+      () => `[peakodds.analytics-events] ${path} imports ${ANALYTICS_SDK} - only ${SDK_IMPORT_FILE} may load the SDK, after consent`,
+    ),
+    ...source.split('\n').flatMap((line, index) =>
+      tracksDirectly && TRACK_CALL.test(line)
+        ? [`[peakodds.analytics-events] ${path}:${index + 1} calls track() - send events with trackEvent and EVENTS from ${EVENTS_MODULE}`]
+        : [],
+    ),
+  ];
 }
 
 async function sourceFiles(directory: string, extensions: ReadonlySet<string> = SOURCE_EXTENSIONS): Promise<string[]> {
@@ -307,4 +338,51 @@ test('an import from apps/sleekdrops is caught in the go-link modules too', () =
     importsLeavingApp(join(APP_ROOT, 'src/lib/go-redirect.ts'), "import { goHref } from '@hulaki/sleekdrops/src/lib/affiliates';"),
     ['@hulaki/sleekdrops/src/lib/affiliates'],
   );
+});
+
+test('only scripts/analytics.ts imports the analytics SDK, and only the analytics-events module calls track()', async () => {
+  // This file is left out: its examples below are the breaches it looks for.
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const checked = new Set(files.map((file) => relative(APP_ROOT, file).split(sep).join('/')));
+  assert.ok(checked.has(SDK_IMPORT_FILE) && checked.has(EVENTS_MODULE), 'the SDK import site and the events module are walked');
+  const breaches = (
+    await Promise.all(files.map(async (file) => analyticsEventBreaches(file, await readFile(file, 'utf8'))))
+  ).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an SDK import or a direct track() call is caught however it is written', () => {
+  const script = join(APP_ROOT, 'src/scripts/edition-choice.ts');
+  assert.deepEqual(
+    analyticsEventBreaches(
+      script,
+      [
+        "import { createAnalytics } from '@getdevteam/analytics-web';",
+        "const sdk = await import('@getdevteam/analytics-web');",
+        "import type { WebAnalyticsClient } from '@getdevteam/analytics-web';",
+        "client.track('edition_chosen', { edition });",
+        "track ('edition_chosen', { edition });",
+        "client['track']('edition_chosen', { edition });",
+        'trackEvent(EVENTS.editionChosen, { edition: editionId });',
+        "import { EVENTS, trackEvent } from '../lib/analytics-events.ts';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts imports @getdevteam/analytics-web - only src/scripts/analytics.ts may load the SDK, after consent',
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts imports @getdevteam/analytics-web - only src/scripts/analytics.ts may load the SDK, after consent',
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts imports @getdevteam/analytics-web - only src/scripts/analytics.ts may load the SDK, after consent',
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts:4 calls track() - send events with trackEvent and EVENTS from src/lib/analytics-events.ts',
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts:5 calls track() - send events with trackEvent and EVENTS from src/lib/analytics-events.ts',
+      '[peakodds.analytics-events] src/scripts/edition-choice.ts:6 calls track() - send events with trackEvent and EVENTS from src/lib/analytics-events.ts',
+    ],
+  );
+  assert.deepEqual(
+    analyticsEventBreaches(join(APP_ROOT, 'src/components/consent/ConsentBanner.astro'), "<script>\n  import '@getdevteam/analytics-web';\n</script>"),
+    ['[peakodds.analytics-events] src/components/consent/ConsentBanner.astro imports @getdevteam/analytics-web - only src/scripts/analytics.ts may load the SDK, after consent'],
+  );
+  assert.deepEqual(
+    analyticsEventBreaches(join(APP_ROOT, SDK_IMPORT_FILE), "const { createAnalytics } = await import('@getdevteam/analytics-web');"),
+    [],
+  );
+  assert.deepEqual(analyticsEventBreaches(join(APP_ROOT, EVENTS_MODULE), 'state.client.track(name, properties);'), []);
 });
