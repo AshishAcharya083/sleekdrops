@@ -2,7 +2,7 @@
 
 ## Environment
 
-`apps/peakodds/.env` (copied from `.env.example`) holds three required values and three optional ones.
+`apps/peakodds/.env` (copied from `.env.example`) holds three required values and six optional ones.
 Real environment variables win over the file.
 
 | Variable | What it is |
@@ -12,12 +12,17 @@ Real environment variables win over the file.
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
 | `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
+| `PUBLIC_DEVTEAM_FLAGS_HOST` | Optional. The origin the analytics feedback control reads its audience from, such as `https://flags.example.com`. Empty: no feedback control, while page views, error reports and events still run. |
+| `PUBLIC_DEVTEAM_RELEASE_VERSION` | Optional. The release version analytics reports, the built commit's `git describe --tags`. Empty: no version is sent. |
+| `PUBLIC_DEVTEAM_COMMIT_SHA` | Optional. The commit analytics reports. Empty: no commit is sent. |
 | `PUBLIC_SITE_ENV` | Which deployment the build is. Only `production` lets search engines index the site; empty or anything else builds a preview. The rule is `src/lib/site-env.ts`. |
 
 Both Supabase values are in the Supabase dashboard under Project Settings, API.
 
-With both analytics values set, every edition page shows the consent banner, and page views are sent only after a reader accepts.
+With both analytics values set, every edition page shows the consent banner, and only after a reader accepts does the site send page views, uncaught errors and its events, and show the feedback control.
+Withdrawing consent stops all of it and deletes what it stored on the device.
 With either one empty, the build has no analytics and shows no banner.
+The events are listed in [`analytics-events.md`](analytics-events.md).
 
 ## Build
 
@@ -43,7 +48,8 @@ The build stops with a message naming the problem when:
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
 - a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
 - a file not written by the script sits at `functions/_data/affiliate-links.mjs`;
-- `PEAKODDS_SITE_URL` is not set.
+- `PEAKODDS_SITE_URL` is not set;
+- `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
 
 `pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
@@ -59,6 +65,7 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
   The rule is `src/lib/go-redirect.ts`.
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
+  Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
 - `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
 - A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` disallows crawling and names no sitemap.
   The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
@@ -91,11 +98,16 @@ It runs:
 - by hand, from the Actions tab.
 
 `.github/workflows/deploy-peakodds-develop.yml` publishes the dev copy from `develop` to the project's `develop` branch, served at `develop.<project>.pages.dev`.
-It builds a preview (`PUBLIC_SITE_ENV=preview`) whose canonical URLs still name the live site, with the same content and the same consent-gated analytics.
+It builds a preview (`PUBLIC_SITE_ENV=preview`) whose canonical URLs still name the live site, with the same content and consent-gated analytics that report to the Development analytics environment.
 It runs on a push to `develop` that changes `apps/peakodds` or the files it is built with, and by hand.
 It does not listen for the content dispatch, so a PeakOdds publish rebuilds only the live site.
 
-Until every value below is set, both workflows end with a warning naming what is missing and deploy nothing.
+The develop deploy takes its analytics values from the GitHub `develop` environment: the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, the same ones the SleekDrops develop deploy reads.
+Before it builds, it names the release with `.github/actions/release-values` and passes it to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
+It then runs `.github/actions/require-analytics`, which fails the deploy, naming each missing secret or variable, when the ingest key, host or flags host is empty.
+The live deploy has neither step: its analytics stay optional, from the `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable.
+
+Until every value below is set, both workflows end with a warning naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
 
 ## One-time hosting setup
 
@@ -106,9 +118,11 @@ A person with access to Cloudflare and the GitHub repository does this once.
 2. In the repository's Actions settings, add these variables:
    - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the Pages project's name.
    - `PEAKODDS_SITE_URL`: the site's public origin, such as `https://peakodds.com`.
-   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project PeakOdds reports to.
-     The deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
-3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
-4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
+   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
+     The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
+3. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
+   Once the hosting values are set, the develop deploy fails without them.
+4. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
+5. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
    The token needs Cloudflare Pages edit access to the account the new project is in.
-5. Add the domain to the Pages project under Custom domains.
+6. Add the domain to the Pages project under Custom domains.
