@@ -57,13 +57,13 @@ function screenshotModuleUrl(): string {
   return new URL(manifest.exports['.'].import, pathToFileURL(manifestPath)).href;
 }
 
-/** The options of every capture the SDK started, in order. */
-const screenshotRequests: Record<string, unknown>[] = [];
+/** Settles with the options of the first capture the SDK starts. */
+let screenshotRequest = Promise.withResolvers<Record<string, unknown>>();
 
 mock.module(screenshotModuleUrl(), {
   namedExports: {
     createContext: async (_node: unknown, options: Record<string, unknown>) => {
-      screenshotRequests.push(options);
+      screenshotRequest.resolve(options);
       return {};
     },
     domToCanvas: async () => createElement('canvas'),
@@ -82,7 +82,7 @@ const { denyConsent, grantConsent } = (await import(
 afterEach(() => {
   denyConsent();
   feedbackControl = { host: 'http://flags.test' };
-  screenshotRequests.length = 0;
+  screenshotRequest = Promise.withResolvers();
 });
 
 /** One node of the document the SDK builds its dialog in. */
@@ -131,7 +131,7 @@ interface FakeElement {
  */
 function attach(nodes: FakeElement[]): void {
   for (const node of nodes) {
-    if (node.tagName === 'iframe') setTimeout(() => node.dispatch('load'), 0);
+    if (node.tagName === 'iframe') queueMicrotask(() => node.dispatch('load'));
   }
 }
 
@@ -291,17 +291,15 @@ async function feedbackTitle(body: FakeElement): Promise<string | undefined> {
 
 /**
  * The options the SDK started its screenshot with, once the visitor has pressed
- * the feedback button. Undefined if no capture starts.
+ * the feedback button. Never settles if no capture starts, so the calling test
+ * needs a timeout.
  */
-async function screenshotRequest(body: FakeElement): Promise<Record<string, unknown> | undefined> {
+async function pressFeedback(body: FakeElement): Promise<Record<string, unknown>> {
   await mountedDialog(body);
   const button = findByClass(body, 'fab');
   assert.ok(button, 'expected the feedback button');
   button.dispatch('click');
-  for (let attempt = 0; attempt < 200 && screenshotRequests.length === 0; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-  return screenshotRequests[0];
+  return screenshotRequest.promise;
 }
 
 /** The stylesheet the dialog is drawn with, as the SDK wrote it into the shadow root. */
@@ -390,13 +388,12 @@ test('the feedback dialog keeps the flex sizing its mobile layout needs', async 
  * scroll on top of that, as published 0.13.4 does, shows the page twice as far
  * down - the footer or a blank sheet - instead of what the visitor reports on.
  */
-test('a scrolled page is captured where the visitor is looking', async () => {
+test('a scrolled page is captured where the visitor is looking', { timeout: 5_000 }, async () => {
   const body = mountDom('everyone', { x: 0, y: 2400 });
 
   grantConsent();
-  const request = await screenshotRequest(body);
+  const request = await pressFeedback(body);
 
-  assert.ok(request, 'expected pressing Feedback to capture the page');
   assert.deepEqual(request.features, { restoreScrollPosition: true });
   assert.equal(
     (request.style as { transform?: string } | undefined)?.transform,
