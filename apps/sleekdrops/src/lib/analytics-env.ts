@@ -101,10 +101,24 @@ export function resolveAnalyticsEnv(
   };
 }
 
-const env = import.meta.env as ImportMetaEnv | undefined;
+/** The build values the analytics configuration is resolved from. */
+export type AnalyticsBuildEnv = Pick<
+  ImportMetaEnv,
+  | 'PUBLIC_SITE_ENV'
+  | 'PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY'
+  | 'PUBLIC_DEVTEAM_ANALYTICS_HOST'
+  | 'PUBLIC_DEVTEAM_RELEASE_VERSION'
+  | 'PUBLIC_DEVTEAM_COMMIT_SHA'
+  | 'PUBLIC_DEVTEAM_FLAGS_HOST'
+>;
 
-/** This build's analytics configuration. */
-export function analyticsEnv(): AnalyticsEnv {
+/**
+ * The analytics configuration a build with these values resolves to. The
+ * browser bundle reads them from `import.meta.env`; the Pages Functions' build
+ * step (`./function-analytics-config.ts`) passes the same values from the
+ * build's environment, so both halves go through the one gate.
+ */
+export function analyticsEnvFrom(env: AnalyticsBuildEnv | undefined): AnalyticsEnv {
   return resolveAnalyticsEnv(deploymentOf(env?.PUBLIC_SITE_ENV), {
     key: env?.PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY,
     host: env?.PUBLIC_DEVTEAM_ANALYTICS_HOST,
@@ -114,4 +128,11 @@ export function analyticsEnv(): AnalyticsEnv {
     },
     feedbackHost: env?.PUBLIC_DEVTEAM_FLAGS_HOST,
   });
+}
+
+const env = import.meta.env as ImportMetaEnv | undefined;
+
+/** This build's analytics configuration. */
+export function analyticsEnv(): AnalyticsEnv {
+  return analyticsEnvFrom(env);
 }

@@ -1,0 +1,45 @@
+// Writes functions/_data/analytics-config.mjs - the ingest key, host and
+// release the site's Pages Functions send their telemetry with.
+//
+// The values are the build's own PUBLIC_ analytics values, resolved through the
+// site's develop-only gate in src/lib/function-analytics-config.ts, where the
+// decisions are unit-tested; this script is the wiring. A production build, or
+// one with no ingest key, still writes the file - with an empty key and host -
+// so the Functions always load and simply send nothing.
+//
+// Gitignored and regenerated on every build, like functions/_data/
+// affiliate-links.mjs. A file there without this script's marker line was put
+// there by hand and stops the build rather than being overwritten.
+//
+// Requires Node's type stripping (--experimental-strip-types) because the gate
+// is the TypeScript module the browser bundle reads.
+//
+// Run before the dev server and the build (see package.json -> scripts).
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { FUNCTION_ANALYTICS_CONFIG_FILE, functionAnalyticsModule } from '../src/lib/function-analytics-config.ts';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+try {
+  // Astro reads .env for the browser bundle; load it too so a local build's
+  // Functions resolve the same values. Variables already set win.
+  const envFile = resolve(ROOT, '.env');
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+  const target = resolve(ROOT, FUNCTION_ANALYTICS_CONFIG_FILE);
+  const existing = existsSync(target) ? readFileSync(target, 'utf8') : undefined;
+  const { source, sending } = functionAnalyticsModule(process.env, existing);
+
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, source, 'utf8');
+  console.log(
+    `[generate-function-analytics] wrote ${FUNCTION_ANALYTICS_CONFIG_FILE} (telemetry ${sending ? 'on' : 'off'})`,
+  );
+} catch (error) {
+  console.error(`\n[generate-function-analytics] ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+}
