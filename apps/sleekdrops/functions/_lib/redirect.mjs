@@ -11,6 +11,12 @@
 // be. The browser's own `Affiliate Link Clicked` is kept as the rich-context,
 // lossy companion; the two join on the click id.
 //
+// Every request logs one outcome line: info for a served redirect, error for
+// an unknown slug, a row with no destination for the visitor's region, or a
+// crash. A served redirect also sends `Affiliate Redirect Served`. Both are
+// delivered only where the generated analytics config has a key, which the
+// build writes for the develop site alone.
+//
 // The redirect owns the visitor's next 300 milliseconds, so telemetry is
 // strictly subordinate to it: every event and log line is collected in memory,
 // the Response is built from the resolved destination alone, and delivery is
@@ -20,7 +26,7 @@
 
 import { networkFor, regionFor, resolve } from './affiliates.mjs';
 import { mintClickId, readClickContext } from './click.mjs';
-import { createTelemetry, traceIdFrom } from './analytics.mjs';
+import { createTelemetry, handOff, traceIdFrom } from './analytics.mjs';
 
 /**
  * The server-side click. Named separately from the browser's
@@ -33,6 +39,9 @@ import { createTelemetry, traceIdFrom } from './analytics.mjs';
  */
 export const REDIRECT_EVENT = 'Affiliate Redirect Served';
 
+/** `service_name` on this Function's log lines, so they filter as a group. */
+export const REDIRECT_SERVICE_NAME = 'sleekdrops-web-go';
+
 const TEXT_HEADERS = { 'content-type': 'text/plain; charset=utf-8' };
 
 function textResponse(body, status) {
@@ -42,23 +51,24 @@ function textResponse(body, status) {
 /**
  * Resolve a /go click to its destination and report it.
  *
- * @param {object} context   the Pages Function EventContext (request, params, env, waitUntil)
+ * @param {object} context   the Pages Function EventContext (request, params, waitUntil)
  * @param {object} links     the generated affiliate link table, slug -> row
+ * @param {object} analyticsConfig the generated analytics config ({ key, host, release })
  * @param {object} [options] injection seams for tests (fetch, now, mintClickId)
  * @returns {Response} 302 to the merchant, or 404 when nothing resolves
  */
-export function handleRedirect(context, links, options = {}) {
+export function handleRedirect(context, links, analyticsConfig, options = {}) {
   const mint = options.mintClickId ?? mintClickId;
-  const telemetry = createTelemetry(context.env, options);
-  // Minted before anything that can throw, so the catch-all below still has a
-  // click id to key its log line on.
-  let click = { clickId: mint() };
+  const telemetry = createTelemetry(analyticsConfig, { ...options, serviceName: REDIRECT_SERVICE_NAME });
+  const { request, params } = context;
+  // Read before anything that can throw, so the catch-all below still has the
+  // click and trace ids to key its log line on.
+  const click = readClickContext(new URL(request.url), mint);
+  const traceId = traceIdFrom(click.traceId, click.clickId);
   let response;
 
   try {
-    const { request, params } = context;
     const slug = String(params?.slug ?? '');
-    click = readClickContext(new URL(request.url), mint);
     const country = request.cf && request.cf.country; // ISO alpha-2, may be undefined locally
     const region = regionFor(country);
     // Own-property lookup: `links['constructor']` would otherwise hand back a
@@ -76,28 +86,28 @@ export function handleRedirect(context, links, options = {}) {
       placement: click.placement,
       position: click.position,
       click_id: click.clickId,
-      trace_id: traceIdFrom(click.traceId, click.clickId),
+      trace_id: traceId,
     };
     const dest = entry ? resolve(entry, country, click.clickId) : null;
 
     if (!entry) {
-      telemetry.log('error', `affiliate redirect failed: unknown slug "${slug}"`, attributes, click);
+      telemetry.log('error', `affiliate redirect failed: unknown slug "${slug}"`, attributes, traceId);
       response = textResponse(`Unknown affiliate slug: ${slug}`, 404);
     } else if (!dest) {
       telemetry.log(
         'error',
         `affiliate redirect failed: no destination for "${slug}" in region ${region}`,
         attributes,
-        click,
+        traceId,
       );
       response = textResponse(`No destination for affiliate slug: ${slug}`, 404);
     } else {
-      telemetry.event(REDIRECT_EVENT, attributes, click);
+      telemetry.event(REDIRECT_EVENT, attributes, click.clickId);
       telemetry.log(
         'info',
         `affiliate redirect served: "${slug}" via ${attributes.network}`,
         attributes,
-        click,
+        traceId,
       );
       // 302 (temporary) so search engines don't index the merchant target; the
       // on-page <a rel="sponsored nofollow"> already tells crawlers not to follow.
@@ -118,26 +128,16 @@ export function handleRedirect(context, links, options = {}) {
       'error',
       `affiliate redirect failed: ${error instanceof Error ? error.message : String(error)}`,
       {
-        slug: String(context?.params?.slug ?? ''),
+        slug: String(params?.slug ?? ''),
         network: 'unknown',
         click_id: click.clickId,
         stack: error instanceof Error ? error.stack : undefined,
       },
-      click,
+      traceId,
     );
     response = textResponse('Affiliate redirect failed', 500);
   }
 
-  // Delivery is started here and handed to the platform's background queue:
-  // without waitUntil the Worker may be torn down the moment the Response is
-  // returned and the batch never leaves, and with it the visitor is already at
-  // the merchant while the batch is still in flight.
-  const delivery = telemetry.deliver();
-  try {
-    context.waitUntil?.(delivery);
-  } catch {
-    /* no waitUntil (local dev, a test) - the delivery promise still settles */
-  }
-
+  handOff(context, telemetry);
   return response;
 }
