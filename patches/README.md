@@ -16,6 +16,7 @@ The source maps are left as published, so a mapped line in the feedback chunk be
 
 The patch is pinned to 0.13.4.
 A patch applies to one exact version, so a catalog bump that keeps the entry fails the install with `ERR_PNPM_UNUSED_PATCH` instead of silently dropping the fix.
+`a scrolled page is captured where the visitor is looking` in `apps/sleekdrops/src/lib/analytics-feedback.test.ts` drives the installed SDK's capture and fails while the scroll is applied twice, so it says whether a new release still needs the patch.
 
 ### Removing it
 
@@ -24,4 +25,5 @@ Once the SDK ships a release that applies the scroll offset once:
 1. Bump `@getdevteam/analytics-web` in the `catalog:` of `pnpm-workspace.yaml`.
 2. Delete its `patchedDependencies` entry from `pnpm-workspace.yaml` and delete this patch.
 3. Run `pnpm install` and commit `pnpm-lock.yaml`.
+   If the scrolled-page capture test then fails, the release still applies the offset twice: re-base the patch onto it instead.
 4. If no patch is left, drop the `COPY patches patches/` line from the `Dockerfile`, which only exists so the agent image's filtered install can hash the registered patches.

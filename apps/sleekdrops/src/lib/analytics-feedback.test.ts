@@ -9,11 +9,14 @@
  * through the SDK's `feedback.title` option, and that the installed SDK lays the
  * dialog out wide where it fits, with the page screenshot the visitor annotates
  * beside the form rather than shrunk to a thumbnail above it, and as a single
- * column sized to fit a phone where it does not.
+ * column sized to fit a phone where it does not. It also pins that the screenshot
+ * of a scrolled page is taken where the visitor is looking, which the patch in
+ * `patches/` restores until the SDK fixes it.
  *
  * The SDK builds the dialog with plain DOM calls, so `mountDom` below is a
  * document just complete enough to hold it - nothing about the widget or about
- * `analytics.ts` is stubbed.
+ * `analytics.ts` is stubbed. Only the third-party `modern-screenshot` renderer
+ * the SDK captures with is replaced, so a test can read what it was asked for.
  *
  * Run it with `pnpm --filter @hulaki/sleekdrops test`: substituting the env seam
  * needs node's `--experimental-test-module-mocks`, which that script passes.
@@ -21,6 +24,9 @@
 
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 import { analyticsIngestFake, type FeedbackAudience } from './service-fakes.ts';
 
@@ -38,6 +44,33 @@ mock.module(new URL('./analytics-env.ts', import.meta.url).href, {
   },
 });
 
+/**
+ * `modern-screenshot` as the SDK's feedback chunk imports it. It is the SDK's own
+ * dependency, so it resolves from the SDK's location, to its ESM entry.
+ */
+function screenshotModuleUrl(): string {
+  const sdkRequire = createRequire(import.meta.resolve('@getdevteam/analytics-web'));
+  const manifestPath = sdkRequire.resolve('modern-screenshot/package.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    exports: { '.': { import: string } };
+  };
+  return new URL(manifest.exports['.'].import, pathToFileURL(manifestPath)).href;
+}
+
+/** The options of every capture the SDK started, in order. */
+const screenshotRequests: Record<string, unknown>[] = [];
+
+mock.module(screenshotModuleUrl(), {
+  namedExports: {
+    createContext: async (_node: unknown, options: Record<string, unknown>) => {
+      screenshotRequests.push(options);
+      return {};
+    },
+    domToCanvas: async () => createElement('canvas'),
+    destroyContext: () => {},
+  },
+});
+
 type AnalyticsModule = typeof import('./analytics.ts');
 
 const { denyConsent, grantConsent } = (await import(
@@ -49,6 +82,7 @@ const { denyConsent, grantConsent } = (await import(
 afterEach(() => {
   denyConsent();
   feedbackControl = { host: 'http://flags.test' };
+  screenshotRequests.length = 0;
 });
 
 /** One node of the document the SDK builds its dialog in. */
@@ -77,20 +111,34 @@ interface FakeElement {
   };
   setAttribute(name: string, value: string): void;
   getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
   attachShadow(init: { mode: string }): FakeElement;
   append(...nodes: FakeElement[]): void;
   appendChild(node: FakeElement): FakeElement;
+  replaceChildren(...nodes: FakeElement[]): void;
   insertBefore(node: FakeElement, before: FakeElement | null): FakeElement;
   remove(): void;
-  addEventListener(): void;
+  addEventListener(type: string, listener: () => void): void;
   removeEventListener(): void;
+  dispatch(type: string): void;
   getContext(): null;
   getBoundingClientRect(): { left: number; top: number; width: number; height: number };
+}
+
+/**
+ * Attach `nodes` to the document, loading each `<iframe>` the way a browser does
+ * once it is in the tree - the SDK's capture waits for its style sandbox to load.
+ */
+function attach(nodes: FakeElement[]): void {
+  for (const node of nodes) {
+    if (node.tagName === 'iframe') setTimeout(() => node.dispatch('load'), 0);
+  }
 }
 
 function createElement(tagName: string): FakeElement {
   const classes = new Set<string>();
   const attributes = new Map<string, string>();
+  const listeners = new Map<string, (() => void)[]>();
   const node: FakeElement = {
     tagName,
     className: '',
@@ -117,9 +165,14 @@ function createElement(tagName: string): FakeElement {
     },
     setAttribute: (name, value) => void attributes.set(name, value),
     getAttribute: (name) => attributes.get(name) ?? null,
+    removeAttribute: (name) => void attributes.delete(name),
     attachShadow: () => (node.shadowRoot = createElement('#shadow-root')),
-    append: (...nodes) => void node.childNodes.push(...nodes),
+    append: (...nodes) => {
+      node.childNodes.push(...nodes);
+      attach(nodes);
+    },
     appendChild: (child) => (node.childNodes.push(child), child),
+    replaceChildren: (...nodes) => void node.childNodes.splice(0, Infinity, ...nodes),
     insertBefore: (child, before) => {
       const at = before === null ? -1 : node.childNodes.indexOf(before);
       node.childNodes.splice(at === -1 ? node.childNodes.length : at, 0, child);
@@ -128,8 +181,10 @@ function createElement(tagName: string): FakeElement {
     remove: () => {
       /* detachment is not observed by anything asserted here */
     },
-    addEventListener: () => {},
+    addEventListener: (type, listener) =>
+      void listeners.set(type, [...(listeners.get(type) ?? []), listener]),
     removeEventListener: () => {},
+    dispatch: (type) => listeners.get(type)?.forEach((listener) => listener()),
     getContext: () => null,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
   };
@@ -163,7 +218,10 @@ function createStorage() {
  * Install a document the SDK can mount into, and answer with its `<body>` - the
  * dialog's shadow host is appended there, so it is where the assertions start.
  */
-function mountDom(feedbackAudience: FeedbackAudience = 'everyone'): FakeElement {
+function mountDom(
+  feedbackAudience: FeedbackAudience = 'everyone',
+  scroll: { x: number; y: number } = { x: 0, y: 0 },
+): FakeElement {
   const body = createElement('body');
   const localStorage = createStorage();
   const sessionStorage = createStorage();
@@ -179,6 +237,10 @@ function mountDom(feedbackAudience: FeedbackAudience = 'everyone'): FakeElement 
     sessionStorage,
     location,
     navigator: { userAgent: 'node' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollX: scroll.x,
+    scrollY: scroll.y,
     addEventListener: (): void => {},
     removeEventListener: (): void => {},
   };
@@ -199,6 +261,9 @@ function mountDom(feedbackAudience: FeedbackAudience = 'everyone'): FakeElement 
     localStorage,
     sessionStorage,
     location,
+    // What the open dialog reads to place focus and fit the screenshot.
+    HTMLElement: class {},
+    getComputedStyle: () => ({}),
     // The ingest, and the flags host answering with this environment's audience.
     fetch: analyticsIngestFake({ feedbackAudience }).fetch,
   });
@@ -222,6 +287,21 @@ async function mountedDialog(body: FakeElement): Promise<FakeElement | undefined
 async function feedbackTitle(body: FakeElement): Promise<string | undefined> {
   await mountedDialog(body);
   return findByClass(body, 'title')?.textContent;
+}
+
+/**
+ * The options the SDK started its screenshot with, once the visitor has pressed
+ * the feedback button. Undefined if no capture starts.
+ */
+async function screenshotRequest(body: FakeElement): Promise<Record<string, unknown> | undefined> {
+  await mountedDialog(body);
+  const button = findByClass(body, 'fab');
+  assert.ok(button, 'expected the feedback button');
+  button.dispatch('click');
+  for (let attempt = 0; attempt < 200 && screenshotRequests.length === 0; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  return screenshotRequests[0];
 }
 
 /** The stylesheet the dialog is drawn with, as the SDK wrote it into the shadow root. */
@@ -301,5 +381,26 @@ test('the feedback dialog keeps the flex sizing its mobile layout needs', async 
     styles,
     /\.comment \{[^}]*min-height: 72px/,
     'the comment box must keep the minimum height the mobile column is sized around',
+  );
+});
+
+/**
+ * The screenshot is taken of the window's viewport, and `restoreScrollPosition`
+ * already scrolls the clone to where the visitor is. Translating the clone by the
+ * scroll on top of that, as published 0.13.4 does, shows the page twice as far
+ * down - the footer or a blank sheet - instead of what the visitor reports on.
+ */
+test('a scrolled page is captured where the visitor is looking', async () => {
+  const body = mountDom('everyone', { x: 0, y: 2400 });
+
+  grantConsent();
+  const request = await screenshotRequest(body);
+
+  assert.ok(request, 'expected pressing Feedback to capture the page');
+  assert.deepEqual(request.features, { restoreScrollPosition: true });
+  assert.equal(
+    (request.style as { transform?: string } | undefined)?.transform,
+    undefined,
+    'the scroll is applied once, by restoreScrollPosition, not again by a translate',
   );
 });
