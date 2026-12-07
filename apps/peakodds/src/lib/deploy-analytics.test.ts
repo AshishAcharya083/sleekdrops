@@ -3,7 +3,7 @@
 // live deploy keeps its optional analytics with neither.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readWorkflow, workflowEnv } from './workflow-source.ts';
+import { envAssignment, readWorkflow, workflowEnv } from './workflow-source.ts';
 
 const DEVELOP = 'deploy-peakodds-develop.yml';
 const LIVE = 'deploy-peakodds.yml';
@@ -28,7 +28,7 @@ test('the develop deploy names the release before it builds, once the deploy is 
   const develop = readWorkflow(DEVELOP);
   const release = stepUsing(develop, 'release-values');
   assert.ok(release.includes(READY), 'the release is named only once the deploy is configured');
-  assert.match(release, /^\s*environment: dev\s*$/m);
+  assert.equal(envAssignment(release, 'environment'), 'dev');
   assert.equal(workflowEnv(DEVELOP, 'PUBLIC_DEVTEAM_RELEASE_VERSION'), '${{ env.DEVTEAM_RELEASE_VERSION }}');
   assert.equal(workflowEnv(DEVELOP, 'PUBLIC_DEVTEAM_COMMIT_SHA'), '${{ env.DEVTEAM_COMMIT_SHA }}');
   assert.ok(develop.indexOf(release) < develop.indexOf(BUILD), 'the release has to be named before the build reads it');

@@ -24,6 +24,7 @@ Event names live in the `EVENTS` map in [`src/lib/analytics-events.ts`](../src/l
 
 Fires when a reader picks an edition from the header switcher or the footer link (`[data-edition-choice]`, in [`src/scripts/edition-choice.ts`](../src/scripts/edition-choice.ts)).
 The edition cookie is saved for every reader; the event is sent only when they have accepted analytics.
+The link navigates away at once, so an `edition_chosen` held because the client was still loading is lost with the page; once the client runs, the SDK flushes it as the page unloads.
 
 | Property | Value |
 | --- | --- |

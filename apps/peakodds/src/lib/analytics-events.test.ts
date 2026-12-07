@@ -1,10 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { EVENTS, createEventQueue, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
-
-const DOC_PATH = fileURLToPath(new URL('../../docs/analytics-events.md', import.meta.url));
+import { readSource } from './source-test.ts';
 
 function recorder(): EventClient & { sent: [string, Record<string, unknown>][] } {
   const client = {
@@ -84,7 +81,7 @@ const EVENT_PROPERTIES = {
 } satisfies { [Name in EventName]: readonly (keyof EventProperties[Name])[] };
 
 test('every event in EVENTS is documented with its properties, and every documented event is in EVENTS', () => {
-  assert.deepEqual(taxonomyDrift(EVENTS, EVENT_PROPERTIES, readFileSync(DOC_PATH, 'utf8')), []);
+  assert.deepEqual(taxonomyDrift(EVENTS, EVENT_PROPERTIES, readSource('../../docs/analytics-events.md')), []);
 });
 
 test('an undocumented event, a stale doc section or a property mismatch is caught', () => {
