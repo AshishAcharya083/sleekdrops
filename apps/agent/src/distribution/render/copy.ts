@@ -25,12 +25,7 @@ import {
   slopSeverity,
   SLOP_PASS_SCORE,
 } from '../../content/slop.js';
-import {
-  chat,
-  defaultClaudeModel,
-  defaultGeminiModel,
-  llmSettings,
-} from '../../llm/index.js';
+import { chat, llmSettings, proseModel } from '../../llm/index.js';
 import type { ChannelSpec } from './channels.js';
 
 const log = createLogger('distribution');
@@ -388,10 +383,7 @@ export function headlineBudget(spec: ChannelSpec, parts: Omit<CaptionParts, 'hea
 export async function socialCopyModel(platformId: string): Promise<string> {
   const settings = await llmSettings(platformId);
   const overrides = await getSetting<Record<string, string>>(platformId, 'models', {});
-  if (overrides.social) return overrides.social;
-  return (settings.prose_engine ?? 'claude') === 'claude'
-    ? defaultClaudeModel(settings)
-    : defaultGeminiModel(settings);
+  return overrides.social || proseModel(settings);
 }
 
 const COPY_SYSTEM = `You write the copy that goes above a link to one article on

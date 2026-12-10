@@ -1,19 +1,26 @@
-// LLM abstraction layer — two engines, routed by model id at call time:
+// LLM abstraction layer — three engines, routed by model id at call time:
 //
-//   gemini  — every model id that isn't claude-*. Runs through Google's Agent
-//             Development Kit (@google/adk). Auth: admin-set API key, else
-//             Vertex AI ADC (GOOGLE_GENAI_USE_VERTEXAI=true), else
+//   gemini  — every model id the other two do not claim. Runs through Google's
+//             Agent Development Kit (@google/adk). Auth: admin-set API key,
+//             else Vertex AI ADC (GOOGLE_GENAI_USE_VERTEXAI=true), else
 //             GEMINI_API_KEY from .env.
 //   claude  — model ids starting with "claude". Runs through the Claude Agent
-//             SDK (@anthropic-ai/claude-agent-sdk), which authenticates with a
-//             Claude subscription via CLAUDE_CODE_OAUTH_TOKEN (from `claude
-//             setup-token`) — or ANTHROPIC_API_KEY as a pay-per-token fallback.
-//             The token only works through the Agent SDK/CLI; it is NOT an API
+//             SDK (@anthropic-ai/claude-agent-sdk), which signs in with a
+//             Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN, from `claude
+//             setup-token`) or an Anthropic API key, billed per token. The
+//             token only works through the Agent SDK/CLI; it is NOT an API
 //             bearer, which is why this engine exists at all.
+//   codex   — OpenAI model ids (gpt-*, o1/o3-style, codex-*, openai/*). Runs
+//             through the Codex SDK (@openai/codex-sdk), which signs in with a
+//             ChatGPT subscription login (the auth.json `codex login` writes)
+//             or an OpenAI API key.
 //
-// The admin-set key and token are platform-wide: entered once, kept in
-// shared_settings, and used by every platform. The model choices and the
-// engine toggle stay each platform's own, in its `llm` settings row.
+// The admin-set keys, tokens and logins are platform-wide: entered once, kept
+// in shared_settings, and used by every platform. The model choices, the
+// engine toggle and which credential each engine signs in with stay each
+// platform's own, in its `llm` settings row. No credential value is ever sent
+// back to the admin panel: it learns only whether each one is set, and where
+// from.
 //
 // Which agents use which engine is decided in pipeline/runner.ts (modelFor):
 // every stage that runs a prompt — topic scout, researcher, keyword
@@ -21,18 +28,20 @@
 // engine toggle, which defaults to Claude Opus 5. The image agent is the one
 // exception and is pinned to Gemini, because vision checking and image
 // generation are that engine's capabilities, not a preference. A per-agent
-// model override may name any model from either engine.
+// model override may name any model from any engine.
 //
-// Both engines can be given live web search (`search: true`) so a stage can
+// Every engine can be given live web search (`search: true`) so a stage can
 // check a fact instead of trusting its context: Gemini uses Google Search
-// grounding, Claude uses the in-process tools in ./searchTools.ts.
+// grounding, Claude uses the in-process tools in ./searchTools.ts, and Codex
+// uses its own web search.
 import { z } from 'zod';
 import { config } from '../config.js';
-import { getSetting, getSharedSetting, setSetting, setSharedSetting } from '../db/pool.js';
-import { settingsCache } from '../lib/settingsCache.js';
+import { getSetting, getSharedSetting, q, setSetting, setSharedSetting } from '../db/pool.js';
+import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
-import { geminiChat } from './gemini.js';
-import { claudeChat, CLAUDE_NOT_CONFIGURED, resolveClaudeCredential } from './claude.js';
+import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
+import { claudeChat, claudeNotConfigured, CLAUDE_NOT_CONFIGURED, resolveClaudeCredential } from './claude.js';
+import { codexChat, codexNotConfigured, isLoginFile, resolveCodexCredential, type CodexLoginStore } from './codex.js';
 import { activeModelStub } from './modelStub.js';
 
 export { CLAUDE_NOT_CONFIGURED };
@@ -45,10 +54,22 @@ export interface LlmSettings {
   gemini_model?: string;
   /** Claude subscription OAuth token from `claude setup-token`, shared by every platform. */
   claude_token?: string;
+  /** Anthropic API key, billed per token, shared by every platform. Empty = ANTHROPIC_API_KEY. */
+  anthropic_api_key?: string;
+  /** Which credential the Claude engine signs in with. Unset = the token, else the API key. */
+  claude_auth?: AuthMode;
   /** Model the Claude engine runs. Defaults to claude-opus-5. */
   claude_model?: string;
+  /** A ChatGPT login for Codex: the contents of ~/.codex/auth.json. Shared by every platform. */
+  codex_auth?: string;
+  /** OpenAI API key, billed per token, shared by every platform. Empty = OPENAI_API_KEY. */
+  openai_api_key?: string;
+  /** Which credential the Codex engine signs in with. Unset = the login, else the API key. */
+  codex_auth_mode?: AuthMode;
+  /** Model the Codex engine runs. Defaults to CODEX_MODEL. */
+  codex_model?: string;
   /**
-   * Engine for every article-writing stage: Claude subscription or Gemini.
+   * Engine for every article-writing stage: Claude, OpenAI Codex or Gemini.
    * Named `prose_engine` for the settings rows already in the database — it
    * covered writer + editor only when it was introduced, and now covers
    * research, keyword strategy, outlining and review as well.
@@ -56,31 +77,67 @@ export interface LlmSettings {
   prose_engine?: ProseEngine;
 }
 
-export const PROSE_ENGINES = ['claude', 'gemini'] as const;
+export const PROSE_ENGINES = ['claude', 'gemini', 'codex'] as const;
 export type ProseEngine = (typeof PROSE_ENGINES)[number];
 
 export function isProseEngine(value: unknown): value is ProseEngine {
   return typeof value === 'string' && (PROSE_ENGINES as readonly string[]).includes(value);
 }
 
+/** How an engine signs in: a subscription (token or login) or an API key billed per token. */
+export const AUTH_MODES = ['subscription', 'api_key'] as const;
+export type AuthMode = (typeof AUTH_MODES)[number];
+
 const MAX_SETTING_CHARS = 1000;
+/** A Codex auth.json holds three JWTs of a few kilobytes each. */
+const MAX_LOGIN_CHARS = 50_000;
 const credential = z.string().trim().max(MAX_SETTING_CHARS).optional();
 const modelId = z.string().trim().max(MAX_SETTING_CHARS).optional();
+const authMode = z.enum(AUTH_MODES).optional();
+// Never echoes the value back: the message is all a refusal says.
+const loginFile = z
+  .string()
+  .trim()
+  .max(MAX_LOGIN_CHARS)
+  .refine((value) => value === '' || isLoginFile(value), {
+    message: 'must be the contents of a Codex auth.json file',
+  })
+  .optional();
 
 /** What a settings save may write under `llm`. */
 export const llmSettingsSchema = z.object({
   gemini_api_key: credential,
   gemini_model: modelId,
   claude_token: credential,
+  anthropic_api_key: credential,
+  claude_auth: authMode,
   claude_model: modelId,
+  codex_auth: loginFile,
+  openai_api_key: credential,
+  codex_auth_mode: authMode,
+  codex_model: modelId,
   prose_engine: z.enum(PROSE_ENGINES).optional(),
 }) satisfies z.ZodType<LlmSettings>;
 
+/** Every engine credential: shared by every platform, and never sent to the admin panel. */
+export const CREDENTIAL_KEYS = [
+  'gemini_api_key',
+  'claude_token',
+  'anthropic_api_key',
+  'codex_auth',
+  'openai_api_key',
+] as const;
+export type CredentialKey = (typeof CREDENTIAL_KEYS)[number];
+
+function isCredentialKey(key: string): key is CredentialKey {
+  return (CREDENTIAL_KEYS as readonly string[]).includes(key);
+}
+
 /** The admin-set engine credentials, shared by every platform. */
-type LlmCredentials = Pick<LlmSettings, 'gemini_api_key' | 'claude_token'>;
+type LlmCredentials = Pick<LlmSettings, CredentialKey>;
 
 /** The engine settings each platform keeps for itself. */
-type LlmPlatformSettings = Omit<LlmSettings, keyof LlmCredentials>;
+export type LlmPlatformSettings = Omit<LlmSettings, CredentialKey>;
 
 /** The per-platform settings key of LlmPlatformSettings. */
 export const LLM_SETTING = 'llm';
@@ -95,15 +152,18 @@ export function llmCredentials(): Promise<LlmCredentials> {
 
 /** `llm` split into the credentials every platform shares and the rest, which is the platform's own. */
 function splitLlmSettings(llm: LlmSettings): { credentials: LlmCredentials; platform: LlmPlatformSettings } {
-  const { gemini_api_key, claude_token, ...platform } = llm;
   const credentials: LlmCredentials = {};
-  if (gemini_api_key !== undefined) credentials.gemini_api_key = gemini_api_key;
-  if (claude_token !== undefined) credentials.claude_token = claude_token;
-  return { credentials, platform };
+  const platform: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(llm)) {
+    if (value === undefined) continue;
+    if (isCredentialKey(key)) credentials[key] = value as string;
+    else platform[key] = value;
+  }
+  return { credentials, platform: platform as LlmPlatformSettings };
 }
 
 /**
- * Save a platform's `llm` settings. A key or token it names goes to the
+ * Save a platform's `llm` settings. A credential it names goes to the
  * credentials every platform shares, and an empty one clears it everywhere;
  * one it leaves out keeps its value. The rest replaces the platform's own row.
  */
@@ -116,6 +176,30 @@ export async function saveLlmSettings(platformId: string, llm: LlmSettings): Pro
   }
   await setSetting(platformId, LLM_SETTING, platform);
 }
+
+/**
+ * Replace the saved ChatGPT login with the one the Codex CLI refreshed it
+ * into, in one statement and only while `previous` is still the saved one:
+ * a login an operator pasted meanwhile, or another run saved, is never
+ * overwritten. The other credentials in the row are left as they are.
+ */
+export async function replaceStoredCodexLogin(previous: string, next: string): Promise<boolean> {
+  const rows = await q<{ key: string }>(
+    `UPDATE shared_settings
+        SET value = jsonb_set(value, '{codex_auth}', to_jsonb($3::text)), updated_at = now()
+      WHERE key = $1 AND value->>'codex_auth' = $2
+      RETURNING key`,
+    [LLM_CREDENTIALS_SETTING, previous, next],
+  );
+  if (rows.length > 0) clearSettingsCaches();
+  return rows.length > 0;
+}
+
+/** The saved ChatGPT login as the Codex engine reads and replaces it. */
+const codexLoginStore: CodexLoginStore = {
+  read: async () => (await llmCredentials()).codex_auth,
+  replace: replaceStoredCodexLogin,
+};
 
 const llmCache = settingsCache<string, LlmSettings>();
 
@@ -144,12 +228,39 @@ export function defaultClaudeModel(s: LlmSettings): string {
   return (s.claude_model || config.claude.modelDefault).replace(/^anthropic\//, '');
 }
 
-export const isClaudeModel = (model: string): boolean =>
-  model.replace(/^anthropic\//, '').startsWith('claude');
+export function defaultCodexModel(s: LlmSettings): string {
+  return (s.codex_model || config.codex.modelDefault).replace(/^openai\//, '');
+}
 
-/** True when the Claude engine has a usable credential (token or API key). */
-export async function claudeConfigured(platformId: string): Promise<boolean> {
-  return (await resolveClaudeCredential(await llmSettings(platformId))) !== null;
+/** The model an engine runs when nothing more specific names one. */
+export function defaultModelForEngine(engine: ProseEngine, s: LlmSettings): string {
+  switch (engine) {
+    case 'claude':
+      return defaultClaudeModel(s);
+    case 'codex':
+      return defaultCodexModel(s);
+    case 'gemini':
+      return defaultGeminiModel(s);
+  }
+}
+
+/**
+ * The model every article stage runs on unless it has an override of its
+ * own: the default of the engine the toggle names, Claude when it names none.
+ */
+export function proseModel(s: LlmSettings): string {
+  return defaultModelForEngine(s.prose_engine ?? 'claude', s);
+}
+
+/**
+ * The engine a model id runs on. claude-* is Claude; OpenAI's ids (gpt-*,
+ * o1/o3/o4-style, codex-*, anything written openai/...) are Codex; every
+ * other id is Gemini, as it was before Codex existed.
+ */
+export function engineOf(model: string): ProseEngine {
+  if (model.replace(/^anthropic\//, '').startsWith('claude')) return 'claude';
+  if (/^(?:openai\/|gpt-|codex|o\d)/i.test(model)) return 'codex';
+  return 'gemini';
 }
 
 /** Where an engine's credential came from — reported, never the value itself. */
@@ -157,17 +268,62 @@ export type CredentialSource =
   | 'admin-settings'
   | 'env-oauth-token'
   | 'env-api-key'
+  | 'env-auth-file'
   | 'vertex-adc'
   | null;
 
 export interface EngineReadiness {
   configured: boolean;
   source: CredentialSource;
+  /** Which kind of credential the engine signs in with, for the engines that offer a choice. */
+  auth?: AuthMode;
 }
 
 export interface EngineStatus {
   claude: EngineReadiness;
   gemini: EngineReadiness;
+  codex: EngineReadiness;
+}
+
+function readiness(credential: { mode: AuthMode; source: CredentialSource } | null): EngineReadiness {
+  return credential
+    ? { configured: true, source: credential.source, auth: credential.mode }
+    : { configured: false, source: null };
+}
+
+function geminiReadiness(settings: LlmSettings): EngineReadiness {
+  if (settings.gemini_api_key) return { configured: true, source: 'admin-settings' };
+  if (config.vertex.enabled) return { configured: true, source: 'vertex-adc' };
+  if (config.geminiApiKey) return { configured: true, source: 'env-api-key' };
+  return { configured: false, source: null };
+}
+
+function engineReadiness(engine: ProseEngine, settings: LlmSettings): EngineReadiness {
+  switch (engine) {
+    case 'claude':
+      return readiness(resolveClaudeCredential(settings));
+    case 'codex':
+      return readiness(resolveCodexCredential(settings));
+    case 'gemini':
+      return geminiReadiness(settings);
+  }
+}
+
+/** True when the engine has a credential of the kind this platform signs it in with. */
+export async function engineConfigured(engine: ProseEngine, platformId: string): Promise<boolean> {
+  return engineReadiness(engine, await llmSettings(platformId)).configured;
+}
+
+/** What a stage says when its engine has no credential of the kind its platform chose. */
+export function engineNotConfigured(engine: ProseEngine, settings: LlmSettings): string {
+  switch (engine) {
+    case 'claude':
+      return claudeNotConfigured(settings.claude_auth);
+    case 'codex':
+      return codexNotConfigured(settings.codex_auth_mode);
+    case 'gemini':
+      return GEMINI_NOT_CONFIGURED;
+  }
 }
 
 /**
@@ -180,27 +336,53 @@ export interface EngineStatus {
  */
 export async function engineStatus(platformId: string): Promise<EngineStatus> {
   const settings = await llmSettings(platformId);
-  const credential = resolveClaudeCredential(settings);
   return {
-    claude: {
-      configured: credential !== null,
-      source:
-        credential === null
-          ? null
-          : settings.claude_token
-            ? 'admin-settings'
-            : credential.envName === 'CLAUDE_CODE_OAUTH_TOKEN'
-              ? 'env-oauth-token'
-              : 'env-api-key',
-    },
-    gemini: settings.gemini_api_key
-      ? { configured: true, source: 'admin-settings' }
-      : config.vertex.enabled
-        ? { configured: true, source: 'vertex-adc' }
-        : config.geminiApiKey
-          ? { configured: true, source: 'env-api-key' }
-          : { configured: false, source: null },
+    claude: engineReadiness('claude', settings),
+    gemini: engineReadiness('gemini', settings),
+    codex: engineReadiness('codex', settings),
   };
+}
+
+/** Whether a credential is set, and where from. Never its value, nor any part of it. */
+export interface CredentialStatus {
+  set: boolean;
+  source: CredentialSource;
+}
+
+/** Where each credential falls back to when none is saved in admin Settings. */
+const CREDENTIAL_FALLBACKS: Record<CredentialKey, { value: () => string; source: CredentialSource }> = {
+  gemini_api_key: { value: () => config.geminiApiKey, source: 'env-api-key' },
+  claude_token: { value: () => config.claude.oauthToken, source: 'env-oauth-token' },
+  anthropic_api_key: { value: () => config.claude.apiKey, source: 'env-api-key' },
+  codex_auth: { value: () => config.codex.authJson, source: 'env-auth-file' },
+  openai_api_key: { value: () => config.codex.apiKey, source: 'env-api-key' },
+};
+
+export function credentialStatus(credentials: LlmCredentials): Record<CredentialKey, CredentialStatus> {
+  const status = {} as Record<CredentialKey, CredentialStatus>;
+  for (const key of CREDENTIAL_KEYS) {
+    const fallback = CREDENTIAL_FALLBACKS[key];
+    const source: CredentialSource = credentials[key]
+      ? 'admin-settings'
+      : fallback.value()
+        ? fallback.source
+        : null;
+    status[key] = { set: source !== null, source };
+  }
+  return status;
+}
+
+/**
+ * A platform's `llm` settings as the admin panel may see them: the platform's
+ * own choices, and for each shared credential only whether it is set and
+ * where from. The panel can replace or clear a credential, never read one.
+ */
+export async function llmSettingsForPanel(platformId: string): Promise<{
+  llm: LlmPlatformSettings;
+  llm_credentials: Record<CredentialKey, CredentialStatus>;
+}> {
+  const { credentials, platform } = splitLlmSettings(await llmSettings(platformId));
+  return { llm: platform, llm_credentials: credentialStatus(credentials) };
 }
 
 export interface LlmUsage {
@@ -251,6 +433,17 @@ export class UsageTracker {
   }
 }
 
+function engineChat(engine: ProseEngine, opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {
+  switch (engine) {
+    case 'claude':
+      return claudeChat(opts, settings);
+    case 'codex':
+      return codexChat(opts, settings, codexLoginStore);
+    case 'gemini':
+      return geminiChat(opts, settings);
+  }
+}
+
 /** Attempts one chat() makes before giving up. Reported in a timeout message. */
 export const CHAT_ATTEMPTS = 3;
 
@@ -283,9 +476,7 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
       startedAt: Date.now(),
     });
     try {
-      const result = isClaudeModel(opts.model)
-        ? await claudeChat(opts, settings)
-        : await geminiChat(opts, settings);
+      const result = await engineChat(engineOf(opts.model), opts, settings);
       noteLlmCallEnded();
       return result;
     } catch (err) {

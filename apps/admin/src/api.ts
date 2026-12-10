@@ -447,10 +447,55 @@ export interface RebuildResult {
   dispatchError?: string | null;
 }
 
+/** Where an engine or a credential gets its value from. Never the value itself. */
+export type CredentialSource =
+  | 'admin-settings'
+  | 'env-oauth-token'
+  | 'env-api-key'
+  | 'env-auth-file'
+  | 'vertex-adc'
+  | null;
+
+/** The engines every article stage can run on. */
+export type ProseEngine = 'claude' | 'codex' | 'gemini';
+
+/** How Claude or Codex signs in: a subscription (token or login) or an API key billed per token. */
+export type AuthMode = 'subscription' | 'api_key';
+
 /** Whether an engine can actually run, and where its credential came from. */
 export interface EngineReadiness {
   configured: boolean;
-  source: 'admin-settings' | 'env-oauth-token' | 'env-api-key' | 'vertex-adc' | null;
+  source: CredentialSource;
+  /** Which kind of credential Claude or Codex signs in with, when one is set. */
+  auth?: AuthMode;
+}
+
+/**
+ * The engine credentials every site shares. Write-only: a save may send a
+ * new value or an empty string to clear one, and the API never sends a value
+ * back - only `llm_credentials`, which says whether each one is set.
+ */
+export type LlmCredentialKey =
+  | 'gemini_api_key'
+  | 'claude_token'
+  | 'anthropic_api_key'
+  | 'codex_auth'
+  | 'openai_api_key';
+
+/** Whether a credential is set, and where from. */
+export interface CredentialStatus {
+  set: boolean;
+  source: CredentialSource;
+}
+
+/** A site's own engine choices. */
+export interface LlmSettings {
+  gemini_model?: string;
+  claude_model?: string;
+  claude_auth?: AuthMode;
+  codex_model?: string;
+  codex_auth_mode?: AuthMode;
+  prose_engine?: ProseEngine;
 }
 
 export interface Settings {
@@ -458,20 +503,14 @@ export interface Settings {
   publish_mode: string;
   max_revision_rounds: number;
   worker_enabled: boolean;
-  llm: {
-    /** Shared by every site: saved under one site, it is set for all. */
-    gemini_api_key?: string;
-    gemini_model?: string;
-    /** Shared by every site: saved under one site, it is set for all. */
-    claude_token?: string;
-    claude_model?: string;
-    prose_engine?: 'claude' | 'gemini';
-  };
+  llm: LlmSettings;
+  /** Derived server-side, read-only — the API ignores it on save. */
+  llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */
-  engines?: { claude: EngineReadiness; gemini: EngineReadiness };
+  engines?: { claude: EngineReadiness; gemini: EngineReadiness; codex?: EngineReadiness };
   /**
    * Where the destination link goes: `distribution_link_placement` is the
    * network-agnostic default, and `<provider>_link_placement` (seeded as

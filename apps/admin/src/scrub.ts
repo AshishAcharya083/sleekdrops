@@ -6,7 +6,8 @@
  * This is the admin counterpart of apps/sleekdrops/src/lib/pii.ts and follows the same
  * discipline: allowlist, not blocklist. Only known-structural panel dimensions
  * survive, so the things that must never be reported - the admin bearer token,
- * the Gemini API key, the Claude OAuth token, and every piece of operator prose
+ * the Gemini, Anthropic and OpenAI API keys, the Claude OAuth token, the
+ * ChatGPT login Codex signs in with, and every piece of operator prose
  * (topic titles, agent instructions, editor feedback, reference-material bodies)
  * - are dropped by default rather than by being enumerated. On the values that
  * do survive we still redact embedded emails and strip query strings, so an id
@@ -69,12 +70,17 @@ const ALLOWED_PROPS = new Set<string>([
   // settings dimensions (enums, counts and set/not-set flags only)
   'publish_mode',
   'prose_engine',
+  'claude_auth',
+  'codex_auth_mode',
   'worker_enabled',
   'scout_interval_hours',
   'max_revision_rounds',
   'models_configured',
   'gemini_key_set',
   'claude_token_set',
+  'anthropic_key_set',
+  'codex_login_set',
+  'openai_key_set',
 ]);
 
 /** Allowed fields that may carry a URL and must be reduced to a path. */

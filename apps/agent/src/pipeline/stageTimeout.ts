@@ -31,7 +31,7 @@ export function formatBudget(seconds: number): string {
  * because the set is open-ended - every deployment adds its own - and a name
  * is the only thing that reliably says "this string is a secret".
  */
-const SECRET_ENV_NAME = /TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|DATABASE_URL|CONNECTION_STRING/;
+const SECRET_ENV_NAME = /TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH_JSON|DATABASE_URL|CONNECTION_STRING/;
 
 /**
  * Short values are not redacted: PGPASSWORD=app would otherwise blank every
@@ -41,12 +41,22 @@ const MIN_SECRET_LENGTH = 8;
 
 /**
  * Credential shapes redacted wherever they appear, whether or not this process
- * holds the value. The admin panel can store a Claude subscription token that
- * never reaches our own environment - it is injected straight into the child's
- * - so the token's own shape has to be a rule as well.
+ * holds the value. The admin panel can store a Claude subscription token, an
+ * OpenAI key or a ChatGPT login that never reaches our own environment - each
+ * is handed straight to the engine's child process - so their own shapes have
+ * to be rules as well. Order matters: the Anthropic rule runs before the
+ * broader OpenAI one, which would otherwise claim an `sk-ant-` token too.
  */
 const SECRET_SHAPES: Array<{ pattern: RegExp; as: string }> = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{8,}/g, as: '[redacted Anthropic credential]' },
+  { pattern: /\bsk-[A-Za-z0-9_-]{20,}/g, as: '[redacted OpenAI key]' },
+  // The tokens in a Codex auth.json: the access and id tokens are JWTs, and
+  // the refresh token is named by its field when the file itself leaks.
+  { pattern: /\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+){1,2}/g, as: '[redacted JWT]' },
+  {
+    pattern: /"(refresh_token|access_token|id_token|OPENAI_API_KEY)"(\s*:\s*)"[^"]*"/g,
+    as: '"$1"$2"[redacted]"',
+  },
   { pattern: /AIza[A-Za-z0-9_-]{20,}/g, as: '[redacted Google API key]' },
   { pattern: /gh[pousr]_[A-Za-z0-9]{20,}/g, as: '[redacted GitHub token]' },
   { pattern: /\btvly-[A-Za-z0-9_-]{8,}/g, as: '[redacted Tavily key]' },
