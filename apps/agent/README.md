@@ -191,19 +191,19 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 | --- | --- | --- | --- |
 | **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | image agent, plus every other stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
 | **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
-| **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` on any machine → paste `~/.codex/auth.json` once in admin Settings, or `CODEX_AUTH_JSON`. **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
+| **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` → paste `~/.codex/auth.json` once in admin Settings, then stop using that login on the machine it came from (or `CODEX_AUTH_JSON`, see below). **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
 key, which is why the Claude engine is a separate execution path. Codex runs
 the same way, through its CLI, which is what lets a ChatGPT login sign it in.
 
 **Signing in.** Settings has a **Sign in with** choice for Claude and for
-Codex: the subscription, or an API key billed per token. Each platform makes
-its own choice, and a run then uses only that kind of credential - a Claude
-platform set to its subscription token never falls back to an API key. A
-platform that has never made the choice runs as before: the subscription
-first, then the API key. Within each kind, the value saved in Settings wins
-over the environment.
+Codex: the subscription only, or an API key only, billed per token. Each
+platform makes its own choice, and a run then uses only that kind of
+credential - a Claude platform set to its subscription token never falls back
+to an API key. **Automatic**, which a platform has until it chooses, runs as
+before: the subscription first, then the API key. Within each kind, the value
+saved in Settings wins over the environment.
 
 The keys, tokens and logins are platform-wide: entered under either site, they
 are kept in the `shared_settings` table and every platform's pipeline runs on
@@ -223,18 +223,31 @@ gets a private, empty `CODEX_HOME` and working directory that are deleted
 afterwards, a read-only sandbox, no shell tool, no approvals, no `AGENTS.md`,
 no plugins or apps, and an environment of its own: nothing named `OPENAI_*` or
 `CODEX_*`, and none of the agent's other secrets. The stage's system prompt
-goes in as developer instructions. `llm/codex.test.ts` asserts all of this
-with the CLI stood in for.
+goes in as developer instructions, and the run may sign in only with the kind
+of credential it was given. `llm/codex.test.ts` asserts all of this with the
+CLI stood in for, and runs the bundled CLI against a stand-in for OpenAI on
+the same machine to check every tool it offers the model: none may run a
+command or read a file on the host, and a CLI upgrade that offers a new tool
+fails the test until it is reviewed.
 
 **A ChatGPT login is refreshed and saved back.** Codex refreshes the login's
 tokens as it runs, and a refresh token is single use, so a stored copy that
 never takes the new one stops working. A login saved in Settings is written to
-the run's `CODEX_HOME/auth.json` (mode 0600), read back afterwards and, if Codex
-changed it, saved over the old one - only while the old one is still the saved
-login, so a login pasted meanwhile is never overwritten. Runs on a login go one
-at a time in each agent process, so two can never spend the same refresh token.
-A `CODEX_AUTH_JSON` login can only be kept refreshed in memory, which is why
-pasting it in Settings is the better home. Runs on an API key are not held.
+the run's `CODEX_HOME/auth.json` (mode 0600), checked every two seconds while
+the run goes and once more at its end and when the agent shuts down, and each
+time Codex changed it, saved over the old one - only while the old one is
+still the saved login, so a login pasted meanwhile is never overwritten. Runs
+on a login go one at a time in each agent process, so two can never spend the
+same refresh token. Boot removes run directories a killed process left behind.
+Runs on an API key are not held.
+
+**Give the agent a login of its own.** A copied login is used up by whoever
+refreshes it first, so after copying `auth.json`, stop using Codex with that
+login on the machine it came from: if both keep using it, each spends the
+other's refresh token and the agent's runs fail as a refused login. A
+`CODEX_AUTH_JSON` login can only be kept refreshed in memory, so it stops
+working at the first restart after Codex refreshes it, and the agent logs a
+warning when that happens. Paste the login in Settings instead.
 
 Every stage whose judgement lands in the published piece runs on Opus 5 by
 default, not just the two that write prose. The old split (writer + editor on
@@ -776,6 +789,9 @@ worker, the scheduler and the admin panel in one container, built from the
 repository's root `Dockerfile`.
 The image builds from a clean checkout - the admin panel is built in its own
 stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
+It installs the system CA bundle (`ca-certificates`): the slim base image has
+none, and the Codex CLI needs it for every HTTPS call, a login refresh
+included.
 
 In Development it runs on a managed Postgres of its own: Hera creates the
 database and sets `DATABASE_URL` (and the `PG*` values) to it, so the hosted

@@ -3,28 +3,31 @@
 // credential signs in (`codex_auth_mode`):
 //
 //   subscription — a ChatGPT plan login: the auth.json that `codex login`
-//                  writes on any machine, pasted into admin Settings (or set
-//                  as CODEX_AUTH_JSON). The CLI refreshes its tokens as it
-//                  goes, and the refreshed file is saved back, because a
-//                  stored copy that never takes the new refresh token goes
-//                  stale and stops signing in.
+//                  writes, pasted into admin Settings (or set as
+//                  CODEX_AUTH_JSON). The CLI refreshes its tokens as it goes,
+//                  and the refreshed file is saved back as soon as it
+//                  changes, because a refresh token is single use: a stored
+//                  copy that never takes the new one stops signing in.
 //   api_key      — an OpenAI API key, billed per token.
 //
 // Left unset, a login outranks an API key, as the Claude engine's token does.
 // The admin-set login and key are platform-wide, like every engine credential.
+// A run is forced to the kind it was given, so a login file that holds an API
+// key cannot sign a subscription run in on per-token billing.
 //
 // Isolation is the Claude engine's, adapted to a CLI that is built to be a
 // coding agent. Every run gets a private, empty CODEX_HOME and working
-// directory that are deleted afterwards, a read-only sandbox, no shell tool,
-// no approvals to wait for, no AGENTS.md, no plugins, apps or hooks, and an
-// environment of its own rather than this process's. So nothing on the host
-// can change what a published article says, and nothing the agent holds - the
-// database URL, another engine's key - is in reach of a run.
+// directory that are deleted afterwards, a read-only sandbox, no tool that
+// runs a command or reads a file, no approvals to wait for, no AGENTS.md, no
+// plugins, apps or hooks, and an environment of its own rather than this
+// process's. So nothing on the host can change what a published article says,
+// and nothing the agent holds - the database URL, another engine's key - is in
+// reach of a run.
 //
 // `search: true` turns on Codex's own web search, the way Gemini uses Google
 // Search grounding. The pipeline's Tavily tools (./searchTools.ts) are
 // in-process MCP tools the Codex CLI cannot be handed.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -89,8 +92,8 @@ export function codexNotConfigured(mode?: AuthMode): string {
   if (mode === 'subscription') {
     return (
       'Codex engine not configured — Settings says to sign in with a ChatGPT subscription, and no ' +
-      'login is saved there or set as CODEX_AUTH_JSON in apps/agent/.env. Run `codex login` on any ' +
-      'machine and paste the contents of ~/.codex/auth.json in admin Settings'
+      'login is saved there or set as CODEX_AUTH_JSON in apps/agent/.env. Run `codex login`, paste the ' +
+      'contents of ~/.codex/auth.json in admin Settings, and stop using that login on the machine it came from'
     );
   }
   if (mode === 'api_key') {
@@ -105,11 +108,19 @@ export function codexNotConfigured(mode?: AuthMode): string {
   );
 }
 
-/** True when `text` is a JSON object, which every Codex auth.json is. */
+/**
+ * True when `text` is the auth.json of a ChatGPT login: a JSON object whose
+ * `tokens.refresh_token` is set. The auth.json `codex login --with-api-key`
+ * writes holds only OPENAI_API_KEY, and is not one.
+ */
 export function isLoginFile(text: string): boolean {
   try {
     const value: unknown = JSON.parse(text);
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const tokens: unknown = (value as { tokens?: unknown }).tokens;
+    if (typeof tokens !== 'object' || tokens === null) return false;
+    const refresh: unknown = (tokens as { refresh_token?: unknown }).refresh_token;
+    return typeof refresh === 'string' && refresh.trim() !== '';
   } catch {
     return false;
   }
@@ -143,23 +154,50 @@ export const INHERITED_ENV = [
 ] as const;
 
 /**
- * CLI features a run must not have. The shell tool is the one that matters:
- * without it the model cannot run a command, even a read-only one, so it
- * cannot read a file on the host. The rest are ways to reach beyond the prompt.
+ * CLI features a run must not have: each one hands the model a tool or reaches
+ * beyond the prompt. The shell tool matters most: without it the model cannot
+ * run a command, even a read-only one, so it cannot read a file on the host
+ * such as this process's environment. Some models get code mode whatever the
+ * flags say; its JavaScript has no file system or network of its own, and
+ * reaches only the tools these flags leave on. The flags are not trusted on
+ * their own: codex.test.ts runs the bundled CLI with a run's settings against
+ * a stand-in for OpenAI and fails on any tool offered to the model that it has
+ * not reviewed, so a CLI upgrade cannot turn one on unnoticed.
  */
 export const DISABLED_FEATURES = [
   'shell_tool',
+  'shell_snapshot',
   'unified_exec',
+  'unified_exec_tty',
+  'write_stdin_approval',
+  'js_repl',
+  'js_repl_tools_only',
+  'code_mode',
+  'code_mode_only',
+  'code_mode_host',
+  'code_mode_host_output_truncation',
+  'code_mode_interrupt',
   'apps',
   'plugins',
+  'remote_plugin',
+  'plugin_sharing',
   'hooks',
+  'skill_mcp_dependency_install',
+  'mcp_shared_repl_cwd',
+  'workspace_dependencies',
   'image_generation',
+  'view_image',
   'computer_use',
+  'in_app_local_automation',
   'browser_use',
   'browser_use_external',
+  'browser_use_full_cdp_access',
+  'browser_annotation_api',
   'in_app_browser',
-  'view_image',
   'multi_agent',
+  'goals',
+  'sleep_tool',
+  'tool_suggest',
 ] as const;
 
 /** The private directories one run works in. */
@@ -174,13 +212,18 @@ export interface CodexRunDir {
   remove(): Promise<void>;
 }
 
+const RUN_DIR_PREFIX = 'hulaki-codex-';
+
+/** Older than any run can last: every run is aborted at TIMEOUT_MS. */
+const STALE_RUN_MS = 2 * TIMEOUT_MS;
+
 /**
  * Create a run's private directories. In subscription mode the stored login
  * is written to CODEX_HOME/auth.json, readable by this user only.
  */
 export async function prepareCodexRun(credential: CodexCredential): Promise<CodexRunDir> {
   // mkdtemp creates the directory with mode 0700.
-  const root = await mkdtemp(join(tmpdir(), 'hulaki-codex-'));
+  const root = await mkdtemp(join(tmpdir(), RUN_DIR_PREFIX));
   const home = join(root, 'home');
   const work = join(root, 'work');
   const loginPath = join(home, 'auth.json');
@@ -209,6 +252,31 @@ export async function prepareCodexRun(credential: CodexCredential): Promise<Code
 }
 
 /**
+ * Delete the run directories a process that was killed mid-run left behind,
+ * with the login in them. Only directories of this user that are older than
+ * any run can last, so a run still going - in this process or another one on
+ * the same host - is never touched. Returns how many were removed.
+ */
+export async function sweepStaleCodexRuns(now = Date.now(), dir = tmpdir()): Promise<number> {
+  const uid = process.getuid?.();
+  let removed = 0;
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (!name.startsWith(RUN_DIR_PREFIX)) continue;
+    const path = join(dir, name);
+    try {
+      const entry = await lstat(path);
+      if (!entry.isDirectory() || (uid !== undefined && entry.uid !== uid)) continue;
+      if (now - entry.mtimeMs < STALE_RUN_MS) continue;
+      await rm(path, { recursive: true, force: true });
+      removed += 1;
+    } catch {
+      // Removed meanwhile, or not ours to remove.
+    }
+  }
+  return removed;
+}
+
+/**
  * The Codex client options for one run. Split out so the isolation can be
  * asserted without a credential or a network.
  */
@@ -234,6 +302,8 @@ export function codexClientOptions(
       // The login is read from, and refreshed into, CODEX_HOME/auth.json -
       // never a keyring that outlives the run.
       cli_auth_credentials_store: 'file',
+      // Only the kind of credential this run was given signs it in.
+      forced_login_method: credential.mode === 'subscription' ? 'chatgpt' : 'api',
       project_doc_max_bytes: 0,
       check_for_update_on_startup: false,
       shell_environment_policy: { inherit: 'none' },
@@ -277,7 +347,12 @@ export interface CodexClient {
 
 export interface CodexDeps {
   createCodex?: (options: CodexOptions) => CodexClient;
+  /** How often a run's auth.json is checked for a refresh. */
+  loginCheckMs?: number;
 }
+
+/** A refreshed login is saved within this long of the CLI writing it. */
+const LOGIN_CHECK_MS = 2_000;
 
 /**
  * One subscription run at a time in this process. A ChatGPT refresh token is
@@ -325,6 +400,13 @@ async function runCodex(
   const createCodex = deps.createCodex ?? ((options: CodexOptions) => new Codex(options));
 
   const run = await prepareCodexRun(credential);
+  const keeper = credential.mode === 'subscription' ? keepLogin(credential, run, store) : null;
+  // Saved as soon as the CLI writes it, not only when the run ends: a process
+  // that is stopped or restarted mid-run never reaches the end, and the
+  // refresh token it took would go with the run's directory.
+  const checking = keeper ? setInterval(() => void keeper.save(), deps.loginCheckMs ?? LOGIN_CHECK_MS) : null;
+  checking?.unref();
+  if (keeper) runningLogins.add(keeper);
   try {
     const codex = createCodex(codexClientOptions(credential, run, opts.system));
     const thread = codex.startThread(codexThreadOptions(opts, model, run));
@@ -362,44 +444,82 @@ async function runCodex(
   } finally {
     // A refresh can happen before a run fails, so the login is kept whatever
     // the outcome - before the directory holding it is deleted.
-    if (credential.mode === 'subscription') await keepRefreshedLogin(credential, run, store);
+    if (checking) clearInterval(checking);
+    if (keeper) {
+      await keeper.save();
+      runningLogins.delete(keeper);
+    }
     await run.remove();
   }
 }
 
+/** One run's ChatGPT login, saved back each time the CLI changes it. */
+interface LoginKeeper {
+  /** Save auth.json if the CLI changed it since the last save. Calls run one after another. */
+  save(): Promise<void>;
+}
+
+/** The logins of the runs in flight, for saveRefreshedCodexLogins. */
+const runningLogins = new Set<LoginKeeper>();
+
 /**
- * Save the login the CLI refreshed during a run. Only if the saved login is
- * still the one this run started with: an operator who pasted a new login
- * meanwhile keeps theirs.
+ * Save every login a run in flight has refreshed and not saved yet. The agent
+ * calls this on its way out, so a refresh made in a run's last moments is not
+ * lost with the directory that held it.
  */
-async function keepRefreshedLogin(
-  credential: CodexCredential,
-  run: CodexRunDir,
-  store: CodexLoginStore,
-): Promise<void> {
-  try {
-    const after = await run.readLogin();
-    if (!after || after === credential.value || !isLoginFile(after)) return;
-    if (credential.source !== 'admin-settings') {
-      refreshedEnvLogin = { original: config.codex.authJson, latest: after };
-      log.info('kept the refreshed CODEX_AUTH_JSON login for this process');
-      return;
+export async function saveRefreshedCodexLogins(): Promise<void> {
+  await Promise.all([...runningLogins].map((keeper) => keeper.save()));
+}
+
+const ENV_LOGIN_REFRESHED =
+  'Codex refreshed the CODEX_AUTH_JSON login, and this process keeps the new one in memory only: ' +
+  'the value in the environment is now spent and stops signing in at the next restart. Paste a ' +
+  'login only the agent uses in admin Settings instead, where every refresh is saved';
+
+/**
+ * Keep one run's login. Each save replaces the stored login with auth.json
+ * only while the stored one is still the login this run last saved: an
+ * operator who pasted a new login meanwhile keeps theirs, and the run saves
+ * nothing more.
+ */
+function keepLogin(credential: CodexCredential, run: CodexRunDir, store: CodexLoginStore): LoginKeeper {
+  let saved = credential.value;
+  let overtaken = false;
+  let saving: Promise<void> = Promise.resolve();
+  const saveOnce = async (): Promise<void> => {
+    if (overtaken) return;
+    try {
+      const after = await run.readLogin();
+      // A file read while the CLI is still writing it does not parse, and is
+      // picked up by the next save.
+      if (!after || after === saved || !isLoginFile(after)) return;
+      if (credential.source !== 'admin-settings') {
+        refreshedEnvLogin = { original: config.codex.authJson, latest: after };
+        saved = after;
+        log.warn(ENV_LOGIN_REFRESHED);
+        return;
+      }
+      if (await store.replace(saved, after)) {
+        saved = after;
+        log.info('saved the refreshed ChatGPT login in admin Settings');
+      } else {
+        overtaken = true;
+        log.warn('the CLI refreshed the ChatGPT login, but a different one was saved meanwhile; kept that one');
+      }
+    } catch (err) {
+      log.error('could not save the refreshed ChatGPT login', {
+        error: err instanceof Error ? err.name : 'unknown',
+      });
     }
-    if (await store.replace(credential.value, after)) {
-      log.info('saved the refreshed ChatGPT login in admin Settings');
-    } else {
-      log.warn('the CLI refreshed the ChatGPT login, but a different one was saved meanwhile; kept that one');
-    }
-  } catch (err) {
-    log.error('could not save the refreshed ChatGPT login', {
-      error: err instanceof Error ? err.name : 'unknown',
-    });
-  }
+  };
+  return {
+    save: () => (saving = saving.then(saveOnce)),
+  };
 }
 
 /** Phrases the CLI uses when the login or the key itself was refused. */
 const SIGN_IN_REFUSED =
-  /could not be refreshed|sign in again|Failed to refresh token|no Codex credentials were found|stored credentials are incomplete|\b401 Unauthorized\b|invalid_api_key|Incorrect API key/i;
+  /could not be refreshed|sign in again|Failed to refresh token|no Codex credentials were found|stored credentials are incomplete|login is required|\b401 Unauthorized\b|invalid_api_key|Incorrect API key/i;
 
 /** The line of an SDK error worth showing: the last one that names a failure. */
 function telling(message: string): string {
@@ -444,8 +564,8 @@ function codexFailure(err: unknown, credential: CodexCredential): Error {
     return new Error(
       credential.mode === 'api_key'
         ? `Codex engine not configured — the OpenAI API key was refused (${detail}). Paste a working key in admin Settings`
-        : `Codex engine not configured — the ChatGPT login was refused (${detail}). Run \`codex login\` again ` +
-            'and paste the new ~/.codex/auth.json in admin Settings',
+        : `Codex engine not configured — the ChatGPT login was refused (${detail}). Run \`codex login\` again, ` +
+            'paste the new ~/.codex/auth.json in admin Settings, and stop using that login on the machine it came from',
     );
   }
   return new Error(`Codex engine failed (${detail})`);

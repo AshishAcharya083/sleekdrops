@@ -28,6 +28,12 @@ COPY apps/admin apps/admin
 RUN pnpm --filter @hulaki/admin build
 
 FROM workspace AS runtime
+# The slim image has no CA certificates. Node and the Claude SDK carry their
+# own, but the Codex CLI reads the system's, and without them every Codex run
+# fails its TLS handshake.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 RUN pnpm install --frozen-lockfile --filter @hulaki/agent...
 COPY apps/agent apps/agent
 COPY --from=admin /app/apps/admin/dist apps/admin/dist

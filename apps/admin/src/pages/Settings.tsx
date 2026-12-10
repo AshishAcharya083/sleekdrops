@@ -13,6 +13,7 @@ import type {
 import { api } from '../api';
 import { providerLabel } from '../channels';
 import { usePlatform } from '../hooks';
+import { authFromChoice, codexLoginProblem, engineReady, shownAuth } from '../settings-engines';
 import { PlatformProfileEditor } from './PlatformProfile';
 
 // Every agent that runs a prompt, and therefore has a model worth overriding.
@@ -73,28 +74,6 @@ export function SettingsPage({ onSaved }: { onSaved?: () => void } = {}) {
   );
 }
 
-/**
- * Whether the selected engine has a credential of the kind it is set to sign
- * in with. Worked out from what is saved, so changing the sign-in choice warns
- * at once rather than after a save. Gemini, and an agent too old to report
- * credentials, fall back to the engine status the API derived.
- */
-function engineReady(
-  engine: ProseEngine,
-  llm: LlmSettings,
-  credentials: Settings['llm_credentials'],
-  engines: Settings['engines'],
-): boolean | undefined {
-  if (engine === 'gemini' || !credentials) return engines?.[engine]?.configured;
-  const [mode, subscription, apiKey] =
-    engine === 'claude'
-      ? [llm.claude_auth, credentials.claude_token.set, credentials.anthropic_api_key.set]
-      : [llm.codex_auth_mode, credentials.codex_auth.set, credentials.openai_api_key.set];
-  if (mode === 'subscription') return subscription;
-  if (mode === 'api_key') return apiKey;
-  return subscription || apiKey;
-}
-
 /** `onSaved` lets the shell re-read what it shows per platform, e.g. Channels. */
 function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   const platform = usePlatform();
@@ -103,7 +82,10 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   // Bumped on every save, so each credential field starts over from what the
   // API now reports rather than from a Replace left open.
   const [saves, setSaves] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
+  // A page that could not load has nothing to show; a save that failed keeps
+  // the form, and every edit in it, and says why beside the Save button.
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -111,15 +93,15 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       .then(setSettings)
       .catch((e: Error) => {
         captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
-        setErr(e.message);
+        setLoadErr(e.message);
       });
   }, []);
 
-  if (err) return <div className="error-banner">{err}</div>;
+  if (loadErr) return <div className="error-banner">{loadErr}</div>;
   if (!settings) return <p className="muted">Loading…</p>;
 
   const save = async () => {
-    setErr(null);
+    setSaveErr(null);
     setSaved(false);
     try {
       // `engines` and `llm_credentials` are derived server-side and read-only;
@@ -157,7 +139,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
       captureError(e, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
-      setErr((e as Error).message);
+      setSaveErr((e as Error).message);
     }
   };
 
@@ -166,14 +148,20 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   const credentials = settings.llm_credentials;
   const setLlm = (next: LlmSettings) => setSettings({ ...settings, llm: { ...llm, ...next } });
   const engine: ProseEngine = llm.prose_engine ?? 'claude';
-  // Shown as chosen; left unset, the way the engine actually signs in now.
-  const claudeAuth: AuthMode = llm.claude_auth ?? engines?.claude?.auth ?? 'subscription';
-  const codexAuth: AuthMode = llm.codex_auth_mode ?? engines?.codex?.auth ?? 'subscription';
+  // The credential field each sign-in choice shows: the kind chosen, or on
+  // Automatic the kind the engine signs in with now.
+  const claudeAuth: AuthMode = shownAuth(llm.claude_auth, engines?.claude?.auth);
+  const codexAuth: AuthMode = shownAuth(llm.codex_auth_mode, engines?.codex?.auth);
   // The engine the pipeline is about to use, and whether it can actually run.
   // This is the warning that was missing: the toggle said Claude, no token was
   // set anywhere, and every stage quietly ran on Gemini instead.
   const engineBroken = engineReady(engine, llm, credentials, engines) === false;
-  const credentialField = (key: LlmCredentialKey, label: string, placeholder: string) => (
+  const credentialField = (
+    key: LlmCredentialKey,
+    label: string,
+    placeholder: string,
+    check?: (value: string) => string | null,
+  ) => (
     <CredentialField
       key={`${key}-${saves}`}
       id={`settings-${key.replaceAll('_', '-')}`}
@@ -182,6 +170,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       placeholder={placeholder}
       status={credentials?.[key]}
       pending={pending[key]}
+      problem={pending[key] && check ? check(pending[key]) : null}
       onChange={(value) => {
         const next = { ...pending };
         if (value === undefined) delete next[key];
@@ -245,11 +234,12 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           <label htmlFor="settings-claude-auth">Sign in with</label>
           <select
             id="settings-claude-auth"
-            value={claudeAuth}
-            onChange={(e) => setLlm({ claude_auth: e.target.value as AuthMode })}
+            value={llm.claude_auth ?? ''}
+            onChange={(e) => setLlm({ claude_auth: authFromChoice(e.target.value) })}
           >
-            <option value="subscription">Subscription token — your Claude plan</option>
-            <option value="api_key">API key — billed per token</option>
+            <option value="">Automatic — the subscription token if one is set, else an API key</option>
+            <option value="subscription">Subscription token only — your Claude plan</option>
+            <option value="api_key">API key only — billed per token</option>
           </select>
           {claudeAuth === 'subscription'
             ? credentialField('claude_token', 'Claude subscription token', 'Paste the token from claude setup-token')
@@ -269,24 +259,32 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         <p className="muted" style={{ marginTop: 0 }}>
           Runs GPT models through the Codex SDK, with no tools beyond web search on the stages that
           verify facts. A ChatGPT subscription login runs on your ChatGPT plan: run{' '}
-          <code>codex login</code> on any machine and paste the contents of{' '}
-          <code>~/.codex/auth.json</code> here. Codex refreshes that login as it runs, and the agent
-          saves the refreshed one back, one run at a time. An OpenAI API key is billed per token
-          instead.
+          <code>codex login</code> and paste the contents of <code>~/.codex/auth.json</code> here.
+          Codex refreshes that login as it runs, and the agent saves the refreshed one back. Each
+          refresh spends the last one, so use a login only the agent uses: after copying it, stop
+          using Codex with that login on the machine it came from. A login set as{' '}
+          <code>CODEX_AUTH_JSON</code> stops working at the first restart after a refresh, so paste
+          it here instead. An OpenAI API key is billed per token.
           <Readiness engine="codex" readiness={engines?.codex} />
         </p>
         <div className="settings-grid">
           <label htmlFor="settings-codex-auth-mode">Sign in with</label>
           <select
             id="settings-codex-auth-mode"
-            value={codexAuth}
-            onChange={(e) => setLlm({ codex_auth_mode: e.target.value as AuthMode })}
+            value={llm.codex_auth_mode ?? ''}
+            onChange={(e) => setLlm({ codex_auth_mode: authFromChoice(e.target.value) })}
           >
-            <option value="subscription">Subscription login — your ChatGPT plan</option>
-            <option value="api_key">API key — billed per token</option>
+            <option value="">Automatic — the subscription login if one is set, else an API key</option>
+            <option value="subscription">Subscription login only — your ChatGPT plan</option>
+            <option value="api_key">API key only — billed per token</option>
           </select>
           {codexAuth === 'subscription'
-            ? credentialField('codex_auth', 'ChatGPT login (auth.json)', 'Paste the contents of ~/.codex/auth.json')
+            ? credentialField(
+                'codex_auth',
+                'ChatGPT login (auth.json)',
+                'Paste the contents of ~/.codex/auth.json',
+                codexLoginProblem,
+              )
             : credentialField('openai_api_key', 'OpenAI API key', 'Paste an API key from platform.openai.com')}
           <label htmlFor="settings-codex-model">Codex model</label>
           <input
@@ -441,6 +439,11 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           Save settings
         </button>
         {saved && <span style={{ color: 'var(--green)' }}>Saved ✓</span>}
+        {saveErr && (
+          <span role="alert" style={{ color: 'var(--red)' }}>
+            Not saved: {saveErr}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -573,6 +576,7 @@ function CredentialField({
   placeholder,
   status,
   pending,
+  problem,
   onChange,
 }: {
   id: string;
@@ -582,6 +586,8 @@ function CredentialField({
   status: CredentialStatus | undefined;
   /** What a save will send: undefined leaves it alone, '' clears it. */
   pending: string | undefined;
+  /** Why what was typed will be refused on save, if it will. */
+  problem?: string | null;
   onChange: (value: string | undefined) => void;
 }) {
   const [replacing, setReplacing] = useState(false);
@@ -666,6 +672,7 @@ function CredentialField({
       </label>
       <div>
         {control}
+        {problem && <div className="field-error">{problem}</div>}
         {hint && (
           <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
             {hint}

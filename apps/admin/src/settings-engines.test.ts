@@ -1,13 +1,23 @@
 /**
  * The engine settings as the Settings page offers them: three engines for the
  * article stages, a sign-in choice for the two that have one, and credentials
- * that are write-only. The panel has no component harness (a .tsx cannot be
- * imported by node's type stripping), so - as in platform-wiring.test.ts -
- * these guard the sources.
+ * that are write-only. The rules live in settings-engines.ts and are run here;
+ * the panel has no component harness (a .tsx cannot be imported by node's type
+ * stripping), so - as in platform-wiring.test.ts - the rest guards how
+ * Settings.tsx wires them in.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readSource as read } from './source-test.ts';
+import {
+  API_KEY_LOGIN_HINT,
+  authFromChoice,
+  codexLoginProblem,
+  engineReady,
+  LOGIN_PASTE_HINT,
+  shownAuth,
+} from './settings-engines.ts';
+import type { AuthMode, CredentialStatus, LlmCredentialKey, Settings } from './api.ts';
 
 const settings = read('./pages/Settings.tsx');
 const api = read('./api.ts');
@@ -22,6 +32,85 @@ function functionBody(name: string): string {
   return settings.slice(start, end);
 }
 
+/** What the API reports when exactly `set` are saved. */
+function credentialsWith(...set: LlmCredentialKey[]): Record<LlmCredentialKey, CredentialStatus> {
+  return Object.fromEntries(
+    CREDENTIALS.map((key) => [
+      key,
+      set.includes(key as LlmCredentialKey) ? { set: true, source: 'admin-settings' } : { set: false, source: null },
+    ]),
+  ) as Record<LlmCredentialKey, CredentialStatus>;
+}
+
+const NO_ENGINES: Settings['engines'] = {
+  claude: { configured: false, source: null },
+  gemini: { configured: false, source: null },
+  codex: { configured: false, source: null },
+};
+
+test('an engine is ready only with a credential of the kind it is set to sign in with', () => {
+  const engines = [
+    ['claude', 'claude_auth', 'claude_token', 'anthropic_api_key'],
+    ['codex', 'codex_auth_mode', 'codex_auth', 'openai_api_key'],
+  ] as const;
+  for (const [engine, choice, subscription, apiKey] of engines) {
+    // [sign-in choice, credentials saved, ready]
+    const table: Array<[AuthMode | undefined, LlmCredentialKey[], boolean]> = [
+      [undefined, [], false],
+      [undefined, [subscription], true],
+      [undefined, [apiKey], true],
+      [undefined, [subscription, apiKey], true],
+      ['subscription', [], false],
+      ['subscription', [subscription], true],
+      ['subscription', [apiKey], false],
+      ['subscription', [subscription, apiKey], true],
+      ['api_key', [], false],
+      ['api_key', [subscription], false],
+      ['api_key', [apiKey], true],
+      ['api_key', [subscription, apiKey], true],
+    ];
+    for (const [mode, saved, ready] of table) {
+      assert.equal(
+        engineReady(engine, { [choice]: mode }, credentialsWith(...saved), NO_ENGINES),
+        ready,
+        `${engine} on ${mode ?? 'Automatic'} with ${saved.join(' + ') || 'nothing'} saved`,
+      );
+    }
+  }
+});
+
+test('Gemini, and an agent that reports no credentials, go by the engine status the API derived', () => {
+  const ready: Settings['engines'] = { ...NO_ENGINES, gemini: { configured: true, source: 'vertex-adc' } };
+  assert.equal(engineReady('gemini', {}, credentialsWith(), ready), true);
+  assert.equal(engineReady('gemini', {}, credentialsWith('gemini_api_key'), NO_ENGINES), false);
+  assert.equal(engineReady('claude', { claude_auth: 'api_key' }, undefined, NO_ENGINES), false);
+  assert.equal(
+    engineReady('claude', {}, undefined, { ...NO_ENGINES, claude: { configured: true, source: 'env-oauth-token' } }),
+    true,
+  );
+  assert.equal(engineReady('codex', {}, undefined, { claude: NO_ENGINES!.claude, gemini: NO_ENGINES!.gemini }), undefined);
+});
+
+test('a sign-in choice shows the chosen credential, and on Automatic the one the engine uses now', () => {
+  assert.equal(shownAuth('api_key', 'subscription'), 'api_key');
+  assert.equal(shownAuth('subscription', 'api_key'), 'subscription');
+  assert.equal(shownAuth(undefined, 'api_key'), 'api_key');
+  assert.equal(shownAuth(undefined, undefined), 'subscription');
+  assert.equal(authFromChoice(''), undefined, 'Automatic saves no choice');
+  assert.equal(authFromChoice('subscription'), 'subscription');
+  assert.equal(authFromChoice('api_key'), 'api_key');
+  assert.equal(authFromChoice('oauth'), undefined);
+});
+
+test('only a ChatGPT auth.json passes as a login, and the hint says what to paste', () => {
+  assert.equal(codexLoginProblem('{"tokens":{"refresh_token":"rt"}}'), null);
+  assert.equal(codexLoginProblem('  {"auth_mode":"chatgpt","tokens":{"refresh_token":"rt","access_token":"at"}}\n'), null);
+  for (const pasted of ['sk-proj-a-key', '/Users/me/.codex/auth.json', '{}', '[]', '{"tokens":{}}', '{"tokens":{"refresh_token":" "}}']) {
+    assert.equal(codexLoginProblem(pasted), LOGIN_PASTE_HINT, pasted);
+  }
+  assert.equal(codexLoginProblem('{"OPENAI_API_KEY":"sk-proj-a-key"}'), API_KEY_LOGIN_HINT);
+});
+
 test('every article stage can run on Claude, OpenAI Codex or Gemini', () => {
   const select = settings.slice(settings.indexOf('<select\n            id="settings-prose-engine"'));
   const options = [...select.slice(0, select.indexOf('</select>')).matchAll(/<option value="(\w+)">/g)].map((m) => m[1]);
@@ -31,27 +120,28 @@ test('every article stage can run on Claude, OpenAI Codex or Gemini', () => {
   assert.match(api, /export type ProseEngine = 'claude' \| 'codex' \| 'gemini';/);
 });
 
-test('Claude and Codex each offer a sign-in choice that shows the matching credential', () => {
-  for (const [id, field] of [
-    ['settings-claude-auth', 'claude_auth'],
-    ['settings-codex-auth-mode', 'codex_auth_mode'],
+test('Claude and Codex each offer Automatic or a fixed sign-in, and show the matching credential', () => {
+  for (const [id, field, engine] of [
+    ['settings-claude-auth', 'claude_auth', 'claude'],
+    ['settings-codex-auth-mode', 'codex_auth_mode', 'codex'],
   ]) {
     const at = settings.indexOf(`id="${id}"`);
     assert.ok(at !== -1, `${id} select`);
     const select = settings.slice(at, settings.indexOf('</select>', at));
-    assert.match(select, new RegExp(`setLlm\\(\\{ ${field}: e\\.target\\.value as AuthMode \\}\\)`));
-    assert.match(select, /<option value="subscription">/);
-    assert.match(select, /<option value="api_key">/);
+    assert.match(select, new RegExp(`value=\\{llm\\.${field} \\?\\? ''\\}`), 'unset shows as Automatic, not as a choice');
+    assert.match(select, new RegExp(`setLlm\\(\\{ ${field}: authFromChoice\\(e\\.target\\.value\\) \\}\\)`));
+    const options = [...select.matchAll(/<option value="(\w*)">/g)].map((m) => m[1]);
+    assert.deepEqual(options, ['', 'subscription', 'api_key']);
+    assert.match(settings, new RegExp(`shownAuth\\(llm\\.${field}, engines\\?\\.${engine}\\?\\.auth\\)`));
   }
   assert.match(settings, /claudeAuth === 'subscription'\s*\? credentialField\('claude_token'[\s\S]*?: credentialField\('anthropic_api_key'/);
-  assert.match(settings, /codexAuth === 'subscription'\s*\? credentialField\('codex_auth'[\s\S]*?: credentialField\('openai_api_key'/);
+  assert.match(settings, /codexAuth === 'subscription'\s*\? credentialField\(\s*'codex_auth',[\s\S]*?codexLoginProblem,\s*\)\s*: credentialField\('openai_api_key'/);
   assert.match(settings, /<label htmlFor="settings-codex-model">Codex model<\/label>/);
 });
 
-test('the missing-credential warning covers all three engines and the chosen sign-in', () => {
-  const ready = functionBody('engineReady');
-  assert.match(ready, /\[llm\.claude_auth, credentials\.claude_token\.set, credentials\.anthropic_api_key\.set\]/);
-  assert.match(ready, /\[llm\.codex_auth_mode, credentials\.codex_auth\.set, credentials\.openai_api_key\.set\]/);
+test('the missing-credential warning comes from engineReady and covers all three engines', () => {
+  assert.match(settings, /import \{[^}]*\bengineReady\b[^}]*\} from '\.\.\/settings-engines';/);
+  assert.doesNotMatch(settings, /function engineReady\(/, 'the rule is not copied into the page');
   assert.match(settings, /const engineBroken = engineReady\(engine, llm, credentials, engines\) === false;/);
   const warning = functionBody('MissingCredential');
   for (const env of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_AUTH_JSON', 'GOOGLE_GENAI_USE_VERTEXAI']) {
@@ -59,10 +149,21 @@ test('the missing-credential warning covers all three engines and the chosen sig
   }
 });
 
+test('a failed save keeps the form and says why beside Save; only a failed load replaces the page', () => {
+  assert.match(settings, /if \(loadErr\) return <div className="error-banner">\{loadErr\}<\/div>;/);
+  assert.doesNotMatch(settings, /if \(saveErr\) return/);
+  assert.doesNotMatch(settings, /\bsetErr\(/);
+  const save = settings.slice(settings.indexOf('const save = async () => {'), settings.indexOf('const llm = settings.llm'));
+  assert.match(save, /setSaveErr\(\(e as Error\)\.message\);/);
+  assert.doesNotMatch(save, /setLoadErr/);
+  const row = settings.slice(settings.indexOf('Save settings'), settings.indexOf('</div>', settings.indexOf('Save settings')));
+  assert.match(row, /\{saveErr && \(\s*<span role="alert"/);
+});
+
 test('no credential value is ever rendered, nor read off what the API sent', () => {
   for (const key of CREDENTIALS) {
     assert.doesNotMatch(settings, new RegExp(`llm\\??\\.${key}\\b`), `Settings reads llm.${key}`);
-    assert.doesNotMatch(settings, new RegExp(`value=\\{[^}]*${key}`), `Settings binds ${key} to a value`);
+    assert.doesNotMatch(settings, new RegExp(`value=\\{[^}]*\\b${key}\\b`), `Settings binds ${key} to a value`);
   }
   // The one input a credential is typed into holds only what was typed since the last save.
   const field = functionBody('CredentialField');
@@ -70,6 +171,7 @@ test('no credential value is ever rendered, nor read off what the API sent', () 
   assert.match(field, /type="password"/);
   assert.match(field, /autoComplete="off"/);
   assert.match(field, /value=\{pending \?\? ''\}/);
+  assert.match(field, /\{problem && <div className="field-error">\{problem\}<\/div>\}/, 'a problem is said, never the value');
 });
 
 test('a saved credential shows as Saved with Replace and Clear, and Clear sends an empty string', () => {

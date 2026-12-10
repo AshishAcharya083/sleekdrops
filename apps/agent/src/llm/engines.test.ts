@@ -61,12 +61,24 @@ test('the toggle accepts codex and still refuses an engine that does not exist',
   assert.equal(llmSettingsSchema.safeParse({ claude_auth: 'oauth' }).success, false);
 });
 
-test('a Codex login must be a JSON object, and a refusal never repeats what was pasted', () => {
+test('a Codex login must be a ChatGPT auth.json, and a refusal never repeats what was pasted', () => {
   const refused = llmSettingsSchema.safeParse({ codex_auth: 'sk-proj-pasted-in-the-wrong-box' });
   assert.equal(refused.success, false);
   assert.equal(JSON.stringify(refused.error?.issues).includes('sk-proj-pasted'), false);
   assert.equal(llmSettingsSchema.safeParse({ codex_auth: LOGIN }).success, true);
   assert.equal(llmSettingsSchema.safeParse({ codex_auth: '' }).success, true, 'empty clears it');
+});
+
+test('an auth.json that holds an API key, or no refresh token, is not a ChatGPT login', () => {
+  // What `codex login --with-api-key` writes: saved as a login, it would sign
+  // a subscription run in on per-token billing.
+  const apiKeyFile = JSON.stringify({ OPENAI_API_KEY: 'sk-proj-in-an-auth-file' });
+  for (const pasted of [apiKeyFile, '{}', '{"tokens":{}}', '{"tokens":{"refresh_token":"  "}}', '[]', 'null']) {
+    const refused = llmSettingsSchema.safeParse({ codex_auth: pasted });
+    assert.equal(refused.success, false, pasted);
+    assert.equal(refused.error?.issues[0]?.message, 'must be the contents of a Codex auth.json file');
+    assert.equal(JSON.stringify(refused.error?.issues).includes('sk-proj'), false);
+  }
 });
 
 test('Claude, left unset: the token first, then the API key, admin Settings before the environment', () => {

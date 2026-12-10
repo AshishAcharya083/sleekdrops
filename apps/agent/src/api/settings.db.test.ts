@@ -255,6 +255,49 @@ test('a refreshed ChatGPT login replaces only the login it was refreshed from', 
   await saveSettings('sleekdrops', { llm: { codex_auth: '', gemini_api_key: '' } });
 });
 
+/** Wait until a statement on this file's database is waiting for a lock another transaction holds. */
+async function untilBlocked(): Promise<void> {
+  for (let tries = 0; tries < 200; tries++) {
+    const [{ waiting }] = await q<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail('the save never waited on the row - it did not write the shared credentials');
+}
+
+test('a save that names one key never puts back another one a Codex run changed meanwhile', { skip }, async () => {
+  const before = JSON.stringify({ tokens: { refresh_token: 'rt-before-the-save' } });
+  const refreshed = JSON.stringify({ tokens: { refresh_token: 'rt-refreshed-during-the-save' } });
+  await saveSettings('sleekdrops', { llm: { codex_auth: before } });
+
+  // A run saves its refreshed login and has not committed yet, while an
+  // operator saves a Gemini key.
+  const run = await pool.connect();
+  try {
+    await run.query('BEGIN');
+    await run.query(
+      `UPDATE shared_settings SET value = jsonb_set(value, '{codex_auth}', to_jsonb($1::text)) WHERE key = 'llm_credentials'`,
+      [refreshed],
+    );
+    const saving = saveSettings('peakodds', { llm: { gemini_api_key: 'AIza-saved-meanwhile' } });
+    await untilBlocked();
+    await run.query('COMMIT');
+    assert.equal((await saving).status, 200);
+  } catch (err) {
+    await run.query('ROLLBACK');
+    throw err;
+  } finally {
+    run.release();
+  }
+
+  assert.deepEqual(await llmCredentials(), { codex_auth: refreshed, gemini_api_key: 'AIza-saved-meanwhile' });
+  await saveSettings('sleekdrops', { llm: { codex_auth: '', gemini_api_key: '' } });
+  assert.deepEqual(await llmCredentials(), {});
+});
+
 test('a changed Gemini key reaches image work without a restart', { skip }, async () => {
   const keysUsed: Array<string | undefined> = [];
   const createClient = ({ apiKey }: { apiKey?: string }): GenaiClient => {

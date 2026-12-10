@@ -36,7 +36,7 @@
 // uses its own web search.
 import { z } from 'zod';
 import { config } from '../config.js';
-import { getSetting, getSharedSetting, q, setSetting, setSharedSetting } from '../db/pool.js';
+import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
@@ -165,14 +165,18 @@ function splitLlmSettings(llm: LlmSettings): { credentials: LlmCredentials; plat
 /**
  * Save a platform's `llm` settings. A credential it names goes to the
  * credentials every platform shares, and an empty one clears it everywhere;
- * one it leaves out keeps its value. The rest replaces the platform's own row.
+ * one it leaves out is never written, so a ChatGPT login a Codex run saves
+ * while this runs is not put back. The rest replaces the platform's own row.
  */
 export async function saveLlmSettings(platformId: string, llm: LlmSettings): Promise<void> {
   const { credentials, platform } = splitLlmSettings(llm);
-  if (Object.keys(credentials).length > 0) {
-    const merged = { ...(await llmCredentials()), ...credentials };
-    const kept = Object.entries(merged).filter(([, value]) => value !== '');
-    await setSharedSetting(LLM_CREDENTIALS_SETTING, Object.fromEntries(kept));
+  const named = Object.entries(credentials);
+  if (named.length > 0) {
+    await mergeSharedSetting(
+      LLM_CREDENTIALS_SETTING,
+      Object.fromEntries(named.filter(([, value]) => value !== '')),
+      named.filter(([, value]) => value === '').map(([key]) => key),
+    );
   }
   await setSetting(platformId, LLM_SETTING, platform);
 }
