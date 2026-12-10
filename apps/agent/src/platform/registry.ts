@@ -6,7 +6,7 @@ import { q } from '../db/pool.js';
 import {
   type AgentId,
   type Edition,
-  MONETISATION_MODES,
+  isMonetisationMode,
   type Platform,
   type PublishTargetRef,
   type TopicClass,
@@ -98,8 +98,8 @@ function toEdition(row: EditionDbRow): Edition {
 }
 
 function toPlatform(row: PlatformDbRow, editions: Edition[]): Platform {
-  const monetisation = MONETISATION_MODES.find((mode) => mode === row.monetisation);
-  if (!monetisation) {
+  const { monetisation } = row;
+  if (!isMonetisationMode(monetisation)) {
     throw new Error(`platform "${row.id}" has an unknown monetisation mode "${row.monetisation}"`);
   }
   if (row.profile_version === null) {

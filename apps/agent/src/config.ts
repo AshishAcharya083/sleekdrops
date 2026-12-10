@@ -94,6 +94,13 @@ export const config = {
     token: env('GITHUB_TOKEN'),
   },
 
+  /**
+   * PeakOdds' old content database, copied once into the shared posts table at
+   * boot (platform/peakodds/legacyPostImport.ts). Optional: blank means there
+   * is nothing to import. A credential.
+   */
+  peakoddsLegacyContentDatabaseUrl: env('PEAKODDS_CONTENT_DATABASE_URL'),
+
   /** Social distribution. Each platform's site URL is part of its publish target. */
   distribution: {
     pollMs: positiveNumber('DISTRIBUTION_POLL_MS', 15_000),
@@ -159,4 +166,18 @@ export const config = {
    * worker does.
    */
   reaperEveryTicks: positiveNumber('REAPER_EVERY_TICKS', 12),
+
+  /**
+   * Traces and logger lines exported to Hera Analytics (lib/telemetry.ts).
+   * Off unless both the host and the ingest key are set. The key is a
+   * credential supplied at run time, never baked into an image; on Hera Cloud
+   * the environment, release version and commit are set by Hera at run time.
+   */
+  telemetry: {
+    analyticsHost: env('DEVTEAM_ANALYTICS_HOST').replace(/\/+$/, ''),
+    ingestKey: env('DEVTEAM_ANALYTICS_INGEST_KEY'),
+    environment: env('DEVTEAM_ENVIRONMENT').trim() || 'local',
+    releaseVersion: env('DEVTEAM_RELEASE_VERSION').trim(),
+    commitSha: env('DEVTEAM_COMMIT_SHA').trim(),
+  },
 };

@@ -7,10 +7,12 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import net from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { startIngestFake } from './lib/telemetryIngestFake.js';
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const ENTRYPOINT = join(PACKAGE_ROOT, 'src', 'index.ts');
@@ -146,7 +148,16 @@ function bootAgent(
   { script = ENTRYPOINT, preload, command }: BootOptions = {},
 ): Booted {
   // PORT 0 by default keeps a booting agent off a port another suite may want.
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '0', ...overrides };
+  // The analytics host and key are cleared so a test agent never exports to a
+  // real host; set empty rather than unset, because dotenv only fills in what
+  // is absent and would otherwise take them from apps/agent/.env.
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PORT: '0',
+    DEVTEAM_ANALYTICS_HOST: '',
+    DEVTEAM_ANALYTICS_INGEST_KEY: '',
+    ...overrides,
+  };
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) delete env[key];
   }
@@ -293,6 +304,40 @@ test('SIGTERM while boot is still waiting for the database exits at once', { tim
     await agent.exited;
   }
 });
+
+// The telemetry flush at shutdown must not hold up a boot-time exit, and the
+// boot must not go on to claim work while that flush runs.
+test(
+  'SIGTERM during the database wait exits at once even when the telemetry host never answers',
+  { timeout: 60_000 },
+  async () => {
+    const silentHost = createServer(() => {});
+    await new Promise<void>((resolve) => silentHost.listen(0, '127.0.0.1', resolve));
+    const { port } = silentHost.address() as net.AddressInfo;
+    const agent = bootAgent(
+      {
+        DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unreachable',
+        DEVTEAM_ANALYTICS_HOST: `http://127.0.0.1:${port}`,
+        DEVTEAM_ANALYTICS_INGEST_KEY: 'test-ingest-key',
+      },
+      { command: containerCommand() },
+    );
+    try {
+      await agent.waitFor(/database not reachable yet, retrying/);
+      const signalledAt = Date.now();
+      agent.child.kill('SIGTERM');
+      assert.equal(await agent.exited, 143, 'exits with the SIGTERM status from its own handler');
+      const took = Date.now() - signalledAt;
+      assert.ok(took < 2_000, `exited ${took}ms after SIGTERM, waiting on the telemetry host`);
+      assert.doesNotMatch(agent.output(), /listening|polling/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      silentHost.closeAllConnections();
+      await new Promise<void>((resolve) => silentHost.close(() => resolve()));
+    }
+  },
+);
 
 // The demo ordering itself: the app starts first and the database only answers
 // seconds later. A TCP proxy stands in for the database container - it refuses
@@ -534,3 +579,90 @@ test('the migrate CLI waits for the database instead of failing on the first ref
     await migration.exited;
   }
 });
+
+const HOSTED_COMMIT_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+
+/** The container CMD as Hera Development runs it: telemetry on, the dev environment and a commit with no version. */
+function bootHosted(databaseUrl: string, ingestUrl: string, port: number): Booted {
+  return bootAgent(
+    {
+      DATABASE_URL: databaseUrl,
+      PORT: String(port),
+      ADMIN_TOKEN: 'hosted-admin-token-3c9a',
+      DEVTEAM_ANALYTICS_HOST: ingestUrl,
+      DEVTEAM_ANALYTICS_INGEST_KEY: 'hosted-ingest-key-81f2',
+      DEVTEAM_ENVIRONMENT: 'dev',
+      DEVTEAM_RELEASE_VERSION: '',
+      DEVTEAM_COMMIT_SHA: HOSTED_COMMIT_SHA,
+    },
+    { command: containerCommand() },
+  );
+}
+
+test(
+  'a hosted boot answers health 503 until Hera Analytics accepts its tagged request trace, then serves and works',
+  { skip: skipLive, timeout: 90_000 },
+  async () => {
+    const scratch = await scratchDatabase();
+    let release!: () => void;
+    const ingest = await startIngestFake({ gate: new Promise<void>((resolve) => (release = resolve)) });
+    const port = await freePort();
+    const agent = bootHosted(scratch.url.href, ingest.url, port);
+    try {
+      await agent.waitFor(/admin API \+ panel listening/);
+      const pending = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(pending.status, 503);
+      assert.deepEqual(await pending.json(), { ok: false, error: 'telemetry check pending' });
+      assert.doesNotMatch(agent.output(), /polling/, 'work started before the telemetry check passed');
+
+      release();
+      await agent.waitFor(/telemetry check passed/);
+      const ready = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(ready.status, 200);
+      await agent.waitFor(/post insights polling/);
+
+      const sessionId = /"message":"telemetry check passed".*"session_id":"([0-9a-f]{32})"/.exec(agent.output())?.[1];
+      assert.ok(sessionId, 'the passed line names the session it checked');
+      const exported = ingest.traceBodies().join('\n');
+      assert.ok(exported.includes(`"stringValue":"${sessionId}"`), 'the tagged request span was exported');
+      for (const value of ['dev', HOSTED_COMMIT_SHA.slice(0, 7), HOSTED_COMMIT_SHA]) {
+        assert.ok(exported.includes(`"stringValue":"${value}"`), `the resource carries ${value}`);
+      }
+      assert.doesNotMatch(agent.output(), /hosted-admin-token-3c9a|hosted-ingest-key-81f2/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      await ingest.close();
+      await scratch.drop();
+    }
+  },
+);
+
+test(
+  'a hosted boot whose trace export is refused keeps health at 503 and claims no work',
+  { skip: skipLive, timeout: 90_000 },
+  async () => {
+    const scratch = await scratchDatabase();
+    const ingest = await startIngestFake({ status: 401 });
+    const port = await freePort();
+    const agent = bootHosted(scratch.url.href, ingest.url, port);
+    try {
+      await agent.waitFor(/admin API \+ panel listening/);
+      // Past the first refusal, so the check is retrying rather than not yet started.
+      const exitedEarly = agent.exited.then(() => {
+        throw new Error(`the agent exited early. Output:\n${agent.output()}`);
+      });
+      exitedEarly.catch(() => {});
+      await Promise.race([ingest.traceExports(2), exitedEarly]);
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { ok: false, error: 'telemetry check pending' });
+      assert.doesNotMatch(agent.output(), /polling|telemetry check passed/);
+    } finally {
+      agent.killAll();
+      await agent.exited;
+      await ingest.close();
+      await scratch.drop();
+    }
+  },
+);

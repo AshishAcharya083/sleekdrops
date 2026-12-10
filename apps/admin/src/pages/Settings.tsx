@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { EVENTS, captureError, log, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { LinkPlacement, Settings } from '../api';
 import { api } from '../api';
 import { providerLabel } from '../channels';
@@ -29,8 +29,9 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 /**
- * Everything here belongs to the selected platform: the engine and pipeline
- * settings below, and the profile its prompts are built from.
+ * Everything here belongs to the selected platform - the engine and pipeline
+ * settings below, and the profile its prompts are built from - except the AI
+ * engine keys, which every platform shares.
  */
 export function SettingsPage({ onSaved }: { onSaved?: () => void } = {}) {
   return (
@@ -52,7 +53,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     api<Settings>('/api/settings')
       .then(setSettings)
       .catch((e: Error) => {
-        captureError(e, { action: 'settings_load', surface: 'settings' });
+        captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
         setErr(e.message);
       });
   }, []);
@@ -75,7 +76,6 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       gemini_key_set: Boolean(settings.llm?.gemini_api_key),
       claude_token_set: Boolean(settings.llm?.claude_token),
     };
-    log('info', 'saving platform settings', shape);
     try {
       // `engines` is derived server-side and read-only; the API ignores it, but
       // sending back a field we were handed invites a round-trip bug later.
@@ -88,10 +88,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       setSaved(true);
       onSaved?.();
       track(EVENTS.settingsSaved, shape);
-      log('info', 'platform settings saved', shape);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
-      captureError(e, { action: 'settings_save', surface: 'settings' });
+      captureError(e, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
       setErr((e as Error).message);
     }
   };
@@ -108,7 +107,8 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   return (
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>
-        Settings for <strong>{platform.name}</strong>. The other platforms keep their own.
+        AI engine keys are shared by every site. Everything else here belongs to{' '}
+        <strong>{platform.name}</strong>.
       </p>
       {engineBroken && (
         <div className="warn-banner">
@@ -152,8 +152,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label>AI Studio API key</label>
+          <label htmlFor="settings-gemini-key">AI Studio API key <span className="muted">(all sites)</span></label>
           <input
+            id="settings-gemini-key"
             type="password"
             placeholder="(from .env GEMINI_API_KEY, or Vertex ADC)"
             value={llm.gemini_api_key ?? ''}
@@ -192,8 +193,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           )}
         </p>
         <div className="settings-grid">
-          <label>Subscription token</label>
+          <label htmlFor="settings-claude-token">Subscription token <span className="muted">(all sites)</span></label>
           <input
+            id="settings-claude-token"
             type="password"
             placeholder="(from .env CLAUDE_CODE_OAUTH_TOKEN)"
             value={llm.claude_token ?? ''}

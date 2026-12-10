@@ -6,8 +6,10 @@ on:
     # Only the website deploys to Cloudflare Pages — agent-platform-only
     # commits (apps/agent, apps/admin) don't need a site rebuild.
     paths:
-      - 'apps/web/**'
+      - 'apps/sleekdrops/**'
       - '.github/workflows/deploy-develop.yml'
+      - '.github/actions/release-values/**'
+      - '.github/actions/require-analytics/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -26,6 +28,7 @@ jobs:
   build-and-deploy:
     name: Build & deploy (develop)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
       name: develop
       # The preview alias for this branch. Cloudflare Pages serves the project's
@@ -51,10 +54,24 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
+
+      # The version and commit the analytics SDK reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        uses: ./.github/actions/release-values
+
+      # This deploy is the one that reports to the Development analytics
+      # environment, so a missing key or host fails it here rather than
+      # shipping a site that reports nothing.
+      - name: Require the analytics configuration
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
 
       - name: Type-check
-        run: pnpm --filter @sleekdrops/web check
+        run: pnpm --filter @hulaki/sleekdrops check
 
       - name: Build (develop)
         env:
@@ -77,7 +94,7 @@ jobs:
           # Only the exact string `production` is indexable, so this line going
           # missing fails safe. The reverse - production's line going missing and
           # de-listing the live site - is caught by a test over both workflows
-          # (apps/web/src/lib/site-env.test.ts) rather than by hoping.
+          # (apps/sleekdrops/src/lib/site-env.test.ts) rather than by hoping.
           PUBLIC_SITE_ENV: preview
           NODE_ENV: production
           # DevTeam Analytics is enabled only for this non-production build.
@@ -86,9 +103,9 @@ jobs:
           # created. Production keeps literal empty values in its own workflow.
           PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
           PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
-          # In-app feedback widget - develop only. It is a visible control on the
-          # page, so production stays without it until we have looked at it here.
-          PUBLIC_DEVTEAM_ANALYTICS_FEEDBACK: 'true'
+          # The release the analytics SDK reports, from the 'Name the release' step.
+          PUBLIC_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          PUBLIC_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
           # Google Analytics 4 - the measurement id of the property THIS
           # environment reports into, read from the matching GitHub Environment
           # (develop) so develop and production carry different values under one
@@ -107,6 +124,9 @@ jobs:
           # unaffected.
           PUBLIC_GA4_ID: ${{ vars.GA4_MEASUREMENT_ID }}
           # DevTeam A/B Testing - flag-delivery host + per-environment client key.
+          # The same host also serves the environment's feedback audience, which
+          # decides who sees the in-app feedback widget; an empty host keeps
+          # feedback off.
           # Held in repo settings for the same reason as the ingest key above: the
           # key is minted per environment in the A/B Testing tab and a stale one
           # serves an empty payload, so every experiment would read 0% while the
@@ -159,15 +179,15 @@ jobs:
           # variables, shared with production and the PR build.
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-        run: pnpm --filter @sleekdrops/web build
+        run: pnpm --filter @hulaki/sleekdrops build
 
       - name: Deploy to Cloudflare Pages (develop)
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from apps/web so wrangler picks up the functions/ directory.
-          workingDirectory: apps/web
+          # Run from apps/sleekdrops so wrangler picks up the functions/ directory.
+          workingDirectory: apps/sleekdrops
           command: pages deploy dist --project-name=${{ secrets.CLOUDFLARE_PROJECT_NAME }} --branch=develop
 
       # Clear the edge copy of whatever this deploy changed. Pages invalidates

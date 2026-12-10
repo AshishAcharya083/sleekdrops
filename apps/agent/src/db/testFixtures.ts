@@ -1,0 +1,151 @@
+// Rows db tests build on, with every column the schema requires filled in.
+// insertArticle records what it created so a suite can remove it again; a
+// suite removes the posts it inserted by their slugs.
+import { randomUUID } from 'node:crypto';
+import pg, { type QueryResultRow } from 'pg';
+import type { ArticleRow } from '../pipeline/types.js';
+import { q } from './pool.js';
+
+const insertedArticleIds: string[] = [];
+
+/**
+ * An articles row: a finished SleekDrops Australian article unless `fields`
+ * says otherwise - finished, so no other db test file's worker claims it - with
+ * a unique title and slug and a live lease, because a running row with no
+ * lease is lapsed to any other db test file's reaper and re-queued mid-test.
+ */
+export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unknown>> = {}): Promise<ArticleRow> {
+  const tag = randomUUID().slice(0, 8);
+  const row: Record<string, unknown> = {
+    platform_id: 'sleekdrops',
+    edition_id: 'au',
+    title: `Fixture article ${tag}`,
+    slug: `fixture-article-${tag}`,
+    category: 'Tech',
+    post_type: 'guide',
+    stage: 'done',
+    status: 'done',
+    lease_expires_at: new Date(Date.now() + 10 * 60_000),
+    ...fields,
+  };
+  const columns = Object.keys(row);
+  const [inserted] = await q<ArticleRow>(
+    `INSERT INTO articles (${columns.join(', ')})
+     VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
+    Object.values(row),
+  );
+  insertedArticleIds.push(inserted.id);
+  return inserted;
+}
+
+/** Remove every article this process inserted through insertArticle. */
+export async function deleteInsertedArticles(): Promise<void> {
+  if (insertedArticleIds.length === 0) return;
+  await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/** The SQLSTATE `sql` fails with, or null when it succeeds. */
+export async function sqlState(sql: string, params: unknown[] = []): Promise<string | null> {
+  try {
+    await q(sql, params);
+    return null;
+  } catch (err) {
+    if (err instanceof pg.DatabaseError && err.code) return err.code;
+    throw err;
+  }
+}
+
+/**
+ * The values a `CHECK (col IN (...))` constraint allows, in the order Postgres
+ * holds them. Throws when the constraint is missing or lists no quoted values,
+ * so a parity test can never pass by comparing an empty list.
+ */
+export async function checkConstraintValues(table: string, constraint: string): Promise<string[]> {
+  const [row] = await q<{ def: string }>(
+    `SELECT pg_get_constraintdef(oid) def FROM pg_constraint
+      WHERE conrelid = $1::regclass AND conname = $2 AND contype = 'c'`,
+    [table, constraint],
+  );
+  if (!row) throw new Error(`${table} has no CHECK constraint named ${constraint}`);
+  const values = [...row.def.matchAll(/'([^']*)'::text/g)].map(([, value]) => value);
+  if (values.length === 0) throw new Error(`${constraint} lists no quoted values: ${row.def}`);
+  return values;
+}
+
+/** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */
+export type FixtureQuery = <T extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<T[]>;
+
+/** The columns of a row in the shared posts table that a fixture fills in. */
+export interface PostFixture {
+  platform_id: string;
+  edition_id: string;
+  slug: string;
+  status: string;
+  title: string;
+  category: string;
+  post_type: string;
+  author: string;
+  pub_date: string;
+  frontmatter_json: Record<string, unknown>;
+  body_md: string;
+}
+
+/**
+ * A posts row for `platform_id`'s `edition_id`: published and filed under the
+ * platform's first category unless `fields` says otherwise, so the category
+ * trigger accepts it. Runs through `query`, so a test that built a database of
+ * its own seeds that one.
+ */
+export async function insertPost(
+  query: FixtureQuery,
+  fields: Pick<PostFixture, 'platform_id' | 'edition_id' | 'slug'> & Partial<PostFixture>,
+): Promise<PostFixture> {
+  const [platform] = await query<{ first_category: string | null }>(
+    'SELECT categories ->> 0 first_category FROM platforms WHERE id = $1',
+    [fields.platform_id],
+  );
+  const row: PostFixture = {
+    status: 'published',
+    title: `Fixture post ${fields.slug}`,
+    category: platform?.first_category ?? '',
+    post_type: 'article',
+    author: 'desk',
+    pub_date: '2026-09-14',
+    frontmatter_json: { title: `Fixture post ${fields.slug}` },
+    body_md: 'Fixture body.',
+    ...fields,
+  };
+  const columns = Object.keys(row);
+  await query(
+    `INSERT INTO posts (${columns.join(', ')})
+     VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})`,
+    Object.values(row).map((value) => (typeof value === 'object' ? JSON.stringify(value) : value)),
+  );
+  return row;
+}
+
+/**
+ * PeakOdds' platform row as its seed wrote it before migration 025 made it
+ * 'betting', for an upgrade test whose schema predates 025 and so refuses the
+ * current seed: SleekDrops' row under PeakOdds' id, name, categories and
+ * publish target, with monetisation 'none'.
+ */
+export async function insertPeakOddsBeforeBetting(): Promise<void> {
+  await q(
+    `INSERT INTO platforms
+       (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
+        editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
+        agent_goals, publish_target)
+     SELECT 'peakodds', 'PeakOdds', byline_name, brand_text, audience, '["AFL"]', post_types,
+            article_shapes, editorial_rules, 'none', blocked_link_domains, blocked_topics,
+            scout_queries, agent_goals, publish_target || $1::jsonb
+       FROM platforms WHERE id = 'sleekdrops'`,
+    [
+      JSON.stringify({
+        githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
+        siteUrlEnv: 'PEAKODDS_SITE_URL',
+        dispatchEventType: 'peakodds-content-updated',
+      }),
+    ],
+  );
+}

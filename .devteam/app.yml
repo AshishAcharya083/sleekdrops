@@ -1,0 +1,61 @@
+# Hera Cloud hosting for this repository: the agent's admin API, pipeline
+# worker and scheduler, with the built admin panel, as one container.
+# Hera sets DEVTEAM_RELEASE_VERSION, DEVTEAM_COMMIT_SHA, DEVTEAM_ENVIRONMENT
+# and PORT itself, so none of them is declared here.
+#
+# The agent has no database of its own on Hera: DATABASE_URL is the shared
+# Supabase project's Session pooler URI, the one database both websites build
+# from, so what a hosted run publishes reaches sleekdrops.com and PeakOdds.
+# Run one hosted environment against it at a time - two workers on one
+# database pick up the same queue. See apps/agent/README.md.
+version: 1
+services:
+  agent:
+    kind: api
+    public: true
+    path: .
+    dockerfile: Dockerfile
+    port: 8787
+    health: /api/health
+    # Boot (a 30s database wait, migrations, seeding) plus the boot telemetry
+    # check's 120s bound (TELEMETRY_CHECK_TIMEOUT_MS in apps/agent/src/lib/telemetryCheck.ts).
+    startupSeconds: 300
+    env:
+      - ADMIN_TOKEN
+      - DATABASE_URL
+      - DEVTEAM_ANALYTICS_HOST
+      - DEVTEAM_ANALYTICS_INGEST_KEY
+      - GITHUB_TOKEN
+      - GITHUB_REPO
+      - SITE_URL
+      - PEAKODDS_GITHUB_REPO
+      - PEAKODDS_SITE_URL
+      - SUPABASE_URL
+      - SUPABASE_SERVICE_ROLE_KEY
+      - SUPABASE_IMAGES_BUCKET
+      - TAVILY_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
+      - ANTHROPIC_API_KEY
+      - CLAUDE_MODEL
+      - GEMINI_API_KEY
+    # Public publish targets and the shared project's address. A value set in
+    # Hera's config wins over these.
+    envDefaults:
+      GITHUB_REPO: AshishAcharya083/sleekdrops
+      SITE_URL: https://sleekdrops.com
+      PEAKODDS_GITHUB_REPO: AshishAcharya083/sleekdrops
+      PEAKODDS_SITE_URL: https://peakodds.pages.dev
+      SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
+      SUPABASE_IMAGES_BUCKET: images
+    # It starts and serves without these: a stage with no engine credential
+    # fails naming it, the image stage skips itself without the Supabase key,
+    # and research tools fail closed without Tavily. Engine credentials can
+    # also be saved in admin Settings instead.
+    optionalEnv:
+      - SUPABASE_SERVICE_ROLE_KEY
+      - TAVILY_API_KEY
+      - CLAUDE_CODE_OAUTH_TOKEN
+      - ANTHROPIC_API_KEY
+      - CLAUDE_MODEL
+      - GEMINI_API_KEY
+    buildEnv: []

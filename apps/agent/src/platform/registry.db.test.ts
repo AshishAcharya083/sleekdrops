@@ -5,40 +5,16 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import pg from 'pg';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import type { PlatformSeed } from './types.js';
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'db', 'migrations');
 const FIRST_PLATFORM_MIGRATION = '018_platforms.sql';
 
-const liveUrl = process.env.DATABASE_URL ?? '';
-
-async function onServer(url: string, sql: string): Promise<void> {
-  const admin = new pg.Pool({ connectionString: url, max: 1 });
-  try {
-    await admin.query(sql);
-  } finally {
-    await admin.end();
-  }
-}
-
-const reachable = liveUrl
-  ? await onServer(liveUrl, 'SELECT 1')
-      .then(() => true)
-      .catch(() => false)
-  : false;
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
-
-const scratchName = `agent_platforms_${randomUUID().replaceAll('-', '')}`;
-const scratchUrl = new URL(liveUrl || 'postgres://localhost/unused');
-scratchUrl.pathname = `/${scratchName}`;
+const scratch = scratchDatabase('agent_platforms');
 if (reachable) {
-  await onServer(liveUrl, `CREATE DATABASE "${scratchName}"`);
+  await scratch.create();
   // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratchUrl.href;
+  process.env.DATABASE_URL = scratch.url;
 }
 process.env.ADMIN_TOKEN = 'test-admin-token';
 
@@ -49,25 +25,12 @@ const { clearPlatformCache, getEdition, listPlatforms, loadPlatform, UnknownPlat
 const { PLATFORM_SEEDS, seedPlatforms } = await import('./profiles.js');
 const { SLEEKDROPS_PLATFORM_ID, sleekdropsSeed } = await import('./sleekdrops/index.js');
 const { createApp } = await import('../api/server.js');
+const { sqlState } = await import('../db/testFixtures.js');
 
 const AUTH = { Authorization: 'Bearer test-admin-token', 'Content-Type': 'application/json' };
 
 /** The pre-018 rows, by table, so the backfill can be checked row for row. */
 const legacy: Record<string, string[]> = {};
-
-/** Apply every migration before 018 exactly as the runner does. */
-async function migrateTo017(): Promise<void> {
-  await q(
-    `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-  );
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith('.sql') && f < FIRST_PLATFORM_MIGRATION)
-    .sort();
-  for (const file of files) {
-    await pool.query(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'));
-    await q('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
-  }
-}
 
 /** SleekDrops data as it looks in production today, written with pre-018 SQL. */
 async function seedLegacyData(): Promise<void> {
@@ -116,14 +79,14 @@ async function seedLegacyData(): Promise<void> {
 
 before(async () => {
   if (!reachable) return;
-  await migrateTo017();
+  await migrate({ before: FIRST_PLATFORM_MIGRATION });
   await seedLegacyData();
   await migrate();
 });
 
 after(async () => {
   await pool.end();
-  if (reachable) await onServer(liveUrl, `DROP DATABASE IF EXISTS "${scratchName}" WITH (FORCE)`);
+  if (reachable) await scratch.drop();
 });
 
 
@@ -139,10 +102,10 @@ function testSeed(id: string): PlatformSeed {
       blockedTopics: ['racing'],
       agentGoals: { write: 'Lead with the verdict.' },
       publishTarget: {
-        contentDatabaseUrlEnv: 'TEST_CONTENT_DATABASE_URL',
         githubRepoEnv: 'TEST_GITHUB_REPO',
         siteUrlEnv: 'TEST_SITE_URL',
         rebuildHookEnv: 'TEST_REBUILD_HOOK_URL',
+        dispatchEventType: 'seeded-content-updated',
       },
     },
     editions: [
@@ -169,13 +132,6 @@ async function seedTestPlatform(seed: PlatformSeed): Promise<void> {
   } finally {
     seeds.splice(seeds.indexOf(seed), 1);
   }
-}
-
-/** The SQLSTATE a statement fails with, or null when it succeeds. */
-async function sqlState(sql: string, params: unknown[] = []): Promise<string | null> {
-  return q(sql, params)
-    .then(() => null)
-    .catch((err: { code?: string }) => err.code ?? 'no code');
 }
 
 test('every pre-018 row is backfilled to SleekDrops and its Australia edition', { skip }, async () => {
@@ -226,10 +182,14 @@ test('platform_id and edition_id are required, with no default to fall back on',
   assert.deepEqual(
     tagged.map((c) => `${c.table_name}.${c.column_name}`),
     [
+      'affiliate_links.edition_id',
+      'affiliate_links.platform_id',
       'agent_sessions.platform_id',
       'articles.edition_id',
       'articles.platform_id',
       'channel_connections.platform_id',
+      'posts.edition_id',
+      'posts.platform_id',
       'product_offers.platform_id',
       'scout_runs.edition_id',
       'scout_runs.platform_id',
@@ -239,7 +199,9 @@ test('platform_id and edition_id are required, with no default to fall back on',
     ],
   );
   for (const column of tagged) {
-    assert.equal(column.is_nullable, 'NO', `${column.table_name}.${column.column_name}`);
+    // NULL there is a link that serves every edition of its platform.
+    const optionalEdition = column.table_name === 'affiliate_links' && column.column_name === 'edition_id';
+    assert.equal(column.is_nullable, optionalEdition ? 'YES' : 'NO', `${column.table_name}.${column.column_name}`);
     assert.equal(column.column_default, null, `${column.table_name}.${column.column_name}`);
   }
 
@@ -432,11 +394,20 @@ test('a platform row rejects what it must never hold', { skip }, async () => {
     sqlState(`UPDATE platforms SET publish_target = $1::jsonb WHERE id = 'sleekdrops'`, [JSON.stringify(value)]);
   const ref = sleekdropsSeed.platform.publishTarget;
   assert.equal(await target({ ...ref, rebuildHookEnv: 'https://api.example/hook?token=s3cr3t' }), '23514', 'a URL is not a name');
-  assert.equal(await target({ ...ref, contentDatabaseUrlEnv: 'ghp_s3cr3tT0kenValue' }), '23514', 'a token is not a name');
+  assert.equal(await target({ ...ref, githubRepoEnv: 'ghp_s3cr3tT0kenValue' }), '23514', 'a token is not a name');
+  assert.equal(
+    await target({ ...ref, contentDatabaseUrlEnv: 'DATABASE_URL' }),
+    '23514',
+    'a platform names no content database of its own',
+  );
   assert.equal(await target({ ...ref, siteUrlEnv: null }), '23514', 'only the rebuild hook may be null');
   const { rebuildHookEnv: _omitted, ...missingHook } = ref;
   assert.equal(await target(missingHook), '23514', 'every reference is stated, even a null one');
   assert.equal(await target({ ...ref, rebuildHookEnv: 'SLEEKDROPS_REBUILD_HOOK_URL' }), null);
+  const { dispatchEventType: _noEvent, ...missingEvent } = ref;
+  assert.equal(await target(missingEvent), '23514', 'every target names its dispatch event');
+  assert.equal(await target({ ...ref, dispatchEventType: 'CONTENT_UPDATED' }), '23514', 'an event type is not a name');
+  assert.equal(await target({ ...ref, dispatchEventType: null }), '23514');
   assert.equal(await target(ref), null);
   assert.equal(
     await sqlState(`UPDATE platforms SET monetisation = 'bookmaker' WHERE id = 'sleekdrops'`),

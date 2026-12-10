@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
   ArticleDetail,
   ArticleList,
@@ -49,6 +49,17 @@ import { failureNote } from '../failure';
 import { HeroImageField } from '../HeroImageField';
 import { usePlatform, usePoll } from '../hooks';
 import { Offers } from './Offers';
+
+/** The article routes the detail panel posts to, and the failure action each reports. */
+type ArticleActionPath = 'cancel' | 'approve-publish' | 'republish' | 'retry-stage' | 'rerun-all';
+
+const ARTICLE_ERROR_ACTIONS: Record<ArticleActionPath, ErrorAction> = {
+  cancel: ACTIONS.articleCancel,
+  'approve-publish': ACTIONS.articlePublishApprove,
+  republish: ACTIONS.articleRepublish,
+  'retry-stage': ACTIONS.stageRetry,
+  'rerun-all': ACTIONS.articleRerun,
+};
 
 const LANES: Array<{ title: string; stages: string[] }> = [
   { title: 'Research & Brief', stages: ['research', 'keyword', 'angle', 'outline'] },
@@ -532,7 +543,7 @@ function ArticlePanel({
     api<ArticleDetail>(`/api/articles/${id}`)
       .then(setDetail)
       .catch((e: unknown) => {
-        captureError(e, { action: 'article_load', article_id: id, surface: 'pipeline' });
+        captureError(e, { action: ACTIONS.articleLoad, article_id: id, surface: SURFACES.pipeline });
         setErr(toApiError(e));
       });
   };
@@ -548,7 +559,7 @@ function ArticlePanel({
   const article = detail?.article;
 
   const action = async (
-    path: string,
+    path: ArticleActionPath,
     body?: Record<string, unknown>,
     props?: Record<string, unknown>,
   ) => {
@@ -571,7 +582,7 @@ function ArticlePanel({
       load();
       onChanged();
     } catch (e) {
-      captureError(e, { action: name, article_id: id, surface: 'pipeline' });
+      captureError(e, { action: ARTICLE_ERROR_ACTIONS[path], article_id: id, surface: SURFACES.pipeline });
       setErr(toApiError(e));
     } finally {
       setBusy(null);
@@ -602,7 +613,7 @@ function ArticlePanel({
         status: article?.status,
       });
     } catch (e) {
-      captureError(e, { action: 'test_stage', article_id: id, stage, surface: 'pipeline' });
+      captureError(e, { action: ACTIONS.stageTest, article_id: id, stage, surface: SURFACES.pipeline });
       setErr(toApiError(e));
     } finally {
       setTesting(null);
@@ -627,7 +638,7 @@ function ArticlePanel({
       load();
       onChanged();
     } catch (e) {
-      captureError(e, { action: 'article_feedback', article_id: id, surface: 'pipeline' });
+      captureError(e, { action: ACTIONS.articleFeedbackSend, article_id: id, surface: SURFACES.pipeline });
       setErr(toApiError(e));
     }
   };
@@ -1628,7 +1639,11 @@ function HeroImageSection({
       setStatus(file ? '✓ attached' : '✓ alt text saved');
       onSaved();
     } catch (e) {
-      captureError(e, { action, article_id: article.id, surface: 'pipeline' });
+      captureError(e, {
+        action: file ? ACTIONS.heroImageAttach : ACTIONS.heroAltSave,
+        article_id: article.id,
+        surface: SURFACES.pipeline,
+      });
       setError((e as Error).message);
       setStatus(null);
     } finally {
@@ -1651,7 +1666,7 @@ function HeroImageSection({
       setStatus(null);
       onSaved();
     } catch (e) {
-      captureError(e, { action: 'hero_image_removed', article_id: article.id, surface: 'pipeline' });
+      captureError(e, { action: ACTIONS.heroImageRemove, article_id: article.id, surface: SURFACES.pipeline });
       setError((e as Error).message);
     } finally {
       setBusy(false);

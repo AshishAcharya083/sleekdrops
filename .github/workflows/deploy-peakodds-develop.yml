@@ -1,0 +1,142 @@
+name: Deploy PeakOdds (develop)
+
+# Publishes develop to the PeakOdds Pages project's develop branch, served at
+# develop.<project>.pages.dev. It is a preview: every page is noindexed and
+# robots.txt shuts crawlers out (src/lib/site-env.ts). It does not listen for
+# the peakodds-content-updated dispatch, so a PeakOdds publish rebuilds only
+# the live site (deploy-peakodds.yml).
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'apps/peakodds/**'
+      - '.github/workflows/deploy-peakodds-develop.yml'
+      - '.github/actions/setup/**'
+      - '.github/actions/deploy-settings/**'
+      - '.github/actions/pages-production-branch/**'
+      - '.github/actions/pages-deploy/**'
+      - '.github/actions/release-values/**'
+      - '.github/actions/require-analytics/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+  workflow_dispatch:
+
+# A newer develop commit replaces an older one's deploy.
+concurrency:
+  group: deploy-peakodds-develop
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build & deploy PeakOdds (develop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: develop
+      # Pages serves the production branch (main) at the bare host and every
+      # other branch at <branch>.<project>.pages.dev.
+      url: https://develop.${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}.pages.dev
+    env:
+      PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+      # The same shared Supabase content production reads, through
+      # src/lib/content-source.ts.
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      # Deliberately the production origin, not this deploy's own host: every
+      # canonical URL on the dev copy names the live page as the original.
+      PEAKODDS_SITE_URL: ${{ vars.PEAKODDS_SITE_URL }}
+      # Marks this build a preview. Only 'production' is indexable, so this
+      # line going missing still fails safe.
+      PUBLIC_SITE_ENV: preview
+      # The Development analytics environment the develop environment holds,
+      # started only after a reader accepts analytics in the consent banner.
+      # 'Require the analytics configuration' fails the deploy when the key,
+      # host or flags host is empty.
+      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+      PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+      # Where the feedback control reads which readers may see it.
+      PUBLIC_DEVTEAM_FLAGS_HOST: ${{ vars.DEVTEAM_FLAGS_HOST }}
+
+    steps:
+      # GitHub reads a local action from the workspace, so fetch the shared
+      # actions first; the setup action then checks out the whole repository.
+      - name: Check out the shared actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+
+      # Until the PeakOdds hosting is set up the run says what is missing and
+      # stops green instead of failing every push to develop.
+      - name: Check the deploy is configured
+        id: config
+        uses: ./.github/actions/deploy-settings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        with:
+          required: >-
+            PEAKODDS_CLOUDFLARE_PROJECT_NAME SUPABASE_URL SUPABASE_PUBLISHABLE_KEY PEAKODDS_SITE_URL
+            CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+          site: PeakOdds (develop)
+          guide: apps/peakodds/docs/build-and-deploy.md
+
+      - name: Set up the workspace
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+
+      # The version and commit analytics reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/release-values
+        with:
+          environment: dev
+
+      # This deploy reports to the Development analytics environment, so a
+      # missing key, host or flags host fails it here rather than shipping a
+      # dev copy that reports nothing.
+      - name: Require the analytics configuration
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          flags-host: ${{ vars.DEVTEAM_FLAGS_HOST }}
+          require-flags-host: 'true'
+
+      - name: Build
+        if: steps.config.outputs.ready == 'true'
+        env:
+          # The release the analytics client reports, from 'Name the release'.
+          PUBLIC_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          PUBLIC_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
+        run: pnpm --filter @hulaki/peakodds build
+
+      # The project is created here, in the account the token belongs to, the
+      # first time a deploy runs, with main as its production branch; on every
+      # later run this only makes sure main still is.
+      - name: Make main the production branch
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/pages-production-branch
+        with:
+          project-name: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+          production-branch: main
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Any branch but the project's production branch (main) becomes a preview
+      # deployment, served at develop.<project>.pages.dev.
+      - name: Deploy to Cloudflare Pages
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+          branch: develop
+          directory: dist
+          working-directory: apps/peakodds
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

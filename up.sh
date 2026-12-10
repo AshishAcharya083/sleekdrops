@@ -2,7 +2,7 @@
 # SleekDrops — bring the whole platform up locally.
 #
 #   ./up.sh              Postgres + agent platform (API + worker + admin panel)
-#   ./up.sh --web        ... plus the website dev server (reads Supabase; see apps/web/.env.example)
+#   ./up.sh --web        ... plus the website dev server (reads Supabase; see apps/sleekdrops/.env.example)
 #   ./up.sh --no-install skip pnpm install (faster when deps haven't changed)
 #
 # The local Postgres container is only started when apps/agent/.env points
@@ -64,13 +64,13 @@ if [ "$DO_INSTALL" = 1 ]; then
 fi
 
 step "Building admin panel (served by the agent server)"
-$PNPM --filter @sleekdrops/admin build
+$PNPM --filter @hulaki/admin build
 
 step "Starting agent platform (API + worker + scheduler + admin panel)"
 if lsof -ti :8787 -sTCP:LISTEN >/dev/null 2>&1; then
   ok "something already listens on :8787 — leaving it (./down.sh first to restart)"
 else
-  nohup $PNPM --filter @sleekdrops/agent start > "$RUN_DIR/agent.log" 2>&1 &
+  nohup $PNPM --filter @hulaki/agent start > "$RUN_DIR/agent.log" 2>&1 &
   echo $! > "$RUN_DIR/agent.pid"
   for i in $(seq 1 30); do
     curl -sf http://localhost:8787/api/health >/dev/null 2>&1 && break
@@ -85,7 +85,7 @@ if [ "$WITH_WEB" = 1 ]; then
   if lsof -ti :4321 -sTCP:LISTEN >/dev/null 2>&1; then
     ok "something already listens on :4321 — leaving it"
   else
-    nohup $PNPM --filter @sleekdrops/web dev > "$RUN_DIR/web.log" 2>&1 &
+    nohup $PNPM --filter @hulaki/sleekdrops dev > "$RUN_DIR/web.log" 2>&1 &
     echo $! > "$RUN_DIR/web.pid"
     ok "website dev server starting (fetches content from Supabase — see .run/web.log)"
   fi

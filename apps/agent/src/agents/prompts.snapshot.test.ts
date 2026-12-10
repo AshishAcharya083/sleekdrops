@@ -19,9 +19,9 @@ import { fileURLToPath } from 'node:url';
 // is deterministic. SleekDrops' content store is DATABASE_URL, so that is the
 // variable pinned empty - declared rather than deleted, so a developer's own
 // .env cannot fill it back in (dotenv leaves keys that already exist alone).
-// Otherwise the published corpus would be whatever posts other suites running
-// beside this one had just written. The one table read that remains, the
-// scout's topics, is answered by a stub below.
+// Otherwise the scout's published posts would be whatever other suites running
+// beside this one had just written. The table reads that remain, the scout's
+// topics and the review stages' published corpus, are answered by stubs below.
 delete process.env.TAVILY_API_KEY;
 process.env.DATABASE_URL = '';
 process.env.SUPABASE_URL = 'https://prompt-snapshot.supabase.co';
@@ -362,9 +362,9 @@ async function capture(name: string, run: () => Promise<unknown>): Promise<void>
 
 const tracker = () => new UsageTracker();
 
-// The fixture was captured against an empty topics table and a sweep with no
-// search key. The table is read through a stub rather than a live database, so
-// another test file's topics can never reach the avoid-list.
+// The fixture was captured against empty topics and posts tables and a sweep
+// with no search key. The tables are read through a stub rather than a live
+// database, so another test file's rows can never reach the avoid-list.
 test('scout', async () => {
   const reads: Array<{ sql: string; params: unknown }> = [];
   const query = mock.method(pool, 'query', async (sql: string, params?: unknown) => {
@@ -376,8 +376,13 @@ test('scout', async () => {
   } finally {
     query.mock.restore();
   }
-  assert.deepEqual(reads.map((read) => read.params), [['sleekdrops']], 'one avoid-list read, scoped to SleekDrops');
-  assert.match(reads[0].sql, /FROM topics WHERE platform_id = \$1/);
+  assert.deepEqual(
+    reads.map((read) => read.params),
+    [['sleekdrops'], ['sleekdrops']],
+    'two avoid-list reads, both scoped to SleekDrops',
+  );
+  assert.ok(reads.some((read) => /FROM posts WHERE platform_id = \$1/.test(read.sql)), 'its published posts');
+  assert.ok(reads.some((read) => /FROM topics WHERE platform_id = \$1/.test(read.sql)), 'its earlier suggestions');
 });
 
 test('research', async () => {
@@ -406,37 +411,66 @@ test('write', async () => {
   await capture('write', () => runWriter(ctx, article({ outline: brief }), topic, MODEL, tracker()));
 });
 
+/**
+ * Run a review stage with the published corpus read through a stub that finds
+ * nothing, so another test file's posts can never reach the scan, and return
+ * the corpus reads it sent.
+ */
+async function withEmptyCorpus(run: () => Promise<void>): Promise<Array<{ sql: string; params: unknown }>> {
+  const reads: Array<{ sql: string; params: unknown }> = [];
+  const query = mock.method(pool, 'query', async (sql: string, params?: unknown) => {
+    reads.push({ sql, params });
+    return { rows: [] };
+  });
+  try {
+    await run();
+  } finally {
+    query.mock.restore();
+  }
+  return reads;
+}
+
 test('seo_review', async () => {
-  await capture('seo_review', () =>
-    runSeoReviewer(
-      ctx,
-      article({ outline: brief, draft_md: draft, structure_shape: shape }),
-      MODEL,
-      tracker(),
+  const reads = await withEmptyCorpus(() =>
+    capture('seo_review', () =>
+      runSeoReviewer(
+        ctx,
+        article({ outline: brief, draft_md: draft, structure_shape: shape }),
+        MODEL,
+        tracker(),
+      ),
     ),
   );
+  assert.equal(reads.length, 1, 'one corpus read');
+  assert.match(reads[0].sql, /FROM posts/);
+  assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
 test('edit', async () => {
-  await capture('edit', () =>
-    runEditor(
-      ctx,
-      article({
-        outline: brief,
-        draft_md: draft,
-        structure_shape: shape,
-        feedback: 'Name the battery price.',
-        seo_review: {
-          score: 72,
-          pass: false,
-          dimensions: { evidence: 70 },
-          issues: [{ severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' }],
-        } as never,
-      }),
-      MODEL,
-      tracker(),
+  const reads = await withEmptyCorpus(() =>
+    capture('edit', () =>
+      runEditor(
+        ctx,
+        article({
+          outline: brief,
+          draft_md: draft,
+          structure_shape: shape,
+          feedback: 'Name the battery price.',
+          seo_review: {
+            score: 72,
+            pass: false,
+            dimensions: { evidence: 70 },
+            issues: [{ severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' }],
+          } as never,
+        }),
+        MODEL,
+        tracker(),
+      ),
     ),
   );
+  assert.equal(reads.length, 1, 'one corpus read');
+  assert.match(reads[0].sql, /FROM posts/);
+  assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
 test('image', async () => {

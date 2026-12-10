@@ -1,0 +1,40 @@
+{
+  "name": "@hulaki/sleekdrops",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SleekDrops.com — Exclusive deals dropping daily. Editorial affiliate blog built with Astro.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "fetch-content": "node scripts/fetch-content.mjs",
+    "dev": "node scripts/fetch-content.mjs && node --experimental-strip-types scripts/generate-function-analytics.mjs && astro dev",
+    "start": "node scripts/fetch-content.mjs && astro dev",
+    "prebuild": "node scripts/fetch-content.mjs && node scripts/generate-redirects.mjs && node scripts/generate-ads-txt.mjs && node --experimental-strip-types scripts/generate-llms-txt.mjs && node scripts/generate-robots.mjs && node --experimental-strip-types scripts/generate-function-analytics.mjs",
+    "build": "astro check && astro build && node --experimental-strip-types scripts/check-anchors.mjs",
+    "check:anchors": "node --experimental-strip-types scripts/check-anchors.mjs",
+    "preview": "astro preview",
+    "astro": "astro",
+    "check": "astro check",
+    "test": "node --experimental-strip-types --experimental-test-module-mocks --test 'src/**/*.test.ts'",
+    "generate:redirects": "node scripts/generate-redirects.mjs",
+    "generate:llms-txt": "node --experimental-strip-types scripts/generate-llms-txt.mjs"
+  },
+  "dependencies": {
+    "@astrojs/check": "catalog:",
+    "@astrojs/rss": "^4.0.18",
+    "@astrojs/sitemap": "catalog:",
+    "@getdevteam/analytics-web": "catalog:",
+    "@growthbook/growthbook": "^1.6.5",
+    "astro": "catalog:",
+    "remark-gfm": "^4.0.1",
+    "schema-dts": "^2.0.0",
+    "sharp": "^0.34.5",
+    "typescript": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "wrangler": "catalog:"
+  }
+}

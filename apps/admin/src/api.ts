@@ -2,14 +2,16 @@
 // into the header bar is stored in localStorage and sent as a bearer.
 //
 // This is also the panel's single fetch chokepoint, so it is where the client
-// trace id goes out as X-Trace-Id, where the selected platform goes out as
-// X-Platform (see platform.ts), where every request failure is logged and
-// reported with a stack trace, and where that failure is classified (see
-// api-error.ts) so a tab can tell a rejected token from a stopped server. The
-// agent's log lines for the same request carry that id, so a client error in
-// the Analytics tab leads straight to them.
-import { TRACE_HEADER, captureError, getTraceId, log } from './analytics';
+// trace id goes out as X-Devteam-Trace-Id, where the selected platform goes out
+// as X-Platform (see platform.ts), where every request writes its one outcome
+// line (see api-log.ts), where every failure is reported with a stack trace,
+// and where that failure is classified (see api-error.ts) so a tab can tell a
+// rejected token from a stopped server. The agent's log lines for the same
+// request carry that id, so a client error in the Analytics tab leads straight
+// to them.
+import { SERVER_TRACE_HEADER, TRACE_HEADER, captureError, getTraceId, log } from './analytics';
 import { ApiError, apiErrorFromResponse } from './api-error';
+import { requestLogLine, type RequestLogLine, type RequestResult } from './api-log';
 
 // The stage order, the threshold scale, the operator copy and the attempt
 // grouping live in stages.ts: pure, dependency-free and unit-tested in
@@ -405,6 +407,40 @@ export interface PublishedPost {
   event_starts_at: string | null;
 }
 
+/** A betting site's hand-managed /go/ link, as the betting-links routes return it. */
+export interface BettingLink {
+  slug: string;
+  /** The betting app's display name. */
+  partner_name: string;
+  default_url: string;
+  /** Null only on a row edited outside the panel to serve every edition. */
+  edition_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** POST body; a PUT sends the same fields without the slug, which never changes. */
+export interface BettingLinkPayload {
+  slug: string;
+  partner_name: string;
+  default_url: string;
+  edition_id: string;
+}
+
+/** GET /api/betting-links */
+export interface BettingLinkList {
+  betting_links: BettingLink[];
+}
+
+/** POST /api/betting-links and PUT /api/betting-links/:slug */
+export interface BettingLinkReply {
+  betting_link: BettingLink;
+}
+
+export const BETTING_LINKS_PATH = '/api/betting-links';
+
+export const bettingLinkPath = (slug: string): string => `${BETTING_LINKS_PATH}/${encodeURIComponent(slug)}`;
+
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {
   dispatched: boolean;
@@ -423,8 +459,10 @@ export interface Settings {
   max_revision_rounds: number;
   worker_enabled: boolean;
   llm: {
+    /** Shared by every site: saved under one site, it is set for all. */
     gemini_api_key?: string;
     gemini_model?: string;
+    /** Shared by every site: saved under one site, it is set for all. */
     claude_token?: string;
     claude_model?: string;
     prose_engine?: 'claude' | 'gemini';
@@ -581,9 +619,14 @@ export function setProfileAuthor(author: string): void {
 
 const elapsed = (startedAt: number): number => Math.round(performance.now() - startedAt);
 
+/** Write the request's one outcome line, with anything the caller adds to it. */
+function logOutcome(line: RequestLogLine, extra?: { server_trace_id?: string }): void {
+  log(line.level, line.message, { ...line.attributes, ...extra });
+}
+
 /**
  * The one place a request leaves the panel: auth, trace and platform headers,
- * failure logging and error reporting all live here, whether the body is JSON
+ * the outcome line and error reporting all live here, whether the body is JSON
  * or a file.
  */
 async function request<T>(path: string, init: RequestInit, headers: Record<string, string>): Promise<T> {
@@ -595,40 +638,45 @@ async function request<T>(path: string, init: RequestInit, headers: Record<strin
   Object.assign(headers, platformHeaders(path, method, getPlatform()));
 
   const started = performance.now();
-  log('info', `api request ${method} ${path}`, { route: path, method });
+  const outcome = (result: RequestResult): RequestLogLine =>
+    requestLogLine({ method, route: path, durationMs: elapsed(started) }, result);
 
   let res: Response;
   try {
     res = await fetch(`${getApiBase()}${path}`, { ...init, headers });
   } catch (e) {
+    const line = outcome({ unreachable: e });
+    logOutcome(line);
     // Reported as an ApiError so the banner can say "unreachable" rather than
     // guess, but it keeps the thrown value's message and stack: the message is
     // what the error-report dedupe keys on, and the stack is where it happened.
     const error = new ApiError(e instanceof Error ? e.message : String(e), { kind: 'unreachable' });
     if (e instanceof Error && e.stack) error.stack = e.stack;
-    const attributes = { route: path, method, source: 'api', duration_ms: elapsed(started) };
-    log('error', `api request unreachable ${method} ${path}`, attributes);
-    captureError(error, attributes);
+    captureError(error, { route: path, method, source: 'api', duration_ms: line.attributes.duration_ms });
     throw error;
   }
 
+  const line = outcome({ status: res.status });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; traceId?: string; [field: string]: unknown };
-    const error = apiErrorFromResponse(res, body, TRACE_HEADER);
-    const attributes = {
+    const error = apiErrorFromResponse(res, body, SERVER_TRACE_HEADER);
+    // The agent returns its trace id on uncaught errors and echoes it on every
+    // response, so the line and the report point at its own log lines.
+    const serverTraceId = error.traceId ?? undefined;
+    logOutcome(line, { server_trace_id: serverTraceId });
+    captureError(error, {
       route: path,
       method,
       http_status: res.status,
       source: 'api',
-      duration_ms: elapsed(started),
-      // The agent returns its trace id on uncaught errors and echoes it on every
-      // response, so the report points at the exact server-side log lines.
-      server_trace_id: error.traceId ?? undefined,
-    };
-    log('error', `api request failed ${method} ${path}`, attributes);
-    captureError(error, attributes);
+      duration_ms: line.attributes.duration_ms,
+      server_trace_id: serverTraceId,
+    });
     throw error;
   }
+  logOutcome(line);
+  // A route with nothing left to show answers 204 with no body.
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 

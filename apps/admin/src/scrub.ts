@@ -3,7 +3,7 @@
  * through before it leaves the browser, whether it is an event, a log line or
  * an error attribute bag.
  *
- * This is the admin counterpart of apps/web/src/lib/pii.ts and follows the same
+ * This is the admin counterpart of apps/sleekdrops/src/lib/pii.ts and follows the same
  * discipline: allowlist, not blocklist. Only known-structural panel dimensions
  * survive, so the things that must never be reported - the admin bearer token,
  * the Gemini API key, the Claude OAuth token, and every piece of operator prose
@@ -34,6 +34,7 @@ const ALLOWED_PROPS = new Set<string>([
   'field',
   'mode',
   'source',
+  'target',
   // entity dimensions (opaque ids and enums, never operator prose)
   'topic_id',
   'article_id',
@@ -50,6 +51,8 @@ const ALLOWED_PROPS = new Set<string>([
   'version',
   // request dimensions
   'method',
+  'operation',
+  'outcome',
   'http_status',
   'duration_ms',
   'server_trace_id',

@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
+import { ACTIONS, EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
 import {
   api,
   getApiBase,
   getPlatform,
   getToken,
+  PLATFORM_NAME,
   PLATFORMS_PATH,
   resolveSelection,
   setApiBase,
@@ -21,11 +22,21 @@ import { Overview } from './pages/Overview';
 import { Topics } from './pages/Topics';
 import { Pipeline } from './pages/Pipeline';
 import { Published } from './pages/Published';
+import { BettingLinks } from './pages/BettingLinks';
 import { Channels } from './pages/Channels';
 import { Sessions } from './pages/Sessions';
 import { SettingsPage } from './pages/Settings';
 
-const TABS = ['Overview', 'Topics', 'Pipeline', 'Published', 'Channels', 'Sessions', 'Settings'] as const;
+const TABS = [
+  'Overview',
+  'Topics',
+  'Pipeline',
+  'Published',
+  'Betting links',
+  'Channels',
+  'Sessions',
+  'Settings',
+] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tab the panel opens on. main.tsx boots analytics with it before render. */
@@ -64,7 +75,7 @@ export function App() {
         }
       })
       .catch((e: unknown) => {
-        captureError(e, { route: PLATFORMS_PATH, action: 'platforms_load' });
+        captureError(e, { route: PLATFORMS_PATH, action: ACTIONS.platformsLoad });
         if (request === platformsRequest.current) setPlatformsError(toApiError(e));
       });
   }, []);
@@ -77,10 +88,6 @@ export function App() {
     const timer = setTimeout(loadPlatforms, delay);
     return () => clearTimeout(timer);
   }, [loadPlatforms, token, apiBase]);
-
-  useEffect(() => {
-    document.title = platform ? `${platform.name} Agent Platform` : 'Agent Platform';
-  }, [platform]);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -134,11 +141,10 @@ export function App() {
     <div className="shell">
       <div className="topbar">
         <h1>
-          {platform && `${platform.name} `}
-          <span>Agent Platform</span>
+          {PLATFORM_NAME} {platform && <span>{platform.name}</span>}
         </h1>
         {platforms && platforms.length > 1 && (
-          <div className="tabs platform-switch" role="group" aria-label="Platform">
+          <div className="tabs platform-switch" role="group" aria-label="Site">
             {platforms.map((p) => (
               <button
                 key={p.id}
@@ -184,6 +190,7 @@ export function App() {
               <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />
             )}
             {shownTab === 'Published' && <Published />}
+            {shownTab === 'Betting links' && <BettingLinks />}
             {shownTab === 'Channels' && <Channels />}
             {shownTab === 'Sessions' && <Sessions />}
             {shownTab === 'Settings' && <SettingsPage onSaved={loadPlatforms} />}

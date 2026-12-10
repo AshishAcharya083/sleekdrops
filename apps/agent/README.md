@@ -17,9 +17,9 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 6 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
-| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant |
+| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped |
 | 10 | `image_agent` | image | Hero image: Tavily image search → Gemini vision check (related, watermark-free) → else generate with the Gemini image model; uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
-| 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (dispatch or deploy hook) → site rebuilds; refuses an event-bound piece after kick-off |
+| 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`.
 
@@ -118,7 +118,7 @@ Overviews is a different game from ranking, and the overlap is mostly about
 being *extractable*. Every major H2 now opens with a self-contained 40–60 word
 answer; claims are paired with a named source and a year; entities are named
 instead of gestured at ("Ninja AF160", not "several models"); and every article
-ends with a real FAQ section. That FAQ is load-bearing — `apps/web` reads it
+ends with a real FAQ section. That FAQ is load-bearing — `apps/sleekdrops` reads it
 back out of the published markdown and emits **FAQPage** structured data, which
 is the strongest single citation signal available to us. It costs no extra
 frontmatter field: `extractFaq()` parses the body the writer already produced.
@@ -157,7 +157,8 @@ see, still deterministic and offline, each with its own threshold in
   endorsement, what it may repeat inside a word budget, and what the article
   layout renders and an author must therefore never retype;
 - **cross-corpus repetition** - n-gram and opening-line overlap against the
-  last published bodies, loaded by `src/content/corpus.ts`. `detectSlop` never
+  last published bodies of the article's own platform, loaded by
+  `src/content/corpus.ts`. `detectSlop` never
   fetches anything itself: the corpus is passed in, and with no corpus those
   metrics are skipped entirely and the score is unchanged.
 
@@ -188,11 +189,17 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
-| **Gemini** (Google ADK) | everything not `claude-*` (default `gemini-2.5-flash`) | image agent, plus every other stage when the toggle says so | admin-set AI Studio key → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude subscription** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — switchable in Settings | `claude setup-token` → paste in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` in `.env` |
+| **Gemini** (Google ADK) | everything not `claude-*` (default `gemini-2.5-flash`) | image agent, plus every other stage when the toggle says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
+| **Claude subscription** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — switchable in Settings | `claude setup-token` → paste once in admin Settings for every platform, or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` in `.env` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
 key, which is why the Claude engine is a separate execution path.
+
+The AI Studio key and the subscription token are platform-wide: entered under
+either site, they are kept in the `shared_settings` table and every platform's
+pipeline runs on them, and a save reaches every engine path, image work
+included, without a restart. The model choices and the engine toggle stay each
+platform's own, in its `llm` settings row.
 
 Every stage whose judgement lands in the published piece runs on Opus 5, not
 just the two that write prose. The old split (writer + editor on Claude,
@@ -267,38 +274,53 @@ stopped.
 
 ## Publish targets: one per platform
 
-Every platform publishes to its own content database - a Postgres holding its
-`posts` and `affiliate_links` tables - rebuilds its own site and is checked
-against its own site URL. A platform's profile names the environment
-variables that hold these (never the values), and
-`src/platform/publishTarget.ts` reads them at publish time. Nothing falls back:
-a missing variable fails the publish with
+Every platform publishes into the pipeline's own database - the Supabase
+project `DATABASE_URL` names - where the `posts` and `affiliate_links` tables
+hold every platform's rows, each tagged with its `platform_id`. What differs
+per platform is its site: each rebuilds its own and is checked against its own
+site URL. A platform's profile names the environment variables that hold
+these (never the values), and `src/platform/publishTarget.ts` reads them at
+publish time. Nothing falls back: a missing variable fails the publish with
 `publish target for <platform>: <VARIABLE> is not set`, before anything is
-written, and a platform whose database or site URL is the same as another
-platform's is refused rather than published into it.
+written, and a platform whose site URL is the same as another platform's is
+refused rather than published into it.
 
 | | SleekDrops | PeakOdds |
 |---|---|---|
-| Content database URL | `DATABASE_URL` (the pipeline's own: the Supabase project) | `PEAKODDS_CONTENT_DATABASE_URL` |
 | GitHub repo (`owner/repo`) | `GITHUB_REPO` | `PEAKODDS_GITHUB_REPO` |
 | Site origin | `SITE_URL` | `PEAKODDS_SITE_URL` |
-| Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `PEAKODDS_REBUILD_HOOK_URL`: a deploy hook URL the publisher POSTs |
+| Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `GITHUB_TOKEN`: `peakodds-content-updated` repository dispatch to `PEAKODDS_GITHUB_REPO` |
 
-`GITHUB_TOKEN` is shared. SleekDrops' content tables live in the same
-database as the pipeline (migration 019 creates them), which is why its
-variable is `DATABASE_URL` itself: whatever database the agent runs against is
-the one a SleekDrops publish goes live from. A content database URL must be a
-`postgres://` connection string and is treated as a credential.
+`GITHUB_TOKEN` is shared. The content tables live in the same database as the
+pipeline (migration 019 creates them, 022 shares them between platforms and
+023 takes PeakOdds' previews), so whatever database the agent runs against is
+the one every platform's publish goes live from.
 `GITHUB_REPO` and `SITE_URL` no longer have built-in defaults: a SleekDrops
 deployment must set both (`AshishAcharya083/sleekdrops` and
 `https://sleekdrops.com` in production), or every SleekDrops publish fails
-naming the one that is missing. A platform with no rebuild variable rebuilds
-by dispatch with `GITHUB_TOKEN`; one that names a variable must hold an
-http(s) URL there, and it is treated as a secret: no message quotes it.
+naming the one that is missing. Each platform's dispatch carries an event type
+of its own (`dispatchEventType` in its publish target), so the workflow that
+deploys one brand's site never runs for the other's publish. A platform that
+names a rebuild hook variable instead must hold an http(s) URL there, and it is
+treated as a secret: no message quotes it. None does today: a Cloudflare deploy
+hook only rebuilds a project Cloudflare builds from git, and this repository
+uploads its builds from GitHub Actions.
 
-`apps/web` is the SleekDrops site and reads SleekDrops' Supabase project only,
-through its Data API with the public publishable key. PeakOdds has no site in
-this repository yet.
+Both tables are keyed by `(platform_id, slug)`, so two platforms can each have
+a post or a `/go/` link of the same slug, and every read, hero swap and delete
+names the platform whose row it means. Every post also names its
+`edition_id`, an affiliate link names one only when it is not for every
+edition, and a post's `category` must be one of its own platform's
+`platforms.categories`, checked by a trigger on every insert and on every
+update that sets `category` or `platform_id`.
+
+Each site build reads the same Supabase project through its Data API with the
+public publishable key, and keeps only its own platform's rows: `apps/sleekdrops`
+(SleekDrops) filters on `platform_id=eq.sleekdrops` in
+`apps/sleekdrops/src/lib/content-source.mjs`, and `apps/peakodds` on
+`platform_id=eq.peakodds` in `apps/peakodds/src/lib/content-source.ts`.
+So each site's `/go/` links and posts come only from its own rows, whatever
+slugs the other platform uses.
 
 ### Event-bound pieces
 
@@ -308,53 +330,53 @@ publish stage. Before kick-off the publisher writes `event_starts_at` and
 `odds_as_at` (ISO 8601 UTC) onto its post row, so a site can show "This
 preview has expired" once the event starts; a corrected kick-off time is a
 change that rebuilds the site. The two columns are written only for an
-event-bound piece, so SleekDrops' posts table needs neither.
+event-bound piece, so a SleekDrops post leaves both empty.
 
 ### Provisioning PeakOdds (operator follow-up)
 
 None of this blocks a build or a test - PeakOdds publishes fail with the
 message above until it is done.
 
-1. Create its content database - a Postgres of its own, such as a second
-   Supabase project (a URL equal to `DATABASE_URL` is refused) - and set its
-   connection string as `PEAKODDS_CONTENT_DATABASE_URL`. Create its tables:
+1. Set `PEAKODDS_SITE_URL` to the origin the site deploys to and
+   `PEAKODDS_GITHUB_REPO` to the repository whose workflow deploys it on a
+   `peakodds-content-updated` dispatch. `GITHUB_TOKEN` must be allowed to
+   dispatch to that repository too.
+2. Add both to wherever the agent runs (`apps/agent/.env` locally). Its posts
+   go into the pipeline's own database, so there is nothing to create for them.
 
-   ```sql
-   CREATE TABLE IF NOT EXISTS posts (
-     slug             TEXT PRIMARY KEY,
-     status           TEXT NOT NULL,          -- 'published' | 'draft'
-     title            TEXT NOT NULL,
-     category         TEXT NOT NULL,
-     post_type        TEXT NOT NULL,
-     author           TEXT NOT NULL,
-     pub_date         DATE NOT NULL,
-     frontmatter_json JSONB NOT NULL,
-     body_md          TEXT NOT NULL,
-     event_starts_at  TIMESTAMPTZ,            -- NULL when tied to no event
-     odds_as_at       TIMESTAMPTZ,            -- when the quoted prices were seen
-     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
-   );
-   CREATE TABLE IF NOT EXISTS affiliate_links (
-     slug         TEXT PRIMARY KEY,
-     default_url  TEXT NOT NULL,
-     regions_json JSONB,
-     note         TEXT,
-     expires_at   DATE,
-     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
-   );
-   ```
+### Importing PeakOdds' legacy posts
 
-   (`affiliate_links` stays empty for a platform with monetisation `none`; it
-   exists so a site build can read the same two tables SleekDrops' does.)
-2. Create the PeakOdds site's deploy hook (Cloudflare Pages → the project →
-   Settings → Builds → Deploy hooks) and store the URL as the secret
-   `PEAKODDS_REBUILD_HOOK_URL`.
-3. Set `PEAKODDS_SITE_URL` to the origin the site deploys to and
-   `PEAKODDS_GITHUB_REPO` to its repository.
-4. Add the four to wherever the agent runs (`apps/agent/.env` locally); the
-   hook URL and the database URL are secrets.
+Before every platform published into the pipeline's database, PeakOdds had a
+content database of its own. Set `PEAKODDS_CONTENT_DATABASE_URL` to that
+database's connection string and the agent copies its posts into the shared
+`posts` table at boot, after migrating and seeding the platforms and before
+any worker starts (`src/platform/peakodds/legacyPostImport.ts`). It is an
+optional, one-off import source, never a place anything is published to.
+
+- Each post lands with `platform_id` `peakodds` and the edition its row's
+  `edition_id` column names.
+  A table without that column falls back to an `edition` (or `editionId`) key
+  in the post's frontmatter, which PeakOdds' publisher never wrote, so its rows
+  are usually all skipped.
+- A post whose edition is missing or is not one of PeakOdds' editions is
+  skipped and logged by slug, as is a post the shared table refuses (a category
+  PeakOdds does not publish under, say); the rest still land.
+- `event_starts_at` and `odds_as_at` come with a post only when both the old
+  table and the shared table have them; the shared table has neither today.
+- A PeakOdds post already in the shared table, copied earlier or published
+  since, is never overwritten, and SleekDrops' posts are never read or
+  touched. Booting again copies only what is still missing, so the variable
+  is safe to leave set.
+- A database that cannot be reached or has no `posts` table is a warning
+  naming the variable, and boot carries on; the next boot tries again.
+- Affiliate links are not copied.
+
+The boot log's `legacy posts imported` line counts what was `read`,
+`inserted`, `already_present` and `skipped`.
+A skipped post is skipped again on every boot, so `skipped` may never reach 0.
+The variable can be removed once a boot inserts nothing and every slug the
+skip warnings name has been fixed in the old database or accepted as left
+behind.
 
 ## Social distribution
 
@@ -531,18 +553,45 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   comparison adds a post up, so one empty response cannot drop a post's real
   impressions and clicks out of its placement. Only `first_comment` can carry
   the flag. Note the click side of the corroborating first-party analytics is
-  consent-gated (`apps/web/src/lib/analytics.ts`), so referral counts are a
+  consent-gated (`apps/sleekdrops/src/lib/analytics.ts`), so referral counts are a
   floor, not a total.
+
+## Betting links
+
+A platform whose monetisation is `betting` (PeakOdds) earns through betting-app
+links staff manage by hand on the admin's Betting links tab. Each one is an
+`affiliate_links` row of that platform with a `partner_name`, so the site's
+`/go/<slug>` redirect resolves it like any other link. Pipeline-authored and
+Amazon rows have no partner name and are not listed or editable there.
+`src/db/bettingLinks.ts` holds the rules; the admin API routes are:
+
+- `GET /api/betting-links` - the platform's betting links, by edition, partner
+  name and slug: `{ betting_links }`
+- `POST /api/betting-links` - add one from `{ slug, partner_name, default_url,
+  edition_id }`: `{ betting_link }`. 409 when the platform already has a `/go/`
+  link with that slug, a pipeline-authored one included
+- `PUT /api/betting-links/:slug` - change its partner name, destination and
+  edition (the slug never changes): `{ betting_link }`
+- `DELETE /api/betting-links/:slug` - 204. 409, naming the posts, while any
+  published post of the platform still links `/go/<slug>`
+
+The destination must be an https address with no Associates `tag=` that is not
+itself a `/go/` link, and the edition one of the platform's own. Invalid input
+is a 400, a slug the platform has no betting link for a 404, and every route
+answers 409 for a platform that does not earn through betting links.
 
 ## State model (PostgreSQL)
 
 - `platforms` - one brand per row (SleekDrops is `sleekdrops`): byline,
   brand text, audience, categories, post types, article shapes, editorial
-  rules, monetisation (`amazon` | `none`), blocked link domains and topic
+  rules, monetisation, blocked link domains and topic
   classes, scout queries, per-agent goals, the profile version in force, and
-  its publish target as the *names* of the env variables holding the content
-  database URL, GitHub repo, site URL and rebuild hook (null = repository
-  dispatch)
+  its publish target as the *names* of the env variables holding the GitHub
+  repo, site URL and rebuild hook (null = repository dispatch).
+  Monetisation is one of `MONETISATION_MODES` in `src/platform/types.ts`:
+  `amazon` earns through Amazon go-links built from the research (SleekDrops);
+  `betting` earns only through go-links whose destination staff attached, with
+  no Amazon link built or required (PeakOdds); `none` carries no affiliate links
 - `editions` - one audience of a platform (SleekDrops has `au`): time zone,
   currency, locale, its own scout queries and a compliance footer. A new
   edition is a row, not a code or schema change
@@ -566,6 +615,8 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   duration, summary/error
 - `settings` — publish_mode, per-agent models, revision cap, worker toggle,
   keyed by `(platform_id, key)`
+- `shared_settings` — settings that apply to every platform at once, keyed by
+  `key`: `llm_credentials` holds the AI Studio key and the Claude token
 - `scout_runs` — durable topic-search jobs (`queued → running → done/failed`);
   heartbeat recovery re-queues work abandoned by a recycled instance
 - `channel_connections` — one connected social account per row: provider,
@@ -611,10 +662,158 @@ publishes on a laptop, so it is never right inside a container. Boot - and
 `pnpm db:migrate` - waits up to 30s for the database to answer before giving up,
 so the agent may start before Postgres does.
 
+## Telemetry (Hera Analytics)
+
+Every admin API request and every pipeline stage or topic scout run reaches
+Hera Analytics as a trace, with the Postgres queries and outgoing `fetch` calls
+it made nested inside it, and every line written through `createLogger` is
+exported as a log record tied to the trace it was written in.
+`src/lib/telemetry.ts` owns all of it; `src/lib/telemetryBootstrap.ts` starts
+it with `node --import` before `src/index.ts` loads, which `pnpm dev`,
+`pnpm start` and the Dockerfile's `CMD` all do.
+
+Turn it on by setting both of these, in `apps/agent/.env` locally or in the
+container's runtime environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
+| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; `dev` for Hera's Development) |
+| `DEVTEAM_RELEASE_VERSION` | `service.version`; when empty, the first 7 characters of the commit |
+| `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, the full commit, left out when empty |
+
+With either of the first two empty nothing is started and the only sign is one
+`telemetry off` boot line.
+On Hera Cloud the last three are set by Hera when the container runs (see
+[Hosting on Hera Cloud](#hosting-on-hera-cloud)); nothing about a release is
+baked into the image.
+
+Every span and record carries `service.name = hulaki-agent`.
+A request whose `X-Devteam-Trace-Id` header is exactly 32 hex characters - the
+admin panel's analytics session - has it recorded as `session_id` on its span
+and on every log line written while it runs, so a panel error leads to the
+agent's own request.
+Request spans are named by method and route template (`GET /api/articles/:id`);
+`/api/health` is not traced, and database and fetch calls outside a request or
+a job span are not recorded, so idle worker polling exports nothing.
+Background work gets its span from `withJobSpan` (`pipeline.stage` carries
+`article_id`, `stage` and `platform_id`; `pipeline.scout` carries
+`scout_run_id` and `platform_id`), and a failed run marks it as an error.
+Each channel post is a `distribution.publish` span and each post insights
+reading a `distribution.insights` span, one per queue item, never per poll.
+Both carry `queue_item_id`, `provider`, `slug` and `placement`, plus
+`platform_id` once the channel connection is loaded and `outcome` (posted,
+waiting, retry, failed, blocked or held for a post; recorded, flagged,
+unavailable or failed for a reading).
+A post is an error only when it finally fails (connection gone, readiness
+window run out, a permanent provider error or retries exhausted), with the
+message stored on its queue row, or only the type and code of a Postgres error
+that caused it; a reading is an error when its fetch fails or the database
+throws.
+Any throw is an error too.
+
+What is kept out of spans: URL query strings (stripped from every URL
+attribute), request and response header values (header capture is off, and the
+user agent, client address and `Host`-derived attributes are dropped) and SQL
+parameter values (pg enhanced reporting is off; the statement text with its
+`$1` placeholders is kept).
+A Postgres error, whose message can echo a bound value, is exported - as a span
+status or a logged error field - only as its error type and SQLSTATE code.
+The prompt and tool content the Google ADK writes onto its spans is dropped too.
+Export runs in background batches, each request bounded by `EXPORT_TIMEOUT_MS`;
+an unreachable ingest host never slows a request or a stage, and its errors go
+to stderr as `telemetry export problem` lines, never back through the exporter.
+SIGTERM and SIGINT flush what is pending inside the shutdown deadline.
+
+## Hosting on Hera Cloud
+
+`.devteam/app.yml` declares one hosted service, `agent`: the admin API, the
+worker, the scheduler and the admin panel in one container, built from the
+repository's root `Dockerfile`.
+The image builds from a clean checkout - the admin panel is built in its own
+stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
+
+It has no database of its own on Hera.
+`DATABASE_URL` is a setting like the others: the shared Supabase project's
+Session pooler URI with `?sslmode=no-verify` (see `supabase/README.md`), the
+one database both websites build from.
+So a hosted run publishes into the same `posts` and `affiliate_links` tables
+sleekdrops.com and PeakOdds read, and its rebuild dispatch puts the article
+live, the way a run on the operator's machine does.
+Boot migrates and seeds that database as it does locally.
+Run one hosted environment against it at a time: two workers on one database
+pick up the same queue and the scheduler would scout twice.
+
+| Setting | Why |
+| --- | --- |
+| `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
+| `DATABASE_URL` | required: the shared Supabase Session pooler URI |
+| `DEVTEAM_ANALYTICS_HOST` | where telemetry goes |
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key |
+| `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
+| `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
+| `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (the site's pages.dev address until it has a domain) |
+| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
+| `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and the default Claude model; a credential saved in admin Settings wins over them |
+
+Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
+`DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
+A Development deploy is usually a commit with no version, so `service.version`
+falls back to the commit's first 7 characters and `devteam.commit_sha` carries
+the whole commit.
+
+`apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
+these rules (`[repo.hosting-spec]`).
+
+Hosted log lines can reach Hera Analytics twice.
+The agent exports them over OTLP as `hulaki-agent`, and Hera also forwards a
+sample of the container's stdout to the logs ingest under the service name
+`agent`.
+The forwarded copies carry `commit_sha` but not `deployment.environment` or
+`service.version`, so filter on `hulaki-agent` to read each line once; the
+duplicates are expected, not a fault.
+
+### The boot telemetry check
+
+With telemetry on and `DEVTEAM_ENVIRONMENT` naming a hosted environment (set,
+and not `local`), boot proves telemetry reaches Hera Analytics before the new
+version goes live (`src/lib/telemetryCheck.ts`).
+Once the admin API listens, the agent sends one `GET /api/platforms` to itself
+with the admin token and a fresh 32-hex `X-Devteam-Trace-Id`, flushes, and
+waits for the ingest to answer 2xx to the trace export carrying that request's
+span (recorded with the id as `session_id`); a refused export is sent again.
+Until then `/api/health` answers 503 with `telemetry check pending`, so Hera
+does not mark the version ready, and the worker, scout, scheduler and
+distribution loops have not started.
+On success it logs `telemetry check passed` with the `session_id` and starts
+them.
+If the ingest has not accepted within `TELEMETRY_CHECK_TIMEOUT_MS` (120s, inside
+app.yml's `startupSeconds` of 300), it logs one `telemetry check failed` line
+with the reason and the ingest's status, and exits 1, so the deploy fails
+instead of going live without telemetry.
+Locally, or with telemetry off, no check runs and health and boot are as above.
+
+The check proves the ingest accepted the span, not that it can be read back:
+that needs a query-capable analytics key, which the container does not get.
+After a deploy, read the span back in Development's analytics by its
+`session_id` from the `telemetry check passed` line.
+
+To build and run the image yourself, give it what Hera would:
+
+```bash
+docker build -t hulaki-agent .
+docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
+  -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
+  -e DEVTEAM_ENVIRONMENT=dev -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
+```
+
 ## Tests
 
 ```bash
-pnpm --filter @sleekdrops/agent test
+pnpm --filter @hulaki/agent test
 ```
 
 Most suites are pure logic and need nothing running.
@@ -638,6 +837,9 @@ because that child boots the whole pipeline and would otherwise recover and
 claim the rows other suites are asserting on.
 `db/pool.noDatabaseUrl.test.ts` covers what an unset `DATABASE_URL` resolves to
 without connecting at all, so it runs everywhere.
+`lib/telemetry.db.test.ts` boots the admin API under the telemetry bootstrap
+against a local OTLP receiver and checks what it exports; other suites record
+spans in memory through `lib/telemetryTesting.ts` and never export anywhere.
 Give it a live database with `pnpm db:up` (then
 `DATABASE_URL=postgres://sleekdrops:sleekdrops@localhost:5544/sleekdrops_agent`);
 CI runs it against a Postgres service container.

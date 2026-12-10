@@ -10,6 +10,16 @@ import { cors } from 'hono/cors';
 import { config } from '../config.js';
 import { slugify, todayInSydney } from '../content/contract.js';
 import { offerCoverage, validateOfferInput } from '../content/offers.js';
+import {
+  BettingLinkError,
+  createBettingLink,
+  listBettingLinks,
+  parseBettingLinkCreate,
+  parseBettingLinkUpdate,
+  removeBettingLink,
+  requireBettingLinks,
+  updateBettingLink,
+} from '../db/bettingLinks.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
 import {
@@ -39,7 +49,17 @@ import {
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
-import { clearLlmSettingsCache, engineStatus } from '../llm/index.js';
+import { telemetryCheckPending } from '../lib/telemetry.js';
+import { SESSION_HEADER } from '../lib/telemetrySession.js';
+import { clearSettingsCaches } from '../lib/settingsCache.js';
+import {
+  engineStatus,
+  LLM_SETTING,
+  llmSettings,
+  llmSettingsSchema,
+  saveLlmSettings,
+  type LlmSettings,
+} from '../llm/index.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
 import {
   currentProfileVersion,
@@ -95,9 +115,16 @@ import {
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
-import { articleBelongs, channelBelongs, platformQueueItemIds, queueItemBelongs, topicBelongs } from './scope.js';
-import { TRACE_HEADER, traceMiddleware } from './trace.js';
-import { contentTargetFor, publishTargetFor } from '../platform/publishTarget.js';
+import {
+  articleBelongs,
+  channelBelongs,
+  notFound,
+  platformQueueItemIds,
+  queueItemBelongs,
+  topicBelongs,
+} from './scope.js';
+import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
+import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
 
@@ -202,6 +229,7 @@ function platformSummary(platform: Platform, distributionEnabled: Set<string>) {
     id: platform.id,
     name: platform.name,
     monetisation: platform.monetisation,
+    site_url: configuredSiteUrl(platform),
     // A platform with no setting row has never had distribution switched on.
     distribution_enabled: distributionEnabled.has(platform.id),
     categories: [...platform.categories],
@@ -223,9 +251,24 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
   ]);
 }
 
+/**
+ * What GET and PUT /api/settings answer: the platform's settings, its `llm`
+ * with the credentials every platform shares, and which engines can run.
+ */
+async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
+  const [rows, llm, engines] = await Promise.all([
+    platformSettings(platformId),
+    llmSettings(platformId),
+    engineStatus(platformId),
+  ]);
+  return { ...settingsPayload(rows), [LLM_SETTING]: llm, engines };
+}
+
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
-function channelAdminFailure(c: Context<ApiEnv>, err: unknown): Response {
-  if (err instanceof ChannelAdminError) return c.json({ error: err.message }, err.status);
+function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
+  if (err instanceof ChannelAdminError || err instanceof BettingLinkError) {
+    return c.json({ error: err.message }, err.status);
+  }
   throw err;
 }
 
@@ -487,6 +530,7 @@ export interface AppOptions {
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
+  app.use('*', routeSpanMiddleware());
   // Chrome's Local Network Access: the Pages-hosted admin (https) calling a
   // localhost agent API needs this header on the CORS preflight response.
   app.use('*', async (c, next) => {
@@ -495,16 +539,16 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       c.res.headers.set('Access-Control-Allow-Private-Network', 'true');
     }
   });
-  // Explicit CORS: X-Trace-Id and X-Platform have to survive the preflight from
-  // the Cloudflare Pages origin, and the browser has to be allowed to read the
-  // echoed trace id back.
+  // Explicit CORS: X-Devteam-Trace-Id (X-Trace-Id from an older panel) and
+  // X-Platform have to survive the preflight from the Cloudflare Pages origin,
+  // and the browser has to be allowed to read the echoed trace id back.
   app.use(
     '*',
     cors({
       origin: '*',
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', TRACE_HEADER, PLATFORM_HEADER],
-      exposeHeaders: [TRACE_HEADER],
+      allowHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, TRACE_HEADER, PLATFORM_HEADER],
+      exposeHeaders: [TRACE_HEADER, SESSION_HEADER],
       maxAge: 86_400,
     }),
   );
@@ -519,7 +563,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       log.error('unhandled route error', {
         method: c.req.method,
         path: c.req.path,
-        error: err.message,
+        error: err,
         stack: err.stack,
       }),
     );
@@ -543,6 +587,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   app.use('/api/*', platformMiddleware(options.loadPlatform));
 
   app.get('/api/health', async (c) => {
+    if (telemetryCheckPending()) return c.json({ ok: false, error: 'telemetry check pending' }, 503);
     try {
       await q('SELECT 1');
       return c.json({ ok: true });
@@ -566,7 +611,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         failedSections.push(name);
         log.error('overview section failed', {
           section: name,
-          error: err instanceof Error ? err.message : String(err),
+          error: err instanceof Error ? err : String(err),
           stack: err instanceof Error ? err.stack : undefined,
         });
         return fallback;
@@ -852,7 +897,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     );
     if (!topic) return c.json({ error: 'draft topic not found' }, 404);
 
-    const url = await storeHeroImage('topic', id, parsed.value.upload);
+    const url = await storeHeroImage(platformId, 'topic', id, parsed.value.upload);
     const [updated] = await q(
       'UPDATE topics SET hero_image_url = $2, updated_at = now() WHERE id = $1 RETURNING *',
       [id, url],
@@ -1131,7 +1176,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
 
     const url = parsed.value.upload
-      ? await storeHeroImage('article', id, parsed.value.upload)
+      ? await storeHeroImage(c.get('platform').id, 'article', id, parsed.value.upload)
       : article.hero_image_url;
     if (!url) return c.json({ error: 'attach an image file first' }, 400);
 
@@ -1324,10 +1369,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // Each live post carries the edition and event time of the pipeline article
   // that wrote it, when there is one - most of the site predates the pipeline.
   app.get('/api/published', async (c) => {
-    const posts = await listPosts(await contentTargetFor(c.get('platform').id));
+    const platformId = c.get('platform').id;
+    const posts = await listPosts(platformId);
     const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
       'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
-      [c.get('platform').id, posts.map((post) => post.slug)],
+      [platformId, posts.map((post) => post.slug)],
     );
     const bySlug = new Map(articles.map((article) => [article.slug, article]));
     return c.json({
@@ -1353,19 +1399,20 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
     if (parsed.value.upload && !storageConfigured()) return c.json({ error: NO_IMAGE_STORAGE }, 503);
 
+    const platformId = c.get('platform').id;
     const slug = c.req.param('slug');
-    const current = await getPostHero(await contentTargetFor(c.get('platform').id), slug);
+    const current = await getPostHero(platformId, slug);
     if (!current) return c.json({ error: 'no live post with that slug' }, 404);
 
     const heroImage = parsed.value.upload
-      ? await storeHeroImage('post', slug, parsed.value.upload)
+      ? await storeHeroImage(c.get('platform').id, 'post', slug, parsed.value.upload)
       : current.heroImage;
     if (!heroImage) return c.json({ error: 'attach an image file first' }, 400);
     const heroAlt = parsed.value.alt;
 
-    await setPostHero(await contentTargetFor(c.get('platform').id), slug, { heroImage, heroAlt });
-    await syncArticleHero(c.get('platform').id, slug, heroImage, heroAlt);
-    const rebuild = await requestRebuild(c.get('platform').id);
+    await setPostHero(platformId, slug, { heroImage, heroAlt });
+    await syncArticleHero(platformId, slug, heroImage, heroAlt);
+    const rebuild = await requestRebuild(platformId);
     log.info('hero image set on a live post', {
       slug,
       action: parsed.value.upload ? 'upload' : 'alt_only',
@@ -1375,21 +1422,20 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   app.delete('/api/published/:slug/hero-image', async (c) => {
+    const platformId = c.get('platform').id;
     const slug = c.req.param('slug');
-    const removed = await setPostHero(await contentTargetFor(c.get('platform').id), slug, {
-      heroImage: null,
-      heroAlt: null,
-    });
+    const removed = await setPostHero(platformId, slug, { heroImage: null, heroAlt: null });
     if (!removed) return c.json({ error: 'no live post with that slug' }, 404);
-    await syncArticleHero(c.get('platform').id, slug, null, null);
-    const rebuild = await requestRebuild(c.get('platform').id);
+    await syncArticleHero(platformId, slug, null, null);
+    const rebuild = await requestRebuild(platformId);
     log.info('hero image removed from a live post', { slug, ...rebuild.logged });
     return c.json({ ok: true, ...rebuild.body });
   });
 
   app.delete('/api/published/:slug', async (c) => {
     const slug = c.req.param('slug');
-    const result = await deletePost(await contentTargetFor(c.get('platform').id), slug);
+    const platformId = c.get('platform').id;
+    const result = await deletePost(platformId, slug);
     if (!result) return c.json({ error: 'not found' }, 404);
     // The publisher skips the site rebuild when what it is about to push
     // matches `published_digest`, the receipt of the last version pushed live.
@@ -1413,6 +1459,60 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       dispatchError = err instanceof Error ? err.message : String(err);
     }
     return c.json({ ok: true, removedLinks: result.removedLinks, dispatched, dispatchError });
+  });
+
+  // ── Betting links (a betting site's hand-managed /go/ destinations) ──────
+  app.get('/api/betting-links', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireBettingLinks(platform);
+      return c.json({ betting_links: await listBettingLinks(platform.id) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/betting-links', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireBettingLinks(platform);
+      const input = parseBettingLinkCreate(body, platform);
+      const link = await createBettingLink(platform.id, input);
+      log.info('betting link added', { platform_id: platform.id, slug: link.slug, edition_id: link.edition_id });
+      return c.json({ betting_link: link }, 201);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.put('/api/betting-links/:slug', async (c) => {
+    const platform = c.get('platform');
+    const slug = c.req.param('slug');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireBettingLinks(platform);
+      const fields = parseBettingLinkUpdate(body, platform);
+      const link = await updateBettingLink(platform.id, slug, fields);
+      if (!link) return notFound(c, 'betting link', 'slug');
+      log.info('betting link updated', { platform_id: platform.id, slug, edition_id: link.edition_id });
+      return c.json({ betting_link: link });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.delete('/api/betting-links/:slug', async (c) => {
+    const platform = c.get('platform');
+    const slug = c.req.param('slug');
+    try {
+      requireBettingLinks(platform);
+      if (!(await removeBettingLink(platform.id, slug))) return notFound(c, 'betting link', 'slug');
+      log.info('betting link removed', { platform_id: platform.id, slug });
+      return c.body(null, 204);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
   });
 
   // ── Distribution (social channels + the post queue) ──────────────────────
@@ -1478,7 +1578,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ channel: await connectChannel(c.get('platform').id, body) }, 201);
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1491,7 +1591,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ channel: await replaceCredential(id, body.token) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1503,7 +1603,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ ok: true, ...(await disconnectChannel(id)) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1568,7 +1668,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       return c.json({ ok: true, item: await overridePlacement(id, body.placement) });
     } catch (err) {
-      return channelAdminFailure(c, err);
+      return domainRefusal(c, err);
     }
   });
 
@@ -1618,11 +1718,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // credential and where it came from (never the value). The panel needs it to
   // warn that the selected engine cannot run — the failure that used to show
   // up only as an unexplained gemini-2.5-flash in the Sessions table.
-  app.get('/api/settings', async (c) => {
-    const platformId = c.get('platform').id;
-    const [rows, engines] = await Promise.all([platformSettings(platformId), engineStatus(platformId)]);
-    return c.json({ ...settingsPayload(rows), engines });
-  });
+  app.get('/api/settings', async (c) => c.json(await settingsReply(c.get('platform').id)));
 
   app.put('/api/settings', async (c) => {
     const platformId = c.get('platform').id;
@@ -1635,12 +1731,20 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: `${key} must be first_comment | in_body` }, 400);
       }
     }
+    let llm: LlmSettings | undefined;
+    if (LLM_SETTING in body) {
+      const parsed = llmSettingsSchema.safeParse(body[LLM_SETTING]);
+      if (!parsed.success) {
+        const [issue] = parsed.error.issues;
+        return c.json({ error: `${[LLM_SETTING, ...issue.path].join('.')}: ${issue.message}` }, 400);
+      }
+      llm = parsed.data;
+    }
     const allowed = [
       'models',
       'publish_mode',
       'max_revision_rounds',
       'worker_enabled',
-      'llm',
       'scout_interval_hours',
       'distribution_enabled',
       ...placementKeys,
@@ -1652,11 +1756,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       await setSetting(platformId, key, body[key]);
     }
-    clearLlmSettingsCache();
+    if (llm) await saveLlmSettings(platformId, llm);
+    clearSettingsCaches();
     // Same shape as the GET: saving a token must refresh the readiness the
     // panel just warned about, without a reload.
-    const [rows, engines] = await Promise.all([platformSettings(platformId), engineStatus(platformId)]);
-    return c.json({ ...settingsPayload(rows), engines });
+    return c.json(await settingsReply(platformId));
   });
 
   // ── Platforms and their profiles ─────────────────────────────────────────
@@ -1716,7 +1820,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       return c.html(readFileSync(resolve(ADMIN_DIST, 'index.html'), 'utf8'));
     } catch {
       return c.text(
-        'Admin UI not built yet. Run: pnpm --filter @sleekdrops/admin build (or use pnpm dev:admin for the dev server).',
+        'Admin UI not built yet. Run: pnpm --filter @hulaki/admin build (or use pnpm dev:admin for the dev server).',
         200,
       );
     }
@@ -1725,9 +1829,13 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   return app;
 }
 
-export function startServer(): void {
+/** Serve the admin API and panel; resolves with the port once it listens. */
+export function startServer(): Promise<number> {
   const app = createApp();
-  serve({ fetch: app.fetch, port: config.port }, (info) => {
-    log.info('admin API + panel listening', { url: `http://localhost:${info.port}` });
+  return new Promise((resolve) => {
+    serve({ fetch: app.fetch, port: config.port }, (info) => {
+      log.info('admin API + panel listening', { url: `http://localhost:${info.port}` });
+      resolve(info.port);
+    });
   });
 }

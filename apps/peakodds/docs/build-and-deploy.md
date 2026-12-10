@@ -1,0 +1,129 @@
+# Building and deploying PeakOdds
+
+## Environment
+
+`apps/peakodds/.env` (copied from `.env.example`) holds three required values and six optional ones.
+Real environment variables win over the file.
+
+| Variable | What it is |
+| --- | --- |
+| `SUPABASE_URL` | The URL of the shared Supabase project the agent publishes every site's posts into, `https://<project-ref>.supabase.co`. The same value `apps/sleekdrops` uses. The build reads only PeakOdds' published rows, with the filters in `src/lib/content-source.ts`. |
+| `SUPABASE_PUBLISHABLE_KEY` | That project's publishable key, the same one `apps/sleekdrops` uses. It can read published posts and affiliate links and nothing else, so it is not a secret. |
+| `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
+| `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
+| `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
+| `PUBLIC_DEVTEAM_FLAGS_HOST` | Optional. The origin the analytics feedback control reads its audience from, such as `https://flags.example.com`. Empty: no feedback control, while page views, error reports and events still run. |
+| `PUBLIC_DEVTEAM_RELEASE_VERSION` | Optional. The release version analytics reports, the built commit's `git describe --tags`. Empty: no version is sent. |
+| `PUBLIC_DEVTEAM_COMMIT_SHA` | Optional. The commit analytics reports. Empty: no commit is sent. |
+| `PUBLIC_SITE_ENV` | Which deployment the build is. Only `production` lets search engines index the site; empty or anything else builds a preview. The rule is `src/lib/site-env.ts`. |
+
+Both Supabase values are in the Supabase dashboard under Project Settings, API.
+
+With both analytics values set, every edition page shows the consent banner, and only after a reader accepts does the site send page views, uncaught errors and its events, and show the feedback control.
+Withdrawing consent stops all of it and deletes what it stored on the device.
+With either one empty, the build has no analytics and shows no banner.
+The events are listed in [`analytics-events.md`](analytics-events.md).
+
+## Build
+
+```sh
+pnpm --filter @hulaki/peakodds build
+```
+
+The build runs in three steps:
+
+1. `prebuild` runs `scripts/fetch-content.mjs`.
+   It reads every published PeakOdds row of the shared `posts` table and every PeakOdds row of the shared `affiliate_links` table, 1,000 at a time.
+   It writes the posts to `.content-cache/posts.json` and the links to `functions/_data/affiliate-links.mjs`, both ignored by git.
+   Each request gives up after `FETCH_TIMEOUT_MS` (30 seconds).
+   The links module starts with a marker line, and the script replaces or removes a file at that path only when it carries the marker.
+2. `astro check` type-checks the site.
+3. `astro build` writes the static site to `dist/`.
+   Every page reads posts through `src/lib/posts.ts`.
+
+The build stops with a message naming the problem when:
+
+- either Supabase variable is missing or empty (the message names both);
+- Supabase refuses the posts or affiliate links query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
+- a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
+- a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
+- a file not written by the script sits at `functions/_data/affiliate-links.mjs`;
+- `PEAKODDS_SITE_URL` is not set;
+- `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
+
+`pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
+Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
+
+## What the deployed site serves
+
+- `/` is answered by the Pages Function in `functions/index.js`, which wrangler bundles from the same folder as `dist/`.
+  It redirects to the edition the reader picked (the `peakodds_edition` cookie), or else to `/au` for visitors in Australia and `/global` for everyone else.
+  The rule is `src/lib/edition-redirect.ts`.
+- `/go/<slug>` is answered by `functions/go/[slug].js`, over the links the build generated.
+  A GET or HEAD for a PeakOdds slug whose row has not expired and whose `default_url` is https gets a 302 to that `default_url`, with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
+  Any other slug gets a plain 404, and any other method a 405.
+  The rule is `src/lib/go-redirect.ts`.
+- `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
+  Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
+  Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
+- `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
+- A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` disallows crawling and names no sitemap.
+  The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
+- `404.html` is served, with a 404 status, for any address the build has no page for.
+
+To try the redirects and the headers locally, build the site and serve it with the Pages runtime:
+
+```sh
+pnpm --filter @hulaki/peakodds exec wrangler pages dev dist --compatibility-date=2026-05-01
+```
+
+## Checks
+
+```sh
+pnpm --filter @hulaki/peakodds check   # astro check
+pnpm --filter @hulaki/peakodds test    # node:test, src/**/*.test.ts
+```
+
+Pull requests that touch the app run both in `.github/workflows/pr-checks-peakodds.yml`.
+
+## Deploy
+
+Two workflows build the site and upload `dist/` to the same Cloudflare Pages project by direct upload.
+
+`.github/workflows/deploy-peakodds.yml` publishes the live site from `main`, with `PUBLIC_SITE_ENV=production`.
+It runs:
+
+- on a push to `main` that changes `apps/peakodds` or the files it is built with;
+- on a `peakodds-content-updated` repository dispatch, which the agent sends after a PeakOdds publish;
+- by hand, from the Actions tab.
+
+`.github/workflows/deploy-peakodds-develop.yml` publishes the dev copy from `develop` to the project's `develop` branch, served at `develop.<project>.pages.dev`.
+It builds a preview (`PUBLIC_SITE_ENV=preview`) whose canonical URLs still name the live site, with the same content and consent-gated analytics that report to the Development analytics environment.
+It runs on a push to `develop` that changes `apps/peakodds` or the files it is built with, and by hand.
+It does not listen for the content dispatch, so a PeakOdds publish rebuilds only the live site.
+
+The develop deploy takes its analytics values from the GitHub `develop` environment: the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, the same ones the SleekDrops develop deploy reads.
+Before it builds, it names the release with `.github/actions/release-values` and passes it to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
+It then runs `.github/actions/require-analytics`, which fails the deploy, naming each missing secret or variable, when the ingest key, host or flags host is empty.
+The live deploy has neither step: its analytics stay optional, from the `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable.
+
+Until every value below is set, both workflows end with a warning naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
+
+## One-time hosting setup
+
+A person with access to Cloudflare and the GitHub repository does this once.
+
+1. In the repository's Actions settings, add these variables:
+   - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the name of the Pages project, such as `peakodds`.
+     The first deploy creates it for direct upload, in the account `CLOUDFLARE_ACCOUNT_ID` names, with `main` as its production branch (`.github/actions/pages-production-branch`).
+     Every other branch, such as `develop`, is a preview deployment.
+   - `PEAKODDS_SITE_URL`: the site's public origin.
+     Until the site has its own domain, that is the project's `https://<project>.pages.dev` address.
+   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
+     The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
+2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
+   Once the hosting values are set, the develop deploy fails without them.
+3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
+4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
+   The token needs Cloudflare Pages edit access to that account.
+5. Once the site has a domain, add it to the Pages project under Custom domains and change `PEAKODDS_SITE_URL` to it.

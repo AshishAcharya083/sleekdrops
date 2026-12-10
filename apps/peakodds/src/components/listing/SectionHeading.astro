@@ -1,0 +1,51 @@
+---
+// A section's ink rule and title, with an optional note on the right.
+interface Props {
+  title: string;
+  note?: string;
+  id?: string;
+}
+
+const { title, note, id } = Astro.props;
+---
+
+<div class="section-heading">
+  <h2 id={id}>{title}</h2>
+  {note && <span class="note">{note}</span>}
+</div>
+
+<style>
+  .section-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin: var(--space-12) 0 var(--space-6);
+    padding-top: 14px;
+    border-top: var(--border-width) solid var(--color-text);
+  }
+
+  h2 {
+    margin: 0;
+    font: 600 clamp(1.625rem, 3vw, var(--text-4xl)) / 1.15 var(--font-display);
+    letter-spacing: -0.02em;
+    scroll-margin-top: var(--space-6);
+  }
+
+  .note {
+    font: 500 var(--text-caption) var(--font-mono);
+    color: var(--color-text-muted);
+    text-align: right;
+  }
+
+  @media (max-width: 640px) {
+    .section-heading {
+      flex-wrap: wrap;
+      margin-top: var(--space-10);
+    }
+
+    .note {
+      text-align: left;
+    }
+  }
+</style>

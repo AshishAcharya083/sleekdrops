@@ -1,0 +1,45 @@
+---
+// The layout of every edition page: BaseLayout with the PeakOdds header and
+// footer, the brand's styles and fonts, the expiry script that greys
+// previews whose event has started since the page was built, and - when the
+// build has analytics - the consent banner that alone can start them.
+import '@fontsource-variable/lora';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/jetbrains-mono';
+import '@styles/global.css';
+import BaseLayout from '@layouts/BaseLayout.astro';
+import SiteFooter from '@components/layout/SiteFooter.astro';
+import SiteHeader from '@components/layout/SiteHeader.astro';
+import ConsentBanner from '@components/consent/ConsentBanner.astro';
+import type { Edition } from '@data/editions';
+import { analyticsConfig } from '@lib/analytics-config';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Site-relative, such as '/au/afl'. */
+  canonicalPath: string;
+  edition: Edition;
+  /** Keeps this page out of search results even on production. */
+  noindex?: boolean;
+}
+
+const { title, description, canonicalPath, edition, noindex } = Astro.props;
+const hasAnalytics = analyticsConfig(import.meta.env) !== null;
+---
+
+<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale} noindex={noindex}>
+  <meta slot="head" name="color-scheme" content="light dark" />
+  <link slot="head" rel="icon" href="/brand/peakodds-favicon.svg" type="image/svg+xml" />
+  <slot name="head" slot="head" />
+  <SiteHeader slot="header" edition={edition} />
+  <slot />
+  <SiteFooter slot="footer" edition={edition} />
+  {hasAnalytics && <ConsentBanner slot="consent" edition={edition} />}
+</BaseLayout>
+
+<script>
+  import { markExpired } from '~/scripts/expiry.ts';
+
+  markExpired(document, new Date());
+</script>

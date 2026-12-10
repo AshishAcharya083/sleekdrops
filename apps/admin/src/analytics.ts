@@ -1,7 +1,7 @@
 /**
  * Analytics — the single entry point for the admin panel's product tracking,
  * logs and error reports. No component imports the DevTeam SDK directly, the
- * same way apps/web/src/lib/analytics.ts is the website's sole entry point.
+ * same way apps/sleekdrops/src/lib/analytics.ts is the website's sole entry point.
  *
  * This is a deliberate simplification of the website's wrapper: same chokepoint
  * and same allowlist discipline, minus GA4 and minus the consent banner. The
@@ -21,6 +21,7 @@
 
 import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web';
 
+import { feedbackControlOption, releaseOption } from './analytics-options';
 import { ErrorDeduper, errorSignature } from './error-report';
 import { redactText, sanitizeError, scrubProps, type EventProps } from './scrub';
 
@@ -51,12 +52,85 @@ export const EVENTS = {
   connectionSettingChanged: 'Connection Setting Changed',
   platformSwitched: 'Platform Switched',
   platformProfileSaved: 'Platform Profile Saved',
+  bettingLinkAdded: 'Betting Link Added',
+  bettingLinkEdited: 'Betting Link Edited',
+  bettingLinkRemoved: 'Betting Link Removed',
+  liveLinkOpened: 'Live Link Opened',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
+/**
+ * The panel surface an event or failure report came from, as its `surface` prop.
+ * apps/admin/docs/analytics-events.md lists each one.
+ */
+export const SURFACES = {
+  channels: 'channels',
+  draftRow: 'draft-row',
+  manualDrawer: 'manual-drawer',
+  offers: 'offers',
+  overviewStuck: 'overview-stuck',
+  pipeline: 'pipeline',
+  published: 'published',
+  settings: 'settings',
+  topics: 'topics',
+} as const;
+
+/**
+ * The operator action a failure report names, as snake_case <object>_<verb>.
+ * apps/admin/docs/analytics-events.md lists each one beside the events.
+ */
+export const ACTIONS = {
+  platformsLoad: 'platforms_load',
+  dataPoll: 'data_poll',
+  scoutRunQueue: 'scout_run_queue',
+  topicApprove: 'topic_approve',
+  topicReject: 'topic_reject',
+  manualTopicDraft: 'manual_topic_draft',
+  manualTopicApprove: 'manual_topic_approve',
+  articleLoad: 'article_load',
+  articleCancel: 'article_cancel',
+  articlePublishApprove: 'article_publish_approve',
+  articleRepublish: 'article_republish',
+  articleRerun: 'article_rerun',
+  articleReassemble: 'article_reassemble',
+  stageRetry: 'stage_retry',
+  stageTest: 'stage_test',
+  articleFeedbackSend: 'article_feedback_send',
+  heroImageAttach: 'hero_image_attach',
+  heroAltSave: 'hero_alt_save',
+  heroImageRemove: 'hero_image_remove',
+  offerSave: 'offer_save',
+  offerDetach: 'offer_detach',
+  publishedPostDelete: 'published_post_delete',
+  settingsLoad: 'settings_load',
+  settingsSave: 'settings_save',
+  platformProfileLoad: 'platform_profile_load',
+  platformProfileHistoryLoad: 'platform_profile_history_load',
+  platformProfileSave: 'platform_profile_save',
+  placementDefaultSave: 'placement_default_save',
+  distributionItemLoad: 'distribution_item_load',
+  distributionItemRetry: 'distribution_item_retry',
+  distributionItemRelease: 'distribution_item_release',
+  distributionPlacementSave: 'distribution_placement_save',
+  channelConnect: 'channel_connect',
+  channelTokenReplace: 'channel_token_replace',
+  channelDisconnect: 'channel_disconnect',
+  bettingLinkAdd: 'betting_link_add',
+  bettingLinkEdit: 'betting_link_edit',
+  bettingLinkRemove: 'betting_link_remove',
+} as const;
+
+export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
+
+/** What a failure report may carry: structural props, with its action named from ACTIONS. */
+export type ErrorAttributes = EventProps & { action?: ErrorAction };
+
 /** Request header carrying the client trace id to the agent API. */
-export const TRACE_HEADER = 'X-Trace-Id';
+export const TRACE_HEADER = 'X-Devteam-Trace-Id';
+
+/** Response header the agent echoes the trace id of the request back in. */
+export const SERVER_TRACE_HEADER = 'X-Trace-Id';
 
 /** localStorage key holding the pseudonymous, device-bound operator id. */
 const OPERATOR_ID_KEY = 'sleekdrops_operator_id';
@@ -66,6 +140,13 @@ const OPERATOR_ID_KEY = 'sleekdrops_operator_id';
 // disables the sink silently after one warning.
 const ingestKey = import.meta.env.VITE_DEVTEAM_ANALYTICS_INGEST_KEY ?? '';
 const ingestHost = import.meta.env.VITE_DEVTEAM_ANALYTICS_HOST ?? '';
+// The release the deploy built, and where the environment's feedback audience
+// is read. Either left out when the build was given nothing for it.
+const release = releaseOption({
+  version: import.meta.env.VITE_DEVTEAM_RELEASE_VERSION,
+  commit: import.meta.env.VITE_DEVTEAM_COMMIT_SHA,
+});
+const feedbackControl = feedbackControlOption(import.meta.env.VITE_DEVTEAM_FLAGS_HOST);
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -96,6 +177,12 @@ function ensureClient(): AnalyticsClient | null {
       // Uncaught errors route through captureError() below so they share the
       // dedupe window and the scrub chokepoint with every other report.
       autoCaptureErrors: false,
+      // The version and commit every event and log line is attributed to, so a
+      // release check can compare this deploy with the one before it.
+      ...(release === undefined ? {} : { release }),
+      // The in-app feedback widget, shown to whoever the environment's feedback
+      // audience includes.
+      ...(feedbackControl === undefined ? {} : { feedbackControl }),
       onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
     });
   } catch (error) {
@@ -196,7 +283,7 @@ const reported = new WeakSet<object>();
  * the 4s poll loop against an unreachable API reports once, not fifteen times a
  * minute. Reporting is best-effort and never surfaces to the operator.
  */
-export function captureError(error: unknown, attributes?: EventProps): void {
+export function captureError(error: unknown, attributes?: ErrorAttributes): void {
   try {
     if (typeof error === 'object' && error !== null) {
       if (reported.has(error)) return;
@@ -213,7 +300,7 @@ export function captureError(error: unknown, attributes?: EventProps): void {
 }
 
 /**
- * The session trace id to send to the agent API as X-Trace-Id, so a client
+ * The session trace id to send to the agent API as X-Devteam-Trace-Id, so a client
  * error found in the Analytics tab leads straight to the server-side log lines
  * of the same request. Empty when analytics is disabled, and api() then omits
  * the header entirely.

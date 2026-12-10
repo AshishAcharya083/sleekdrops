@@ -1,0 +1,248 @@
+---
+// The edition's 18+ notice and helplines, in the words the agent appends to
+// every post (data/footers.ts), and the way to the other edition.
+import Logo from '@components/ui/Logo.astro';
+import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { FOOTER_NOTICES } from '@data/footers';
+import { TRUST_PAGES } from '@data/trust-pages';
+import { formatYear } from '@lib/format';
+import NoticeText from '@components/layout/NoticeText.astro';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const editionName = EDITION_SHORT_NAMES[edition.id];
+const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
+---
+
+<footer class="footer">
+  <div class="footer-in">
+    <div class="columns">
+      <div>
+        <Logo href={editionHref(edition.id)} label={`PeakOdds, ${editionName} edition home`} />
+        <nav class="trust" aria-label="Help and privacy">
+          <ul>
+            {
+              TRUST_PAGES.map((page) => (
+                <li>
+                  <a href={editionHref(edition.id, page.id)}>{page.title}</a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+      </div>
+      <section class="notice" aria-label="Gambling help">
+        <span class="age" aria-hidden="true">18+</span>
+        <div class="notice-text">
+          {
+            FOOTER_NOTICES[edition.id].map((block) => {
+              switch (block.kind) {
+                case 'list':
+                  return (
+                    <>
+                      <p><NoticeText content={block.lead} /></p>
+                      <ul>
+                        {block.items.map((item) => (
+                          <li><NoticeText content={item} /></li>
+                        ))}
+                      </ul>
+                    </>
+                  );
+                case 'note':
+                  return <p class="odds-note"><NoticeText content={block.content} /></p>;
+                default:
+                  return <p><NoticeText content={block.content} /></p>;
+              }
+            })
+          }
+        </div>
+      </section>
+    </div>
+    <div class="base">
+      <span>© {formatYear(new Date(), edition)} PeakOdds · {editionName} edition</span>
+      {
+        otherEditions.map((other) => (
+          <a href={editionHref(other.id)} hreflang={other.locale} data-edition-choice={other.id}>
+            Switch to the {EDITION_SHORT_NAMES[other.id]} edition
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</footer>
+
+<script>
+  import '~/scripts/edition-choice.ts';
+</script>
+
+<style>
+  .footer {
+    padding: var(--space-12) 0 var(--space-6);
+    border-top: var(--border-width) solid var(--color-border);
+    background: var(--color-surface-2);
+  }
+
+  .footer-in {
+    max-width: var(--max-content);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: var(--space-12);
+    align-items: start;
+  }
+
+  .trust ul {
+    display: grid;
+    gap: var(--space-2-5);
+    margin: var(--space-6) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .trust a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target-inline);
+    color: var(--color-text-2);
+    text-decoration: none;
+    transition: color var(--motion-duration) var(--motion-ease);
+  }
+
+  .trust a:hover {
+    color: var(--color-text);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-underline-offset: 3px;
+  }
+
+  .notice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-5);
+    max-width: 880px;
+    padding: var(--space-5-5) var(--space-6);
+    border: 1.5px solid var(--color-text);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .age {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border: 2px solid var(--color-text);
+    border-radius: 50%;
+    color: var(--color-text);
+    font: 800 var(--text-base) / 1 var(--font-body);
+  }
+
+  .notice-text p,
+  .notice-text li {
+    margin: 0 0 var(--space-2-5);
+    color: var(--color-text-2);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+
+  .notice-text ul {
+    margin: 0 0 var(--space-2-5);
+    padding-left: var(--space-4-5);
+  }
+
+  .notice-text li {
+    margin-bottom: var(--space-1);
+  }
+
+  .notice-text .odds-note {
+    margin: var(--space-3-5) 0 0;
+    padding-top: var(--space-3);
+    border-top: var(--border-width) solid var(--color-border);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
+  }
+
+  .notice-text :global(b) {
+    color: var(--color-text);
+    font-weight: 800;
+  }
+
+  .notice-text :global(a) {
+    color: var(--color-text);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+    transition: color var(--motion-duration) var(--motion-ease);
+  }
+
+  .notice-text :global(a:hover) {
+    color: var(--color-accent-text);
+  }
+
+  .notice-text :global(a.phone) {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .base {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-top: var(--space-8);
+    padding-top: var(--space-4-5);
+    border-top: var(--border-width) solid var(--color-border-strong);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
+  }
+
+  .base a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target-inline);
+    color: var(--color-accent-text);
+    font-weight: 700;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 1020px) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+
+    .trust ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2) var(--space-5);
+      margin-top: var(--space-4);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .notice {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-3);
+      padding: var(--space-5);
+    }
+
+    .age {
+      width: 44px;
+      height: 44px;
+      font-size: var(--text-sm);
+    }
+  }
+</style>

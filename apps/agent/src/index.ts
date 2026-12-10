@@ -2,6 +2,7 @@
 // and on SIGTERM/SIGINT hand held work back to the queue before exiting.
 import { constants } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
+import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { databaseConnectionHint, isDatabaseConnectionError, waitForDatabase } from './db/pool.js';
 import { startInsightsCollector, stopInsightsCollector } from './distribution/insights.js';
@@ -18,7 +19,12 @@ import {
   workerId,
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
+import { createLogger } from './lib/log.js';
+import { beginTelemetryCheck, confirmTelemetryDelivery, shutdownTelemetry } from './lib/telemetry.js';
+import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
 import { seedPlatforms } from './platform/profiles.js';
+
+const log = createLogger('boot');
 
 /**
  * Cloud Run sends SIGTERM and kills the container 10 seconds later - on every
@@ -30,6 +36,13 @@ import { seedPlatforms } from './platform/profiles.js';
 const SHUTDOWN_DEADLINE_MS = 9_000;
 /** How long a worker poll already in flight gets to finish before claims are released anyway. */
 const POLL_DRAIN_MS = 4_000;
+/** Kept back from the deadline for process.exit itself once telemetry has flushed. */
+const EXIT_MARGIN_MS = 250;
+/**
+ * The flush a signal during boot gets: boot has logged a few lines at most,
+ * and a container being stopped before it served anything should stop now.
+ */
+const BOOT_SHUTDOWN_FLUSH_MS = 500;
 
 let shuttingDown = false;
 let working = false;
@@ -44,11 +57,19 @@ async function releaseClaims(): Promise<void> {
   }
 }
 
+/** Flush pending telemetry for at most `flushMs`, then exit. */
+async function exitAfterFlush(code: number, flushMs: number): Promise<never> {
+  await shutdownTelemetry(flushMs);
+  process.exit(code);
+}
+
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  // Still booting, so nothing is claimed yet and there is nothing to hand back.
-  if (!working) process.exit(128 + constants.signals[signal]);
   if (shuttingDown) return;
   shuttingDown = true;
+  const deadlineAt = Date.now() + SHUTDOWN_DEADLINE_MS;
+  // Still booting: main() starts nothing once shuttingDown is set, so nothing
+  // is claimed and there is nothing to hand back.
+  if (!working) await exitAfterFlush(128 + constants.signals[signal], BOOT_SHUTDOWN_FLUSH_MS);
   console.log(`[agent] ${signal} received: ${workerId} is releasing its claims and exiting`);
   setTimeout(() => {
     console.error('[agent] shutdown did not finish inside its deadline; exiting anyway');
@@ -67,7 +88,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await polls;
     await releaseClaims();
   }
-  process.exit(0);
+  await exitAfterFlush(0, deadlineAt - Date.now() - EXIT_MARGIN_MS);
 }
 
 async function main(): Promise<void> {
@@ -76,8 +97,28 @@ async function main(): Promise<void> {
   await waitForDatabase();
   await migrate();
   await seedPlatforms();
+  // A legacy source that cannot be copied from must not stop the agent: the
+  // next boot tries again.
+  await importLegacyPeakoddsPosts().catch((err: unknown) => {
+    log.warn('legacy PeakOdds post import failed', { error: err });
+  });
   await recoverStranded();
-  startServer();
+  // A signal during boot is exiting the process as soon as its telemetry has
+  // flushed; serving or claiming work in that window would leave claims held.
+  if (shuttingDown) return;
+  const checkingTelemetry = beginTelemetryCheck();
+  const port = await startServer();
+  // A hosted deploy goes live only with telemetry that reaches Hera Analytics:
+  // the health check answers 503 until this passes, and a failure exits before
+  // any work is claimed, so the deploy fails instead.
+  if (checkingTelemetry) {
+    const delivered = await confirmTelemetryDelivery({
+      baseUrl: `http://127.0.0.1:${port}`,
+      adminToken: config.adminToken,
+    });
+    if (!delivered) await exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
+    if (shuttingDown) return;
+  }
   startWorker();
   startScoutWorker();
   startScheduler();
@@ -102,5 +143,5 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 main().catch((err) => {
   if (isDatabaseConnectionError(err)) console.error(`[agent] ${databaseConnectionHint(err)}`);
   console.error('[agent] fatal:', err);
-  process.exit(1);
+  void exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
 });

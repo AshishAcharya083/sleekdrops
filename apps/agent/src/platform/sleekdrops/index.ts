@@ -6,6 +6,8 @@
 import type { POST_TYPES } from '../../content/contract.js';
 import type { PlatformSeed } from '../types.js';
 
+// Mirrors apps/sleekdrops/src/lib/content-source.mjs, which filters the site build's
+// content reads by this id.
 export const SLEEKDROPS_PLATFORM_ID = 'sleekdrops';
 
 // Typed against the post type ids so a renamed or removed one fails the build
@@ -79,13 +81,11 @@ Editorial rules (non-negotiable):
     // Each agent's goal is still the one its own prompt states.
     agentGoals: {},
     publishTarget: {
-      // Its posts and affiliate_links live in the pipeline's own database
-      // (migration 019), so the content database is DATABASE_URL itself.
-      contentDatabaseUrlEnv: 'DATABASE_URL',
       githubRepoEnv: 'GITHUB_REPO',
       siteUrlEnv: 'SITE_URL',
       // The rebuild is a repository_dispatch to GITHUB_REPO, not a hook URL.
       rebuildHookEnv: null,
+      dispatchEventType: 'content-updated',
     },
   },
   editions: [

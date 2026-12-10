@@ -1,0 +1,159 @@
+---
+// A listing card: the post's contour artwork, sport and round, title, and when
+// it starts as a fixed time in the edition's zone. A preview with a start is
+// an expiry scope, so it greys and shows Expired once its event starts, even
+// on a page built before kick-off.
+import ExpiredTag from '@components/ui/ExpiredTag.astro';
+import PostArtwork from '@components/ui/PostArtwork.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { formatKickOff, formatPubDate } from '@lib/format';
+import { startWords } from '@lib/listing';
+import type { PeakOddsPost } from '@lib/posts';
+
+interface Props {
+  post: PeakOddsPost;
+  edition: Edition;
+  /** The round the post is listed under, for the eyebrow. */
+  round: string | null;
+  expired: boolean;
+}
+
+const { post, edition, round, expired } = Astro.props;
+const startsAt = post.postType === 'preview' ? post.eventStartsAt : null;
+const eyebrow =
+  post.postType === 'preview'
+    ? [post.sport, ...(round ? [round] : [])]
+    : [post.postType === 'guide' ? 'Guide' : 'Article', post.sport];
+const words = startWords(post.sport);
+---
+
+<article class="card" data-event-starts-at={startsAt?.toISOString()} data-expired={startsAt && expired ? '' : undefined}>
+  <PostArtwork post={post} />
+  <div class="head">
+    <Eyebrow parts={eyebrow} />
+    {startsAt && <ExpiredTag expired={expired} />}
+  </div>
+  <h3 class="title"><a href={editionHref(edition.id, post.slug)}>{post.title}</a></h3>
+  <p class="when">
+    {
+      startsAt ? (
+        <>
+          <span class="upcoming">{words.upcoming}</span>
+          <span class="started">{words.started}</span>
+          <time datetime={startsAt.toISOString()}>{formatKickOff(startsAt, edition)}</time>
+        </>
+      ) : (
+        <>
+          <span>Published</span>
+          <time datetime={post.pubDate}>{formatPubDate(post.pubDate, edition)}</time>
+        </>
+      )
+    }
+  </p>
+</article>
+
+<style>
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .card :global(.art) {
+    transition: border-color var(--motion-duration) var(--motion-ease);
+  }
+
+  .card:hover :global(.art) {
+    border-color: var(--color-contour-index);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: 26px;
+    margin-top: 2px;
+  }
+
+  .head > :global(.eyebrow) {
+    min-width: 0;
+  }
+
+  .title {
+    margin: 0;
+    font: 600 var(--text-2xl) / 1.22 var(--font-display);
+    letter-spacing: -0.015em;
+    color: var(--color-text);
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+
+  .title a {
+    color: inherit;
+    text-decoration: none;
+    background: linear-gradient(var(--color-accent), var(--color-accent)) 0 100% / 0 1.5px no-repeat;
+    transition: background-size var(--motion-duration) var(--motion-ease);
+  }
+
+  /* The whole card is the link's target; the ring is drawn around the card. */
+  .title a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-lg);
+  }
+
+  .title a:focus-visible {
+    outline: none;
+  }
+
+  .card:has(.title a:focus-visible) {
+    border-radius: var(--radius-lg);
+    outline: 2px solid var(--color-focus);
+    outline-offset: 6px;
+  }
+
+  .card:hover .title a {
+    background-size: 100% 1.5px;
+  }
+
+  .when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--space-2);
+    margin: auto 0 0;
+    padding-top: var(--space-3);
+    border-top: var(--border-width) solid var(--color-border);
+    font: 600 var(--text-caption) / 1.45 var(--font-body);
+    color: var(--color-text-muted);
+  }
+
+  .when time {
+    font: 500 var(--text-caption) / 1.45 var(--font-mono);
+    color: var(--color-text-2);
+  }
+
+  .started,
+  .card[data-expired] .upcoming {
+    display: none;
+  }
+
+  .card[data-expired] .started {
+    display: inline;
+  }
+
+  .card[data-expired] :global(.art-svg) {
+    /* A filter, not opacity: the draw-in animation holds opacity at 1. */
+    filter: grayscale(1) opacity(0.55);
+  }
+
+  .card[data-expired] .title,
+  .card[data-expired] .when time {
+    color: var(--color-text-muted);
+  }
+</style>

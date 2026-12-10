@@ -1,0 +1,31 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import EditionHome from '@components/listing/EditionHome.astro';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
+
+export const getStaticPaths = (async () =>
+  Promise.all(
+    EDITIONS.map(async (edition) => ({
+      params: { edition: edition.id },
+      props: { edition, posts: await getEditionPosts(edition.id) },
+    })),
+  )) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  posts: PeakOddsPost[];
+}
+
+const { edition, posts } = Astro.props;
+---
+
+<SiteLayout
+  title={`PeakOdds ${edition.name}`}
+  description={`Match previews, guides and articles from the PeakOdds ${edition.name} edition.`}
+  canonicalPath={editionHref(edition.id)}
+  edition={edition}
+>
+  <EditionHome edition={edition} posts={posts} now={new Date()} />
+</SiteLayout>

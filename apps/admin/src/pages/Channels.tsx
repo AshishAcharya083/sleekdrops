@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EVENTS, captureError, track } from '../analytics';
+import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
   Channel,
   DistributionOverview,
@@ -358,7 +358,7 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
       setTimeout(() => setSaved(false), 2500);
       onSaved();
     } catch (e) {
-      captureError(e, { action: 'placement_default', provider: channel.provider, surface: 'channels' });
+      captureError(e, { action: ACTIONS.placementDefaultSave, provider: channel.provider, surface: SURFACES.channels });
       setErr((e as Error).message);
     } finally {
       setSaving(false);
@@ -414,6 +414,12 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
 }
 
 type BulkAction = 'retry' | 'release';
+
+/** The failure action of each queue recovery. */
+const RECOVERY_ACTIONS: Record<BulkAction, ErrorAction> = {
+  retry: ACTIONS.distributionItemRetry,
+  release: ACTIONS.distributionItemRelease,
+};
 
 function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () => void }) {
   const [filter, setFilter] = useState<QueueFilter>('all');
@@ -491,7 +497,7 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
       setSelected(new Set());
       afterMove();
     } catch (e) {
-      captureError(e, { action: `distribution_${action}`, provider: channel.provider, surface: 'channels' });
+      captureError(e, { action: RECOVERY_ACTIONS[action], provider: channel.provider, surface: SURFACES.channels });
       setErr((e as Error).message);
       refresh();
     } finally {
@@ -665,7 +671,7 @@ function QueueRow({
   const action = recoveryAction(item);
   const reason = rowReason(item);
   const title = item.title ?? item.slug;
-  const url = siteArticleUrl(platform.id, item.slug);
+  const url = siteArticleUrl(platform, item.slug);
   const resolvedAway = item.payload.renderedAt && item.payload.placement !== item.placement;
   return (
     <tr>
@@ -688,7 +694,13 @@ function QueueRow({
       <td className="q-title">
         <span className="q-headline">{title}</span>
         {url ? (
-          <a className="mono q-slug" href={url} target="_blank" rel="noreferrer">
+          <a
+            className="mono q-slug"
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug: item.slug, surface: SURFACES.channels })}
+          >
             {item.slug}
           </a>
         ) : (
@@ -716,7 +728,13 @@ function QueueRow({
       </td>
       <td>
         {item.remoteUrl ? (
-          <a className="q-post" href={item.remoteUrl} target="_blank" rel="noreferrer">
+          <a
+            className="q-post"
+            href={item.remoteUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => track(EVENTS.liveLinkOpened, { target: 'social_post', provider: item.provider, surface: SURFACES.channels })}
+          >
             View post ↗
           </a>
         ) : (
@@ -816,7 +834,7 @@ function ItemDrawer({
           setPlacement(next.item.placement);
         })
         .catch((e: unknown) => {
-          captureError(e, { action: 'distribution_item_load', surface: 'channels' });
+          captureError(e, { action: ACTIONS.distributionItemLoad, surface: SURFACES.channels });
           setError((e as Error).message);
         }),
     [id],
@@ -856,7 +874,11 @@ function ItemDrawer({
       await load();
       onChanged();
     } catch (e) {
-      captureError(e, { action: `distribution_${what}`, provider: channel.provider, surface: 'channels' });
+      captureError(e, {
+        action: what === 'placement' ? ACTIONS.distributionPlacementSave : RECOVERY_ACTIONS[what],
+        provider: channel.provider,
+        surface: SURFACES.channels,
+      });
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -951,7 +973,18 @@ function ItemDrawer({
                 <dt>Post</dt>
                 <dd>
                   {item.remoteUrl ? (
-                    <a href={item.remoteUrl} target="_blank" rel="noreferrer">
+                    <a
+                      href={item.remoteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() =>
+                        track(EVENTS.liveLinkOpened, {
+                          target: 'social_post',
+                          provider: channel.provider,
+                          surface: SURFACES.channels,
+                        })
+                      }
+                    >
                       View on {providerLabel(channel.provider)} ↗
                     </a>
                   ) : (
@@ -1092,7 +1125,11 @@ function CredentialDrawer({
       });
       onDone(res.channel);
     } catch (e) {
-      captureError(e, { action: `channel_${mode}`, provider, surface: 'channels' });
+      captureError(e, {
+        action: mode === 'connect' ? ACTIONS.channelConnect : ACTIONS.channelTokenReplace,
+        provider,
+        surface: SURFACES.channels,
+      });
       setError((e as Error).message);
     } finally {
       // Never keep the pasted value around longer than the request that needed it.
@@ -1250,7 +1287,7 @@ function DisconnectModal({
             : ''),
       );
     } catch (e) {
-      captureError(e, { action: 'channel_disconnect', provider: channel.provider, surface: 'channels' });
+      captureError(e, { action: ACTIONS.channelDisconnect, provider: channel.provider, surface: SURFACES.channels });
       setError((e as Error).message);
       setBusy(false);
     }

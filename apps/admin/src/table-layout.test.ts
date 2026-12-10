@@ -20,6 +20,8 @@ const pageDir = fileURLToPath(new URL('./pages', import.meta.url));
 const pages = readdirSync(pageDir)
   .filter((f) => f.endsWith('.tsx'))
   .map((f) => ({ name: f, source: readFileSync(`${pageDir}/${f}`, 'utf8') }));
+/** The shared table card: a page that renders one gets the scrolling region above. */
+const components = { name: 'components.tsx', source: read('./components.tsx') };
 
 function rule(selector: string): string {
   const match = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(styles);
@@ -46,7 +48,7 @@ test('the scroll container is reachable and visible to keyboard users', () => {
   assert.match(rule('.card.table-scroll:focus-visible'), /outline:/, 'a focusable region needs a focus ring');
   assert.match(rule('.abody:focus-visible'), /outline:/, 'an attempt table is a region of its own');
   assert.match(rule('.abody'), /overflow-x:\s*auto/, 'the attempt table scrolls inside its details');
-  for (const { name, source } of pages) {
+  for (const { name, source } of [...pages, components]) {
     for (const scroller of SCROLLERS) {
       for (const opening of source.match(openingTag(scroller)) ?? []) {
         assert.match(opening, /tabIndex=\{0\}/, `${name}: a scrollable region must be keyboard-focusable`);
@@ -58,15 +60,19 @@ test('the scroll container is reachable and visible to keyboard users', () => {
 });
 
 test('every table sits in a scrolling container', () => {
+  assert.match(components.source, /<div className="card table-scroll" tabIndex=\{0\} role="region" aria-label=\{label\}>/);
   for (const { name, source } of pages) {
     for (const table of source.matchAll(/<table[\s>]/g)) {
+      const before = source.slice(0, table.index);
       const enclosing = Math.max(
-        ...SCROLLERS.map((scroller) => source.slice(0, table.index).lastIndexOf(`<div className="${scroller}"`)),
-        source.slice(0, table.index).lastIndexOf('<div className="card'),
+        ...SCROLLERS.map((scroller) => before.lastIndexOf(`<div className="${scroller}"`)),
+        before.lastIndexOf('<div className="card'),
+        before.lastIndexOf('<ScrollTable '),
       );
       assert.notEqual(enclosing, -1, `${name}: a table outside a container cannot scroll`);
       assert.ok(
-        SCROLLERS.some((scroller) => source.slice(enclosing).startsWith(`<div className="${scroller}"`)),
+        source.slice(enclosing).startsWith('<ScrollTable ') ||
+          SCROLLERS.some((scroller) => source.slice(enclosing).startsWith(`<div className="${scroller}"`)),
         `${name}: this table's container cannot scroll`,
       );
     }

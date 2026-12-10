@@ -1,0 +1,101 @@
+/**
+ * Small formatting helpers used across components. Centralised so date
+ * strings stay consistent: long form in article body, short in card meta.
+ */
+
+const longDate = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+const shortDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+});
+
+/**
+ * Content dates are calendar days stored as midnight UTC, so they are printed
+ * in UTC: a build in any other zone would otherwise print the day before.
+ */
+const CONTENT_TIME_ZONE = 'UTC';
+
+const mediumDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: CONTENT_TIME_ZONE,
+});
+
+const isoDayParts = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  timeZone: CONTENT_TIME_ZONE,
+});
+
+/** Month and year only - a forward-looking date we should not imply is a deadline. */
+const monthYear = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  year: 'numeric',
+});
+
+export function formatLong(date: Date): string {
+  return longDate.format(date);
+}
+
+export function formatShort(date: Date): string {
+  return shortDate.format(date);
+}
+
+export function formatMedium(date: Date): string {
+  return mediumDate.format(date);
+}
+
+/** "2025-03-03": the day formatMedium prints, as a `<time datetime>` value. */
+export function formatIsoDay(date: Date): string {
+  const parts = Object.fromEntries(isoDayParts.formatToParts(date).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function formatMonth(date: Date): string {
+  return monthYear.format(date);
+}
+
+export function isoDate(date: Date): string {
+  return date.toISOString();
+}
+
+/** "1 review", "3 reviews"; `many` defaults to `one` + "s" and covers irregular plurals. */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * URL-safe slug from arbitrary user-facing text — used for tag URLs.
+ * "Smart home" → "smart-home", "WFH 🚀" → "wfh".
+ */
+export function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+/**
+ * Italicise the last word of a headline so the editorial display style
+ * ("…desk you should *actually* buy") renders consistently from data.
+ * Returns HTML-escaped output with one `<em>` wrap.
+ */
+export function emphasiseLastWord(title: string): string {
+  const escape = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const trailingDot = title.endsWith('.') ? '.' : '';
+  const trimmed = trailingDot ? title.slice(0, -1) : title;
+  const lastSpace = trimmed.lastIndexOf(' ');
+  if (lastSpace < 0) return escape(title);
+  const head = trimmed.slice(0, lastSpace);
+  const tail = trimmed.slice(lastSpace + 1);
+  return `${escape(head)} <em>${escape(tail)}</em>${trailingDot}`;
+}

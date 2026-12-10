@@ -2,9 +2,27 @@
 // (the audiences it writes each piece for). The rows live in the `platforms`
 // and `editions` tables; src/platform/<id>/ holds each brand's seed.
 
-/** 'amazon' earns through Amazon affiliate go-links; 'none' carries no offers or go-links at all. */
-export type MonetisationMode = 'amazon' | 'none';
-export const MONETISATION_MODES: readonly MonetisationMode[] = ['amazon', 'none'];
+/**
+ * How a platform earns from its /go/ links:
+ * - 'amazon' earns through Amazon go-links built from the research.
+ * - 'betting' earns only through go-links whose destination staff attached; no
+ *   Amazon link is built or required.
+ * - 'none' carries no affiliate links.
+ *
+ * Mirrors apps/admin/src/platform.ts (MONETISATION_MODES), pinned on both
+ * sides by a test of the same literal list.
+ */
+export type MonetisationMode = 'amazon' | 'betting' | 'none';
+export const MONETISATION_MODES: readonly MonetisationMode[] = ['amazon', 'betting', 'none'];
+
+export function isMonetisationMode(value: unknown): value is MonetisationMode {
+  return MONETISATION_MODES.some((mode) => mode === value);
+}
+
+/** Whether the pipeline builds, heals into and requires Amazon go-links for a platform. */
+export function buildsAmazonLinks(mode: MonetisationMode): boolean {
+  return mode === 'amazon';
+}
 
 /** Agent ids that may carry a goal: 'scout' plus every Stage except 'publish' | 'done'. */
 export type AgentId =
@@ -28,12 +46,16 @@ export type TopicClass = 'racing';
  * the variable named here at publish time.
  */
 export interface PublishTargetRef {
-  /** Holds the Postgres connection string of the database with the platform's posts and affiliate_links tables. */
-  contentDatabaseUrlEnv: string;
   githubRepoEnv: string;
   siteUrlEnv: string;
-  /** null = repository_dispatch to the repo (SleekDrops today). */
+  /** null = repository_dispatch to the repo (every platform today). */
   rebuildHookEnv: string | null;
+  /**
+   * The event_type of the repository_dispatch that rebuilds the site - a
+   * value, not a variable name. Each platform has its own, so the workflow
+   * deploying one brand's site never runs for another brand's publish.
+   */
+  dispatchEventType: string;
 }
 
 export interface Edition {

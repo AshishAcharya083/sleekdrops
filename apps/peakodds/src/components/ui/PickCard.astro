@@ -1,0 +1,185 @@
+---
+// One pick: its number and market, the selection, its price through OddsChip
+// and the optional reasoning in the default slot. It greys when `expired` is
+// set or when it sits inside a [data-expired] scope. A price that is not a
+// decimal above 1 is never drawn: the card says 'Price unavailable' instead.
+// Picks are numbered by the po-pick counter, which global.css resets once per
+// page; a page with more than one picks list sets `counter-reset: po-pick` on
+// each list so every list starts at Pick 1.
+import type { Edition } from '@data/editions';
+import { isDecimalOdds } from '@lib/odds';
+import ExpiredTag from '@components/ui/ExpiredTag.astro';
+import OddsChip from '@components/ui/OddsChip.astro';
+
+interface Props {
+  market: string;
+  selection: string;
+  odds: number;
+  asAt: Date;
+  edition: Edition;
+  expired?: boolean;
+}
+
+const { market, selection, odds, asAt, edition, expired = false } = Astro.props;
+const hasReasoning = Astro.slots.has('default');
+---
+
+<article class="pick" data-expired={expired ? '' : undefined}>
+  <div class="layout">
+    <div class="head">
+      <span class="eyebrow"><span class="number"></span> · {market}</span>
+      <ExpiredTag expired={expired} />
+    </div>
+    <h3 class="selection">{selection}</h3>
+    <div class="odds">
+      {
+        isDecimalOdds(odds) ? (
+          <OddsChip odds={odds} asAt={asAt} edition={edition} />
+        ) : (
+          <p class="unavailable">Price unavailable</p>
+        )
+      }
+    </div>
+    {
+      hasReasoning && (
+        <div class="reasoning">
+          <h4>Reasoning</h4>
+          <slot />
+        </div>
+      )
+    }
+  </div>
+</article>
+
+<style>
+  .pick {
+    container-type: inline-size;
+    min-width: 0;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    counter-increment: po-pick;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-areas: 'head' 'selection' 'odds' 'reasoning';
+    gap: var(--space-4);
+    padding: var(--space-6);
+  }
+
+  /* Two lines of eyebrow are reserved, so selections line up across cards
+     whose markets wrap differently, and the Expired tag stays top right. */
+  .head {
+    grid-area: head;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-height: 38px;
+  }
+
+  .eyebrow {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-top: var(--space-1);
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) / 1.4 var(--font-body);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .number::before {
+    content: 'Pick ' counter(po-pick);
+    color: var(--color-accent-text);
+    font-weight: 800;
+  }
+
+  .selection {
+    grid-area: selection;
+    margin: 0;
+    color: var(--color-text);
+    font: 600 var(--text-3xl) / 1.15 var(--font-display);
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .odds {
+    grid-area: odds;
+    min-width: 0;
+  }
+
+  .unavailable {
+    display: flex;
+    align-items: center;
+    min-height: 96px;
+    margin: 0;
+    padding: var(--space-4) var(--space-4-5);
+    border: var(--border-width) dashed var(--color-border-strong);
+    border-radius: var(--radius-chip);
+    color: var(--color-text-muted);
+    font: 500 var(--text-caption) var(--font-mono);
+  }
+
+  .reasoning {
+    grid-area: reasoning;
+    padding-top: var(--space-4);
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .reasoning h4 {
+    margin: 0;
+    color: var(--color-text-muted);
+    font: 700 var(--text-xs) / 1.4 var(--font-body);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .reasoning :global(p) {
+    margin: var(--space-1-5) 0 0;
+    color: var(--color-text-2);
+    font-size: var(--text-md);
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .reasoning :global(p + p) {
+    margin-top: var(--space-2-5);
+  }
+
+  @container (min-width: 620px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas: 'head odds' 'selection odds' 'reasoning odds';
+      align-content: start;
+      column-gap: var(--space-8);
+    }
+
+    .reasoning {
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .layout {
+      padding: var(--space-5);
+    }
+
+    .selection {
+      font-size: var(--text-title-sm);
+    }
+  }
+
+  .pick[data-expired],
+  :global([data-expired]) .pick {
+    background: var(--color-surface-2);
+  }
+
+  :global([data-expired]) .selection,
+  :global([data-expired]) .number::before,
+  :global([data-expired]) .reasoning :global(p) {
+    color: var(--color-text-muted);
+  }
+</style>

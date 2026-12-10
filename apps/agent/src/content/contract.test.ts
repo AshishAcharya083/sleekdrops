@@ -15,6 +15,7 @@ import {
   claimSchema,
   ENABLED_BADGE_KINDS,
   frontmatterSchema,
+  goSlugsIn,
   isWebUrl,
   launchSchema,
   METHOD_VERSIONS,
@@ -26,8 +27,8 @@ import {
 } from './contract.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
-import { beats, EDITORIAL_TEAM, listBeats } from '../../../web/src/data/authors.ts';
-import * as trust from '../../../web/src/lib/trust.ts';
+import { beats, EDITORIAL_TEAM, listBeats } from '../../../sleekdrops/src/data/authors.ts';
+import * as trust from '../../../sleekdrops/src/lib/trust.ts';
 
 test('the site publishes under one byline, and the beat is a tag on it', () => {
   assert.equal(EDITORIAL_TEAM.name, BYLINE_NAME);
@@ -128,4 +129,12 @@ test("the trust vocabulary mirrors the site's", () => {
     trust.BADGE_KINDS.filter((kind) => trust.BADGE_REGISTRY[kind].enabled),
   );
   assert.equal(SUB_SCORE_TOLERANCE, trust.SUB_SCORE_TOLERANCE);
+});
+
+// Pinned by the same example in apps/peakodds/src/lib/unresolved-go-links.ts's test.
+test('a body yields each /go/ slug it links once, in the order it first appears', () => {
+  assert.deepEqual(goSlugsIn('See [Sportsbet](/go/sportsbet) or /go/tab-au and /go/sportsbet again.'), [
+    'sportsbet',
+    'tab-au',
+  ]);
 });

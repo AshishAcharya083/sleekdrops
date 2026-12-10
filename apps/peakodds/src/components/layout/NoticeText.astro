@@ -1,0 +1,30 @@
+---
+// A run of gambling-help copy from data/footers.ts: plain text, bold, links,
+// and contacts such as phone numbers linked for a tap to call.
+import type { NoticeInline } from '@data/footers';
+
+interface Props {
+  content: readonly NoticeInline[];
+}
+
+const { content } = Astro.props;
+---
+
+{
+  content.map((part) => {
+    switch (part.kind) {
+      case 'strong':
+        return <b>{part.text}</b>;
+      case 'link':
+        return <a href={part.href}>{part.text}</a>;
+      case 'contact':
+        return (
+          <a href={part.href} class:list={{ phone: part.href.startsWith('tel:') }}>
+            {part.text}
+          </a>
+        );
+      default:
+        return part.text;
+    }
+  })
+}

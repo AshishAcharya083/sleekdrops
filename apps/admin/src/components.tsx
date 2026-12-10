@@ -1,3 +1,4 @@
+import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { describeApiError, type ApiError } from './api-error';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
 import {
@@ -203,5 +204,185 @@ export function ApiErrorBanner({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * A button that starts an operator action: disabled and announced as busy
+ * while it runs, with its in-flight label in place of its own.
+ */
+export function BusyButton({
+  busy,
+  busyLabel,
+  children,
+  disabled,
+  className = 'btn',
+  type = 'button',
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { busy: boolean; busyLabel: string }) {
+  return (
+    <button {...rest} type={type} className={className} disabled={busy || disabled} aria-busy={busy || undefined}>
+      {busy ? busyLabel : children}
+    </button>
+  );
+}
+
+/** The ids and ARIA state a Field hands to the control it labels. */
+export interface FieldControlProps {
+  id: string;
+  'aria-invalid': true | undefined;
+  'aria-describedby': string | undefined;
+}
+
+/** A labelled control with its hint and its error, both tied to it for assistive tech. */
+export function Field({
+  id,
+  label,
+  hint,
+  error,
+  children,
+}: {
+  id: string;
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  children: (control: FieldControlProps) => ReactNode;
+}) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
+      {hint && (
+        <p className="hint" id={hintId}>
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p className="field-error" id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Escape closes an overlay, unless it is busy finishing what it started. */
+function useEscape(onClose: () => void, busy: boolean): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose, busy]);
+}
+
+/** A right-docked sheet over the dimmed page. Escape and the overlay close it, except while busy. */
+export function Drawer({
+  title,
+  intro,
+  busy,
+  onClose,
+  children,
+  footer,
+}: {
+  title: string;
+  intro?: ReactNode;
+  busy: boolean;
+  onClose: () => void;
+  children: ReactNode;
+  footer: ReactNode;
+}) {
+  useEscape(onClose, busy);
+  return (
+    <div className="drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="drawer-head">
+          <div className="htext">
+            <h2>{title}</h2>
+            {intro && <p>{intro}</p>}
+          </div>
+          <button className="close-x" aria-label="Close" onClick={onClose} disabled={busy}>
+            ×
+          </button>
+        </div>
+        <div className="drawer-body">{children}</div>
+        <div className="drawer-foot">{footer}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A destructive or costly step asked about first. Escape and the overlay cancel it, except while busy. */
+export function ConfirmDialog({
+  title,
+  busy,
+  onCancel,
+  children,
+  actions,
+}: {
+  title: string;
+  busy: boolean;
+  onCancel: () => void;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  useEscape(onCancel, busy);
+  return (
+    <div className="confirm-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
+      <div className="confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
+        <h3>{title}</h3>
+        {children}
+        <div className="confirm-actions">{actions}</div>
+      </div>
+    </div>
+  );
+}
+
+/** What a list shows in place of its rows: still loading, could not load, or nothing yet. */
+export function EmptyState({
+  status,
+  title,
+  children,
+}: {
+  status: 'loading' | 'failed' | 'empty';
+  title?: string;
+  children?: ReactNode;
+}) {
+  if (status === 'loading') {
+    return (
+      <div className="card empty-state" aria-busy="true">
+        <span className="skel" />
+        <span className="skel short" />
+      </div>
+    );
+  }
+  return (
+    <div className="card empty-state">
+      {title && <h3>{title}</h3>}
+      {children}
+    </div>
+  );
+}
+
+/** A table that scrolls sideways inside its own card, reachable and named for the keyboard. */
+export function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="card table-scroll" tabIndex={0} role="region" aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+/** Says the rows above are the last good ones while the poll keeps failing. */
+export function StaleNote({ stale }: { stale: boolean }) {
+  if (!stale) return null;
+  return (
+    <p className="muted stale-note" role="status">
+      Showing the last list the agent returned - it could not be refreshed just now.
+    </p>
   );
 }

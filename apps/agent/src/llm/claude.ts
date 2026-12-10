@@ -3,7 +3,8 @@
 // (CLAUDE_CODE_OAUTH_TOKEN, minted by `claude setup-token`). Same pattern as
 // devteam-platform: the credential is resolved per run, injected into the
 // child process environment only (never an argv), and a token outranks an
-// ANTHROPIC_API_KEY so the subscription actually gets used.
+// ANTHROPIC_API_KEY so the subscription actually gets used. The admin-set
+// token is platform-wide: pasted once in Settings, it serves every platform.
 //
 // The engine runs in one of two shapes:
 //   single-shot  — one turn, no tools. The default: the stage was handed its
@@ -63,7 +64,7 @@ export interface ClaudeCredential {
   value: string;
 }
 
-/** Admin-set token → .env token → API key fallback → null (engine disabled). */
+/** Admin-set token shared by every platform → .env token → API key fallback → null (engine disabled). */
 export function resolveClaudeCredential(settings: LlmSettings): ClaudeCredential | null {
   const token = settings.claude_token || config.claude.oauthToken;
   if (token) return { envName: 'CLAUDE_CODE_OAUTH_TOKEN', value: token };

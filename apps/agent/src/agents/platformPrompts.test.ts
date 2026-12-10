@@ -68,10 +68,10 @@ const seed: PlatformSeed = {
     scoutQueries: ['platform query'],
     agentGoals: Object.fromEntries(AGENTS.map((agent) => [agent, `Goal for the ${agent} stage.`])),
     publishTarget: {
-      contentDatabaseUrlEnv: 'TESTBRAND_CONTENT_DATABASE_URL',
       githubRepoEnv: 'TESTBRAND_REPO',
       siteUrlEnv: 'TESTBRAND_URL',
       rebuildHookEnv: null,
+      dispatchEventType: 'testbrand-content-updated',
     },
   },
   editions: [

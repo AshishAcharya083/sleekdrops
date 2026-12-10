@@ -1,0 +1,33 @@
+// Analytics - page views, uncaught errors, the feedback control and the
+// site's events - loaded only through onConsent ([peakodds.consent]): before
+// the reader accepts, not even the analytics code is downloaded. The one
+// module that imports the SDK ([peakodds.analytics-events]).
+import { analyticsConfig } from '../lib/analytics-config.ts';
+import { pageEvents } from '../lib/analytics-events.ts';
+import { clearAnalyticsData, startConsentedAnalytics } from '../lib/consented-analytics.ts';
+import { consentChoice, localStore, onConsent } from './consent.ts';
+
+if (consentChoice() !== 'granted') clearAnalyticsData(localStore);
+
+const config = analyticsConfig(import.meta.env);
+if (config) {
+  onConsent(() =>
+    startConsentedAnalytics(
+      localStore,
+      async () => {
+        const { createAnalytics } = await import('@getdevteam/analytics-web');
+        return (storage) =>
+          createAnalytics({
+            key: config.key,
+            host: config.host,
+            release: config.release,
+            feedbackControl: config.feedbackControl,
+            storage,
+            trackPageviews: true,
+            autoCaptureErrors: true,
+          });
+      },
+      pageEvents,
+    ),
+  );
+}

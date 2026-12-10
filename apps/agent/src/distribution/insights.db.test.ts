@@ -51,7 +51,14 @@ if (reachable) {
   await q(
     `INSERT INTO platforms
      SELECT (jsonb_populate_record(NULL::platforms,
-               to_jsonb(p) || jsonb_build_object('id', $1::text, 'name', $1::text))).*
+               to_jsonb(p) || jsonb_build_object(
+                 'id', $1::text,
+                 'name', $1::text,
+                 -- A variable nobody sets: a copy naming SleekDrops' own would
+                 -- make every SleekDrops publish running meanwhile refuse its
+                 -- site as shared with this platform.
+                 'publish_target', p.publish_target || jsonb_build_object(
+                   'siteUrlEnv', 'TEST_PLATFORM_SITE_URL')))).*
      FROM platforms p WHERE p.id = $2`,
     [PLATFORM, SLEEKDROPS_PLATFORM_ID],
   );

@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PEAKODDS_PLATFORM_ID, peakoddsSeed } from './index.js';
+import {
+  LICENSED_BOOKMAKER_DOMAINS,
+  OFFSHORE_BOOKMAKER_DOMAINS,
+  PEAKODDS_PLATFORM_ID,
+  peakoddsSeed,
+} from './index.js';
+import { BOOKMAKER_DOMAINS_BY_NAME, bookmakerDomainsForName, PEAKODDS_BOOKMAKER_RULES } from './phrases.js';
 import { PEAKODDS_POST_TYPES, PEAKODDS_SHAPES, PICKS_TABLE_COLUMNS } from './formats.js';
 import {
   AU_FOOTER,
@@ -18,9 +24,9 @@ import type { AgentId } from '../types.js';
 const { platform, editions } = peakoddsSeed;
 const RACING = /\b(?:horse|greyhound|harness|thoroughbred|trots?|pacing|race ?meeting|racing|melbourne cup|caulfield|cox plate)\b/i;
 
-test('PeakOdds is a no-monetisation platform that blocks racing', () => {
+test('PeakOdds is a betting-monetised platform that blocks racing', () => {
   assert.equal(platform.id, PEAKODDS_PLATFORM_ID);
-  assert.equal(platform.monetisation, 'none');
+  assert.equal(platform.monetisation, 'betting');
   assert.deepEqual(platform.blockedTopics, ['racing']);
   assert.deepEqual(platform.postTypes, ['article', 'guide', 'preview']);
   assert.ok(platform.categories.length >= 5);
@@ -41,6 +47,43 @@ test('two editions: Australia in Sydney time, and a neutral Global one with no c
     assert.ok(edition.scoutQueries.length > 0, `${edition.id} has no scout queries`);
     assert.doesNotThrow(() => new Intl.DateTimeFormat(edition.locale, { timeZone: edition.timeZone }));
   }
+});
+
+test('the editions match the PeakOdds site: Australia in Sydney time, and Global in UTC', () => {
+  // The same literals as apps/peakodds/src/data/editions.test.ts.
+  assert.deepEqual(
+    editions.map(({ id, name, timeZone, locale }) => ({ id, name, timeZone, locale })),
+    [
+      { id: 'au', name: 'Australia', timeZone: 'Australia/Sydney', locale: 'en-AU' },
+      { id: 'global', name: 'Global', timeZone: 'UTC', locale: 'en-GB' },
+    ],
+  );
+});
+
+test('the platform id matches the id the PeakOdds site build filters its posts by', () => {
+  // The same literal as apps/peakodds/src/lib/content-source.test.ts.
+  assert.equal(PEAKODDS_PLATFORM_ID, 'peakodds');
+});
+
+test('the picks table columns match the header the PeakOdds site recognises', () => {
+  // The same literal as the header in apps/peakodds/src/lib/picks.test.ts.
+  assert.deepEqual(PICKS_TABLE_COLUMNS, ['Market', 'Selection', 'Indicative odds (decimal)', 'As at']);
+});
+
+test('the categories match the sports the PeakOdds site gives a page', () => {
+  // The same literals as apps/peakodds/src/data/site.test.ts.
+  assert.deepEqual(platform.categories, [
+    'AFL',
+    'NRL',
+    'Cricket',
+    'Football',
+    'Rugby Union',
+    'Basketball',
+    'Tennis',
+    'Golf',
+    'NFL',
+    'Combat Sports',
+  ]);
 });
 
 test('no scout query, platform or edition, goes looking for racing', () => {
@@ -71,7 +114,8 @@ test('the editorial rules cover every rule on the card', () => {
   const rules = platform.editorialRules;
   for (const [rule, pattern] of [
     ['18+', /18\+/],
-    ['no bookmaker recommended', /No bookmaker is ever recommended/],
+    ['a bookmaker only as the text of an editor-attached /go/ link', /A bookmaker appears only as the link text of a \/go\/ link editors attached/],
+    ['no bookmaker recommended, ranked or linked directly', /never recommended, ranked or described as the\s+place to bet, never linked directly/],
     ['no inducements', /No inducements/],
     ['no offshore or unlicensed operators', /offshore or unlicensed/],
     ['never framed as income', /never framed as income/],
@@ -87,6 +131,54 @@ test('the editorial rules cover every rule on the card', () => {
   }
 });
 
+test('the domains split into licensed and offshore operators, and every one is blocked', () => {
+  assert.deepEqual(platform.blockedLinkDomains, [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS]);
+  const offshore = new Set<string>(OFFSHORE_BOOKMAKER_DOMAINS);
+  assert.ok(!LICENSED_BOOKMAKER_DOMAINS.some((domain) => offshore.has(domain)), 'a domain in both groups');
+  for (const domain of ['stake.com', '1xbet.com', 'bovada.lv', 'pinnacle.com']) assert.ok(offshore.has(domain), domain);
+  for (const domain of ['bet365.com.au', 'tab.com.au', 'sportsbet.com.au', 'draftkings.com']) {
+    assert.ok(!offshore.has(domain), domain);
+  }
+});
+
+test('every bookmaker brand the rule catches maps to its own blocked domains', () => {
+  for (const [name, domains] of Object.entries(BOOKMAKER_DOMAINS_BY_NAME)) {
+    assert.ok(domains.length > 0, `${name} has no domain`);
+    for (const domain of domains) assert.ok(platform.blockedLinkDomains.includes(domain), `${domain} is not blocked`);
+    assert.ok(
+      PEAKODDS_BOOKMAKER_RULES.some((rule) => new RegExp(rule.pattern.source, rule.pattern.flags).test(`at ${name} today`)),
+      `${name} is not caught by the bookmaker rule`,
+    );
+  }
+});
+
+test('a brand is looked up the way the rule matches it', () => {
+  assert.deepEqual(bookmakerDomainsForName('bet365'), ['bet365.com.au', 'bet365.com']);
+  assert.deepEqual(bookmakerDomainsForName('BET365'), ['bet365.com.au', 'bet365.com']);
+  assert.deepEqual(bookmakerDomainsForName('TAB'), ['tab.com.au', 'tab.co.nz']);
+  for (const spelling of ['Paddy Power', 'Paddy-Power', 'PaddyPower']) {
+    assert.deepEqual(bookmakerDomainsForName(spelling), ['paddypower.com'], spelling);
+  }
+  assert.deepEqual(bookmakerDomainsForName('Sportsbet'), ['sportsbet.com.au']);
+  assert.deepEqual(bookmakerDomainsForName('Oddschecker'), []);
+});
+
+test('the brand text owns up to affiliate links without promising offers', () => {
+  const brand = platform.brandText.replace(/\s+/g, ' ');
+  assert.match(brand, /independent editorial/);
+  assert.match(brand, /Some links to betting apps are affiliate links PeakOdds may earn from/);
+  assert.match(brand, /no pick, price or opinion is chosen because of them/);
+  assert.doesNotMatch(brand, /no bookmaker money|no affiliate/i);
+  assert.doesNotMatch(brand, /sign-up|offers?|promotions?|bonus/i);
+});
+
+test('the review, edit and assembly goals keep an editor-attached bookmaker link and nothing else', () => {
+  for (const id of ['seo_review', 'edit', 'assemble'] as const) {
+    assert.match(platform.agentGoals[id] ?? '', /\/go\/ link editors attached to that bookmaker/, id);
+  }
+  assert.match(platform.agentGoals.assemble ?? '', /offshore operator/);
+});
+
 test('every agent goal is keyed by a real agent id', () => {
   const AGENTS: AgentId[] = ['scout', 'research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'assemble', 'image'];
   for (const [id, goal] of Object.entries(platform.agentGoals)) {
@@ -96,12 +188,12 @@ test('every agent goal is keyed by a real agent id', () => {
   assert.deepEqual(Object.keys(platform.agentGoals).sort(), [...AGENTS].sort());
 });
 
-test('the publish target names environment variables, never values', () => {
+test('the publish target names environment variables, and rebuilds by its own repository dispatch', () => {
   assert.deepEqual(platform.publishTarget, {
-    contentDatabaseUrlEnv: 'PEAKODDS_CONTENT_DATABASE_URL',
     githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
     siteUrlEnv: 'PEAKODDS_SITE_URL',
-    rebuildHookEnv: 'PEAKODDS_REBUILD_HOOK_URL',
+    rebuildHookEnv: null,
+    dispatchEventType: 'peakodds-content-updated',
   });
 });
 

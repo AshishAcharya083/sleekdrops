@@ -8,10 +8,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  bettingLinksEnabled,
   createPlatformSelection,
   fmtEventTime,
   isEventExpired,
   isoToZonedInput,
+  MONETISATION_MODES,
   offersEnabled,
   PLATFORM_HEADER,
   PLATFORM_STORAGE_KEY,
@@ -41,6 +43,7 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
     name: 'SleekDrops',
     monetisation: 'amazon',
     distribution_enabled: true,
+    site_url: 'https://sleekdrops.example',
     categories: ['Tech', 'Home'],
     post_types: ['article', 'guide'],
     editions: [{ id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' }],
@@ -51,7 +54,7 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
 const peakodds = platform({
   id: 'peakodds',
   name: 'PeakOdds',
-  monetisation: 'none',
+  monetisation: 'betting',
   distribution_enabled: false,
   editions: [
     { id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' },
@@ -154,9 +157,15 @@ test('Channels is hidden while a platform does not distribute', () => {
   assert.ok(visibleTabs(TABS, platform({ distribution_enabled: false })).every((t) => t !== 'Channels'));
 });
 
-test('offers are hidden for a platform with no monetisation', () => {
-  assert.equal(offersEnabled(platform()), true);
-  assert.equal(offersEnabled(peakodds), false);
+test('the monetisation modes are the ones the agent declares', () => {
+  // The same literal list is pinned in apps/agent/src/platform/types.test.ts.
+  assert.deepEqual(MONETISATION_MODES, ['amazon', 'betting', 'none']);
+});
+
+test('offers show only on an Amazon platform', () => {
+  assert.equal(offersEnabled(platform({ monetisation: 'amazon' })), true);
+  assert.equal(offersEnabled(platform({ monetisation: 'betting' })), false);
+  assert.equal(offersEnabled(platform({ monetisation: 'none' })), false);
 });
 
 test('an event-bound piece is expired from kick-off on, and only an event-bound one', () => {
@@ -202,7 +211,37 @@ test('a stored kick-off reads back into the input in the same zone', () => {
   }
 });
 
-test('a published slug links only to a site the panel knows', () => {
-  assert.equal(siteArticleUrl('sleekdrops', 'best-desks'), 'https://sleekdrops.com/blog/best-desks/');
-  assert.equal(siteArticleUrl('peakodds', 'afl-grand-final-preview'), null);
+test("a published slug links to its own platform's site, exactly as the agent distributes it", () => {
+  assert.equal(
+    siteArticleUrl({ site_url: 'https://sleekdrops.example' }, 'quiet-commutes'),
+    'https://sleekdrops.example/blog/quiet-commutes',
+  );
+  assert.equal(
+    siteArticleUrl({ site_url: 'https://peakodds.example' }, 'grand-final-preview'),
+    'https://peakodds.example/blog/grand-final-preview',
+  );
+});
+
+test('a platform with no site URL shows its slugs without a link', () => {
+  assert.equal(siteArticleUrl({ site_url: null }, 'grand-final-preview'), null);
+});
+
+test('Betting links shows only on a platform that earns through betting links', () => {
+  const tabs = ['Overview', 'Published', 'Betting links', 'Channels', 'Settings'] as const;
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'betting' })), true);
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'amazon' })), false);
+  assert.equal(bettingLinksEnabled(platform({ monetisation: 'none' })), false);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'betting', distribution_enabled: false })), [
+    'Overview',
+    'Published',
+    'Betting links',
+    'Settings',
+  ]);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'amazon' })), [
+    'Overview',
+    'Published',
+    'Channels',
+    'Settings',
+  ]);
+  assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'none' })), ['Overview', 'Published', 'Channels', 'Settings']);
 });

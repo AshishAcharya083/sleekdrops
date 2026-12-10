@@ -36,7 +36,7 @@ test('a failed poll keeps the payload the page is already showing', () => {
 test('usePoll hands the tabs a classified failure, not a bare message', () => {
   assert.match(hooks, /error: ApiError \| null/, 'the banner needs the failure kind to describe it');
   assert.match(hooks, /setError\(toApiError\(e\)\)/);
-  assert.match(hooks, /captureError\(e, \{ route: path, action: 'poll' \}\)/, 'reporting is unchanged');
+  assert.match(hooks, /captureError\(e, \{ route: path, action: ACTIONS\.dataPoll \}\)/, 'every failed poll is still reported');
   assert.match(hooks, /intervalMs = 4000/, 'the 4s cadence is unchanged');
 });
 
@@ -84,6 +84,7 @@ test('every polling tab is covered by that guarantee', () => {
   assert.deepEqual(
     pollingPages.map((p) => p.name).sort(),
     [
+      'BettingLinks.tsx',
       'Channels.tsx',
       'Offers.tsx',
       'Overview.tsx',

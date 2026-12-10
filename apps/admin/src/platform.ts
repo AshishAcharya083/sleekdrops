@@ -12,6 +12,13 @@
  * platform.test.ts), the same way stages.ts and channels.ts are.
  */
 
+/**
+ * The panel's own name. The "platforms" GET /api/platforms lists are the
+ * sites it runs (SleekDrops, PeakOdds); Hulaki is the one platform behind
+ * them all, so the tab title and header never change with the selection.
+ */
+export const PLATFORM_NAME = 'Hulaki';
+
 export const PLATFORM_HEADER = 'X-Platform';
 
 /** Matches the panel's other `sleekdrops_*` localStorage keys. */
@@ -20,7 +27,15 @@ export const PLATFORM_STORAGE_KEY = 'sleekdrops_platform';
 /** The one route the panel calls before it knows which platform it is on. */
 export const PLATFORMS_PATH = '/api/platforms';
 
-export type MonetisationMode = 'amazon' | 'none';
+/**
+ * How a platform earns from its /go/ links: 'amazon' through Amazon links built
+ * from the research, 'betting' only through links staff attached, 'none' not at all.
+ *
+ * Mirrors apps/agent/src/platform/types.ts (MONETISATION_MODES), pinned on both
+ * sides by a test of the same literal list.
+ */
+export const MONETISATION_MODES = ['amazon', 'betting', 'none'] as const;
+export type MonetisationMode = (typeof MONETISATION_MODES)[number];
 
 /** One edition of a platform, as GET /api/platforms reports it. */
 export interface EditionInfo {
@@ -40,6 +55,8 @@ export interface PlatformInfo {
   monetisation: MonetisationMode;
   /** The platform's distribution_enabled setting; a missing row reads false. */
   distribution_enabled: boolean;
+  /** The origin its articles live on, with no trailing slash; null while the agent has none configured. */
+  site_url: string | null;
   categories: string[];
   post_types: string[];
   editions: EditionInfo[];
@@ -111,14 +128,24 @@ export function resolveSelection(
   return platforms.find((p) => p.id === storedId) ?? platforms[0] ?? null;
 }
 
-/** Offers are affiliate links; a platform with no monetisation has none. */
-export const offersEnabled = (platform: PlatformInfo): boolean => platform.monetisation !== 'none';
+/** Offers are Amazon affiliate destinations, so only an Amazon platform has them. */
+export const offersEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'amazon';
 
 export const channelsEnabled = (platform: PlatformInfo): boolean => platform.distribution_enabled;
 
-/** The tabs the selected platform shows: Channels only while it distributes. */
+/** Betting links are the /go/ links staff manage by hand, so only a betting platform has them. */
+export const bettingLinksEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'betting';
+
+/**
+ * The tabs the selected platform shows: Channels only while it distributes,
+ * Betting links only while it earns through betting links.
+ */
 export function visibleTabs<T extends string>(tabs: readonly T[], platform: PlatformInfo): T[] {
-  return tabs.filter((tab) => tab !== 'Channels' || channelsEnabled(platform));
+  return tabs.filter(
+    (tab) =>
+      (tab !== 'Channels' || channelsEnabled(platform)) &&
+      (tab !== 'Betting links' || bettingLinksEnabled(platform)),
+  );
 }
 
 export function findEdition(platform: PlatformInfo, editionId: string | null | undefined): EditionInfo | null {
@@ -216,15 +243,14 @@ export function isoToZonedInput(iso: string | null | undefined, timeZone: string
 }
 
 /**
- * Where a published slug lives on the platform's site. The platform list does
- * not carry a site URL, so only the sites the panel knows get a link; anything
- * else renders the slug as text rather than a link to the wrong site.
+ * Where a published slug lives on the platform's site, or null when the agent
+ * has no site URL for it - the slug then renders as text, never as a link to
+ * the wrong site.
+ * Mirrors apps/agent/src/distribution/queue.ts (articleUrl), pinned by the
+ * same examples in platform.test.ts and queue.test.ts.
  */
-const SITE_ORIGINS: Readonly<Record<string, string>> = {
-  sleekdrops: 'https://sleekdrops.com',
-};
-
-export function siteArticleUrl(platformId: string, slug: string): string | null {
-  const origin = SITE_ORIGINS[platformId];
-  return origin ? `${origin}/blog/${slug}/` : null;
+export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'>, slug: string): string | null {
+  // Falsy, not just null: an agent deployed before site_url existed omits it.
+  if (!platform.site_url) return null;
+  return `${platform.site_url}/blog/${slug}`;
 }

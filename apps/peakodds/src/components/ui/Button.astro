@@ -1,0 +1,59 @@
+---
+// A pill button, outlined or filled with ink. Any other attribute (type,
+// disabled, data-*) passes through to the <button>.
+import type { HTMLAttributes } from 'astro/types';
+
+type Props = HTMLAttributes<'button'> & {
+  /** Filled with ink, for the one primary action in a group. */
+  solid?: boolean;
+};
+
+const { solid = false, class: className, ...attributes } = Astro.props;
+---
+
+<button class:list={['button', className]} data-solid={solid ? '' : undefined} {...attributes}>
+  <slot />
+</button>
+
+<style>
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-5);
+    border: 1.5px solid var(--color-text);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: 700 var(--text-sm) / 1 var(--font-body);
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-duration) var(--motion-ease),
+      color var(--motion-duration) var(--motion-ease);
+  }
+
+  .button:hover {
+    background: var(--color-surface-2);
+  }
+
+  .button[data-solid] {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  .button[data-solid]:hover {
+    background: var(--color-text-2);
+  }
+
+  .button:active {
+    transform: translateY(1px);
+  }
+
+  .button:disabled {
+    cursor: default;
+    opacity: 0.55;
+    transform: none;
+  }
+</style>

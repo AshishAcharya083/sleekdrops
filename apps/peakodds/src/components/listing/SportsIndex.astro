@@ -1,0 +1,163 @@
+---
+// The home page's sports: a card per sport with posts, counting what its page
+// lists, then chips to the sports with nothing published yet.
+import PostArtwork from '@components/ui/PostArtwork.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import SportChips from '@components/listing/SportChips.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { sportCounts, type SportListing } from '@lib/listing';
+
+interface Props {
+  published: readonly SportListing[];
+  unpublished: readonly SportListing[];
+  edition: Edition;
+}
+
+const { published, unpublished, edition } = Astro.props;
+---
+
+<SectionHeading title="Sports" id="sports" />
+{
+  published.length > 0 && (
+    <div class="sports">
+      {published.map((sport) => (
+        <article class="sport">
+          <PostArtwork post={{ sport: sport.name, title: sport.name, slug: `sport-${sport.slug}` }} />
+          <h3 class="name">
+            <a href={editionHref(edition.id, sport.slug)}>{sport.name}</a>
+          </h3>
+          <p class="counts">
+            {sportCounts(sport).map((count, index) => (
+              <>
+                {index > 0 && ' '}
+                <span>{count}</span>
+              </>
+            ))}
+          </p>
+        </article>
+      ))}
+    </div>
+  )
+}
+{
+  unpublished.length > 0 && (
+    <div class="unpublished" data-alone={published.length === 0 ? '' : undefined}>
+      <span class="unpublished-label" id="sports-unpublished">
+        Nothing published yet
+      </span>
+      <SportChips sports={unpublished} edition={edition} labelledBy="sports-unpublished" />
+    </div>
+  )
+}
+
+<style>
+  .sports {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+
+  .sport {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .sport :global(.art) {
+    aspect-ratio: 2 / 1;
+    transition: border-color var(--motion-duration) var(--motion-ease);
+  }
+
+  .sport:hover :global(.art) {
+    border-color: var(--color-contour-index);
+  }
+
+  .name {
+    margin: var(--space-1) 0 0;
+    font: 600 var(--text-2xl) / 1.2 var(--font-display);
+    letter-spacing: -0.01em;
+  }
+
+  .name a {
+    color: var(--color-text);
+    text-decoration: none;
+  }
+
+  .name a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-lg);
+  }
+
+  .name a:focus-visible {
+    outline: none;
+  }
+
+  .sport:has(a:focus-visible) {
+    border-radius: var(--radius-lg);
+    outline: 2px solid var(--color-focus);
+    outline-offset: 6px;
+  }
+
+  .sport:hover .name a {
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+
+  .counts {
+    margin: 0;
+    font: 500 var(--text-caption) var(--font-mono);
+    color: var(--color-text-muted);
+  }
+
+  /* Each count stays whole, and the separator stays with the count before it. */
+  .counts span {
+    white-space: nowrap;
+  }
+
+  .counts span:not(:last-child)::after {
+    content: ' ·';
+  }
+
+  .unpublished {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+    margin-top: var(--space-8);
+    padding-top: var(--space-5);
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .unpublished[data-alone] {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .unpublished-label {
+    font: 600 var(--text-caption) var(--font-body);
+    color: var(--color-text-muted);
+  }
+
+  @media (max-width: 1020px) {
+    .sports {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .sports {
+      gap: var(--space-5) var(--space-4);
+    }
+
+    .name {
+      font-size: var(--text-lg);
+    }
+  }
+</style>

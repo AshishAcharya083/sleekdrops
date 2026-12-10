@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { captureError } from './analytics';
+import { ACTIONS, captureError, track, type ErrorAction, type EventName, type EventProps } from './analytics';
 import { api, getPlatform, onPlatformChange, type PlatformInfo } from './api';
 import { toApiError, type ApiError } from './api-error';
 
@@ -42,7 +42,7 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
         setError(null);
       })
       .catch((e: unknown) => {
-        captureError(e, { route: path, action: 'poll' });
+        captureError(e, { route: path, action: ACTIONS.dataPoll });
         if (alive.current && getPlatform() === requestedFor) setError(toApiError(e));
       });
   }, [path]);
@@ -67,4 +67,55 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
   }, [load, intervalMs]);
 
   return { data, error, refresh: load };
+}
+
+/** What an operator action reports: its failure action, and the event its success tracks. */
+export interface ActionReport {
+  action: ErrorAction;
+  event: EventName;
+  props?: EventProps;
+}
+
+/**
+ * Run operator mutations one at a time. `busy` names the one in flight, and a
+ * second run while it is in flight is ignored. A failure is reported once and
+ * kept as `error` for the shared banner; a success is tracked and then
+ * `onDone` (usually the page's refresh) runs. Resolves true on success.
+ */
+export function useAction(onDone: () => void): {
+  busy: string | null;
+  error: ApiError | null;
+  run: (key: string, fn: () => Promise<unknown>, report: ActionReport) => Promise<boolean>;
+  clearError: () => void;
+} {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  // State lags a render behind; a double-click lands before it does.
+  const inFlight = useRef(false);
+
+  const run = useCallback(
+    async (key: string, fn: () => Promise<unknown>, report: ActionReport): Promise<boolean> => {
+      if (inFlight.current) return false;
+      inFlight.current = true;
+      setBusy(key);
+      setError(null);
+      try {
+        await fn();
+        track(report.event, report.props);
+        onDone();
+        return true;
+      } catch (e) {
+        captureError(e, { action: report.action });
+        setError(toApiError(e));
+        return false;
+      } finally {
+        inFlight.current = false;
+        setBusy(null);
+      }
+    },
+    [onDone],
+  );
+
+  const clearError = useCallback(() => setError(null), []);
+  return { busy, error, run, clearError };
 }

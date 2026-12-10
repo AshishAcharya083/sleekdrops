@@ -1,0 +1,60 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import TrustPage from '@components/trust/TrustPage.astro';
+import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { pageMeta } from '@lib/page-meta';
+
+export const getStaticPaths = (() =>
+  EDITIONS.map((edition) => ({ params: { edition: edition.id }, props: { edition } }))) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PeakOdds collects about readers, and why' });
+---
+
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'privacy')} edition={edition}>
+  <TrustPage
+    edition={edition}
+    page="privacy"
+    eyebrow="Privacy"
+    title="Privacy"
+    lede="PeakOdds has no accounts, no sign-up and no bookmaker links, so there is very little to know about you."
+  >
+    <h2>What we collect</h2>
+    <ul>
+      <li>
+        The edition you picked, so the site opens on it next time, and your analytics choice. Both stay on your device.
+      </li>
+      <li>
+        Page analytics, only if you accept them: the pages you view, the page that sent you, your device type and browser,
+        and a random ID kept on your device to count return visits.
+      </li>
+      <li>
+        Error reports and feedback, covered by the same analytics choice: what went wrong on a page, which page and which
+        browser, and anything you send through the feedback button. The feedback form shows you a screenshot of the page,
+        which is sent only if you choose to send your feedback.
+      </li>
+    </ul>
+    <p>We never ask for your name, email address or anything about your betting, and we do not sell or share data for advertising.</p>
+    <h2>Where you are</h2>
+    <p>
+      When you open the site's home address, our host uses the country your connection comes from to send you to the AU or
+      Global edition. We do not keep it, and the edition you pick always wins.
+    </p>
+    <h2>Who handles it</h2>
+    <p>
+      The site is served by Cloudflare, which handles your IP address to deliver pages and keep the site safe. Analytics,
+      error reports and feedback, if you accept analytics, are sent to our analytics provider.
+    </p>
+    <h2>Your choices</h2>
+    <p>
+      Turn analytics on or off at any time on the <a href={editionHref(edition.id, 'cookies')}>cookies page</a>. Turning
+      them off stops error reports and the feedback button too, and deletes what analytics stored on your device. Clearing
+      this site's data in your browser removes everything we stored there.
+    </p>
+  </TrustPage>
+</SiteLayout>

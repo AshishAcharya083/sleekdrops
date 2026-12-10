@@ -1,0 +1,38 @@
+---
+// Cloudflare Pages serves this, with a 404 status, for any address the build
+// has no page for. It is drawn in the Global edition, the one for readers the
+// site cannot place.
+import SiteLayout from '@layouts/SiteLayout.astro';
+import EmptyPanel from '@components/listing/EmptyPanel.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { editionHomeLabel } from '@data/edition-labels';
+import { EDITIONS, editionHref, getEdition } from '@data/editions';
+import { pageMeta } from '@lib/page-meta';
+
+const edition = getEdition('global');
+const meta = pageMeta(edition, { heading: 'Page not found', summary: 'There is no page at this address' });
+const actions = EDITIONS.map((option) => ({ label: editionHomeLabel(option.id), href: editionHref(option.id) }));
+---
+
+<SiteLayout {...meta} canonicalPath="/404" edition={edition} noindex>
+  <div class="not-found">
+    <Eyebrow parts={['404']} />
+    <h1>Page not found</h1>
+    <EmptyPanel title="Nothing at this address" actions={actions}>
+      It may have moved, or the link may be mistyped.
+    </EmptyPanel>
+  </div>
+</SiteLayout>
+
+<style>
+  .not-found {
+    max-width: var(--max-prose);
+  }
+
+  h1 {
+    margin: var(--space-3) 0 var(--space-8);
+    font-size: clamp(var(--text-4xl), 5vw, calc(var(--text-5xl) + var(--space-1)));
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+  }
+</style>

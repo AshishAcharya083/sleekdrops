@@ -1,6 +1,6 @@
 // The content contract between the agent pipeline and the website.
-// Mirrors apps/web/src/content/config.ts (Astro Zod schema) and the body
-// guardrails in apps/web/scripts/fetch-content.mjs — if either changes,
+// Mirrors apps/sleekdrops/src/content/config.ts (Astro Zod schema) and the body
+// guardrails in apps/sleekdrops/scripts/fetch-content.mjs — if either changes,
 // change this too, or published rows will fail the site build.
 import { z } from 'zod';
 
@@ -317,7 +317,7 @@ export const reviewUnitSchema = z.object({
 
 /**
  * The trust vocabulary a review's `product` carries on the site, mirrored from
- * apps/web/src/lib/trust.ts. The pipeline writes no reviews, so no schema here
+ * apps/sleekdrops/src/lib/trust.ts. The pipeline writes no reviews, so no schema here
  * parses a product; these are the values a row must use if it ever does, and
  * contract.test.ts asserts they match the site's.
  */
@@ -365,7 +365,7 @@ export const pickSchema = z.object({
    * As the dossier stated it, e.g. "A$229", or the attached offer's price when
    * one exists. The site parses the digits out of it into the pick's
    * `offers.price`, quoted in `currency` - see `offerNode` in
-   * apps/web/src/lib/seo.ts.
+   * apps/sleekdrops/src/lib/seo.ts.
    */
   price: z.string().min(1).optional(),
   goSlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
@@ -450,13 +450,14 @@ export type AffiliateLink = z.infer<typeof affiliateLinkSchema>;
 
 // Same regexes the site build enforces (fetch-content.mjs).
 export const RAW_MERCHANT = /(amazon\.[a-z.]+\/(dp|gp\/product)\/|amzn\.to\/|[?&]tag=)/i;
+// Mirrors apps/peakodds/src/lib/unresolved-go-links.ts
 export const GO_LINK = /\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)/g;
 
 // ---------------------------------------------------------------------------
 // Approved merchants. Amazon is currently the ONLY network we're enrolled in;
 // an affiliate row pointing anywhere else is a contract violation (this is
 // what let a news.com.au URL slip into production once). Mirrors the region
-// model in apps/web/functions/_lib/affiliates.mjs — the resolver owns the
+// model in apps/sleekdrops/functions/_lib/affiliates.mjs — the resolver owns the
 // storefront hosts + Associates tags, the pipeline only ships ASINs/searches.
 // ---------------------------------------------------------------------------
 export const AMAZON_MARKETPLACES = {
