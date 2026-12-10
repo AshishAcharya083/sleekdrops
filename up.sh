@@ -39,6 +39,7 @@ if [ ! -f apps/agent/.env ]; then
   step "Creating apps/agent/.env from example"
   cp apps/agent/.env.example apps/agent/.env
   echo "  → fill in GEMINI_API_KEY / CLAUDE_CODE_OAUTH_TOKEN / TAVILY_API_KEY (or paste them in admin Settings)"
+  echo "  → optional: ANTHROPIC_API_KEY, or CODEX_AUTH_JSON / OPENAI_API_KEY for OpenAI Codex (also pasteable in Settings)"
 fi
 
 # Which database the agent will use - only its host is ever printed.

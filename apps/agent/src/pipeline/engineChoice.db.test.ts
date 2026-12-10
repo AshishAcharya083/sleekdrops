@@ -1,0 +1,94 @@
+// The engine a stage is given, as the runner and the social copy pick it from
+// a platform's saved settings. engines.test.ts proves the credential rules on
+// plain objects; these prove the pick reads them: a Codex or Claude pick
+// without a credential of the kind its platform chose refuses to start, with
+// the message the card then carries, and an override routes to the engine its
+// model id names. A database of this file's own, because the credentials are
+// shared by every site and other suites read them.
+import '../lib/testOffline.js';
+import { after, before, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+
+const scratch = scratchDatabase('agent_engine_choice');
+if (reachable) {
+  await scratch.create();
+  // Everything imported below connects through this.
+  process.env.DATABASE_URL = scratch.url;
+}
+
+const { pool, q, setSetting } = await import('../db/pool.js');
+const { migrate } = await import('../db/migrate.js');
+const { seedPlatforms } = await import('../platform/profiles.js');
+const { clearSettingsCaches } = await import('../lib/settingsCache.js');
+const { config } = await import('../config.js');
+const { saveLlmSettings } = await import('../llm/index.js');
+const { modelFor } = await import('./runner.js');
+const { socialCopyModel } = await import('../distribution/render/copy.js');
+
+import type { LlmSettings } from '../llm/index.js';
+
+const SITE = 'sleekdrops';
+const LOGIN = JSON.stringify({ tokens: { refresh_token: 'rt-engine-choice' } });
+
+before(async () => {
+  if (!reachable) return;
+  await migrate();
+  await seedPlatforms();
+});
+
+beforeEach(async () => {
+  if (!reachable) return;
+  await q("DELETE FROM shared_settings WHERE key = 'llm_credentials'");
+  await setSetting(SITE, 'models', {});
+  clearSettingsCaches();
+});
+
+after(async () => {
+  await pool.end();
+  if (reachable) await scratch.drop();
+});
+
+/** Save `llm` the way the settings route does, and drop what the runner had cached. */
+async function configure(llm: LlmSettings): Promise<void> {
+  await saveLlmSettings(SITE, llm);
+  clearSettingsCaches();
+}
+
+test('a Codex pick without an OpenAI key refuses to start when the site signs Codex in with one', { skip }, async () => {
+  await configure({ prose_engine: 'codex', codex_auth_mode: 'api_key', codex_auth: LOGIN });
+  await assert.rejects(
+    modelFor('writer', SITE),
+    /^Error: writer is set to run on gpt-6\.2-sol\. Codex engine not configured — Settings says to sign in with an OpenAI API key/,
+  );
+});
+
+test('a Codex pick with the chosen kind of credential runs on the Codex default', { skip }, async () => {
+  await configure({ prose_engine: 'codex', codex_auth_mode: 'subscription', codex_auth: LOGIN });
+  assert.equal(await modelFor('writer', SITE), config.codex.modelDefault);
+  assert.equal(await modelFor('editor', SITE), config.codex.modelDefault);
+});
+
+test('a Claude pick without an Anthropic key refuses to start when the site signs Claude in with one', { skip }, async () => {
+  await configure({ prose_engine: 'claude', claude_auth: 'api_key', claude_token: 'sk-ant-oat-not-an-api-key' });
+  await assert.rejects(
+    modelFor('writer', SITE),
+    /^Error: writer is set to run on claude-opus-5\. Claude engine not configured — Settings says to sign in with an Anthropic API key/,
+  );
+});
+
+test('an override is held to the engine its model id names, not the toggle', { skip }, async () => {
+  await configure({ prose_engine: 'claude', claude_token: 'sk-ant-oat-set' });
+  await setSetting(SITE, 'models', { writer: 'gpt-5.5', outliner: 'gemini-2.5-pro' });
+  await assert.rejects(modelFor('writer', SITE), /^Error: writer is set to run on gpt-5\.5\. Codex engine not configured/);
+  assert.equal(await modelFor('outliner', SITE), 'gemini-2.5-pro', 'a Gemini pick still fails at its first call, not here');
+  assert.equal(await modelFor('editor', SITE), config.claude.modelDefault);
+  assert.equal(await modelFor('image_agent', SITE), config.geminiModelDefault, 'the image agent stays on Gemini');
+});
+
+test('the social copy runs on the engine the toggle names, and its own override wins', { skip }, async () => {
+  await configure({ prose_engine: 'codex' });
+  assert.equal(await socialCopyModel(SITE), config.codex.modelDefault);
+  await setSetting(SITE, 'models', { social: 'claude-sonnet-5' });
+  assert.equal(await socialCopyModel(SITE), 'claude-sonnet-5');
+});

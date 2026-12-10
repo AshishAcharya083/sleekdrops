@@ -21,10 +21,12 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 │ topic scout → [you approve topics] → research → outline → write         │
 │    → SEO review ⇄ edit (bounded loop) → assemble → image → publish      │
 │                                                                          │
-│ LLM:    two engines, routed by model id —                                │
+│ LLM:    three engines, routed by model id —                              │
 │           gemini-*  → Google ADK → AI Studio key (or Vertex ADC)         │
-│           claude-*  → Claude Agent SDK → your Claude subscription        │
-│                        (CLAUDE_CODE_OAUTH_TOKEN, pasted in Settings)     │
+│           claude-*  → Claude Agent SDK → Claude subscription token       │
+│                        or Anthropic API key (pasted in Settings)         │
+│           gpt-*     → Codex SDK → ChatGPT subscription login             │
+│                        or OpenAI API key (pasted in Settings)            │
 │           verifying stages also get live web search + a page reader      │
 └──────┬──────────────────────────────┬────────────────────┬──────────────┘
        │ pipeline state,              │ hero images        │ repository_dispatch
@@ -38,13 +40,14 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 └─────────────────────────────────────────────────┘
 ```
 
-- **Two LLM engines.** Every stage that runs a prompt — scout, researcher,
+- **Three LLM engines.** Every stage that runs a prompt — scout, researcher,
   keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — runs on your
   Claude plan through the Claude Agent SDK at $0 marginal cost, Opus 5 by
-  default, with an admin toggle to put them on Gemini instead. Only the image
-  agent is pinned to Gemini, for its vision and image generation. Without a
-  Claude credential those stages fail with that message rather than silently
-  downgrading. See [`apps/agent/README.md`](apps/agent/README.md).
+  default, with an admin toggle to put them on OpenAI Codex or Gemini instead.
+  Claude and Codex each sign in with a subscription or an API key, as chosen in
+  Settings. Only the image agent is pinned to Gemini, for its vision and image
+  generation. Without the chosen credential those stages fail with that message
+  rather than silently downgrading. See [`apps/agent/README.md`](apps/agent/README.md).
 - **The fact-checking stages can search.** The scout, the researcher and the
   SEO reviewer get live web search and a page reader so specifics get verified
   against primary sources. The writer and editor deliberately do not: they work
@@ -79,12 +82,15 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 
 First run creates `apps/agent/.env` from the example — add `GEMINI_API_KEY`
 (aistudio.google.com) and `TAVILY_API_KEY`, plus `CLAUDE_CODE_OAUTH_TOKEN`
-(from `claude setup-token`), which every article stage needs unless you switch
-the engine toggle to Gemini in admin Settings. With the example's
+(from `claude setup-token`), which every article stage needs unless you sign
+Claude in with `ANTHROPIC_API_KEY` or switch the engine in admin Settings to
+OpenAI Codex (`CODEX_AUTH_JSON` from `codex login`, or `OPENAI_API_KEY`) or
+Gemini. With the example's
 `DATABASE_URL` everything runs against a local Docker Postgres; set it to the
 Supabase Session pooler URI (and `SUPABASE_SERVICE_ROLE_KEY` for images) to run
 against production - `./up.sh` then skips the container.
-All three can also be pasted straight into admin **Settings**, no restart.
+Every engine key, token and login can also be pasted straight into admin
+**Settings**, no restart; once saved, the panel never shows it again.
 Logs live in `.run/`.
 
 Piecemeal alternatives: `pnpm db:up`, `pnpm dev:agent`, `pnpm dev:admin`,
@@ -114,7 +120,7 @@ The website build reads the posts and affiliate links through Supabase's Data
 API with the project's **publishable key** (`SUPABASE_URL`,
 `SUPABASE_PUBLISHABLE_KEY` repository variables). Row-level security lets that
 key read published posts and the affiliate links and nothing else; every other
-table - settings with a pasted Claude token, drafts, channel credentials - has
+table - settings with a pasted engine key or login, drafts, channel credentials - has
 RLS on and no grant to the Data API roles at all (migration 019 sets this up,
 including for tables later migrations create). Hero images are plain public
 object URLs, `https://ofcujovpxfoxvpfkszmf.supabase.co/storage/v1/object/public/images/<path>`.

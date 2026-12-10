@@ -20,6 +20,7 @@ import {
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
 import { createLogger } from './lib/log.js';
+import { saveRefreshedCodexLogins, sweepStaleCodexRuns } from './llm/codex.js';
 import { beginTelemetryCheck, confirmTelemetryDelivery, shutdownTelemetry } from './lib/telemetry.js';
 import { importLegacyPeakoddsPosts } from './platform/peakodds/legacyPostImport.js';
 import { seedPlatforms } from './platform/profiles.js';
@@ -88,6 +89,9 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     await polls;
     await releaseClaims();
   }
+  // A Codex run still going is cut off by the exit. Its ChatGPT login is saved
+  // every few seconds as the CLI refreshes it; this saves a refresh made since.
+  await saveRefreshedCodexLogins();
   await exitAfterFlush(0, deadlineAt - Date.now() - EXIT_MARGIN_MS);
 }
 
@@ -103,6 +107,9 @@ async function main(): Promise<void> {
     log.warn('legacy PeakOdds post import failed', { error: err });
   });
   await recoverStranded();
+  // A process killed mid-run leaves its Codex run directory, login included.
+  const swept = await sweepStaleCodexRuns().catch(() => 0);
+  if (swept > 0) log.info('removed run directories left behind by a stopped Codex run', { count: swept });
   // A signal during boot is exiting the process as soon as its telemetry has
   // flushed; serving or claiming work in that window would leave claims held.
   if (shuttingDown) return;

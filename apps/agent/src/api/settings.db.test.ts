@@ -1,6 +1,9 @@
 // The engine keys through /api/settings as the panel saves them: entered under
-// one site, used by every site. A database of this file's own, because the
-// shared credentials are read by every suite that checks for a Claude token.
+// one site, used by every site, and never read back - a reply says whether
+// each one is set and where from, nothing of its value. A database of this
+// file's own, because the shared credentials are read by every suite that
+// checks for a Claude token.
+import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
@@ -16,6 +19,8 @@ process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 // With no key in the environment, a cleared admin key leaves an engine unconfigured.
 delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 delete process.env.ANTHROPIC_API_KEY;
+delete process.env.CODEX_AUTH_JSON;
+delete process.env.OPENAI_API_KEY;
 delete process.env.GEMINI_API_KEY;
 delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
 
@@ -23,15 +28,17 @@ const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { visionJson } = await import('../llm/genai.js');
+const { llmCredentials, replaceStoredCodexLogin } = await import('../llm/index.js');
 const { createApp } = await import('./server.js');
 
 import type { GenaiClient } from '../llm/genai.js';
-import type { EngineStatus, LlmSettings } from '../llm/index.js';
+import type { CredentialKey, CredentialStatus, EngineStatus, LlmSettings } from '../llm/index.js';
 
 /** The fields of a GET or PUT /api/settings reply these tests read. */
 interface SettingsReply {
   publish_mode?: unknown;
   llm: LlmSettings;
+  llm_credentials: Record<CredentialKey, CredentialStatus>;
   engines: EngineStatus;
 }
 
@@ -51,62 +58,161 @@ after(async () => {
 const saveSettings = (platform: string, body: object) =>
   call<SettingsReply>(app, platform, '/api/settings', { method: 'PUT', body });
 
+const readSettings = (platform: string) => call<SettingsReply>(app, platform, '/api/settings');
+
+const CREDENTIALS = ['gemini_api_key', 'claude_token', 'anthropic_api_key', 'codex_auth', 'openai_api_key'] as const;
+
 /** The engine-key fields any site's own `llm` row still holds. */
 async function keysInSiteRows(): Promise<string[]> {
   const rows = await q<{ field: string }>(
     `SELECT DISTINCT field FROM settings, jsonb_object_keys(value) AS field
-      WHERE key = 'llm' AND field IN ('gemini_api_key', 'claude_token')`,
+      WHERE key = 'llm' AND field = ANY($1)`,
+    [CREDENTIALS],
   );
   return rows.map((row) => row.field);
 }
 
-test('keys saved under one site read back and make the engines ready under the other', { skip }, async () => {
-  const saved = await saveSettings('sleekdrops', {
+/** The credential fields a reply's `llm` carries. There must never be any. */
+const credentialFields = (llm: LlmSettings): string[] =>
+  Object.keys(llm).filter((key) => (CREDENTIALS as readonly string[]).includes(key));
+
+const saved = { set: true, source: 'admin-settings' } as const;
+const unset = { set: false, source: null } as const;
+
+test('keys saved under one site are reported set, and make the engines ready, under the other', { skip }, async () => {
+  const reply = await saveSettings('sleekdrops', {
     llm: { gemini_api_key: 'AIza-shared', claude_token: 'sk-ant-oat-shared', prose_engine: 'claude' },
   });
-  assert.equal(saved.status, 200);
-  assert.equal(saved.body.engines.claude.configured, true);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.body.engines.claude.configured, true);
 
-  const peakodds = await call<SettingsReply>(app, 'peakodds', '/api/settings');
+  const peakodds = await readSettings('peakodds');
   assert.equal(peakodds.status, 200);
-  assert.equal(peakodds.body.llm.gemini_api_key, 'AIza-shared');
-  assert.equal(peakodds.body.llm.claude_token, 'sk-ant-oat-shared');
-  assert.deepEqual(peakodds.body.engines, {
-    claude: { configured: true, source: 'admin-settings' },
-    gemini: { configured: true, source: 'admin-settings' },
+  assert.deepEqual(credentialFields(peakodds.body.llm), []);
+  assert.deepEqual(peakodds.body.llm_credentials, {
+    gemini_api_key: saved,
+    claude_token: saved,
+    anthropic_api_key: unset,
+    codex_auth: unset,
+    openai_api_key: unset,
   });
+  assert.deepEqual(peakodds.body.engines, {
+    claude: { configured: true, source: 'admin-settings', auth: 'subscription' },
+    gemini: { configured: true, source: 'admin-settings' },
+    codex: { configured: false, source: null },
+  });
+  assert.deepEqual(await llmCredentials(), { gemini_api_key: 'AIza-shared', claude_token: 'sk-ant-oat-shared' });
   assert.deepEqual(await keysInSiteRows(), []);
 });
 
-test("model choices and the engine toggle stay each site's own, and a save that names no key keeps it", { skip }, async () => {
-  const saved = await saveSettings('peakodds', { llm: { gemini_model: 'gemini-2.5-pro', prose_engine: 'gemini' } });
-  assert.equal(saved.status, 200);
-  assert.deepEqual(saved.body.llm, {
-    gemini_model: 'gemini-2.5-pro',
-    prose_engine: 'gemini',
-    gemini_api_key: 'AIza-shared',
-    claude_token: 'sk-ant-oat-shared',
+test("model choices, sign-in choices and the engine toggle stay each site's own, and a save that names no key keeps it", { skip }, async () => {
+  const reply = await saveSettings('peakodds', {
+    llm: { gemini_model: 'gemini-2.5-pro', prose_engine: 'gemini', claude_auth: 'api_key' },
   });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.body.llm, { gemini_model: 'gemini-2.5-pro', prose_engine: 'gemini', claude_auth: 'api_key' });
+  assert.equal(reply.body.llm_credentials.claude_token.set, true, 'a save that names no key keeps it');
+  // PeakOdds now signs Claude in with an API key, and none is set anywhere.
+  assert.deepEqual(reply.body.engines.claude, { configured: false, source: null });
 
-  const sleekdrops = await call<SettingsReply>(app, 'sleekdrops', '/api/settings');
+  const sleekdrops = await readSettings('sleekdrops');
   assert.equal(sleekdrops.body.llm.prose_engine, 'claude');
   assert.equal(sleekdrops.body.llm.gemini_model, undefined);
+  assert.equal(sleekdrops.body.llm.claude_auth, undefined);
+  assert.deepEqual(sleekdrops.body.engines.claude, { configured: true, source: 'admin-settings', auth: 'subscription' });
 });
 
 test('an emptied key is cleared for every site, which falls back to the environment', { skip }, async () => {
-  const saved = await saveSettings('peakodds', { llm: { gemini_api_key: '', claude_token: '' } });
-  assert.equal(saved.status, 200);
+  const reply = await saveSettings('peakodds', { llm: { gemini_api_key: '', claude_token: '' } });
+  assert.equal(reply.status, 200);
 
   for (const site of ['sleekdrops', 'peakodds']) {
-    const { body } = await call<SettingsReply>(app, site, '/api/settings');
-    assert.equal(body.llm.claude_token, undefined, site);
-    assert.equal(body.llm.gemini_api_key, undefined, site);
+    const { body } = await readSettings(site);
+    assert.equal(body.llm_credentials.claude_token.set, false, site);
+    assert.equal(body.llm_credentials.gemini_api_key.set, false, site);
     assert.deepEqual(body.engines, {
       claude: { configured: false, source: null },
       gemini: { configured: false, source: null },
+      codex: { configured: false, source: null },
     });
   }
+  assert.deepEqual(await llmCredentials(), {});
   assert.deepEqual(await keysInSiteRows(), []);
+});
+
+test('the Anthropic key, the ChatGPT login and the OpenAI key are shared and cleared like the others', { skip }, async () => {
+  const login = JSON.stringify({ tokens: { refresh_token: 'rt-shared-login' } });
+  await saveSettings('sleekdrops', {
+    llm: { anthropic_api_key: 'sk-ant-api-shared', codex_auth: login, openai_api_key: 'sk-proj-shared' },
+  });
+  const peakodds = await readSettings('peakodds');
+  assert.equal(peakodds.body.llm_credentials.anthropic_api_key.source, 'admin-settings');
+  assert.equal(peakodds.body.llm_credentials.codex_auth.source, 'admin-settings');
+  assert.equal(peakodds.body.llm_credentials.openai_api_key.source, 'admin-settings');
+  // No subscription token is set, so Claude signs in with the API key.
+  assert.deepEqual(peakodds.body.engines.claude, { configured: true, source: 'admin-settings', auth: 'api_key' });
+  assert.deepEqual(await keysInSiteRows(), []);
+
+  await saveSettings('peakodds', { llm: { anthropic_api_key: '', codex_auth: '', openai_api_key: '' } });
+  for (const site of ['sleekdrops', 'peakodds']) {
+    const { body } = await readSettings(site);
+    for (const key of ['anthropic_api_key', 'codex_auth', 'openai_api_key'] as const) {
+      assert.deepEqual(body.llm_credentials[key], unset, `${site} ${key}`);
+    }
+  }
+  assert.deepEqual(await llmCredentials(), {});
+});
+
+test('codex is an article engine, ready only with a credential of the kind the site chose', { skip }, async () => {
+  const login = JSON.stringify({ tokens: { refresh_token: 'rt-codex-login' } });
+  const chosen = await saveSettings('sleekdrops', {
+    llm: { prose_engine: 'codex', codex_auth_mode: 'api_key', codex_model: 'gpt-6.2-astra', codex_auth: login },
+  });
+  assert.equal(chosen.status, 200);
+  assert.equal(chosen.body.llm.prose_engine, 'codex');
+  assert.equal(chosen.body.llm.codex_model, 'gpt-6.2-astra');
+  assert.deepEqual(chosen.body.engines.codex, { configured: false, source: null }, 'a login is not an API key');
+
+  const keyed = await saveSettings('sleekdrops', {
+    llm: { prose_engine: 'codex', codex_auth_mode: 'api_key', openai_api_key: 'sk-proj-codex' },
+  });
+  assert.deepEqual(keyed.body.engines.codex, { configured: true, source: 'admin-settings', auth: 'api_key' });
+  assert.equal(keyed.body.llm_credentials.codex_auth.set, true, 'the login a save leaves out is kept');
+
+  const subscription = await saveSettings('sleekdrops', { llm: { prose_engine: 'codex' } });
+  assert.deepEqual(
+    subscription.body.engines.codex,
+    { configured: true, source: 'admin-settings', auth: 'subscription' },
+    'left unset, a login outranks an API key',
+  );
+  await saveSettings('sleekdrops', { llm: { prose_engine: 'claude', codex_auth: '', openai_api_key: '' } });
+});
+
+test('no reply ever carries a credential value, nor any part of one', { skip }, async () => {
+  const values = {
+    gemini_api_key: 'AIzaQx7Wv9Bn3Lm5Kp2Rt8Ys4',
+    claude_token: 'sk-ant-oat01-Hj6Df2Gs8Ka4Lz1Xc9',
+    anthropic_api_key: 'sk-ant-api03-Pq3Wn7Ev5Rb9Ty2Um6',
+    codex_auth: JSON.stringify({ tokens: { access_token: 'eyJhbGciOi.Zx8Cv4Bn6Mm2', refresh_token: 'rtNw5Qe1Rt7Yu3Io9' } }),
+    openai_api_key: 'sk-proj-Ka8Sd4Fg2Hj6Kl0Zx5',
+  };
+  const replies = [await saveSettings('sleekdrops', { llm: values }), await readSettings('sleekdrops'), await readSettings('peakodds')];
+
+  // Every 8-character window of every value, the login's own tokens included.
+  const fragments = Object.values(values)
+    .flatMap((value) => [value, ...Object.values(JSON.parse(values.codex_auth).tokens as Record<string, string>)])
+    .flatMap((value) => Array.from({ length: Math.max(0, value.length - 7) }, (_, i) => value.slice(i, i + 8)))
+    .filter((fragment) => /[0-9]/.test(fragment) && /[A-Z]/.test(fragment));
+  for (const reply of replies) {
+    assert.equal(reply.status, 200);
+    const text = JSON.stringify(reply.body);
+    assert.deepEqual(fragments.filter((fragment) => text.includes(fragment)), []);
+    assert.deepEqual(credentialFields(reply.body.llm), []);
+    for (const key of CREDENTIALS) assert.deepEqual(reply.body.llm_credentials[key], saved, key);
+  }
+  await saveSettings('sleekdrops', {
+    llm: Object.fromEntries(CREDENTIALS.map((key) => [key, ''])),
+  });
 });
 
 test('an llm value of the wrong shape is refused before anything is saved', { skip }, async () => {
@@ -117,9 +223,79 @@ test('an llm value of the wrong shape is refused before anything is saved', { sk
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /^llm\.prose_engine: /);
 
-  const { body } = await call<SettingsReply>(app, 'sleekdrops', '/api/settings');
-  assert.equal(body.llm.claude_token, undefined);
+  const { body } = await readSettings('sleekdrops');
+  assert.equal(body.llm_credentials.claude_token.set, false);
   assert.notEqual(body.publish_mode, 'draft');
+});
+
+test('a ChatGPT login that is not an auth.json is refused without being repeated', { skip }, async () => {
+  const refused = await call<{ error: string }>(app, 'sleekdrops', '/api/settings', {
+    method: 'PUT',
+    body: { llm: { codex_auth: 'sk-proj-pasted-in-the-wrong-field' } },
+  });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, 'llm.codex_auth: must be the contents of a Codex auth.json file');
+  assert.equal((await readSettings('sleekdrops')).body.llm_credentials.codex_auth.set, false);
+});
+
+test('a refreshed ChatGPT login replaces only the login it was refreshed from', { skip }, async () => {
+  const first = JSON.stringify({ tokens: { refresh_token: 'rt-first' } });
+  const refreshed = JSON.stringify({ tokens: { refresh_token: 'rt-refreshed' } });
+  const pasted = JSON.stringify({ tokens: { refresh_token: 'rt-pasted' } });
+  await saveSettings('sleekdrops', { llm: { codex_auth: first, gemini_api_key: 'AIza-kept' } });
+
+  assert.equal(await replaceStoredCodexLogin(first, refreshed), true);
+  assert.deepEqual(await llmCredentials(), { codex_auth: refreshed, gemini_api_key: 'AIza-kept' });
+
+  // An operator pasted a new login while a run held the old one.
+  await saveSettings('peakodds', { llm: { codex_auth: pasted } });
+  assert.equal(await replaceStoredCodexLogin(refreshed, JSON.stringify({ tokens: { refresh_token: 'rt-late' } })), false);
+  assert.equal((await llmCredentials()).codex_auth, pasted);
+
+  await saveSettings('sleekdrops', { llm: { codex_auth: '', gemini_api_key: '' } });
+});
+
+/** Wait until a statement on this file's database is waiting for a lock another transaction holds. */
+async function untilBlocked(): Promise<void> {
+  for (let tries = 0; tries < 200; tries++) {
+    const [{ waiting }] = await q<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.fail('the save never waited on the row - it did not write the shared credentials');
+}
+
+test('a save that names one key never puts back another one a Codex run changed meanwhile', { skip }, async () => {
+  const before = JSON.stringify({ tokens: { refresh_token: 'rt-before-the-save' } });
+  const refreshed = JSON.stringify({ tokens: { refresh_token: 'rt-refreshed-during-the-save' } });
+  await saveSettings('sleekdrops', { llm: { codex_auth: before } });
+
+  // A run saves its refreshed login and has not committed yet, while an
+  // operator saves a Gemini key.
+  const run = await pool.connect();
+  try {
+    await run.query('BEGIN');
+    await run.query(
+      `UPDATE shared_settings SET value = jsonb_set(value, '{codex_auth}', to_jsonb($1::text)) WHERE key = 'llm_credentials'`,
+      [refreshed],
+    );
+    const saving = saveSettings('peakodds', { llm: { gemini_api_key: 'AIza-saved-meanwhile' } });
+    await untilBlocked();
+    await run.query('COMMIT');
+    assert.equal((await saving).status, 200);
+  } catch (err) {
+    await run.query('ROLLBACK');
+    throw err;
+  } finally {
+    run.release();
+  }
+
+  assert.deepEqual(await llmCredentials(), { codex_auth: refreshed, gemini_api_key: 'AIza-saved-meanwhile' });
+  await saveSettings('sleekdrops', { llm: { codex_auth: '', gemini_api_key: '' } });
+  assert.deepEqual(await llmCredentials(), {});
 });
 
 test('a changed Gemini key reaches image work without a restart', { skip }, async () => {

@@ -29,6 +29,10 @@ import type { ChatOptions, LlmResult, LlmSettings } from './index.js';
  */
 const REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 
+export const GEMINI_NOT_CONFIGURED =
+  'Gemini engine not configured — paste an AI Studio key in admin Settings, set ' +
+  'GEMINI_API_KEY in apps/agent/.env, or run with GOOGLE_GENAI_USE_VERTEXAI=true on GCP';
+
 function geminiModel(model: string, settings: LlmSettings): Gemini {
   const normalized = model.replace(/^google\//, '');
   // The admin-set key every platform shares wins; then Vertex ADC (keyless);
@@ -44,10 +48,7 @@ function geminiModel(model: string, settings: LlmSettings): Gemini {
     });
   }
   if (config.geminiApiKey) return new Gemini({ model: normalized, apiKey: config.geminiApiKey });
-  throw new Error(
-    'Gemini engine not configured — paste an AI Studio key in admin Settings, set ' +
-      'GEMINI_API_KEY in apps/agent/.env, or run with GOOGLE_GENAI_USE_VERTEXAI=true on GCP',
-  );
+  throw new Error(GEMINI_NOT_CONFIGURED);
 }
 
 export async function geminiChat(opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {

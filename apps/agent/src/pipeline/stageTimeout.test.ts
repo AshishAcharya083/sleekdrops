@@ -116,6 +116,31 @@ test('a credential shape is redacted even when this process never held it', () =
   assert.match(scrubbed, /\[redacted Anthropic credential\]/);
 });
 
+test('an OpenAI key and the tokens of a ChatGPT login are redacted by shape', () => {
+  // Both can be pasted in admin Settings and handed only to the Codex child.
+  const projectKey = `sk-proj-${'Qw7'.repeat(16)}`;
+  const legacyKey = `sk-${'Er5'.repeat(16)}`;
+  const jwt = `eyJhbGciOiJSUzI1NiJ9.${'eyJzdWIiOiJ4In0'.repeat(3)}.${'Sig_-9'.repeat(8)}`;
+  const login = JSON.stringify({ tokens: { access_token: jwt, refresh_token: 'rt-opaque-refresh-value-123' } });
+  const scrubbed = scrubSecrets(`refused ${projectKey} and ${legacyKey}; auth.json was ${login}`, {});
+  for (const secret of [projectKey, legacyKey, jwt, 'rt-opaque-refresh-value-123']) {
+    assert.equal(scrubbed.includes(secret), false, secret.slice(0, 12));
+  }
+  assert.match(scrubbed, /\[redacted OpenAI key\]/);
+  assert.match(scrubbed, /"refresh_token":"\[redacted\]"/);
+});
+
+test('an Anthropic token is still named as one, not taken for an OpenAI key', () => {
+  const token = `sk-ant-oat01-${'Zz9'.repeat(15)}`;
+  assert.equal(scrubSecrets(`failed with ${token}`, {}), 'failed with [redacted Anthropic credential]');
+});
+
+test('a Codex login in the environment is redacted by its name', () => {
+  const env = { CODEX_AUTH_JSON: '{"tokens":{"account_id":"acct-0123456789"}}' };
+  const scrubbed = scrubSecrets(`could not read ${env.CODEX_AUTH_JSON}`, env);
+  assert.equal(scrubbed, 'could not read [redacted CODEX_AUTH_JSON]');
+});
+
 test('every secret-shaped env value is redacted, whatever the provider', () => {
   const env = {
     TAVILY_API_KEY: 'tvly-0123456789abcdef',

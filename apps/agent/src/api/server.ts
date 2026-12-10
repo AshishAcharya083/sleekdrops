@@ -55,7 +55,7 @@ import { clearSettingsCaches } from '../lib/settingsCache.js';
 import {
   engineStatus,
   LLM_SETTING,
-  llmSettings,
+  llmSettingsForPanel,
   llmSettingsSchema,
   saveLlmSettings,
   type LlmSettings,
@@ -252,16 +252,23 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
 }
 
 /**
- * What GET and PUT /api/settings answer: the platform's settings, its `llm`
- * with the credentials every platform shares, and which engines can run.
+ * What GET and PUT /api/settings answer: the platform's settings, its own
+ * `llm` choices, which engines can run, and for each engine credential every
+ * platform shares only whether it is set and where from. A credential is
+ * write-only: no value, nor any part of one, is ever in this reply.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, llm, engines] = await Promise.all([
+  const [rows, panel, engines] = await Promise.all([
     platformSettings(platformId),
-    llmSettings(platformId),
+    llmSettingsForPanel(platformId),
     engineStatus(platformId),
   ]);
-  return { ...settingsPayload(rows), [LLM_SETTING]: llm, engines };
+  return {
+    ...settingsPayload(rows),
+    [LLM_SETTING]: panel.llm,
+    llm_credentials: panel.llm_credentials,
+    engines,
+  };
 }
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
@@ -1714,10 +1721,13 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   // ── Settings ─────────────────────────────────────────────────────────────
-  // `engines` is derived, not stored: whether each engine actually has a
-  // credential and where it came from (never the value). The panel needs it to
-  // warn that the selected engine cannot run — the failure that used to show
-  // up only as an unexplained gemini-2.5-flash in the Sessions table.
+  // `engines` and `llm_credentials` are derived, not stored: whether each
+  // engine actually has a credential and where it came from, and the same for
+  // each credential (never the value). The panel needs them to warn that the
+  // selected engine cannot run — the failure that used to show up only as an
+  // unexplained gemini-2.5-flash in the Sessions table. A PUT that names a
+  // credential under `llm` saves it (an empty string clears it for every
+  // platform); one that leaves it out keeps it.
   app.get('/api/settings', async (c) => c.json(await settingsReply(c.get('platform').id)));
 
   app.put('/api/settings', async (c) => {

@@ -22,12 +22,12 @@ import { createLogger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import {
-  claudeConfigured,
-  CLAUDE_NOT_CONFIGURED,
-  defaultClaudeModel,
   defaultGeminiModel,
-  isClaudeModel,
+  engineConfigured,
+  engineNotConfigured,
+  engineOf,
   llmSettings,
+  proseModel,
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
@@ -119,18 +119,18 @@ export async function modelFor(agent: string, platformId: string): Promise<strin
   if (GEMINI_ONLY_AGENTS.has(agent)) return defaultGeminiModel(settings);
 
   const pick =
-    overrides[agent] ||
-    (ENGINE_AGENTS.has(agent) && (settings.prose_engine ?? 'claude') === 'claude'
-      ? defaultClaudeModel(settings)
-      : defaultGeminiModel(settings));
+    overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings));
 
   // A Claude pick without a credential used to degrade to Gemini and log a
   // warning nobody reads — so the panel said Opus 5 while every session row
   // said gemini-2.5-flash, and the articles came out of the cheap model
   // unnoticed. Refusing to start is the honest failure: it names the missing
   // credential on the article, in the pipeline, where an operator will see it.
-  if (isClaudeModel(pick) && !(await claudeConfigured(platformId))) {
-    throw new Error(`${agent} is set to run on ${pick}. ${CLAUDE_NOT_CONFIGURED}`);
+  // Codex is held to the same rule, against the credential kind its platform
+  // chose. Gemini still fails at its first call, as it always has.
+  const engine = engineOf(pick);
+  if (engine !== 'gemini' && !(await engineConfigured(engine, platformId))) {
+    throw new Error(`${agent} is set to run on ${pick}. ${engineNotConfigured(engine, settings)}`);
   }
   return pick;
 }

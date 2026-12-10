@@ -1,10 +1,12 @@
 // Claude engine — generation through the Claude Agent SDK, which is the only
 // sanctioned consumer of a Claude subscription OAuth token
 // (CLAUDE_CODE_OAUTH_TOKEN, minted by `claude setup-token`). Same pattern as
-// devteam-platform: the credential is resolved per run, injected into the
-// child process environment only (never an argv), and a token outranks an
-// ANTHROPIC_API_KEY so the subscription actually gets used. The admin-set
-// token is platform-wide: pasted once in Settings, it serves every platform.
+// devteam-platform: the credential is resolved per run and injected into the
+// child process environment only (never an argv). Each platform chooses which
+// credential signs in (`claude_auth`): the subscription token or an Anthropic
+// API key. Left unset, a token outranks an API key so the subscription
+// actually gets used. The admin-set token and key are platform-wide: pasted
+// once in Settings, they serve every platform.
 //
 // The engine runs in one of two shapes:
 //   single-shot  — one turn, no tools. The default: the stage was handed its
@@ -23,7 +25,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
 import { VERIFY_TOOLS, verificationServer } from './searchTools.js';
-import type { ChatOptions, LlmResult, LlmSettings } from './index.js';
+import type { AuthMode, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
 
 /**
  * Turn budget when search is on. Generous enough for a handful of searches and
@@ -62,19 +64,58 @@ const TIMEOUT_MS = 10 * 60 * 1000;
 export interface ClaudeCredential {
   envName: 'CLAUDE_CODE_OAUTH_TOKEN' | 'ANTHROPIC_API_KEY';
   value: string;
+  mode: AuthMode;
+  source: CredentialSource;
 }
 
-/** Admin-set token shared by every platform → .env token → API key fallback → null (engine disabled). */
+/**
+ * The credential a run signs in with, or null (engine disabled). Within each
+ * kind the value saved in admin Settings, shared by every platform, wins over
+ * apps/agent/.env.
+ *
+ *   'subscription' — the token only.
+ *   'api_key'      — the API key only.
+ *   unset          — the token, else the API key: the order from before the
+ *                    choice existed, so a platform that never made it runs
+ *                    exactly as it did.
+ */
 export function resolveClaudeCredential(settings: LlmSettings): ClaudeCredential | null {
-  const token = settings.claude_token || config.claude.oauthToken;
-  if (token) return { envName: 'CLAUDE_CODE_OAUTH_TOKEN', value: token };
-  if (config.claude.apiKey) return { envName: 'ANTHROPIC_API_KEY', value: config.claude.apiKey };
-  return null;
+  const subscription: ClaudeCredential | null = settings.claude_token
+    ? { envName: 'CLAUDE_CODE_OAUTH_TOKEN', value: settings.claude_token, mode: 'subscription', source: 'admin-settings' }
+    : config.claude.oauthToken
+      ? { envName: 'CLAUDE_CODE_OAUTH_TOKEN', value: config.claude.oauthToken, mode: 'subscription', source: 'env-oauth-token' }
+      : null;
+  const apiKey: ClaudeCredential | null = settings.anthropic_api_key
+    ? { envName: 'ANTHROPIC_API_KEY', value: settings.anthropic_api_key, mode: 'api_key', source: 'admin-settings' }
+    : config.claude.apiKey
+      ? { envName: 'ANTHROPIC_API_KEY', value: config.claude.apiKey, mode: 'api_key', source: 'env-api-key' }
+      : null;
+  if (settings.claude_auth === 'subscription') return subscription;
+  if (settings.claude_auth === 'api_key') return apiKey;
+  return subscription ?? apiKey;
+}
+
+/** What a Claude stage says when the credential its platform asked for is missing. */
+export function claudeNotConfigured(mode?: AuthMode): string {
+  if (mode === 'subscription') {
+    return (
+      'Claude engine not configured — Settings says to sign in with a subscription token, and none ' +
+      'is saved there or set as CLAUDE_CODE_OAUTH_TOKEN in apps/agent/.env. Mint one with ' +
+      '`claude setup-token` and paste it in admin Settings'
+    );
+  }
+  if (mode === 'api_key') {
+    return (
+      'Claude engine not configured — Settings says to sign in with an Anthropic API key, and none ' +
+      'is saved there or set as ANTHROPIC_API_KEY in apps/agent/.env'
+    );
+  }
+  return CLAUDE_NOT_CONFIGURED;
 }
 
 export const CLAUDE_NOT_CONFIGURED =
-  'Claude engine not configured — paste a subscription token (from `claude setup-token`) ' +
-  'in admin Settings, or set CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY in apps/agent/.env';
+  'Claude engine not configured — paste a subscription token (from `claude setup-token`) or an ' +
+  'Anthropic API key in admin Settings, or set CLAUDE_CODE_OAUTH_TOKEN / ANTHROPIC_API_KEY in apps/agent/.env';
 
 /**
  * The SDK options for one run. Split out so the isolation guarantees can be
@@ -106,7 +147,7 @@ export function queryOptions(
 
 export async function claudeChat(opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {
   const credential = resolveClaudeCredential(settings);
-  if (!credential) throw new Error(CLAUDE_NOT_CONFIGURED);
+  if (!credential) throw new Error(claudeNotConfigured(settings.claude_auth));
 
   // Exactly one Anthropic credential in the child env: an inherited API key
   // would silently outrank the subscription token in the CLI's precedence.
@@ -154,7 +195,7 @@ export async function claudeChat(opts: ChatOptions, settings: LlmSettings): Prom
               (usage.cache_read_input_tokens ?? 0) +
               (usage.cache_creation_input_tokens ?? 0),
             tokensOutput: usage.output_tokens ?? 0,
-            // 0 on a subscription; real USD when the API-key fallback is active.
+            // 0 on a subscription; real USD when it signs in with an API key.
             costUsd: message.total_cost_usd ?? 0,
           },
         };
