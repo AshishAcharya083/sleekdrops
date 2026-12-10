@@ -734,17 +734,30 @@ repository's root `Dockerfile`.
 The image builds from a clean checkout - the admin panel is built in its own
 stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
 
-In Development it runs on a managed Postgres of its own: Hera creates the
-database and sets `DATABASE_URL` (and the `PG*` values) to it, so the hosted
-agent never connects to the live SleekDrops database, and boot migrates and
-seeds it as it does locally.
-It receives exactly three settings:
+It has no database of its own on Hera.
+`DATABASE_URL` is a setting like the others: the shared Supabase project's
+Session pooler URI with `?sslmode=no-verify` (see `supabase/README.md`), the
+one database both websites build from.
+So a hosted run publishes into the same `posts` and `affiliate_links` tables
+sleekdrops.com and PeakOdds read, and its rebuild dispatch puts the article
+live, the way a run on the operator's machine does.
+Boot migrates and seeds that database as it does locally.
+Run one hosted environment against it at a time: two workers on one database
+pick up the same queue and the scheduler would scout twice.
 
 | Setting | Why |
 | --- | --- |
-| `ADMIN_TOKEN` | required: set it in Development's config; a deploy waits until it is set rather than serve an open admin API |
+| `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
+| `DATABASE_URL` | required: the shared Supabase Session pooler URI |
 | `DEVTEAM_ANALYTICS_HOST` | where telemetry goes |
 | `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key |
+| `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
+| `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
+| `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (the site's pages.dev address until it has a domain) |
+| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
+| `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and the default Claude model; a credential saved in admin Settings wins over them |
 
 Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
 `DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
@@ -752,10 +765,6 @@ A Development deploy is usually a commit with no version, so `service.version`
 falls back to the commit's first 7 characters and `devteam.commit_sha` carries
 the whole commit.
 
-No engine, research, image-storage or GitHub key is set there, so the worker
-and scheduler start but every stage or scout run fails cleanly with the
-missing-credential message, and a publish fails naming its missing publish
-target.
 `apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
 these rules (`[repo.hosting-spec]`).
 

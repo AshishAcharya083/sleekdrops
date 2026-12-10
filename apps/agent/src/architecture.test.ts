@@ -541,6 +541,7 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
 // [repo.hosting-spec] ---------------------------------------------------------
 
 const HOSTING_SPEC = '.devteam/app.yml';
+const DATABASE_URL_NAME = 'DATABASE_URL';
 const HOSTED_DOCKERFILE = 'Dockerfile';
 const HOSTING_SPEC_FILE = /(?:^|\/)\.devteam\/app\.ya?ml$/;
 const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
@@ -594,7 +595,20 @@ function hostingSpecProblems(source: string): string[] {
       : namesAt(agent, 'optionalEnv').includes(ADMIN_TOKEN_NAME)
         ? [`[repo.hosting-spec] the agent service lists ${ADMIN_TOKEN_NAME} as optional - a deploy must wait for it rather than serve an open admin API`]
         : [];
-  return [...releaseNames, ...buildEnv, ...adminToken];
+  const managedPostgres = mapAt(mapAt(spec, 'data'), 'postgres').enabled === true;
+  const sharedDatabase = !agent
+    ? []
+    : [
+        ...(managedPostgres
+          ? [`[repo.hosting-spec] ${HOSTING_SPEC} enables data.postgres - the agent publishes into the shared Supabase database the sites build from, so it gets no database of its own`]
+          : []),
+        ...(!namesAt(agent, 'env').includes(DATABASE_URL_NAME)
+          ? [`[repo.hosting-spec] the agent service's env does not list ${DATABASE_URL_NAME} - a deploy must wait for the shared database's address`]
+          : namesAt(agent, 'optionalEnv').includes(DATABASE_URL_NAME)
+            ? [`[repo.hosting-spec] the agent service lists ${DATABASE_URL_NAME} as optional - it cannot run without the shared database`]
+            : []),
+      ];
+  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase];
 }
 
 interface DockerStage {
@@ -682,7 +696,7 @@ const GOOD_SPEC = [
   'services:',
   '  agent:',
   '    kind: api',
-  '    env: [ADMIN_TOKEN, DEVTEAM_ANALYTICS_HOST]',
+  '    env: [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST]',
   '    buildEnv: []',
 ];
 
@@ -721,6 +735,19 @@ test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () 
   ]);
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
     '[repo.hosting-spec] .devteam/app.yml declares no agent service',
+  ]);
+});
+
+test('an agent with a managed database, or without the shared one required, is caught', () => {
+  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, 'data:', '  postgres: { enabled: true, urlEnv: DATABASE_URL }'].join('\n')), [
+    '[repo.hosting-spec] .devteam/app.yml enables data.postgres - the agent publishes into the shared Supabase database the sites build from, so it gets no database of its own',
+  ]);
+  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, 'data:', '  postgres: { enabled: false }'].join('\n')), []);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('DATABASE_URL, ', '')), [
+    "[repo.hosting-spec] the agent service's env does not list DATABASE_URL - a deploy must wait for the shared database's address",
+  ]);
+  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [DATABASE_URL]'].join('\n')), [
+    '[repo.hosting-spec] the agent service lists DATABASE_URL as optional - it cannot run without the shared database',
   ]);
 });
 
