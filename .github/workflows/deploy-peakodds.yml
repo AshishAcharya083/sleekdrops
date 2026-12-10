@@ -8,6 +8,7 @@ on:
       - '.github/workflows/deploy-peakodds.yml'
       - '.github/actions/setup/**'
       - '.github/actions/deploy-settings/**'
+      - '.github/actions/pages-production-branch/**'
       - '.github/actions/pages-deploy/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -81,6 +82,18 @@ jobs:
       - name: Build
         if: steps.config.outputs.ready == 'true'
         run: pnpm --filter @hulaki/peakodds build
+
+      # The project is created here, in the account the token belongs to, the
+      # first time a deploy runs, with main as its production branch; on every
+      # later run this only makes sure main still is.
+      - name: Make main the production branch
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/pages-production-branch
+        with:
+          project-name: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+          production-branch: main
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy to Cloudflare Pages
         if: steps.config.outputs.ready == 'true'
