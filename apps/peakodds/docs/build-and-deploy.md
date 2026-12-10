@@ -113,16 +113,17 @@ Until every value below is set, both workflows end with a warning naming what is
 
 A person with access to Cloudflare and the GitHub repository does this once.
 
-1. In Cloudflare, create a Pages project for direct upload with `main` as its production branch.
-   Every other branch, such as `develop`, is a preview deployment.
-2. In the repository's Actions settings, add these variables:
-   - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the Pages project's name.
-   - `PEAKODDS_SITE_URL`: the site's public origin, such as `https://peakodds.com`.
+1. In the repository's Actions settings, add these variables:
+   - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the name of the Pages project, such as `peakodds`.
+     The first deploy creates it for direct upload, in the account `CLOUDFLARE_ACCOUNT_ID` names, with `main` as its production branch (`.github/actions/pages-production-branch`).
+     Every other branch, such as `develop`, is a preview deployment.
+   - `PEAKODDS_SITE_URL`: the site's public origin.
+     Until the site has its own domain, that is the project's `https://<project>.pages.dev` address.
    - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
      The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
-3. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
+2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
    Once the hosting values are set, the develop deploy fails without them.
-4. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
-5. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
-   The token needs Cloudflare Pages edit access to the account the new project is in.
-6. Add the domain to the Pages project under Custom domains.
+3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
+4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
+   The token needs Cloudflare Pages edit access to that account.
+5. Once the site has a domain, add it to the Pages project under Custom domains and change `PEAKODDS_SITE_URL` to it.
