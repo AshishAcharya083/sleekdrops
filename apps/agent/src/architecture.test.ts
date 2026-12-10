@@ -653,6 +653,29 @@ function dockerfileProblems(source: string): string[] {
   return [...copiesPrebuiltAdmin, ...runsAsRoot];
 }
 
+/**
+ * The final stage, or a stage it builds on, installs the system CA bundle. The
+ * slim base image has none, and the Codex CLI reads it for every HTTPS call.
+ */
+function caCertificateProblems(source: string): string[] {
+  const stages: Array<{ name: string | undefined; base: string; installs: boolean }> = [];
+  for (const line of source.replace(/\\\n/g, ' ').split('\n').map((raw) => raw.trim())) {
+    const from = /^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
+    if (from) stages.push({ base: from[1].toLowerCase(), name: from[2]?.toLowerCase(), installs: false });
+    else if (/^RUN\s.*\bapt-get install\b.*\bca-certificates\b/i.test(line)) {
+      const current = stages.at(-1);
+      if (current) current.installs = true;
+    }
+  }
+  const chain: typeof stages = [];
+  for (let stage = stages.at(-1); stage && !chain.includes(stage); stage = stages.find((s) => s.name === stage?.base)) {
+    chain.push(stage);
+  }
+  return chain.some((stage) => stage.installs)
+    ? []
+    : [`[repo.hosting-spec] ${HOSTED_DOCKERFILE}'s final stage installs no ca-certificates - the Codex CLI needs the system CA bundle for HTTPS`];
+}
+
 test('the one hosting spec and its one Dockerfile keep secrets and the release identity out of the image and run as non-root', () => {
   const paths = repoFilePaths();
   assert.ok(paths.includes(HOSTING_SPEC), `[repo.hosting-spec] found no ${HOSTING_SPEC} to check`);
@@ -663,6 +686,7 @@ test('the one hosting spec and its one Dockerfile keep secrets and the release i
       ...hostingFileProblems(paths),
       ...hostingSpecProblems(readRepoFile(HOSTING_SPEC)),
       ...dockerfileProblems(readRepoFile(HOSTED_DOCKERFILE)),
+      ...caCertificateProblems(readRepoFile(HOSTED_DOCKERFILE)),
     ],
     [],
   );
@@ -770,6 +794,17 @@ test('a Dockerfile copying the admin dist from the build context is caught', () 
     '[repo.hosting-spec] Dockerfile copies the admin dist from the build context ("COPY apps/admin/dist apps/admin/dist") - build it in a stage and copy it --from that stage',
     '[repo.hosting-spec] Dockerfile copies the admin dist from the build context ("ADD ./apps/admin/dist/ /app/public") - build it in a stage and copy it --from that stage',
   ]);
+});
+
+test('a final stage without the system CA bundle is caught, and one that builds on a stage with it passes', () => {
+  const install = 'RUN apt-get update \\\n  && apt-get install -y --no-install-recommends ca-certificates';
+  const missing = [
+    "[repo.hosting-spec] Dockerfile's final stage installs no ca-certificates - the Codex CLI needs the system CA bundle for HTTPS",
+  ];
+  assert.deepEqual(caCertificateProblems(GOOD_DOCKERFILE.join('\n')), missing);
+  assert.deepEqual(caCertificateProblems([...GOOD_DOCKERFILE, install].join('\n')), []);
+  assert.deepEqual(caCertificateProblems([GOOD_DOCKERFILE[0], install, ...GOOD_DOCKERFILE.slice(1)].join('\n')), []);
+  assert.deepEqual(caCertificateProblems(['FROM node:22-slim AS admin', install, 'FROM node:22-slim AS runtime'].join('\n')), missing);
 });
 
 test('a final stage with no USER, a named user or root is caught, and a USER inherited from its base stage passes', () => {

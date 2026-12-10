@@ -70,6 +70,15 @@ export const config = {
     modelDefault: env('CLAUDE_MODEL', 'claude-opus-5'),
   },
 
+  // OpenAI Codex, run through the Codex SDK. Either a ChatGPT subscription
+  // login (the contents of the auth.json `codex login` writes) or an OpenAI
+  // API key. Values pasted in admin Settings take precedence over these.
+  codex: {
+    authJson: env('CODEX_AUTH_JSON'),
+    apiKey: env('OPENAI_API_KEY'),
+    modelDefault: env('CODEX_MODEL', 'gpt-6.2-sol'),
+  },
+
   tavilyApiKey: env('TAVILY_API_KEY'),
 
   /**

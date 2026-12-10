@@ -15,6 +15,9 @@ test('drops every credential the panel handles', () => {
   const out = scrubProps({
     gemini_api_key: 'AIzaSyDoNotShipThis',
     claude_token: 'sk-ant-oat01-do-not-ship-this',
+    anthropic_api_key: 'sk-ant-api03-do-not-ship-this',
+    codex_auth: '{"tokens":{"refresh_token":"do-not-ship-this"}}',
+    openai_api_key: 'sk-proj-do-not-ship-this',
     Authorization: 'Bearer super-secret-admin-token',
     admin_token: 'super-secret-admin-token',
     token: 'super-secret-admin-token',
@@ -22,6 +25,30 @@ test('drops every credential the panel handles', () => {
     password: 'hunter2',
   });
   assert.deepEqual(out, {});
+});
+
+test('keeps the engine choices and set/not-set flags a settings save reports, and nothing more', () => {
+  const out = scrubProps({
+    prose_engine: 'codex',
+    claude_auth: 'api_key',
+    codex_auth_mode: 'subscription',
+    gemini_key_set: false,
+    claude_token_set: true,
+    anthropic_key_set: false,
+    codex_login_set: true,
+    openai_key_set: false,
+    codex_auth: '{"tokens":{"refresh_token":"do-not-ship-this"}}',
+  });
+  assert.deepEqual(out, {
+    prose_engine: 'codex',
+    claude_auth: 'api_key',
+    codex_auth_mode: 'subscription',
+    gemini_key_set: false,
+    claude_token_set: true,
+    anthropic_key_set: false,
+    codex_login_set: true,
+    openai_key_set: false,
+  });
 });
 
 test('keeps the channel dimensions and drops the channel credential', () => {

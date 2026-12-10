@@ -14,6 +14,10 @@ const PROVIDER_CREDENTIAL_KEYS = [
   'GOOGLE_CLOUD_PROJECT',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'ANTHROPIC_API_KEY',
+  'CODEX_AUTH_JSON',
+  'OPENAI_API_KEY',
+  // Not a credential, but the routing tests expect the default Codex model id.
+  'CODEX_MODEL',
   'TAVILY_API_KEY',
   'SUPABASE_SERVICE_ROLE_KEY',
   'GITHUB_TOKEN',

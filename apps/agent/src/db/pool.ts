@@ -223,11 +223,23 @@ export async function getSharedSetting<T>(key: string, fallback: T): Promise<T> 
   return rows.length > 0 ? rows[0].value : fallback;
 }
 
-export async function setSharedSetting(key: string, value: unknown): Promise<void> {
+/**
+ * Write the fields in `set` of a JSONB object setting shared by every
+ * platform, and delete the fields named in `remove`, in one statement. Every
+ * other field stays as the row holds it when the write lands: reading the
+ * object, changing it and writing it all back would put back a field another
+ * writer changed in between.
+ */
+export async function mergeSharedSetting(
+  key: string,
+  set: Record<string, unknown>,
+  remove: string[],
+): Promise<void> {
   await q(
     `INSERT INTO shared_settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [key, JSON.stringify(value)],
+     ON CONFLICT (key) DO UPDATE
+       SET value = (shared_settings.value || $2::jsonb) - $3::text[], updated_at = now()`,
+    [key, JSON.stringify(set), remove],
   );
 }
 

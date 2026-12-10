@@ -183,32 +183,80 @@ anti-slop ruleset, narrowed to what a regex can judge honestly. Anything
 needing taste — does this take a position, are the specifics real — stays with
 the reviewing model.
 
-## Two engines, routed by model id
+## Three engines, routed by model id
 
 Every LLM call goes through `src/llm/`, which routes on the model id:
 
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
-| **Gemini** (Google ADK) | everything not `claude-*` (default `gemini-2.5-flash`) | image agent, plus every other stage when the toggle says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude subscription** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — switchable in Settings | `claude setup-token` → paste once in admin Settings for every platform, or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` in `.env` |
+| **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | image agent, plus every other stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
+| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
+| **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` → paste `~/.codex/auth.json` once in admin Settings, then stop using that login on the machine it came from (or `CODEX_AUTH_JSON`, see below). **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
-key, which is why the Claude engine is a separate execution path.
+key, which is why the Claude engine is a separate execution path. Codex runs
+the same way, through its CLI, which is what lets a ChatGPT login sign it in.
 
-The AI Studio key and the subscription token are platform-wide: entered under
-either site, they are kept in the `shared_settings` table and every platform's
-pipeline runs on them, and a save reaches every engine path, image work
-included, without a restart. The model choices and the engine toggle stay each
+**Signing in.** Settings has a **Sign in with** choice for Claude and for
+Codex: the subscription only, or an API key only, billed per token. Each
+platform makes its own choice, and a run then uses only that kind of
+credential - a Claude platform set to its subscription token never falls back
+to an API key. **Automatic**, which a platform has until it chooses, runs as
+before: the subscription first, then the API key. Within each kind, the value
+saved in Settings wins over the environment.
+
+The keys, tokens and logins are platform-wide: entered under either site, they
+are kept in the `shared_settings` table and every platform's pipeline runs on
+them, and a save reaches every engine path, image work included, without a
+restart. The model choices, the engine toggle and the sign-in choices stay each
 platform's own, in its `llm` settings row.
 
-Every stage whose judgement lands in the published piece runs on Opus 5, not
-just the two that write prose. The old split (writer + editor on Claude,
-research and review on the cheap model) had the economics backwards: a draft is
-capped by the quality of the brief behind it and the honesty of the review in
-front of it, so a weaker researcher or reviewer costs more than a weaker writer
-does. On a subscription the marginal cost of the better model is zero. The
-topic scout joined them for the same reason: it decides what everything
-downstream then spends its budget on.
+**Credentials are write-only.** `GET /api/settings` never returns one, nor any
+part of one. `llm_credentials` in the reply says, for each credential, whether
+it is set and where from (`admin-settings`, or the environment variable it
+fell back to). A `PUT` that names a credential under `llm` saves it, an empty
+string clears it for every platform, and one it leaves out is kept. The panel
+shows a saved credential as Saved, with Replace and Clear.
+
+**How Codex is kept to writing.** The Codex CLI is a coding agent, so each run
+gets a private, empty `CODEX_HOME` and working directory that are deleted
+afterwards, a read-only sandbox, no shell tool, no approvals, no `AGENTS.md`,
+no plugins or apps, and an environment of its own: nothing named `OPENAI_*` or
+`CODEX_*`, and none of the agent's other secrets. The stage's system prompt
+goes in as developer instructions, and the run may sign in only with the kind
+of credential it was given. `llm/codex.test.ts` asserts all of this with the
+CLI stood in for, and runs the bundled CLI against a stand-in for OpenAI on
+the same machine to check every tool it offers the model: none may run a
+command or read a file on the host, and a CLI upgrade that offers a new tool
+fails the test until it is reviewed.
+
+**A ChatGPT login is refreshed and saved back.** Codex refreshes the login's
+tokens as it runs, and a refresh token is single use, so a stored copy that
+never takes the new one stops working. A login saved in Settings is written to
+the run's `CODEX_HOME/auth.json` (mode 0600), checked every two seconds while
+the run goes and once more at its end and when the agent shuts down, and each
+time Codex changed it, saved over the old one - only while the old one is
+still the saved login, so a login pasted meanwhile is never overwritten. Runs
+on a login go one at a time in each agent process, so two can never spend the
+same refresh token. Boot removes run directories a killed process left behind.
+Runs on an API key are not held.
+
+**Give the agent a login of its own.** A copied login is used up by whoever
+refreshes it first, so after copying `auth.json`, stop using Codex with that
+login on the machine it came from: if both keep using it, each spends the
+other's refresh token and the agent's runs fail as a refused login. A
+`CODEX_AUTH_JSON` login can only be kept refreshed in memory, so it stops
+working at the first restart after Codex refreshes it, and the agent logs a
+warning when that happens. Paste the login in Settings instead.
+
+Every stage whose judgement lands in the published piece runs on Opus 5 by
+default, not just the two that write prose. The old split (writer + editor on
+Claude, research and review on the cheap model) had the economics backwards: a
+draft is capped by the quality of the brief behind it and the honesty of the
+review in front of it, so a weaker researcher or reviewer costs more than a
+weaker writer does. On a subscription the marginal cost of the better model is
+zero. The topic scout joined them for the same reason: it decides what
+everything downstream then spends its budget on.
 
 The **image agent is the one exception** and always runs on Gemini. It
 vision-checks candidate photos and generates a hero when none is usable — a
@@ -216,9 +264,10 @@ capability boundary, not a preference — so it is not offered as an override
 either.
 
 Stages follow the admin **Settings → Every article stage uses** toggle (Claude
-by default). Per-agent model overrides sit on top and can put any agent on
-either engine. Usage (tokens; USD only where a provider bills per call) is
-recorded per agent session and aggregated in the admin panel.
+by default; OpenAI Codex and Gemini are the alternatives). Per-agent model
+overrides sit on top and can put any agent on any engine. Usage (tokens; USD
+only where a provider bills per call and reports the price) is recorded per
+agent session and aggregated in the admin panel.
 
 ### A missing credential fails loudly
 
@@ -228,7 +277,10 @@ and articles came out of the cheap model unnoticed — for as long as it took
 somebody to compare the two screens. There is no automatic downgrade now:
 `modelFor` refuses, the article fails with the missing-credential message on
 it, and `GET /api/settings` reports which engines actually hold a credential so
-the Settings page can warn before anything is queued.
+the Settings page can warn before anything is queued. A Codex stage is held to
+the same rule, and both name the kind of credential their platform chose: an
+API key that is missing is not excused by a token that is set. A login or key
+the provider refuses reads the same way, so the pipeline does not retry it.
 
 ## Verification: the stages that may open the web
 
@@ -245,7 +297,9 @@ On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
 `web_search` over the pipeline's own Tavily index, and `read_page` to read a
 source rather than a snippet. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
-and lean on `extractJson`, which already handles a fenced reply.
+and lean on `extractJson`, which already handles a fenced reply. On Codex it is
+the CLI's own web search: the Tavily tools are in-process, and the Codex CLI
+cannot be handed them.
 
 **The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
 They work from the dossier the research and review stages verified. A writer
@@ -616,7 +670,8 @@ answers 409 for a platform that does not earn through betting links.
 - `settings` — publish_mode, per-agent models, revision cap, worker toggle,
   keyed by `(platform_id, key)`
 - `shared_settings` — settings that apply to every platform at once, keyed by
-  `key`: `llm_credentials` holds the AI Studio key and the Claude token
+  `key`: `llm_credentials` holds the AI Studio key, the Claude token, the
+  Anthropic and OpenAI API keys and the ChatGPT login Codex signs in with
 - `scout_runs` — durable topic-search jobs (`queued → running → done/failed`);
   heartbeat recovery re-queues work abandoned by a recycled instance
 - `channel_connections` — one connected social account per row: provider,
@@ -642,7 +697,8 @@ pnpm dev:agent                              # migrate + API + worker + admin UI 
 ```
 
 Required env: `GEMINI_API_KEY` (or Vertex on GCP) and `TAVILY_API_KEY`; add
-`CLAUDE_CODE_OAUTH_TOKEN` to write prose on your Claude plan. For publishing,
+`CLAUDE_CODE_OAUTH_TOKEN` to write prose on your Claude plan (or one of the
+other engine credentials, see [the engines](#three-engines-routed-by-model-id)). For publishing,
 each platform's publish target - for SleekDrops `DATABASE_URL` (the Supabase
 Session pooler URI), `GITHUB_REPO`, `SITE_URL` and `GITHUB_TOKEN` (repo
 dispatch); see [Publish targets](#publish-targets-one-per-platform). For hero
@@ -733,6 +789,9 @@ worker, the scheduler and the admin panel in one container, built from the
 repository's root `Dockerfile`.
 The image builds from a clean checkout - the admin panel is built in its own
 stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
+It installs the system CA bundle (`ca-certificates`): the slim base image has
+none, and the Codex CLI needs it for every HTTPS call, a login refresh
+included.
 
 It has no database of its own on Hera.
 `DATABASE_URL` is a setting like the others: the shared Supabase project's
@@ -757,7 +816,7 @@ pick up the same queue and the scheduler would scout twice.
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
 | `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |
-| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and the default Claude model; a credential saved in admin Settings wins over them |
+| `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 
 Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
 `DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.

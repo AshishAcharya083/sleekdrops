@@ -19,7 +19,7 @@ delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 delete process.env.ANTHROPIC_API_KEY;
 
 const { pool, q, setSetting } = await import('../db/pool.js');
-const { llmCredentials } = await import('../llm/index.js');
+const { liveModelSkip } = await import('../db/testDb.js');
 const { migrate } = await import('../db/migrate.js');
 const { runStage } = await import('./runner.js');
 const { createApp } = await import('../api/server.js');
@@ -41,11 +41,8 @@ const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to 
 // top-level settings read below.
 if (reachable) await migrate();
 
-/** The admin panel can store a Claude token too; if one is there, stand down. */
-const credentialled = reachable && (await llmCredentials()).claude_token;
-const modelSkip = credentialled
-  ? 'the database carries a Claude token - this test must not reach a live model'
-  : skip;
+/** A Claude or Codex credential, in admin Settings or the environment, would make this a live model call. */
+const modelSkip = skip || (await liveModelSkip());
 
 const app = createApp();
 const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };

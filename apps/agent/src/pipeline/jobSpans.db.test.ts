@@ -8,10 +8,9 @@ import assert from 'node:assert/strict';
 import type { ArticleRow } from './types.js';
 
 const { recordSpans } = await import('../lib/telemetryTesting.js');
-const { skip, reachable } = await import('../db/testDb.js');
+const { liveModelSkip, skip, reachable } = await import('../db/testDb.js');
 const { pool, q } = await import('../db/pool.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
-const { llmCredentials } = await import('../llm/index.js');
 const { runStage } = await import('./runner.js');
 const { LEASE_LOST_MESSAGE } = await import('./lease.js');
 const { runClaimedScout } = await import('./scout.js');
@@ -19,9 +18,8 @@ const { runClaimedScout } = await import('./scout.js');
 const recording = recordSpans();
 const scoutRunIds: string[] = [];
 
-/** The admin panel can store a Claude token; a scout that finds one would make a live model call. */
-const scoutSkip =
-  skip || ((await llmCredentials()).claude_token ? 'the database carries a Claude token' : false);
+/** A scout that finds a Claude or Codex credential, in admin Settings or the environment, would make a live model call. */
+const scoutSkip = skip || (await liveModelSkip());
 
 after(async () => {
   await recording.stop();
