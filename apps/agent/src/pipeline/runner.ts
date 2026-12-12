@@ -10,7 +10,9 @@
 // failure needs a human or just another run. A run stopped from outside - its
 // budget spent, or its lease taken - is not classified and not retried: the
 // card already says what stopped it, and repeating the attempt would cost the
-// same budget again to learn nothing.
+// same budget again to learn nothing. A run that meets the Claude
+// subscription's usage hold is neither: it goes back to the queue as it stands,
+// with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS } from '../content/contract.js';
 import { withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
@@ -21,6 +23,7 @@ import { withDeadline } from '../lib/deadline.js';
 import { createLogger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
+import { isClaudeUsageHold } from '../llm/claudeUsage.js';
 import {
   defaultGeminiModel,
   engineConfigured,
@@ -113,13 +116,29 @@ export const ENGINE_AGENTS = new Set([
  */
 const GEMINI_ONLY_AGENTS = new Set(['image_agent']);
 
-export async function modelFor(agent: string, platformId: string): Promise<string> {
+/**
+ * The model each of these agents runs on for this platform, without asking
+ * whether its engine can sign in: what the worker reads to tell which queued
+ * stages a Claude usage hold keeps waiting. One read of the settings for all
+ * of them.
+ */
+export async function agentModels(platformId: string, agents: readonly string[]): Promise<Map<string, string>> {
   const settings = await llmSettings(platformId);
   const overrides = await getSetting<Record<string, string>>(platformId, 'models', {});
-  if (GEMINI_ONLY_AGENTS.has(agent)) return defaultGeminiModel(settings);
+  return new Map(
+    agents.map((agent) => [
+      agent,
+      GEMINI_ONLY_AGENTS.has(agent)
+        ? defaultGeminiModel(settings)
+        : overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings)),
+    ]),
+  );
+}
 
-  const pick =
-    overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings));
+export async function modelFor(agent: string, platformId: string): Promise<string> {
+  const settings = await llmSettings(platformId);
+  const pick = (await agentModels(platformId, [agent])).get(agent)!;
+  if (GEMINI_ONLY_AGENTS.has(agent)) return pick;
 
   // A Claude pick without a credential used to degrade to Gemini and log a
   // warning nobody reads — so the panel said Opus 5 while every session row
@@ -712,6 +731,27 @@ async function runStageAttempts(
             budget_seconds: err.budgetSeconds,
             elapsed_seconds: Math.round(err.elapsedSeconds),
             last_llm_call: err.lastCall,
+          });
+          return;
+        }
+        if (isClaudeUsageHold(err)) {
+          // Not a verdict on the stage or the article: the Claude subscription
+          // token is at its usage limit, or the stage started as a hold began.
+          // The article goes back in the queue as it stands - everything the
+          // stage wrote stays, no attempt is counted, nothing is failed - and
+          // the worker does not claim it again until the hold ends. The
+          // session row keeps the tokens this attempt spent and says why it
+          // stopped, like a stage handed back at shutdown.
+          const until = err.until.toISOString();
+          await finishSession('failed', `${stage} paused for the Claude usage hold`, err.message);
+          await finishArticle(current, { status: 'queued', ...LEASE_RELEASED });
+          span.setAttributes({ claude_usage_hold_until: until });
+          log.warn('stage re-queued: claude usage hold', {
+            article_id: article.id,
+            stage,
+            agent,
+            hold_until: until,
+            hold_reason: err.reason ?? undefined,
           });
           return;
         }

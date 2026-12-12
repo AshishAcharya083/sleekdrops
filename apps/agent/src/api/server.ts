@@ -53,6 +53,8 @@ import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import {
+  checkClaudeUsageNow,
+  claudeUsageForPanel,
   engineStatus,
   LLM_SETTING,
   llmSettingsForPanel,
@@ -256,18 +258,24 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * `llm` choices, which engines can run, and for each engine credential every
  * platform shares only whether it is set and where from. A credential is
  * write-only: no value, nor any part of one, is ever in this reply.
+ *
+ * `claude_usage` is the Claude subscription token's last usage reading and
+ * its hold (llm/claudeUsage.ts), or null when this platform's Claude runs do
+ * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines] = await Promise.all([
+  const [rows, panel, engines, claudeUsage] = await Promise.all([
     platformSettings(platformId),
     llmSettingsForPanel(platformId),
     engineStatus(platformId),
+    claudeUsageForPanel(platformId),
   ]);
   return {
     ...settingsPayload(rows),
     [LLM_SETTING]: panel.llm,
     llm_credentials: panel.llm_credentials,
     engines,
+    claude_usage: claudeUsage,
   };
 }
 
@@ -1771,6 +1779,22 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     // Same shape as the GET: saving a token must refresh the readiness the
     // panel just warned about, without a reload.
     return c.json(await settingsReply(platformId));
+  });
+
+  // "Check usage now": one usage probe for the Claude subscription token,
+  // whatever the last reading says, and the reading it brought back. A check
+  // can end a hold the reading no longer supports, or start one. 409 when
+  // this platform's Claude runs are not on the token: there is nothing to
+  // read, and an API key is never probed.
+  app.post('/api/settings/claude-usage/check', async (c) => {
+    const usage = await checkClaudeUsageNow(c.get('platform').id);
+    if (!usage) {
+      return c.json(
+        { error: 'Claude does not sign in with a subscription token here, so there is no usage to check' },
+        409,
+      );
+    }
+    return c.json({ claude_usage: usage });
   });
 
   // ── Platforms and their profiles ─────────────────────────────────────────

@@ -3,15 +3,24 @@
 // platform at a time across all agent instances, so platforms scout side by
 // side and never wait on each other. A recycled process leaves its job
 // recoverable instead of leaving an operator-facing lock to diagnose and clear.
+//
+// A platform whose scout runs on the Claude subscription token does not start
+// one while the token's usage hold is on: its request stays queued until the
+// hold ends. A scout that meets the usage limit mid-run goes back to the queue
+// rather than failing.
 import { config } from '../config.js';
 import { pool, q } from '../db/pool.js';
+import { createLogger } from '../lib/log.js';
 import { withJobSpan, type JobSpan } from '../lib/telemetry.js';
-import { UsageTracker } from '../llm/index.js';
+import { isClaudeUsageHold, type UsageGateOptions } from '../llm/claudeUsage.js';
+import { claudeMayStart, claudeUsageApplies, engineOf, UsageTracker } from '../llm/index.js';
 import { runTopicScout } from '../agents/topicScout.js';
 import { resolvePromptContext } from '../agents/context.js';
 import { activePlatforms } from './platforms.js';
-import { modelFor } from './runner.js';
+import { agentModels, modelFor } from './runner.js';
 import { scrubSecrets } from './stageTimeout.js';
+
+const log = createLogger('scout');
 
 /** How long a sweep's heartbeat may go quiet before it stops holding the lock. */
 const STALE_MINUTES = 30;
@@ -59,6 +68,22 @@ export async function scoutQueueStatus(platformId: string): Promise<ScoutQueueSt
 export async function hasPendingScoutRuns(platformId: string): Promise<boolean> {
   const status = await scoutQueueStatus(platformId);
   return status.queued > 0 || status.running > 0;
+}
+
+/**
+ * Whether this platform's next scout has to wait for the Claude usage hold:
+ * its scout runs on Claude, on the subscription token, and the hold is on. A
+ * stale reading is checked first, only when a request is actually queued.
+ */
+export async function scoutWaitsForClaude(platformId: string, options: UsageGateOptions = {}): Promise<boolean> {
+  if (!(await claudeUsageApplies(platformId))) return false;
+  const model = (await agentModels(platformId, ['topic_scout'])).get('topic_scout') ?? '';
+  if (engineOf(model) !== 'claude') return false;
+  const open = await claudeMayStart(platformId, {
+    ...options,
+    needed: async () => (await scoutQueueStatus(platformId)).queued > 0,
+  });
+  return !open;
 }
 
 /** Fail still-open attempt sessions before a stranded run is retried. */
@@ -206,6 +231,31 @@ async function runScout(
     );
     console.log(`[scout] run ${id} found ${topics.length} topic(s)`);
   } catch (err) {
+    if (isClaudeUsageHold(err)) {
+      // The Claude subscription token is at its usage limit: the request goes
+      // back to the queue, where it keeps its place, and is not started again
+      // until the hold ends. Its session keeps what the attempt spent.
+      await q(
+        `UPDATE scout_runs SET status = 'queued', error = NULL, claimed_at = NULL, ended_at = NULL
+         WHERE id = $1 AND status = 'running'`,
+        [id],
+      );
+      if (session) {
+        await q(
+          `UPDATE agent_sessions SET status = 'failed', summary = 'scout paused for the Claude usage hold',
+             error = $2, tokens_input = $3, tokens_output = $4, cost_usd = $5, llm_calls = $6, ended_at = now()
+           WHERE id = $1`,
+          [session.id, err.message, tracker.tokensInput, tracker.tokensOutput, tracker.costUsd, tracker.llmCalls],
+        );
+      }
+      span.setAttributes({ claude_usage_hold_until: err.until.toISOString() });
+      log.warn('topic search re-queued: claude usage hold', {
+        scout_run_id: id,
+        platform_id: platformId,
+        hold_until: err.until.toISOString(),
+      });
+      return;
+    }
     const message = scrubSecrets(err instanceof Error ? err.message : String(err));
     await q(`UPDATE scout_runs SET status = 'failed', error = $2, ended_at = now() WHERE id = $1`, [
       id,
@@ -243,6 +293,7 @@ export async function processScoutQueue(): Promise<void> {
   const runs: Promise<void>[] = [];
   for (const platform of await activePlatforms()) {
     if (stopped || active.has(platform.id)) continue;
+    if (await scoutWaitsForClaude(platform.id)) continue;
     const run = await claimNextScoutRun(platform.id);
     if (!run) continue;
     active.add(platform.id);

@@ -35,6 +35,18 @@ function wholeNumber(key: string, fallback: number): number {
 }
 
 /**
+ * A share of something from the environment, as a fraction in (0, 1], or the
+ * fallback. Written either way: 0.95 and 95 both mean 95%, as Anthropic's own
+ * utilization headers can.
+ */
+function share(key: string, fallback: number): number {
+  const value = Number(env(key, String(fallback)));
+  if (!Number.isFinite(value) || value <= 0) return fallback;
+  if (value <= 1) return value;
+  return value <= 100 ? value / 100 : fallback;
+}
+
+/**
  * Wall-clock budget for one pipeline stage, as a deployment asks for it
  * (AGENT_RUN_TIMEOUT_SECONDS). Deliberately a deployment value rather than an
  * operator setting, and never the last word: the ceiling it cannot raise, the
@@ -68,6 +80,14 @@ export const config = {
     oauthToken: env('CLAUDE_CODE_OAUTH_TOKEN'),
     apiKey: env('ANTHROPIC_API_KEY'),
     modelDefault: env('CLAUDE_MODEL', 'claude-opus-5'),
+    /**
+     * The subscription token's usage hold (llm/claudeUsage.ts). Claude runs
+     * wait for a window's reset once it is at its limit or at least this share
+     * used, and a run checks the usage first when the last reading is older
+     * than `usageFreshMinutes`. Neither applies to an API key.
+     */
+    usageHoldAt: share('CLAUDE_USAGE_HOLD_AT', 0.95),
+    usageFreshMinutes: positiveNumber('CLAUDE_USAGE_FRESH_MINUTES', 5),
   },
 
   // OpenAI Codex, run through the Codex SDK. Either a ChatGPT subscription

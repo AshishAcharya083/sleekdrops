@@ -34,13 +34,44 @@
 // check a fact instead of trusting its context: Gemini uses Google Search
 // grounding, Claude uses the in-process tools in ./searchTools.ts, and Codex
 // uses its own web search.
+//
+// On the Claude subscription token, calls also respect its usage hold
+// (./claudeUsage.ts): a call made while the token is held throws a
+// ClaudeUsageHoldError instead of running, and a run that meets the usage
+// limit starts the hold and throws the same, so the stage that made it waits
+// for the reset rather than failing.
 import { z } from 'zod';
 import { config } from '../config.js';
 import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
-import { claudeChat, claudeNotConfigured, CLAUDE_NOT_CONFIGURED, resolveClaudeCredential } from './claude.js';
+import {
+  claudeChat,
+  claudeNotConfigured,
+  CLAUDE_NOT_CONFIGURED,
+  resolveClaudeCredential,
+  type ClaudeRunHooks,
+} from './claude.js';
+import {
+  assertNoUsageHold,
+  checkClaudeUsage,
+  claimUsageState,
+  ClaudeUsageHoldError,
+  currentClaudeUsage,
+  holdForUsageLimit,
+  isSubscriptionToken,
+  isUsageLimitError,
+  noteRunReading,
+  resetClaudeUsage,
+  UNKNOWN_RESET_HOLD_MS,
+  usageFor,
+  usageHoldUntil,
+  usageView,
+  type ClaudeUsageLimitError,
+  type ClaudeUsageView,
+  type UsageGateOptions,
+} from './claudeUsage.js';
 import { codexChat, codexNotConfigured, isLoginFile, resolveCodexCredential, type CodexLoginStore } from './codex.js';
 import { activeModelStub } from './modelStub.js';
 
@@ -91,7 +122,14 @@ export type AuthMode = (typeof AUTH_MODES)[number];
 const MAX_SETTING_CHARS = 1000;
 /** A Codex auth.json holds three JWTs of a few kilobytes each. */
 const MAX_LOGIN_CHARS = 50_000;
-const credential = z.string().trim().max(MAX_SETTING_CHARS).optional();
+// A key or token is sent as a header, which cannot carry a space or a line
+// break; fetch refuses one with the whole value in its error.
+const credential = z
+  .string()
+  .trim()
+  .max(MAX_SETTING_CHARS)
+  .regex(/^[\x21-\x7e]*$/, 'must be a single line with no spaces')
+  .optional();
 const modelId = z.string().trim().max(MAX_SETTING_CHARS).optional();
 const authMode = z.enum(AUTH_MODES).optional();
 // Never echoes the value back: the message is all a refusal says.
@@ -179,6 +217,9 @@ export async function saveLlmSettings(platformId: string, llm: LlmSettings): Pro
     );
   }
   await setSetting(platformId, LLM_SETTING, platform);
+  // A new or cleared token starts with no reading and no hold: both were the
+  // old token's, and the next Claude run checks the new one before it starts.
+  if ('claude_token' in credentials) await resetClaudeUsage(await savedUsageToken());
 }
 
 /**
@@ -389,6 +430,77 @@ export async function llmSettingsForPanel(platformId: string): Promise<{
   return { llm: platform, llm_credentials: credentialStatus(credentials) };
 }
 
+/**
+ * The subscription token this platform's Claude runs sign in with, or null
+ * when they sign in with an API key or not at all. Only this token is ever
+ * read for usage or held (llm/claudeUsage.ts).
+ */
+function claudeUsageToken(settings: LlmSettings): string | null {
+  const credential = resolveClaudeCredential(settings);
+  return credential?.mode === 'subscription' && isSubscriptionToken(credential.value) ? credential.value : null;
+}
+
+/**
+ * The subscription token as saved now, read past the settings cache: the one
+ * the usage state belongs to. Another process may still hold the token it
+ * replaced in its cache for a few seconds; this tells the two apart.
+ */
+async function savedUsageToken(): Promise<string | null> {
+  const token = (await llmCredentials()).claude_token || config.claude.oauthToken;
+  return isSubscriptionToken(token) ? token : null;
+}
+
+/** Whether this platform's Claude runs are on the subscription token, so its usage hold applies to them. */
+export async function claudeUsageApplies(platformId: string): Promise<boolean> {
+  return claudeUsageToken(await llmSettings(platformId)) !== null;
+}
+
+/**
+ * Whether a Claude run for this platform may start now: always, on an API
+ * key; on the subscription token, unless its usage hold is on. A stale
+ * reading is checked first (one probe, shared by every caller in the process).
+ */
+export async function claudeMayStart(platformId: string, options: UsageGateOptions = {}): Promise<boolean> {
+  return (await claudeHeldUntil(platformId, options)) === null;
+}
+
+/** claudeMayStart, as when the hold keeping this platform's Claude runs from starting ends; null when they may start. */
+export async function claudeHeldUntil(platformId: string, options: UsageGateOptions = {}): Promise<Date | null> {
+  const token = claudeUsageToken(await llmSettings(platformId));
+  return token ? usageHoldUntil(token, { savedToken: savedUsageToken, ...options }) : null;
+}
+
+/** The subscription's usage and hold for the admin panel, or null when this platform's Claude runs are not on the token. */
+export async function claudeUsageForPanel(platformId: string): Promise<ClaudeUsageView | null> {
+  const token = claudeUsageToken(await llmSettings(platformId));
+  return token ? usageView(usageFor(await currentClaudeUsage(), token)) : null;
+}
+
+/** "Check usage now": one probe, whatever the last reading says, then the usage as the panel shows it. */
+export async function checkClaudeUsageNow(platformId: string): Promise<ClaudeUsageView | null> {
+  const token = claudeUsageToken(await llmSettings(platformId));
+  if (!token) return null;
+  if (await claimUsageState(token, savedUsageToken)) await checkClaudeUsage(token);
+  return usageView(usageFor(await currentClaudeUsage(), token));
+}
+
+/**
+ * The hold a run that met the usage limit leaves behind, as the error its
+ * stage is handed. A hold that cannot be saved still holds this one run's
+ * work back, for the usual unknown-reset wait, rather than failing it.
+ */
+async function usageHoldAfter(limit: ClaudeUsageLimitError, token: string): Promise<ClaudeUsageHoldError> {
+  try {
+    const { until, reason } = await holdForUsageLimit(limit, token);
+    return new ClaudeUsageHoldError(until, reason);
+  } catch {
+    return new ClaudeUsageHoldError(
+      limit.resetAt ?? new Date(Date.now() + UNKNOWN_RESET_HOLD_MS),
+      'a run reached the usage limit',
+    );
+  }
+}
+
 export interface LlmUsage {
   tokensInput: number;
   tokensOutput: number;
@@ -437,10 +549,15 @@ export class UsageTracker {
   }
 }
 
-function engineChat(engine: ProseEngine, opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {
+function engineChat(
+  engine: ProseEngine,
+  opts: ChatOptions,
+  settings: LlmSettings,
+  claudeHooks: ClaudeRunHooks,
+): Promise<LlmResult> {
   switch (engine) {
     case 'claude':
-      return claudeChat(opts, settings);
+      return claudeChat(opts, settings, claudeHooks);
     case 'codex':
       return codexChat(opts, settings, codexLoginStore);
     case 'gemini':
@@ -467,6 +584,15 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
     return { text, usage: { tokensInput: 0, tokensOutput: 0, costUsd: 0 }, model: opts.model };
   }
   const settings = await llmSettings(opts.platformId);
+  const engine = engineOf(opts.model);
+  // On the subscription token a Claude call waits out the usage hold instead
+  // of spending a run on a limit it already knows about, and its replies keep
+  // the usage reading fresh. An API key is never held.
+  const usageToken = engine === 'claude' ? claudeUsageToken(settings) : null;
+  if (usageToken) await assertNoUsageHold(usageToken);
+  const claudeHooks: ClaudeRunHooks = usageToken
+    ? { onRateLimit: (info) => void noteRunReading(info, usageToken) }
+    : {};
   let lastError: unknown;
   for (let attempt = 0; attempt < CHAT_ATTEMPTS; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
@@ -480,11 +606,15 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
       startedAt: Date.now(),
     });
     try {
-      const result = await engineChat(engineOf(opts.model), opts, settings);
+      const result = await engineChat(engine, opts, settings, claudeHooks);
       noteLlmCallEnded();
       return result;
     } catch (err) {
       noteLlmCallEnded();
+      // The limit lasts hours: another attempt now meets it again. On the
+      // token it becomes the hold the work waits out; on an API key it is the
+      // account's own cap, which is the operator's to raise.
+      if (isUsageLimitError(err)) throw usageToken ? await usageHoldAfter(err, usageToken) : err;
       lastError = err;
       // Config errors won't fix themselves — only retry transient failures.
       if (err instanceof Error && /not configured|no credential/i.test(err.message)) throw err;
