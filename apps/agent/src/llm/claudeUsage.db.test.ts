@@ -154,6 +154,7 @@ test('a stale reading is not probed when no Claude work is waiting', { skip }, a
 test('a reading from a run keeps the gate from probing', { skip }, async () => {
   await usage.noteRunReading(
     { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.5, resetsAt: Number(seconds(RESET_5H)) },
+    TOKEN,
     T0,
   );
   const room = probes(() => withRoom());
@@ -198,6 +199,7 @@ test("a run's reading can start or extend a hold, but never end one", { skip }, 
   await usage.recordUsageReading(
     { fiveHour: { utilization: 1, status: 'rejected', resetAt: RESET_5H.toISOString() }, sevenDay: null, overall: null },
     'run',
+    TOKEN,
     T0,
   );
   assert.equal((await usage.readClaudeUsage()).holdUntil, RESET_5H.toISOString());
@@ -205,6 +207,7 @@ test("a run's reading can start or extend a hold, but never end one", { skip }, 
   await usage.recordUsageReading(
     { fiveHour: { utilization: 0.2, status: 'allowed', resetAt: RESET_5H.toISOString() }, sevenDay: null, overall: null },
     'run',
+    TOKEN,
     minutes(1),
   );
   assert.equal((await usage.readClaudeUsage()).holdUntil, RESET_5H.toISOString(), 'a late reply does not lift the hold');
@@ -212,6 +215,7 @@ test("a run's reading can start or extend a hold, but never end one", { skip }, 
   await usage.recordUsageReading(
     { fiveHour: null, sevenDay: { utilization: 0.97, status: 'allowed_warning', resetAt: RESET_7D.toISOString() }, overall: null },
     'run',
+    TOKEN,
     minutes(2),
   );
   const state = await usage.readClaudeUsage();
@@ -295,16 +299,101 @@ test('an API key is never probed or held, and a Claude call on the token waits o
   }
 });
 
-test('saving a new token starts it with no reading and no hold', { skip }, async () => {
+const NEW_TOKEN = 'sk-ant-oat01-another-test-token';
+
+test('saving a new token starts it with no reading and no hold, marked as that token’s', { skip }, async () => {
   await llm.saveLlmSettings('sleekdrops', { claude_token: TOKEN });
   await usage.checkClaudeUsage(TOKEN, { fetch: probes(atLimitFromNow).fetchImpl });
   assert.ok((await usage.readClaudeUsage()).holdUntil);
 
-  await llm.saveLlmSettings('sleekdrops', { claude_token: 'sk-ant-oat01-another-test-token' });
-  assert.deepEqual(await usage.readClaudeUsage(), {});
+  await llm.saveLlmSettings('sleekdrops', { claude_token: NEW_TOKEN });
+  assert.deepEqual(await usage.readClaudeUsage(), { tokenId: usage.usageTokenId(NEW_TOKEN) });
 
   // A save that leaves the token alone keeps the reading.
-  await usage.checkClaudeUsage(TOKEN, { fetch: probes(() => withRoom()).fetchImpl });
+  await usage.checkClaudeUsage(NEW_TOKEN, { fetch: probes(() => withRoom()).fetchImpl });
   await llm.saveLlmSettings('sleekdrops', { claude_model: 'claude-opus-5' });
-  assert.equal((await usage.readClaudeUsage()).readFrom, 'probe');
+  const state = await usage.readClaudeUsage();
+  assert.equal(state.readFrom, 'probe');
+  assert.doesNotMatch(JSON.stringify(state), /sk-ant/, 'the state keeps an id, never the token');
+
+  // Cleared, with no token in the environment either: nothing is anyone's.
+  await llm.saveLlmSettings('sleekdrops', { claude_token: '' });
+  assert.deepEqual(await usage.readClaudeUsage(), {});
+});
+
+test('a replaced token, still cached elsewhere or still running, neither probes nor holds the new one', { skip }, async () => {
+  await llm.saveLlmSettings('sleekdrops', { claude_token: TOKEN });
+  await usage.checkClaudeUsage(TOKEN, { now: () => T0, fetch: probes(atLimit).fetchImpl });
+  await llm.saveLlmSettings('sleekdrops', { claude_token: NEW_TOKEN });
+  const fresh = { tokenId: usage.usageTokenId(NEW_TOKEN) };
+  const saved = async () => NEW_TOKEN;
+
+  // Another process's gate, its cache still on the old token, with Claude work queued.
+  const exhausted = probes(atLimit);
+  const gate = await usage.usageHoldUntil(TOKEN, {
+    now: () => minutes(1),
+    fetch: exhausted.fetchImpl,
+    needed: async () => true,
+    savedToken: saved,
+  });
+  assert.equal(gate, null);
+  assert.equal(exhausted.calls.length, 0, 'the old token is not probed');
+  assert.equal(await usage.usageAllowsStart(TOKEN, { now: () => minutes(1), fetch: exhausted.fetchImpl }), true);
+  assert.equal(exhausted.calls.length, 0, 'nor without a way to read the saved token');
+
+  // A run that started on the old token reports its readings and meets the limit.
+  await usage.noteRunReading(
+    { status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt: Number(seconds(RESET_5H)) },
+    TOKEN,
+    minutes(2),
+  );
+  const held = await usage.holdForUsageLimit({ resetAt: null }, TOKEN, { now: () => minutes(2), fetch: exhausted.fetchImpl });
+  assert.equal(
+    held.until.toISOString(),
+    new Date(minutes(2).getTime() + usage.UNKNOWN_RESET_HOLD_MS).toISOString(),
+    'that run waits on its own',
+  );
+  await usage.checkClaudeUsage(TOKEN, { now: () => minutes(3), fetch: exhausted.fetchImpl });
+  assert.equal(exhausted.calls.length, 1, 'only an explicit check sends it');
+  await usage.assertNoUsageHold(NEW_TOKEN, minutes(3));
+  assert.deepEqual(await usage.readClaudeUsage(), fresh, 'none of it reached the new token’s state');
+
+  // The new token is read as usual.
+  const room = probes(() => withRoom());
+  assert.equal(await usage.usageHoldUntil(NEW_TOKEN, { now: () => minutes(4), fetch: room.fetchImpl, savedToken: saved }), null);
+  assert.equal(room.calls.length, 1);
+  assert.equal((await usage.readClaudeUsage()).tokenId, fresh.tokenId);
+});
+
+test('a token changed with no save takes the state over once it is the one saved', { skip }, async () => {
+  // The state is the old token's, as after CLAUDE_CODE_OAUTH_TOKEN is replaced and the agent restarted.
+  await usage.resetClaudeUsage(TOKEN, T0);
+  await usage.checkClaudeUsage(TOKEN, { now: () => T0, fetch: probes(atLimit).fetchImpl });
+
+  const room = probes(() => withRoom());
+  const stale = await usage.usageHoldUntil(NEW_TOKEN, {
+    now: () => minutes(1),
+    fetch: room.fetchImpl,
+    savedToken: async () => TOKEN,
+  });
+  assert.equal(stale, null, 'while the old one is still the saved one, the new one is the stale one');
+  assert.equal(room.calls.length, 0);
+  assert.equal((await usage.readClaudeUsage()).holdUntil, RESET_5H.toISOString());
+
+  const logged = captureConsole(['log', 'warn', 'error']);
+  try {
+    const taken = await usage.usageHoldUntil(NEW_TOKEN, {
+      now: () => minutes(2),
+      fetch: room.fetchImpl,
+      savedToken: async () => NEW_TOKEN,
+    });
+    assert.equal(taken, null, 'the old token’s hold is not the new one’s');
+    assert.equal(room.calls.length, 1, 'and the new one is read');
+    const state = await usage.readClaudeUsage();
+    assert.equal(state.tokenId, usage.usageTokenId(NEW_TOKEN));
+    assert.equal(state.readFrom, 'probe');
+    assert.equal(logged.lines.join('\n').match(/claude usage hold ended/g)?.length, 1);
+  } finally {
+    logged.restore();
+  }
 });

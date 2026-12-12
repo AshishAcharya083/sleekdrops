@@ -161,10 +161,15 @@ export interface ClaudeRunHooks {
   onRateLimit?: (info: RateLimitInfo) => void;
 }
 
-/** The limit a run met, with the reset it was told, from its last reading or the CLI's own words. */
+/**
+ * The limit a run met, with the reset it was told: the last reading's, only
+ * when that reading is the one at the limit, else the CLI's own words. A
+ * reading with room left is another window's, and its reset says nothing about
+ * when this limit lifts; without a reset, chat() asks a probe for it.
+ */
 function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsageLimitError {
   const resetAt =
-    typeof info?.resetsAt === 'number' && Number.isFinite(info.resetsAt)
+    info && isAtLimit(info.status) && typeof info.resetsAt === 'number' && Number.isFinite(info.resetsAt)
       ? new Date(info.resetsAt * 1000)
       : resetFromLimitText(text);
   return new ClaudeUsageLimitError(resetAt);

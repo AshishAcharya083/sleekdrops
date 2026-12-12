@@ -14,6 +14,7 @@ import {
   resetFromLimitText,
   UNKNOWN_RESET_HOLD_MS,
   USAGE_PROBE,
+  usageTokenId,
 } from './claudeUsage.js';
 
 const TOKEN = 'sk-ant-oat01-test-only-not-a-real-token';
@@ -242,6 +243,52 @@ test('a probe that cannot reach Anthropic is a failure that names the fault, nev
   });
   const outcome = await probeClaudeUsage(TOKEN, fetchImpl);
   assert.equal(outcome.ok, false);
-  assert.match(!outcome.ok ? outcome.error : '', /could not reach Anthropic \(TypeError: fetch failed \(ECONNREFUSED\)\)/);
+  assert.equal(!outcome.ok && outcome.error, 'the usage check could not reach Anthropic (TypeError, ECONNREFUSED)');
   assert.doesNotMatch(JSON.stringify(outcome), /sk-ant/);
+});
+
+/** Made up: a token's two halves either side of a line break, as a bad paste or env value leaves it. */
+const BROKEN_HALVES = ['sk-ant-oat01-AAAAmadeUpFirstHalf', 'BBBBmadeUpSecondHalf'];
+
+test("fetch's own error, which carries a refused header value whole, never reaches the outcome", async () => {
+  // The real fetch, sent nowhere: it refuses the header before any request.
+  // The stand-in only puts the broken value where fetch will refuse it.
+  const realFetch = globalThis.fetch;
+  let refusal = '';
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    try {
+      return await realFetch('http://127.0.0.1:9', {
+        ...init,
+        headers: { authorization: `Bearer ${BROKEN_HALVES.join('\n')}` },
+      });
+    } catch (err) {
+      refusal = err instanceof Error ? err.message : String(err);
+      throw err;
+    }
+  }) as typeof fetch;
+  const outcome = await probeClaudeUsage(TOKEN, fetchImpl);
+  assert.ok(refusal.includes(BROKEN_HALVES[0]), 'the refusal fetch raised does carry the value');
+  assert.equal(outcome.ok, false);
+  const text = JSON.stringify(outcome);
+  for (const half of BROKEN_HALVES) assert.equal(text.includes(half), false, half);
+});
+
+test('a token a header cannot carry is never sent, and the outcome holds no part of it', async () => {
+  for (const broken of [BROKEN_HALVES.join('\n'), BROKEN_HALVES.join('\r\n'), BROKEN_HALVES.join(' ')]) {
+    const { calls, fetchImpl } = stubFetch(() => new Response('{}', { status: 200 }));
+    const outcome = await probeClaudeUsage(broken, fetchImpl);
+    assert.equal(calls.length, 0);
+    assert.equal(outcome.ok, false);
+    assert.equal(!outcome.ok && outcome.credentialRejected, false);
+    const text = JSON.stringify(outcome);
+    for (const half of BROKEN_HALVES) assert.equal(text.includes(half), false, half);
+  }
+});
+
+test("a token's id is short, fixed and one-way: no part of the token is in it", () => {
+  const id = usageTokenId(TOKEN);
+  assert.match(id, /^[0-9a-f]{12}$/);
+  assert.equal(usageTokenId(TOKEN), id);
+  assert.notEqual(usageTokenId('sk-ant-oat01-another-test-token'), id);
+  assert.equal(TOKEN.includes(id), false);
 });

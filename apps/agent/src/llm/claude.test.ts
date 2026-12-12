@@ -125,6 +125,29 @@ test('the limit is recognised by its wording alone, with the reset an older CLI 
   );
 });
 
+test("a reading with room left is another window's, and its reset is never taken for the limit's", async () => {
+  const weekly = Math.floor(new Date('2026-12-18T09:00:00Z').getTime() / 1000);
+  await assert.rejects(
+    readClaudeRun(
+      stream(
+        rateLimit({ status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.8, resetsAt: weekly }),
+        result({ is_error: true, result: "You've hit your session limit · resets 2:30pm" }),
+      ),
+      run(),
+    ),
+    (err: unknown) => {
+      assert.ok(isUsageLimitError(err));
+      assert.equal(err.resetAt, null, 'no reset known, so chat() asks a probe for it');
+      return true;
+    },
+  );
+  async function* thrown(): AsyncGenerator<SDKMessage> {
+    yield rateLimit({ status: 'allowed', rateLimitType: 'five_hour', resetsAt: RESET }) as unknown as SDKMessage;
+    throw new Error("You've hit your weekly limit");
+  }
+  await assert.rejects(readClaudeRun(thrown(), run()), (err: unknown) => isUsageLimitError(err) && err.resetAt === null);
+});
+
 test('a CLI that ends the stream by throwing at the limit is the same limit', async () => {
   async function* thrown(): AsyncGenerator<SDKMessage> {
     yield rateLimit({ status: 'rejected', rateLimitType: 'seven_day_opus', resetsAt: RESET }) as unknown as SDKMessage;

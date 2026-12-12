@@ -316,7 +316,14 @@ hold starts and one when it ends, without the token.
 It applies only to the subscription token (`sk-ant-oat...`). A platform that
 signs Claude in with an API key is never checked or held, and a key that hits
 its own account's cap fails the stage with that message. Saving or clearing the token in Settings
-starts it with no reading and no hold.
+starts it with no reading and no hold. The state is marked with a short one-way
+id of the token it is about (the first 12 hex of its SHA-256, never shown or
+logged), so another process that still has the old token cached for a few
+seconds, or a run that started on it, cannot put the old token's limit on the
+new one. A token replaced in the environment and picked up on a restart takes
+the state over at its first check. A key or token with a space or line break
+inside it is refused at save, and a usage check never reports the text of the
+error it met, which could carry the token.
 
 **What an operator sees.** Settings shows the reading under the Claude engine,
 for example *Claude subscription: 62% of 5-hour window, resets 14:30 · 40% of
