@@ -391,6 +391,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `published_post_delete` - deleting a live post.
 - `settings_load` - loading the settings.
 - `settings_save` - saving the settings.
+- `claude_usage_check` - checking the Claude subscription's usage now.
 - `platform_profile_load` - loading the platform profile.
 - `platform_profile_history_load` - loading the profile's version history.
 - `platform_profile_save` - saving the platform profile.

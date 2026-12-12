@@ -4,7 +4,9 @@
 // can read the host's files or settings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { queryOptions } from './claude.js';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { queryOptions, readClaudeRun } from './claude.js';
+import { isUsageLimitError } from './claudeUsage.js';
 import { READ_PAGE_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
 
 const env = { PATH: '/usr/bin' };
@@ -56,4 +58,124 @@ test('the host machine cannot steer a run', () => {
 test('the credential env is passed through untouched', () => {
   const options = queryOptions({}, 'claude-opus-5', { ...env, CLAUDE_CODE_OAUTH_TOKEN: 'tok' });
   assert.equal(options.env.CLAUDE_CODE_OAUTH_TOKEN, 'tok');
+});
+
+// How a run's stream is read: an answer, an error result, and the usage limit.
+// The stream is a stand-in for the SDK's, so nothing here needs a credential.
+
+type StreamMessage = Record<string, unknown>;
+
+async function* stream(...messages: StreamMessage[]): AsyncGenerator<SDKMessage> {
+  for (const message of messages) yield message as unknown as SDKMessage;
+}
+
+const USAGE = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+const RESET = Math.floor(new Date('2026-12-12T14:30:00Z').getTime() / 1000);
+
+function result(fields: StreamMessage): StreamMessage {
+  return { type: 'result', subtype: 'success', is_error: false, usage: USAGE, total_cost_usd: 0, ...fields };
+}
+
+function rateLimit(info: StreamMessage): StreamMessage {
+  return { type: 'rate_limit_event', rate_limit_info: info };
+}
+
+const run = (hooks?: Parameters<typeof readClaudeRun>[1]['hooks']) => ({ model: 'claude-opus-5', turnBudget: 6, hooks });
+
+test("a run's answer is its result, and each rate-limit reading reaches the hook", async () => {
+  const seen: unknown[] = [];
+  const answer = await readClaudeRun(
+    stream(
+      rateLimit({ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4, resetsAt: RESET }),
+      result({ result: 'the answer' }),
+    ),
+    run({ onRateLimit: (info) => seen.push(info) }),
+  );
+  assert.equal(answer.text, 'the answer');
+  assert.equal(answer.usage.tokensInput, 10);
+  assert.deepEqual(seen, [{ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4, resetsAt: RESET }]);
+});
+
+test("the usage limit is a ClaudeUsageLimitError carrying the reset the run was told, never the run's answer", async () => {
+  await assert.rejects(
+    readClaudeRun(
+      stream(
+        rateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: RESET }),
+        result({ is_error: true, api_error_status: 429, result: "You've hit your session limit · resets 2:30pm" }),
+      ),
+      run(),
+    ),
+    (err: unknown) => {
+      assert.ok(isUsageLimitError(err));
+      assert.deepEqual(err.resetAt, new Date(RESET * 1000));
+      return true;
+    },
+  );
+});
+
+test('the limit is recognised by its wording alone, with the reset an older CLI writes into it', async () => {
+  await assert.rejects(readClaudeRun(stream(result({ is_error: true, result: "You've hit your weekly limit" })), run()), (err: unknown) => {
+    assert.ok(isUsageLimitError(err));
+    assert.equal(err.resetAt, null);
+    return true;
+  });
+  await assert.rejects(
+    readClaudeRun(stream(result({ is_error: true, result: 'Claude AI usage limit reached|1767225600' })), run()),
+    (err: unknown) => isUsageLimitError(err) && err.resetAt?.getTime() === 1767225600 * 1000,
+  );
+});
+
+test("a reading with room left is another window's, and its reset is never taken for the limit's", async () => {
+  const weekly = Math.floor(new Date('2026-12-18T09:00:00Z').getTime() / 1000);
+  await assert.rejects(
+    readClaudeRun(
+      stream(
+        rateLimit({ status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.8, resetsAt: weekly }),
+        result({ is_error: true, result: "You've hit your session limit · resets 2:30pm" }),
+      ),
+      run(),
+    ),
+    (err: unknown) => {
+      assert.ok(isUsageLimitError(err));
+      assert.equal(err.resetAt, null, 'no reset known, so chat() asks a probe for it');
+      return true;
+    },
+  );
+  async function* thrown(): AsyncGenerator<SDKMessage> {
+    yield rateLimit({ status: 'allowed', rateLimitType: 'five_hour', resetsAt: RESET }) as unknown as SDKMessage;
+    throw new Error("You've hit your weekly limit");
+  }
+  await assert.rejects(readClaudeRun(thrown(), run()), (err: unknown) => isUsageLimitError(err) && err.resetAt === null);
+});
+
+test('a CLI that ends the stream by throwing at the limit is the same limit', async () => {
+  async function* thrown(): AsyncGenerator<SDKMessage> {
+    yield rateLimit({ status: 'rejected', rateLimitType: 'seven_day_opus', resetsAt: RESET }) as unknown as SDKMessage;
+    throw new Error('Claude Code process exited with code 1');
+  }
+  await assert.rejects(readClaudeRun(thrown(), run()), (err: unknown) => isUsageLimitError(err));
+});
+
+test('an error result that is not the limit is thrown as an error, not returned as text', async () => {
+  await assert.rejects(
+    readClaudeRun(stream(result({ is_error: true, api_error_status: 500, result: 'API Error: 500 internal' })), run()),
+    (err: unknown) => {
+      assert.ok(err instanceof Error && !isUsageLimitError(err));
+      assert.equal(err.message, 'Claude engine returned an error (HTTP 500): API Error: 500 internal');
+      return true;
+    },
+  );
+  // A rejected reading earlier in a run that then answered is not a limit.
+  const answer = await readClaudeRun(
+    stream(rateLimit({ status: 'rejected', rateLimitType: 'overage' }), result({ result: 'still answered' })),
+    run(),
+  );
+  assert.equal(answer.text, 'still answered');
+});
+
+test('a failed run with no limit reading keeps its own message', async () => {
+  await assert.rejects(
+    readClaudeRun(stream({ type: 'result', subtype: 'error_max_turns', is_error: true, usage: USAGE }), run()),
+    /hit its 6-turn budget before answering/,
+  );
 });

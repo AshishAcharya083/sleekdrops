@@ -11,6 +11,8 @@ import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { databaseErrorSummary } from '../lib/telemetryPrivacy.js';
+import { isClaudeUsageHold } from '../llm/claudeUsage.js';
+import { claudeHeldUntil, claudeUsageApplies, engineOf } from '../llm/index.js';
 import { isReapTick } from '../pipeline/worker.js';
 import { siteTargetFor } from '../platform/publishTarget.js';
 import {
@@ -28,6 +30,7 @@ import {
   markPosted,
   recoverStrandedItems,
   releaseItem,
+  releaseItemForHold,
   retriesExhausted,
   retryDelaySeconds,
   startPostAttempt,
@@ -42,6 +45,7 @@ import {
   READINESS_WINDOW_SECONDS,
   type PageFetcher,
 } from './readiness.js';
+import { socialCopyModel } from './render/copy.js';
 import {
   itemSpanAttributes,
   PermanentProviderError,
@@ -71,6 +75,25 @@ export interface DistributionDeps {
   now?: () => Date;
   resolveProvider?: (name: string) => SocialProvider | null;
   availableProviders?: () => string[];
+}
+
+/**
+ * When the Claude usage hold that keeps this platform's social copy from being
+ * written ends, or null when the copy may be written: it runs on Claude, on
+ * the subscription token, and the hold is on.
+ */
+async function copyHeldUntil(platformId: string): Promise<Date | null> {
+  if (!(await claudeUsageApplies(platformId))) return null;
+  if (engineOf(await socialCopyModel(platformId)) !== 'claude') return null;
+  return claudeHeldUntil(platformId);
+}
+
+function holdMessage(until: Date): string {
+  return `waiting for the Claude subscription's usage to reset: the social copy is written after ${until.toISOString()}`;
+}
+
+function secondsUntil(until: Date, now: Date): number {
+  return Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 1000));
 }
 
 /**
@@ -141,6 +164,19 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     return 'blocked';
   }
 
+  // The copy is written on the first post attempt, by a model. While that
+  // model is held for the Claude subscription's usage the item waits for the
+  // reset, unspent and with its readiness clock not yet started, rather than
+  // posting the fallback caption a broken engine would get.
+  if (!item.payload?.renderedAt) {
+    const until = await copyHeldUntil(connection.platform_id);
+    if (until) {
+      await releaseItemForHold(item.id, secondsUntil(until, now()), holdMessage(until), false);
+      span.setAttributes({ claude_usage_hold_until: until.toISOString() });
+      return 'waiting';
+    }
+  }
+
   const readinessStartedAt = await startReadinessClock(item.id);
   const readiness = await checkReadiness(
     articleUrl(target, item.slug),
@@ -192,6 +228,19 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     });
     return 'posted';
   } catch (err) {
+    if (isClaudeUsageHold(err)) {
+      // The copy call met the hold before anything was posted: the attempt is
+      // handed back and the item is due again when the hold ends.
+      await releaseItemForHold(item.id, secondsUntil(err.until, now()), holdMessage(err.until), true);
+      span.setAttributes({ claude_usage_hold_until: err.until.toISOString() });
+      log.warn('distribution item waiting: claude usage hold', {
+        queue_item_id: item.id,
+        slug: item.slug,
+        provider: item.provider,
+        hold_until: err.until.toISOString(),
+      });
+      return 'waiting';
+    }
     const message = redactToken(err instanceof Error ? err.message : String(err), accessToken);
     if (err instanceof ProviderHoldError) {
       // Not a failure: the provider is telling us this item must not go out as

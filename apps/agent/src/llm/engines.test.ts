@@ -61,6 +61,20 @@ test('the toggle accepts codex and still refuses an engine that does not exist',
   assert.equal(llmSettingsSchema.safeParse({ claude_auth: 'oauth' }).success, false);
 });
 
+test('a key or token with a space or line break inside is refused, and the refusal never repeats it', () => {
+  for (const key of ['claude_token', 'anthropic_api_key', 'openai_api_key', 'gemini_api_key'] as const) {
+    for (const pasted of ['sk-ant-oat01-AAAApasted\nBBBBpasted', 'sk-ant-oat01-AAAApasted\r\nBBBBpasted', 'AAAApasted BBBBpasted', 'AAAA\u0000pasted']) {
+      const refused = llmSettingsSchema.safeParse({ [key]: pasted });
+      assert.equal(refused.success, false, `${key}: ${JSON.stringify(pasted)}`);
+      assert.equal(refused.error?.issues[0]?.message, 'must be a single line with no spaces');
+      assert.equal(JSON.stringify(refused.error?.issues).includes('pasted'), false);
+    }
+  }
+  const trimmed = llmSettingsSchema.safeParse({ claude_token: '  sk-ant-oat01-test-only\n' });
+  assert.equal(trimmed.success && trimmed.data.claude_token, 'sk-ant-oat01-test-only', 'spaces at the ends are trimmed');
+  assert.equal(llmSettingsSchema.safeParse({ claude_token: '' }).success, true, 'empty clears it');
+});
+
 test('a Codex login must be a ChatGPT auth.json, and a refusal never repeats what was pasted', () => {
   const refused = llmSettingsSchema.safeParse({ codex_auth: 'sk-proj-pasted-in-the-wrong-box' });
   assert.equal(refused.success, false);

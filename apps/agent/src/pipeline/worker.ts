@@ -14,14 +14,22 @@
 // stuck keeps renewing and is stopped by its own budget; the only way a lease
 // lapses is that the process holding it stopped - a redeploy, a memory kill, a
 // scale-in - and that process never got to spend the stage's budget.
+//
+// While the Claude subscription token's usage hold is on (llm/claudeUsage.ts),
+// the claim passes over every queued stage that would run on it and takes the
+// rest - a Gemini stage, a publish - as usual. The stages it passes over stay
+// queued exactly as they are, and the first poll after the hold ends claims
+// them again.
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
 import { q } from '../db/pool.js';
+import type { UsageGateOptions } from '../llm/claudeUsage.js';
+import { claudeMayStart, claudeUsageApplies, engineOf } from '../llm/index.js';
 import { admitClaimed, dropStartedEvents, stageMayStartSql } from './eventWindow.js';
 import { STAGE_LEASE_SECONDS } from './lease.js';
 import { activePlatforms } from './platforms.js';
-import { STAGE_AGENT, runStage } from './runner.js';
+import { agentModels, NO_LLM_AGENTS, STAGE_AGENT, runStage } from './runner.js';
 import { recoverStaleScoutRuns } from './scout.js';
 import type { ArticleRow, Stage } from './types.js';
 
@@ -87,6 +95,64 @@ export function claimIdentity(): string {
 /** When this process last claimed for each platform - the rotation's memory. */
 const lastClaimedAt = new Map<string, Date>();
 
+/** One platform's stage, as the claim is told to pass it over. */
+export interface HeldStage {
+  platformId: string;
+  stage: Exclude<Stage, 'done'>;
+}
+
+/** The stages that run a prompt, and so may run on Claude. */
+const PROMPT_STAGES = (Object.keys(STAGE_AGENT) as Array<Exclude<Stage, 'done'>>).filter(
+  (stage) => !NO_LLM_AGENTS.has(STAGE_AGENT[stage]),
+);
+
+/** Whether any of these stages is queued and could be claimed now. */
+async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
+  const [row] = await q<{ queued: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM articles a
+       JOIN unnest($1::text[], $2::text[]) wanted(platform_id, stage)
+         ON wanted.platform_id = a.platform_id AND wanted.stage = a.stage
+       WHERE a.status = 'queued' AND ${stageMayStartSql('a')}
+     ) queued`,
+    [stages.map((s) => s.platformId), stages.map((s) => s.stage)],
+  );
+  return row?.queued ?? false;
+}
+
+/**
+ * The stages of these platforms the Claude usage hold keeps waiting: every
+ * stage whose model runs on Claude, on a platform whose Claude runs sign in
+ * with the subscription token. Empty while there is no hold, and always empty
+ * for a platform on an API key.
+ *
+ * A reading older than the freshness allowance is checked first, with one
+ * probe - but only when one of these stages is actually queued, so an idle
+ * pipeline spends nothing on checks.
+ */
+export async function stagesOnClaudeHold(
+  platformIds: readonly string[],
+  options: UsageGateOptions = {},
+): Promise<HeldStage[]> {
+  const onClaude: HeldStage[] = [];
+  for (const platformId of platformIds) {
+    if (!(await claudeUsageApplies(platformId))) continue;
+    const models = await agentModels(
+      platformId,
+      PROMPT_STAGES.map((stage) => STAGE_AGENT[stage]),
+    );
+    for (const stage of PROMPT_STAGES) {
+      if (engineOf(models.get(STAGE_AGENT[stage]) ?? '') === 'claude') onClaude.push({ platformId, stage });
+    }
+  }
+  if (onClaude.length === 0) return [];
+  const open = await claudeMayStart(onClaude[0].platformId, {
+    ...options,
+    needed: () => stagesQueued(onClaude),
+  });
+  return open ? [] : onClaude;
+}
+
 /**
  * Claim the next queued article of one of `platformIds`, taking the lease with
  * it. The claim and the lease are one statement on purpose: a worker that died
@@ -109,7 +175,10 @@ const lastClaimedAt = new Map<string, Date>();
  * the pipeline took: a stage re-queued after a crash is the same attempt
  * resumed, and only a retry makes it the next one.
  */
-export async function claimNext(platformIds: readonly string[]): Promise<ArticleRow | null> {
+export async function claimNext(
+  platformIds: readonly string[],
+  held: readonly HeldStage[] = [],
+): Promise<ArticleRow | null> {
   if (platformIds.length === 0) return null;
   const served = [...lastClaimedAt].filter(([platformId]) => platformIds.includes(platformId));
   const rows = await q<ArticleRow>(
@@ -125,6 +194,10 @@ export async function claimNext(platformIds: readonly string[]): Promise<Article
          ON served.platform_id = a.platform_id
        WHERE a.status = 'queued' AND a.stage <> 'done' AND a.platform_id = ANY($3::text[])
          AND ${stageMayStartSql('a')}
+         AND NOT EXISTS (
+           SELECT 1 FROM unnest($6::text[], $7::text[]) held(platform_id, stage)
+           WHERE held.platform_id = a.platform_id AND held.stage = a.stage
+         )
        ORDER BY COALESCE(busy.n, 0) ASC, served.claimed_at ASC NULLS FIRST, a.updated_at ASC
        LIMIT 1
        FOR UPDATE OF a SKIP LOCKED
@@ -136,6 +209,8 @@ export async function claimNext(platformIds: readonly string[]): Promise<Article
       platformIds,
       served.map(([platformId]) => platformId),
       served.map(([, at]) => at),
+      held.map((h) => h.platformId),
+      held.map((h) => h.stage),
     ],
   );
   const claimed = rows[0];
@@ -252,9 +327,10 @@ async function tick(): Promise<void> {
 
   if (active >= config.workerConcurrency) return;
   const platformIds = (await activePlatforms()).map((platform) => platform.id);
+  const held = await stagesOnClaudeHold(platformIds);
 
   while (!stopped && active < config.workerConcurrency) {
-    const article = await claimNext(platformIds);
+    const article = await claimNext(platformIds, held);
     if (!article) return;
     // Claimed as the process was told to stop: the claim is already this
     // worker's, so releaseHeldClaims hands it back rather than it running here.

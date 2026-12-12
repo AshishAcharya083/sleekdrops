@@ -25,6 +25,7 @@ import {
   slopSeverity,
   SLOP_PASS_SCORE,
 } from '../../content/slop.js';
+import { isClaudeUsageHold } from '../../llm/claudeUsage.js';
 import { chat, llmSettings, proseModel } from '../../llm/index.js';
 import type { ChannelSpec } from './channels.js';
 
@@ -293,7 +294,10 @@ export interface HeadlineResult {
  *
  * A writer that throws counts as a trip: an engine that is not configured or a
  * network that timed out must not stop a post going out, because the fallback
- * is a caption the site is happy to publish.
+ * is a caption the site is happy to publish. The one exception is the Claude
+ * usage hold: the copy model is not broken, only paused until a known time,
+ * so the hold is passed up and the item waits for it (distribution/worker.ts)
+ * rather than going out with the fallback caption.
  */
 export async function writeHeadline(
   request: CopyRequest,
@@ -306,6 +310,7 @@ export async function writeHeadline(
       const text = normaliseCopy(await writer(request, complaint));
       return { text, trip: headlineTrip(text) };
     } catch (err) {
+      if (isClaudeUsageHold(err)) throw err;
       return {
         text: '',
         trip: `The copy call failed: ${err instanceof Error ? err.message : String(err)}`,
