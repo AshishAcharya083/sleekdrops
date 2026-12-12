@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type {
   AuthMode,
+  ClaudeUsage,
   CredentialStatus,
   EngineReadiness,
   LinkPlacement,
@@ -10,8 +11,9 @@ import type {
   ProseEngine,
   Settings,
 } from '../api';
-import { api } from '../api';
+import { api, CLAUDE_USAGE_CHECK_PATH } from '../api';
 import { providerLabel } from '../channels';
+import { claudeUsageLine, claudeUsageNote } from '../claude-usage';
 import { usePlatform } from '../hooks';
 import { authFromChoice, codexLoginProblem, engineReady, shownAuth } from '../settings-engines';
 import { PlatformProfileEditor } from './PlatformProfile';
@@ -104,11 +106,17 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     setSaveErr(null);
     setSaved(false);
     try {
-      // `engines` and `llm_credentials` are derived server-side and read-only;
-      // the API ignores them, but sending back a field we were handed invites
-      // a round-trip bug later. Credentials go only as typed here: the API
-      // never sent one, so there is nothing to send back.
-      const { engines: _engines, llm_credentials: _credentials, ...writable } = settings;
+      // `engines`, `llm_credentials` and `claude_usage` are derived
+      // server-side and read-only; the API ignores them, but sending back a
+      // field we were handed invites a round-trip bug later. Credentials go
+      // only as typed here: the API never sent one, so there is nothing to
+      // send back.
+      const {
+        engines: _engines,
+        llm_credentials: _credentials,
+        claude_usage: _usage,
+        ...writable
+      } = settings;
       const next = await api<Settings>('/api/settings', {
         method: 'PUT',
         body: JSON.stringify({ ...writable, llm: { ...writable.llm, ...pending } }),
@@ -227,9 +235,19 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           <code>claude setup-token</code> (Pro/Max/Team/Enterprise) and paste it here. An Anthropic
           API key is billed per token instead. No restart needed. Without the credential you choose,
           Claude stages fail with that message rather than falling back to another engine behind
-          your back.
+          your back. On the subscription token the agent reads the token's 5-hour and 7-day usage the
+          way Hera does, and when a window is at its limit Claude stages wait for it to reset instead
+          of failing.
           <Readiness engine="claude" readiness={engines?.claude} />
         </p>
+        {settings.claude_usage && (
+          <ClaudeUsageRow
+            usage={settings.claude_usage}
+            onChecked={(claude_usage) =>
+              setSettings((current) => (current ? { ...current, claude_usage } : current))
+            }
+          />
+        )}
         <div className="settings-grid">
           <label htmlFor="settings-claude-auth">Sign in with</label>
           <select
@@ -495,6 +513,55 @@ function SettingRow({
       <label className="mono">{agent}</label>
       <input placeholder="(default)" value={value} onChange={(e) => onChange(e.target.value)} />
     </>
+  );
+}
+
+/**
+ * The Claude subscription token's usage and hold, with "Check usage now". A
+ * check replaces only the usage, so edits on the page that are not saved yet
+ * stay as they are.
+ */
+function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (usage: ClaudeUsage) => void }) {
+  const [checking, setChecking] = useState(false);
+  const [checkErr, setCheckErr] = useState<string | null>(null);
+  const clock = { now: new Date() };
+  const note = claudeUsageNote(usage, clock);
+
+  const check = async () => {
+    setChecking(true);
+    setCheckErr(null);
+    try {
+      const reply = await api<{ claude_usage: ClaudeUsage }>(CLAUDE_USAGE_CHECK_PATH, { method: 'POST' });
+      onChecked(reply.claude_usage);
+    } catch (e) {
+      captureError(e, { action: ACTIONS.claudeUsageCheck, surface: SURFACES.settings });
+      setCheckErr((e as Error).message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div className="row">
+        <span role="status" style={usage.hold_until ? { color: 'var(--amber)' } : undefined}>
+          {claudeUsageLine(usage, clock)}
+        </span>
+        <button type="button" className="btn secondary small" onClick={check} disabled={checking}>
+          {checking ? 'Checking…' : 'Check usage now'}
+        </button>
+        {checkErr && (
+          <span role="alert" style={{ color: 'var(--red)' }}>
+            Not checked: {checkErr}
+          </span>
+        )}
+      </div>
+      {note && (
+        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+          {note}
+        </div>
+      )}
+    </div>
   );
 }
 

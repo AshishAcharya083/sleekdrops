@@ -498,6 +498,39 @@ export interface LlmSettings {
   prose_engine?: ProseEngine;
 }
 
+/** One window of the Claude subscription's allowance, as Anthropic last reported it. */
+export interface ClaudeUsageWindow {
+  /** Share of the window used, 0-1. */
+  utilization: number | null;
+  /** allowed, allowed_warning or rejected. */
+  status: string | null;
+  resets_at: string | null;
+}
+
+/**
+ * The Claude subscription token's last usage reading and its hold, the same
+ * reading Hera takes. Never any part of the token.
+ */
+export interface ClaudeUsage {
+  five_hour: ClaudeUsageWindow | null;
+  seven_day: ClaudeUsageWindow | null;
+  read_at: string | null;
+  /** A usage check, or a run's own replies. */
+  read_from: 'probe' | 'run' | null;
+  checked_at: string | null;
+  /** Why the last check brought no reading, until one does. */
+  check_error: string | null;
+  credential_rejected: boolean;
+  /** Claude stages wait until this time; null while nothing is held. */
+  hold_until: string | null;
+  hold_reason: string | null;
+  /** The share of a window that starts a hold. */
+  hold_at: number;
+}
+
+/** "Check usage now": one usage check for the Claude subscription token. */
+export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
+
 export interface Settings {
   models: Record<string, string>;
   publish_mode: string;
@@ -511,6 +544,11 @@ export interface Settings {
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */
   engines?: { claude: EngineReadiness; gemini: EngineReadiness; codex?: EngineReadiness };
+  /**
+   * Derived server-side, read-only: the subscription token's usage, or null
+   * when this site's Claude runs do not sign in with the token.
+   */
+  claude_usage?: ClaudeUsage | null;
   /**
    * Where the destination link goes: `distribution_link_placement` is the
    * network-agnostic default, and `<provider>_link_placement` (seeded as

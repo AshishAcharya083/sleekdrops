@@ -21,9 +21,16 @@
 // repo — so a CLAUDE.md or a ~/.claude/settings.json on the host can never
 // change what a published article says.
 import { tmpdir } from 'node:os';
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
+import {
+  ClaudeUsageLimitError,
+  isAtLimit,
+  isUsageLimitText,
+  resetFromLimitText,
+  type RateLimitInfo,
+} from './claudeUsage.js';
 import { VERIFY_TOOLS, verificationServer } from './searchTools.js';
 import type { AuthMode, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
 
@@ -145,7 +152,96 @@ export function queryOptions(
   };
 }
 
-export async function claudeChat(opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {
+/** What a caller hears from a run while it goes. */
+export interface ClaudeRunHooks {
+  /**
+   * Each rate-limit reading the run's replies carry: the subscription's usage,
+   * kept fresh by the work itself (llm/claudeUsage.ts).
+   */
+  onRateLimit?: (info: RateLimitInfo) => void;
+}
+
+/** The limit a run met, with the reset it was told, from its last reading or the CLI's own words. */
+function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsageLimitError {
+  const resetAt =
+    typeof info?.resetsAt === 'number' && Number.isFinite(info.resetsAt)
+      ? new Date(info.resetsAt * 1000)
+      : resetFromLimitText(text);
+  return new ClaudeUsageLimitError(resetAt);
+}
+
+/**
+ * Read one run's messages to its answer. Split out of claudeChat so the
+ * stream's handling, the usage limit above all, can be driven by a test
+ * without a credential or a CLI.
+ *
+ * A run the CLI ends as an error comes back as `subtype: 'success'` with
+ * `is_error` set and the error's text as its `result`, and that text used to be
+ * returned as the model's answer. It is thrown now. When it is the
+ * subscription's usage limit - the run's last rate-limit reading said
+ * rejected, or the text says the limit was hit - it is a ClaudeUsageLimitError
+ * carrying the reset, so the work can wait for it rather than fail.
+ */
+export async function readClaudeRun(
+  messages: AsyncIterable<SDKMessage>,
+  run: { model: string; turnBudget: number; hooks?: ClaudeRunHooks },
+): Promise<LlmResult> {
+  let limit: RateLimitInfo | null = null;
+  const limitMet = () => isAtLimit(limit?.status);
+  try {
+    for await (const message of messages) {
+      if (message.type === 'rate_limit_event') {
+        limit = message.rate_limit_info;
+        run.hooks?.onRateLimit?.(message.rate_limit_info);
+        continue;
+      }
+      if (message.type !== 'result') continue;
+      if (message.subtype !== 'success') {
+        if (limitMet()) throw usageLimit(limit, null);
+        throw new Error(
+          message.subtype === 'error_max_turns'
+            ? `Claude engine hit its ${run.turnBudget}-turn budget before answering`
+            : `Claude engine failed (${message.subtype})`,
+        );
+      }
+      if (message.is_error) {
+        if (limitMet() || isUsageLimitText(message.result)) throw usageLimit(limit, message.result);
+        const status = message.api_error_status ? ` (HTTP ${message.api_error_status})` : '';
+        throw new Error(`Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`);
+      }
+      if (!message.result) throw new Error('Claude engine returned an empty completion');
+      const usage = message.usage;
+      return {
+        text: message.result,
+        model: run.model,
+        usage: {
+          tokensInput:
+            (usage.input_tokens ?? 0) +
+            (usage.cache_read_input_tokens ?? 0) +
+            (usage.cache_creation_input_tokens ?? 0),
+          tokensOutput: usage.output_tokens ?? 0,
+          // 0 on a subscription; real USD when it signs in with an API key.
+          costUsd: message.total_cost_usd ?? 0,
+        },
+      };
+    }
+  } catch (err) {
+    // The CLI can also end the stream by throwing; at the limit that is the
+    // same wait, not a failure.
+    if (err instanceof ClaudeUsageLimitError) throw err;
+    if (limitMet() || isUsageLimitText(err instanceof Error ? err.message : String(err))) {
+      throw usageLimit(limit, err instanceof Error ? err.message : String(err));
+    }
+    throw err;
+  }
+  throw new Error('Claude engine ended without a result message');
+}
+
+export async function claudeChat(
+  opts: ChatOptions,
+  settings: LlmSettings,
+  hooks: ClaudeRunHooks = {},
+): Promise<LlmResult> {
   const credential = resolveClaudeCredential(settings);
   if (!credential) throw new Error(claudeNotConfigured(settings.claude_auth));
 
@@ -173,35 +269,12 @@ export async function claudeChat(opts: ChatOptions, settings: LlmSettings): Prom
 
   return withDeadline(
     TIMEOUT_MS,
-    async () => {
-      for await (const message of run) {
-        if (message.type !== 'result') continue;
-        if (message.subtype !== 'success') {
-          const budget = opts.search ? SEARCH_MAX_TURNS : SINGLE_SHOT_MAX_TURNS;
-          throw new Error(
-            message.subtype === 'error_max_turns'
-              ? `Claude engine hit its ${budget}-turn budget before answering`
-              : `Claude engine failed (${message.subtype})`,
-          );
-        }
-        if (!message.result) throw new Error('Claude engine returned an empty completion');
-        const usage = message.usage;
-        return {
-          text: message.result,
-          model,
-          usage: {
-            tokensInput:
-              (usage.input_tokens ?? 0) +
-              (usage.cache_read_input_tokens ?? 0) +
-              (usage.cache_creation_input_tokens ?? 0),
-            tokensOutput: usage.output_tokens ?? 0,
-            // 0 on a subscription; real USD when it signs in with an API key.
-            costUsd: message.total_cost_usd ?? 0,
-          },
-        };
-      }
-      throw new Error('Claude engine ended without a result message');
-    },
+    () =>
+      readClaudeRun(run, {
+        model,
+        turnBudget: opts.search ? SEARCH_MAX_TURNS : SINGLE_SHOT_MAX_TURNS,
+        hooks,
+      }),
     () => {
       // Both of these on the timeout path, not in a `finally`: the abort tears
       // down the CLI child process, and closing the stream releases the

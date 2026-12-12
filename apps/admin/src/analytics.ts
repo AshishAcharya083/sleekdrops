@@ -105,6 +105,7 @@ export const ACTIONS = {
   publishedPostDelete: 'published_post_delete',
   settingsLoad: 'settings_load',
   settingsSave: 'settings_save',
+  claudeUsageCheck: 'claude_usage_check',
   platformProfileLoad: 'platform_profile_load',
   platformProfileHistoryLoad: 'platform_profile_history_load',
   platformProfileSave: 'platform_profile_save',

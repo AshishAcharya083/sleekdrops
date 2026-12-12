@@ -183,7 +183,10 @@ test('a saved credential shows as Saved with Replace and Clear, and Clear sends 
 });
 
 test('a save sends only typed credentials, and never the derived status back', () => {
-  assert.match(settings, /const \{ engines: _engines, llm_credentials: _credentials, \.\.\.writable \} = settings;/);
+  assert.match(
+    settings,
+    /const \{\s*engines: _engines,\s*llm_credentials: _credentials,\s*claude_usage: _usage,\s*\.\.\.writable\s*\} = settings;/,
+  );
   assert.match(settings, /body: JSON\.stringify\(\{ \.\.\.writable, llm: \{ \.\.\.writable\.llm, \.\.\.pending \} \}\)/);
   assert.match(settings, /setPending\(\{\}\);/, 'typed values are dropped once saved');
 });

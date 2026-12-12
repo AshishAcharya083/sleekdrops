@@ -449,6 +449,28 @@ export async function releaseItem(
 }
 
 /**
+ * Put a claimed item back for the Claude usage hold, due again when it ends,
+ * and hand back the attempt startPostAttempt spent on it: nothing was posted,
+ * and nothing about the item or the network failed - its copy model is paused.
+ * With `refund` false no attempt had been spent.
+ */
+export async function releaseItemForHold(
+  id: string,
+  delaySeconds: number,
+  message: string,
+  refund: boolean,
+): Promise<void> {
+  await q(
+    `UPDATE distribution_queue
+     SET status = 'pending', scheduled_at = now() + make_interval(secs => $2),
+         last_error = $3, attempts = GREATEST(attempts - $4, 0),
+         claimed_by = NULL, claimed_at = NULL, updated_at = now()
+     WHERE id = $1`,
+    [id, delaySeconds, message, refund ? 1 : 0],
+  );
+}
+
+/**
  * Spend one attempt, immediately before the provider call it pays for.
  *
  * The readiness clock is cleared with it, so the rebuild window is per post

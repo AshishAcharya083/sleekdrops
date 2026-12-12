@@ -269,6 +269,63 @@ overrides sit on top and can put any agent on any engine. Usage (tokens; USD
 only where a provider bills per call and reports the price) is recorded per
 agent session and aggregated in the admin panel.
 
+### The subscription token waits for its usage to reset
+
+A Claude subscription token has two windows of allowance, five hours and seven
+days. When one ran out, every Claude stage that ran met the limit and failed its
+card, and so did every article queued behind it. Now the agent reads the
+token's usage the same way Hera does, and waits for the reset instead.
+
+**How it reads the usage.** Anthropic reports the windows only as response
+headers on a real `/v1/messages` call (`anthropic-ratelimit-unified-5h-*` and
+`-7d-*`, plus the token's overall `-status` and `-reset`). The agent reads them
+in two places: a probe, the smallest call that brings them back (one `.` to
+`claude-haiku-4-5` with `max_tokens` 1, the token as a Bearer behind the
+`oauth-2025-04-20` beta, exactly as Hera sends it), and the `rate_limit_event`
+the Claude Agent SDK emits on the replies a run gets, which keeps the reading
+fresh while work is going. A 429 that carries the headers is a reading, not a
+failure. A 401 or 403 without them says the token is refused. A probe that
+brings no reading never pauses anything.
+
+**What the hold does.** When a window is at its limit, or at
+`CLAUDE_USAGE_HOLD_AT` of it (default 0.95), Claude work pauses until that
+window resets; with both windows over, until the later reset. While it is
+paused:
+
+- the worker does not claim a stage that would run on Claude, and leaves it
+  queued exactly as it is - no attempt counted, nothing failed or timed out -
+  while it still claims the stages on other engines, the image stage and
+  publishing;
+- the topic scout does not start a sweep on Claude, and its request stays
+  queued;
+- a social post whose copy is still to be written waits for the reset, with no
+  post attempt spent;
+- a stage, sweep or copy call that meets the limit mid-run is handed back to the
+  queue the same way, keeping what it had already written. Its session row says
+  it was paused. The reset comes from the run's own reading, else a probe, else
+  the hold lasts 15 minutes and the next check finds out.
+
+The worker picks the work up again at its first poll after the reset; nothing
+needs a restart. Before a Claude stage is claimed, a reading older than
+`CLAUDE_USAGE_FRESH_MINUTES` (default 5) is checked with one probe - one per
+process at a time, and only when Claude work is actually queued. The reading
+and the hold live in `shared_settings` under `claude_usage`, so every agent
+process and the admin panel see the same ones, and one line is logged when a
+hold starts and one when it ends, without the token.
+
+It applies only to the subscription token (`sk-ant-oat...`). A platform that
+signs Claude in with an API key is never checked or held, and a key that hits
+its own account's cap fails the stage with that message. Saving or clearing the token in Settings
+starts it with no reading and no hold.
+
+**What an operator sees.** Settings shows the reading under the Claude engine,
+for example *Claude subscription: 62% of 5-hour window, resets 14:30 · 40% of
+7-day window, resets Mon 09:00 · paused until 14:30*, with a **Check usage
+now** button that sends one probe (`POST /api/settings/claude-usage/check`).
+`GET /api/settings` carries the same reading as `claude_usage`, or null for a
+platform whose Claude runs are not on the token. Neither ever carries the
+token.
+
 ### A missing credential fails loudly
 
 A Claude stage with no token used to fall back to Gemini and log a warning
@@ -899,6 +956,11 @@ without connecting at all, so it runs everywhere.
 `lib/telemetry.db.test.ts` boots the admin API under the telemetry bootstrap
 against a local OTLP receiver and checks what it exports; other suites record
 spans in memory through `lib/telemetryTesting.ts` and never export anywhere.
+The Claude usage suites (`llm/claudeUsage.test.ts`, `llm/claudeUsage.db.test.ts`,
+`pipeline/claudeUsageHold.db.test.ts` and `api/claudeUsage.db.test.ts`) answer
+every usage probe with a stand-in for fetch and never start a model. The db ones
+each make a database of their own, because the made-up subscription token they
+save would make every other suite's model check stand down.
 Give it a live database with `pnpm db:up` (then
 `DATABASE_URL=postgres://sleekdrops:sleekdrops@localhost:5544/sleekdrops_agent`);
 CI runs it against a Postgres service container.
