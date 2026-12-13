@@ -28,7 +28,7 @@ const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { visionJson } = await import('../llm/genai.js');
-const { llmCredentials, replaceStoredCodexLogin } = await import('../llm/index.js');
+const { llmCredentials, platformImageModel, replaceStoredCodexLogin } = await import('../llm/index.js');
 const { createApp } = await import('./server.js');
 
 import type { GenaiClient } from '../llm/genai.js';
@@ -315,4 +315,30 @@ test('a changed Gemini key reaches image work without a restart', { skip }, asyn
   await vet();
 
   assert.deepEqual(keysUsed, ['AIza-first', 'AIza-second']);
+});
+
+test("the image model is each site's own choice, and a site that never picks one stays on Nano Banana", { skip }, async () => {
+  const reply = await saveSettings('peakodds', { llm: { image_model: 'imagen-4.0-generate-001' } });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.body.llm, { image_model: 'imagen-4.0-generate-001' });
+  assert.equal((await readSettings('peakodds')).body.llm.image_model, 'imagen-4.0-generate-001');
+  assert.equal(await platformImageModel('peakodds'), 'imagen-4.0-generate-001');
+
+  assert.equal((await readSettings('sleekdrops')).body.llm.image_model, undefined);
+  assert.equal(await platformImageModel('sleekdrops'), 'gemini-2.5-flash-image');
+  assert.deepEqual(await keysInSiteRows(), [], 'the image model is no credential');
+  assert.equal('image_model' in (await llmCredentials()), false);
+});
+
+test('an image model outside the offered ones is refused before anything is saved', { skip }, async () => {
+  const refused = await call<{ error: string }>(app, 'sleekdrops', '/api/settings', {
+    method: 'PUT',
+    body: { publish_mode: 'draft', llm: { image_model: 'dall-e-3' } },
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /^llm\.image_model: /);
+
+  const { body } = await readSettings('sleekdrops');
+  assert.equal(body.llm.image_model, undefined);
+  assert.notEqual(body.publish_mode, 'draft');
 });

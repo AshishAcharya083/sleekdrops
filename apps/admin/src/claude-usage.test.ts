@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readSource as read } from './source-test.ts';
-import { claudeUsageLine, claudeUsageNote, usageTime } from './claude-usage.ts';
+import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome, usageTime } from './claude-usage.ts';
 import type { ClaudeUsage } from './api.ts';
 
 const settings = read('./pages/Settings.tsx');
@@ -108,4 +108,11 @@ test('the Claude section shows the usage line when the site is on the token, wit
 
 test('a check updates only the usage, so edits not yet saved are kept', () => {
   assert.match(settings, /setSettings\(\(current\) => \(current \? \{ \.\.\.current, claude_usage \} : current\)\)/);
+});
+
+test('a usage check reports what it found: a refused token, no reading, a hold or a clear allowance', () => {
+  assert.equal(claudeUsageOutcome(usage({ credential_rejected: true, check_error: 'HTTP 401' })), 'credential_rejected');
+  assert.equal(claudeUsageOutcome(usage({ check_error: 'timed out' })), 'not_read');
+  assert.equal(claudeUsageOutcome(usage({ hold_until: '2026-12-12T14:30:00Z' })), 'held');
+  assert.equal(claudeUsageOutcome(usage()), 'clear');
 });

@@ -9,7 +9,11 @@
  * surface, so there is nothing to prompt for - but there is also no user
  * account to identify, since authentication is one shared ADMIN_TOKEN. The
  * operator is therefore identified by a pseudonymous, device-bound UUID kept in
- * localStorage; the admin token (and any derivative of it) is never sent.
+ * localStorage, signed by the agent (operator-identity.ts); the admin token (and
+ * any derivative of it) is never sent.
+ *
+ * The key, host, release and feedback host come from the agent that served the
+ * page, through runtime-env.ts, never from the build.
  *
  * Every outgoing payload - event property, log attribute or error attribute -
  * passes through scrubProps() first, and every error message and stack through
@@ -23,6 +27,8 @@ import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web
 
 import { feedbackControlOption, releaseOption } from './analytics-options';
 import { ErrorDeduper, errorSignature } from './error-report';
+import { identifySigned, type OperatorSigner } from './operator-identity';
+import { runtimeEnv } from './runtime-env';
 import { redactText, sanitizeError, scrubProps, type EventProps } from './scrub';
 
 export type { EventProps };
@@ -56,6 +62,7 @@ export const EVENTS = {
   bettingLinkEdited: 'Betting Link Edited',
   bettingLinkRemoved: 'Betting Link Removed',
   liveLinkOpened: 'Live Link Opened',
+  claudeUsageChecked: 'Claude Usage Checked',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -120,6 +127,7 @@ export const ACTIONS = {
   bettingLinkAdd: 'betting_link_add',
   bettingLinkEdit: 'betting_link_edit',
   bettingLinkRemove: 'betting_link_remove',
+  operatorIdentify: 'operator_identify',
 } as const;
 
 export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
@@ -136,18 +144,14 @@ export const SERVER_TRACE_HEADER = 'X-Trace-Id';
 /** localStorage key holding the pseudonymous, device-bound operator id. */
 const OPERATOR_ID_KEY = 'sleekdrops_operator_id';
 
-// DevTeam Analytics ingest key (dtp_...) and host. Both come from the build
-// environment; there is deliberately no fallback in source, and an empty value
-// disables the sink silently after one warning.
-const ingestKey = import.meta.env.VITE_DEVTEAM_ANALYTICS_INGEST_KEY ?? '';
-const ingestHost = import.meta.env.VITE_DEVTEAM_ANALYTICS_HOST ?? '';
-// The release the deploy built, and where the environment's feedback audience
-// is read. Either left out when the build was given nothing for it.
-const release = releaseOption({
-  version: import.meta.env.VITE_DEVTEAM_RELEASE_VERSION,
-  commit: import.meta.env.VITE_DEVTEAM_COMMIT_SHA,
-});
-const feedbackControl = feedbackControlOption(import.meta.env.VITE_DEVTEAM_FLAGS_HOST);
+// The DevTeam Analytics ingest key (dtp_...) and host, the release the agent
+// runs and where the environment's feedback audience is read, as the agent
+// that served this page was given them. There is deliberately no fallback in
+// source: an empty key or host disables the sink after one warning, an empty
+// release value is left out, and an empty flags host keeps feedback off.
+const env = runtimeEnv();
+const release = releaseOption({ version: env.releaseVersion, commit: env.commitSha });
+const feedbackControl = feedbackControlOption(env.flagsHost);
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -157,20 +161,28 @@ let resolved = false;
 let booted = false;
 /** The tab the operator is on, attached to every payload as context. */
 let currentTab = '';
+/** Asks the agent to sign the operator id; set by boot(). */
+let signOperator: OperatorSigner | null = null;
+/** Whether the operator's current identity carries the agent's signature. */
+let identitySigned = false;
+/** Bumped by resetIdentity(), so a signature that lands after a reset identifies no one. */
+let identityGeneration = 0;
+/** The identification in flight, if any. */
+let pendingIdentity: Promise<void> | null = null;
 
 function ensureClient(): AnalyticsClient | null {
   if (resolved) return client;
   resolved = true;
-  if (!ingestKey || !ingestHost) {
+  if (!env.analyticsIngestKey || !env.analyticsHost) {
     console.warn(
-      '[analytics] DevTeam analytics disabled — VITE_DEVTEAM_ANALYTICS_INGEST_KEY / VITE_DEVTEAM_ANALYTICS_HOST are not set',
+      '[analytics] DevTeam analytics disabled - the agent serving this page has no DEVTEAM_ANALYTICS_INGEST_KEY / DEVTEAM_ANALYTICS_HOST',
     );
     return null;
   }
   try {
     client = createAnalytics({
-      key: ingestKey,
-      host: ingestHost,
+      key: env.analyticsIngestKey,
+      host: env.analyticsHost,
       // Page views are emitted explicitly on boot and on every tab change: the
       // panel is a tabbed SPA with no router, so the SDK's URL-driven auto
       // pageview would only ever see the one URL.
@@ -182,7 +194,8 @@ function ensureClient(): AnalyticsClient | null {
       // release check can compare this deploy with the one before it.
       ...(release === undefined ? {} : { release }),
       // The in-app feedback widget, shown to whoever the environment's feedback
-      // audience includes.
+      // audience includes. allowUserFeedback is deliberately not passed: the
+      // audience alone decides.
       ...(feedbackControl === undefined ? {} : { feedbackControl }),
       onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
     });
@@ -229,9 +242,39 @@ function operatorId(): string {
   }
 }
 
-/** Identify the operator by their device-bound pseudonymous id. */
-export function identifyOperator(): void {
-  ensureClient()?.identify(operatorId());
+/**
+ * Identify the operator by their device-bound pseudonymous id, with the
+ * signature the agent makes for it - or, when the agent gives none, without.
+ * Called after boot, when an admin token is entered and when the connection
+ * to the agent is restored.
+ */
+export function identifyOperator(): Promise<void> {
+  const analytics = ensureClient();
+  const sign = signOperator;
+  if (!analytics || !sign) return Promise.resolve();
+  const generation = identityGeneration;
+  const identification = identifySigned(operatorId(), {
+    sign,
+    identify: (id, traits, options) => {
+      if (generation === identityGeneration) analytics.identify(id, traits, options);
+    },
+    warn: (message, attributes) => log('warn', message, attributes),
+    report: (error) => captureError(error, { action: ACTIONS.operatorIdentify }),
+  }).then((signed) => {
+    if (generation === identityGeneration) identitySigned = signed;
+    if (pendingIdentity === identification) pendingIdentity = null;
+  });
+  pendingIdentity = identification;
+  return identification;
+}
+
+/**
+ * Once the agent answers again after failing, identify the operator again if
+ * their identity carries no signature and none is on its way.
+ */
+export function restoreOperatorIdentity(): void {
+  if (identitySigned || pendingIdentity) return;
+  void identifyOperator();
 }
 
 /**
@@ -240,6 +283,8 @@ export function identifyOperator(): void {
  * cleared, which is the panel's only "log out".
  */
 export function resetIdentity(): void {
+  identityGeneration += 1;
+  identitySigned = false;
   try {
     localStorage.removeItem(OPERATOR_ID_KEY);
   } catch {
@@ -326,18 +371,19 @@ function installGlobalErrorCapture(): void {
 }
 
 /**
- * Start analytics for the panel: create the client, identify the operator, arm
- * global error capture and emit the first page view. main.tsx calls this before
- * render, so the operator is identified and the trace id exists by the time the
+ * Start analytics for the panel: create the client, arm global error capture,
+ * emit the first page view and identify the operator with `sign`'s signature.
+ * main.tsx calls this before render, so the trace id exists by the time the
  * first page issues its first request. Idempotent, so a second call is a no-op.
  */
-export function boot(tab: string): void {
+export function boot(tab: string, sign: OperatorSigner): void {
   if (booted) return;
   booted = true;
   currentTab = tab;
+  signOperator = sign;
   try {
     ensureClient();
-    identifyOperator();
+    void identifyOperator();
     installGlobalErrorCapture();
     log('info', 'admin panel booted');
     viewTab(tab);

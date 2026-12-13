@@ -26,6 +26,9 @@ FROM workspace AS admin
 RUN pnpm install --frozen-lockfile --filter @hulaki/admin...
 COPY apps/admin apps/admin
 RUN pnpm --filter @hulaki/admin build
+# The build writes hidden source maps for the upload to Hera Analytics
+# (.github/workflows/upload-admin-sourcemaps.yml); the portal never serves them.
+RUN find apps/admin/dist -name '*.map' -type f -delete
 
 FROM workspace AS runtime
 # The slim image has no CA certificates. Node and the Claude SDK carry their

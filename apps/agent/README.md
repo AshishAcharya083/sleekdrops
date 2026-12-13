@@ -18,7 +18,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds, before failing |
-| 10 | `image_agent` | image | Hero image: Tavily image search → Gemini vision check (related, watermark-free) → else generate with the Gemini image model; uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 10 | `image_agent` | image | Hero image: Tavily image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`.
@@ -999,3 +999,30 @@ databases created or test rows written on it.
 3. Watch the Pipeline board; drafts + SEO scores are inspectable per article.
 4. When an article reaches *waiting approval*, review the draft → **Approve & publish**.
 5. ~90 seconds later it's live on sleekdrops.com.
+
+## The admin portal's analytics values
+
+The admin panel is built inside this image with no deploy values, so the agent
+writes them into the panel's `index.html` each time it serves it, as
+`window.__DEVTEAM_ENV__` (`src/api/panelHtml.ts`), with `Cache-Control: no-store`:
+
+| Key | From |
+|---|---|
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | `config.adminPortal.analyticsIngestKey`, the browser-shipped key |
+| `DEVTEAM_ANALYTICS_HOST` | `config.telemetry.analyticsHost` |
+| `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` |
+| `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` |
+| `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` |
+
+Each is a string, empty when unset, JSON-escaped so it cannot end the script it
+sits in. The page never carries the server key, the feedback identity secret
+or the admin token. The panel reads the object only through
+`apps/admin/src/runtime-env.ts`.
+
+`POST /api/operator-signature` (behind `ADMIN_TOKEN`, no `X-Platform` needed)
+takes `{ "operator_id": "<id>" }` and answers
+`{ "operator_signature": { "operator_id", "signature" } }`: the lowercase hex
+HMAC-SHA256 of the id keyed with `DEVTEAM_FEEDBACK_IDENTITY_SECRET`
+(`src/lib/operatorSignature.ts`). The panel passes it to its analytics
+`identify()` call. Without the secret the route answers 503, and the panel
+identifies the operator without a signature.
