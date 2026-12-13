@@ -20,19 +20,28 @@ It is a deliberate simplification of the website's wrapper: same chokepoint and 
 
 ## Configuration
 
-`VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and `VITE_DEVTEAM_ANALYTICS_HOST` (see [`.env.example`](../.env.example)) configure the sink at build time.
-Either value being empty disables analytics silently after one `console.warn` - the panel keeps working and never throws.
-No key, host or fallback value is hardcoded in source.
+The panel is built inside the agent's image with no deploy values.
+The agent that serves it writes them into `index.html` at request time, from its own environment, as `window.__DEVTEAM_ENV__` ([`apps/agent/src/api/panelHtml.ts`](../../agent/src/api/panelHtml.ts)), and sends the page with `Cache-Control: no-store`.
+[`src/runtime-env.ts`](../src/runtime-env.ts) is the only module that reads that object; [`src/architecture.test.ts`](../src/architecture.test.ts) fails on a read anywhere else and on any `VITE_DEVTEAM_*` build value.
 
-The only deployed panel is the one admin portal: the panel the agent serves on Hera Cloud's Test environment, built by the root [`Dockerfile`](../../../Dockerfile) with neither value, so its sink is off - as the retired Cloudflare Pages production copy's was.
-The develop copy that reported is retired too, and no workflow builds a panel that reports; [`src/analytics-options.test.ts`](../src/analytics-options.test.ts) pins all of this.
-To watch events, build the panel locally with both values set.
+| Injected value | Agent setting | Used as |
+|---|---|---|
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | `config.adminPortal.analyticsIngestKey` | The browser ingest key (`dtp_...`). |
+| `DEVTEAM_ANALYTICS_HOST` | `config.telemetry.analyticsHost` | The ingest host. |
+| `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` | `release.version`; when empty, the commit's first 7 characters. |
+| `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` | `release.commit`, the full SHA. |
+| `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` | `feedbackControl.host`. |
 
-- **Release.** `VITE_DEVTEAM_RELEASE_VERSION` (`git describe --tags` of the built commit) and `VITE_DEVTEAM_COMMIT_SHA` name the release a build reports.
-  `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes them as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
-  The hosted build sets neither.
-- **Feedback.** `VITE_DEVTEAM_FLAGS_HOST` is where the SDK's `feedbackControl` option reads the environment's feedback audience, which decides who sees the in-app feedback widget.
+Every value is a string, empty when unset, and the page never carries the agent's server key, the feedback identity secret or the admin token.
+
+- **Off when unconfigured.** An empty key or host disables analytics after one `console.warn` - the panel keeps working and never throws.
+  No key, host or fallback value is hardcoded in source.
+- **Release.** `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes the version and commit as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
+- **Feedback.** The SDK's `feedbackControl` option reads the environment's feedback audience from the flags host, and that audience alone decides who sees the in-app feedback widget: `allowUserFeedback` is never passed.
   An empty host keeps feedback off.
+  On Test the audience is Nobody, so the widget stays hidden.
+
+To watch events locally, set `DEVTEAM_ANALYTICS_INGEST_KEY` and `DEVTEAM_ANALYTICS_HOST` in `apps/agent/.env` and run `./up.sh`, which serves the built panel from the agent; the Vite dev server serves the page without them.
 
 ## No secrets, no operator prose
 
@@ -44,8 +53,14 @@ Surviving strings still have emails redacted and query strings stripped, so an i
 
 ## Identity
 
-On boot the panel resolves a pseudonymous, device-bound operator id - a random UUID persisted in `localStorage` under `sleekdrops_operator_id` - and calls `identify()` with it.
-Clearing the admin token calls `reset()` and drops the stored id, so the next session starts a fresh pseudonym.
+On boot the panel resolves a pseudonymous, device-bound operator id - a random UUID persisted in `localStorage` under `sleekdrops_operator_id`.
+It asks the agent to sign it (`POST /api/operator-signature`, behind the admin token) and calls `identify(operatorId, undefined, { userSignature })`.
+The signature is the lowercase hex HMAC-SHA256 of the id, keyed with the agent's `DEVTEAM_FEEDBACK_IDENTITY_SECRET`, which never leaves the agent.
+The panel identifies the same way when an admin token is entered, and again when the agent answers after failing to (a restored connection) while the identity carries no signature.
+When the signature request fails - no secret on the agent (503), a rejected token, an unreachable agent - the panel identifies without a signature.
+That request writes its own `api request` line and `$error` with its `route` and `method`, like every request through `api()`, and the panel adds one warn line (`operator identified without a signature`, see [Logs](#logs)).
+Only a 200 reply without a signature is reported as an `$error` under `operator_identify`.
+Clearing the admin token calls `reset()` and drops the stored id, so the next session starts a fresh pseudonym; a signature that arrives after the reset identifies no one.
 The shared `ADMIN_TOKEN`, and any hash, prefix or derivative of it, is never used as the identity and never sent.
 
 ## Events
@@ -58,7 +73,7 @@ Fired on boot and on every tab change.
 
 | Property | Type | Notes |
 |---|---|---|
-| `tab` | string | `Overview`, `Topics`, `Pipeline`, `Published`, `Channels`, `Sessions` or `Settings`. Channels is not offered on a platform that does not distribute. |
+| `tab` | string | `Overview`, `Topics`, `Pipeline`, `Published`, `Betting links`, `Channels`, `Sessions` or `Settings`. Channels is not offered on a platform that does not distribute, and Betting links only on a betting site. |
 | `path` | string | The SPA's path - constant in practice, kept for parity with the website. |
 
 Owning screen: `App.tsx`.
@@ -213,10 +228,15 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
 | `max_revision_rounds` | number | |
-| `prose_engine` | string | `claude` or `gemini`. |
+| `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
+| `claude_auth` | string | How Claude signs in, as chosen in Settings. |
+| `codex_auth_mode` | string | How Codex signs in, as chosen in Settings. |
 | `models_configured` | number | Per-agent model overrides set. |
 | `gemini_key_set` | boolean | Whether a Gemini key is present. **Never the key.** |
-| `claude_token_set` | boolean | Whether a Claude token is present. **Never the token.** |
+| `claude_token_set` | boolean | Whether a Claude subscription token is present. **Never the token.** |
+| `anthropic_key_set` | boolean | Whether an Anthropic API key is present. **Never the key.** |
+| `codex_login_set` | boolean | Whether a ChatGPT login for Codex is present. **Never the login.** |
+| `openai_key_set` | boolean | Whether an OpenAI API key is present. **Never the key.** |
 
 Owning screen: `pages/Settings.tsx`.
 
@@ -331,6 +351,19 @@ A betting-app link was removed. A link a published post still uses is refused by
 
 Owning screen: `pages/BettingLinks.tsx`.
 
+### Claude Usage Checked
+
+The operator pressed **Check usage now** for the Claude subscription token, and the agent answered with a reading.
+
+| Property | Type | Notes |
+|---|---|---|
+| `status` | string | `clear`, `held` (Claude stages are paused until a window resets), `not_read` (the check brought no reading) or `credential_rejected` (Anthropic refused the token). |
+| `surface` | string | `settings`. |
+
+Never the token, the usage figures' reasons or the error text.
+
+Owning screen: `pages/Settings.tsx`.
+
 ### `$error` (SDK)
 
 Every failure the panel sees is reported with `captureError`, so it ships a stack trace: the React error boundary, every catch site, the central failure path of `api()`, and the `window.onerror` / `unhandledrejection` listeners.
@@ -409,10 +442,11 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_add` - adding a betting-app link.
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
+- `operator_identify` - a signature reply from the agent that carries no signature.
 
 ## Logs
 
-`analytics.log.info/warn/error` lines are emitted at panel boot and once per API request.
+`analytics.log.info/warn/error` lines are emitted at panel boot, once per API request, and once when the operator is identified without a signature.
 Each line carries the session's trace id plus the distinct and session ids, so the logs around an error are findable by the same id.
 
 Every request through `api()` writes exactly one line, once its outcome is known ([`src/api-log.ts`](../src/api-log.ts)):
@@ -426,6 +460,8 @@ Every request through `api()` writes exactly one line, once its outcome is known
 
 The body is `api request <outcome>`, and the attributes are `operation` (`api_request`), `outcome`, `method`, `route`, `duration_ms`, `status` (left out when the agent never answered) and, on a refusal or failure, `server_trace_id`.
 A refusal or failure is also reported with `captureError`, so it carries its stack.
+
+When the agent does not sign the operator's id, [`src/operator-identity.ts`](../src/operator-identity.ts) writes one more line on top of that request's own line: `operator identified without a signature` at warn, with `operation` `operator_identify` and `outcome` `unsigned`.
 Log attributes go through the same scrub, and bodies - which interpolate the request path - are redacted the same way error messages are, so nothing reaches the Logs view that the event pipeline would have dropped.
 
 ## The `X-Devteam-Trace-Id` contract
@@ -448,11 +484,11 @@ The trace id deliberately stops at the HTTP boundary.
 An API request and a pipeline stage run are decoupled by a database poll, so an `AsyncLocalStorage` id cannot flow into stage execution.
 Where a request enqueues asynchronous work (topic approve, manual-topic approve, article retry, publish approval, feedback), the log line records the trace id **together with** the topic or article id - that entity id is what joins the worker's later `[pipeline]` lines back to the originating request.
 
-There is no server-side analytics SDK and no server ingest key: stdout is the agent's sink (Cloud Run collects it) and the shared trace id is what correlates the two halves.
+The agent exports its own traces and logs to Hera Analytics ([`apps/agent/src/lib/telemetry.ts`](../../agent/src/lib/telemetry.ts)), and the shared trace id is what correlates the two halves.
 
 ## Verification
 
-Last verified: 2026-08-04.
+Last verified: 2026-12-13.
 
 ### Automated
 
@@ -464,4 +500,4 @@ Last verified: 2026-08-04.
 
 Run `./up.sh`, open the panel, and confirm in the browser console (`[analytics]` prefix) that each instrumented action emits exactly one event.
 Then force a failure (wrong admin token, or stop the API) and confirm a single `[analytics] error captured` line with a stack, and that `.run/agent.log` holds a line with the identical `trace_id`.
-Finally, rebuild with an empty `VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.
+Finally, restart the agent with an empty `DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.

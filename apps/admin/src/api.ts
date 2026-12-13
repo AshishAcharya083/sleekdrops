@@ -529,8 +529,31 @@ export interface ClaudeUsage {
   hold_at: number;
 }
 
+/** GET and PUT: the selected platform's settings. */
+export const SETTINGS_PATH = '/api/settings';
+
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
+
+/** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
+export interface OperatorSignatureReply {
+  operator_signature: {
+    operator_id: string;
+    /** 64 lowercase hex characters. */
+    signature: string;
+  };
+}
+
+export const OPERATOR_SIGNATURE_PATH = '/api/operator-signature';
+
+/** The signature the agent makes for `operatorId`, passed to the analytics identify() call. */
+export async function signOperator(operatorId: string): Promise<string> {
+  const reply = await api<OperatorSignatureReply>(OPERATOR_SIGNATURE_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ operator_id: operatorId }),
+  });
+  return reply.operator_signature.signature;
+}
 
 export interface Settings {
   models: Record<string, string>;

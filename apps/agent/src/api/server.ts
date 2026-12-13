@@ -1,6 +1,6 @@
 // Admin API — everything the admin panel (apps/admin) needs to observe and
 // steer the pipeline. Also serves the built admin SPA in production.
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
@@ -48,7 +48,9 @@ import {
   recentItems,
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
+import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { OperatorSignatureError, operatorSignatureRequestSchema, signOperator } from '../lib/operatorSignature.js';
 import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
@@ -112,11 +114,13 @@ import {
   type HeroImageUpload,
 } from '../tools/heroImages.js';
 import {
+  OPERATOR_SIGNATURE_PATH,
   PLATFORM_HEADER,
   platformMiddleware,
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
+import { injectPanelEnv, panelEnv } from './panelHtml.js';
 import {
   articleBelongs,
   channelBelongs,
@@ -281,7 +285,7 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
 function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
-  if (err instanceof ChannelAdminError || err instanceof BettingLinkError) {
+  if (err instanceof ChannelAdminError || err instanceof BettingLinkError || err instanceof OperatorSignatureError) {
     return c.json({ error: err.message }, err.status);
   }
   throw err;
@@ -553,6 +557,8 @@ export function isLoopbackOrigin(origin: string): boolean {
 export interface AppOptions {
   /** How an X-Platform id is resolved - the registry unless a test supplies one. */
   loadPlatform?: PlatformLoader;
+  /** Where the built admin panel is - apps/admin/dist unless a test supplies one. */
+  adminDist?: string;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -1854,18 +1860,35 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json({ versions });
   });
 
-  // ── Admin SPA (built apps/admin) ─────────────────────────────────────────
-  const staticRoot = relative(process.cwd(), ADMIN_DIST) || '.';
-  app.use('/assets/*', serveStatic({ root: staticRoot }));
-  app.get('*', (c) => {
+  // The signature the panel passes to its analytics identify() call. Not
+  // platform-scoped: the operator is the same person on every site.
+  app.post(OPERATOR_SIGNATURE_PATH, async (c) => {
+    const parsed = operatorSignatureRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
     try {
-      return c.html(readFileSync(resolve(ADMIN_DIST, 'index.html'), 'utf8'));
+      return c.json({ operator_signature: signOperator(parsed.data) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // ── Admin SPA (built apps/admin) ─────────────────────────────────────────
+  const adminDist = options.adminDist ?? ADMIN_DIST;
+  const staticRoot = relative(process.cwd(), adminDist) || '.';
+  app.use('/assets/*', serveStatic({ root: staticRoot }));
+  // The page carries this environment's analytics values, so no copy of it is
+  // ever cached: a re-provisioned key or a new release reaches the next load.
+  app.get('*', async (c) => {
+    let html: string;
+    try {
+      html = await readFile(resolve(adminDist, 'index.html'), 'utf8');
     } catch {
       return c.text(
         'Admin UI not built yet. Run: pnpm --filter @hulaki/admin build (or use pnpm dev:admin for the dev server).',
         200,
       );
     }
+    return c.html(injectPanelEnv(html, panelEnv()), 200, { 'Cache-Control': 'no-store' });
   });
 
   return app;

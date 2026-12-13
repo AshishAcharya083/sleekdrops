@@ -999,3 +999,30 @@ databases created or test rows written on it.
 3. Watch the Pipeline board; drafts + SEO scores are inspectable per article.
 4. When an article reaches *waiting approval*, review the draft → **Approve & publish**.
 5. ~90 seconds later it's live on sleekdrops.com.
+
+## The admin portal's analytics values
+
+The admin panel is built inside this image with no deploy values, so the agent
+writes them into the panel's `index.html` each time it serves it, as
+`window.__DEVTEAM_ENV__` (`src/api/panelHtml.ts`), with `Cache-Control: no-store`:
+
+| Key | From |
+|---|---|
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | `config.adminPortal.analyticsIngestKey`, the browser-shipped key |
+| `DEVTEAM_ANALYTICS_HOST` | `config.telemetry.analyticsHost` |
+| `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` |
+| `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` |
+| `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` |
+
+Each is a string, empty when unset, JSON-escaped so it cannot end the script it
+sits in. The page never carries the server key, the feedback identity secret
+or the admin token. The panel reads the object only through
+`apps/admin/src/runtime-env.ts`.
+
+`POST /api/operator-signature` (behind `ADMIN_TOKEN`, no `X-Platform` needed)
+takes `{ "operator_id": "<id>" }` and answers
+`{ "operator_signature": { "operator_id", "signature" } }`: the lowercase hex
+HMAC-SHA256 of the id keyed with `DEVTEAM_FEEDBACK_IDENTITY_SECRET`
+(`src/lib/operatorSignature.ts`). The panel passes it to its analytics
+`identify()` call. Without the secret the route answers 503, and the panel
+identifies the operator without a signature.

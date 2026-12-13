@@ -1,5 +1,14 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ACTIONS, EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
+import {
+  ACTIONS,
+  EVENTS,
+  captureError,
+  identifyOperator,
+  resetIdentity,
+  restoreOperatorIdentity,
+  track,
+  viewTab,
+} from './analytics';
 import {
   api,
   getPlatform,
@@ -58,11 +67,15 @@ export function App() {
   // Only the newest answer counts: the list is re-read as the admin token
   // changes, and an older reply could have been sent with the token before.
   const platformsRequest = useRef(0);
+  const platformsFailed = useRef(false);
   const loadPlatforms = useCallback(() => {
     const request = ++platformsRequest.current;
     api<PlatformList>(PLATFORMS_PATH)
       .then(({ platforms: listed }) => {
         if (request !== platformsRequest.current) return;
+        // The agent answers again: an identity it could not sign before can be now.
+        if (platformsFailed.current) restoreOperatorIdentity();
+        platformsFailed.current = false;
         setPlatforms(listed);
         setPlatformsError(null);
         const chosen = resolveSelection(listed, getPlatform());
@@ -73,16 +86,25 @@ export function App() {
       })
       .catch((e: unknown) => {
         captureError(e, { route: PLATFORMS_PATH, action: ACTIONS.platformsLoad });
-        if (request === platformsRequest.current) setPlatformsError(toApiError(e));
+        if (request !== platformsRequest.current) return;
+        platformsFailed.current = true;
+        setPlatformsError(toApiError(e));
       });
   }, []);
 
-  // At once on boot, then again once a changed token settles.
+  // At once on boot, then again once a changed token settles - when the
+  // operator is also identified again, signed under the token they entered.
   const booted = useRef(false);
   useEffect(() => {
-    const delay = booted.current ? CONNECTION_SETTLE_MS : 0;
+    const settling = booted.current;
     booted.current = true;
-    const timer = setTimeout(loadPlatforms, delay);
+    const timer = setTimeout(
+      () => {
+        loadPlatforms();
+        if (settling && token.trim() !== '') void identifyOperator();
+      },
+      settling ? CONNECTION_SETTLE_MS : 0,
+    );
     return () => clearTimeout(timer);
   }, [loadPlatforms, token]);
 
@@ -119,8 +141,7 @@ export function App() {
     setTokenState(next);
     setToken(next);
     if (had === has) return;
-    if (has) identifyOperator();
-    else resetIdentity();
+    if (!has) resetIdentity();
     track(EVENTS.connectionSettingChanged, { field: 'admin_token', value_present: has });
   };
 

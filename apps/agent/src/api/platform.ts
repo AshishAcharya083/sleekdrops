@@ -19,9 +19,19 @@ export type ApiEnv = { Variables: TraceEnv['Variables'] & { platform: Platform }
 
 export type PlatformLoader = (id: string) => Promise<Platform>;
 
-/** Routes that answer without a platform: liveness, and the switcher's own list. */
+/** Signs the operator's analytics identity, which is the same on every site. */
+export const OPERATOR_SIGNATURE_PATH = '/api/operator-signature';
+
+/**
+ * Routes that answer without a platform: liveness, the switcher's own list,
+ * and the operator signature the panel asks for before it has chosen a site.
+ */
 function isPlatformExempt(method: string, path: string): boolean {
-  return path === '/api/health' || (method === 'GET' && path === '/api/platforms');
+  return (
+    path === '/api/health' ||
+    (method === 'GET' && path === '/api/platforms') ||
+    (method === 'POST' && path === OPERATOR_SIGNATURE_PATH)
+  );
 }
 
 export function platformMiddleware(load: PlatformLoader = loadPlatform): MiddlewareHandler<ApiEnv> {

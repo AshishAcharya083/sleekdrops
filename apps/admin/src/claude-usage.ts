@@ -80,3 +80,12 @@ export function claudeUsageNote(usage: ClaudeUsage, clock: UsageClock): string |
   const from = usage.read_from === 'run' ? 'from a run' : 'by a check';
   return `Read ${from} at ${usageTime(usage.read_at, clock)}. ${pause}`;
 }
+
+/** What a usage check found, as the `status` of its Claude Usage Checked event. */
+export type ClaudeUsageOutcome = 'credential_rejected' | 'not_read' | 'held' | 'clear';
+
+export function claudeUsageOutcome(usage: ClaudeUsage): ClaudeUsageOutcome {
+  if (usage.credential_rejected) return 'credential_rejected';
+  if (usage.check_error) return 'not_read';
+  return usage.hold_until ? 'held' : 'clear';
+}
