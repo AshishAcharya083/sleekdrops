@@ -44,23 +44,26 @@ Rules for every rewrite:
 - Keep the sentence's meaning and tone. Never add a fact, figure, name, price or
   claim that is not already in the sentence; dropping the clause that breaks the
   rule is fine.
-- Reword a flagged word even where it is not about betting: "more schedule
-  certainty" becomes "a clearer schedule". A flagged word is never kept.
-- A bookmaker name or domain becomes a generic phrase ("a bookmaker", "the
-  market"); a currency amount is removed or described without the figure.
+- A flagged word is never kept, whatever the sentence uses it for.
+- A blocked domain becomes a generic description of the site; a currency amount
+  is removed or described without the figure.
 - Keep every /go/<slug> link with the same target, and every citation marker
   such as [2] where it is. Only link text that itself breaks a rule may change.
 - One sentence in, one sentence out: no line breaks, headings or list markers.
 - A tag stays a short tag.
 - "original" is the sentence exactly as quoted below, character for character.
+- Reword a flagged word even where it is not about betting: "more schedule
+  certainty" becomes "a clearer schedule".
+- A bookmaker name or domain becomes a generic phrase ("a bookmaker", "the
+  market").
 
 Flagged sentences:
 1. field "body" (body): "The 2027 changes bring more schedule certainty for players.[2]"
-   - breaks certainty language: "certainty" (certainty)
+   - breaks the rule "certainty language" with "certainty" (certainty)
 2. field "body" (body): "Compare at Sportsbet."
-   - breaks names a bookmaker: "Sportsbet" (bookmaker)
+   - breaks the rule "names a bookmaker" with "Sportsbet" (bookmaker)
 3. field "title" (title): "2027 PGA Tour schedule: a lock for the majors"
-   - breaks certainty language: "a lock" (lock)
+   - breaks the rule "certainty language" with "a lock" (lock)
 
 Reply with JSON only, one replacement per flagged sentence:
 {"replacements": [{"field": "body", "original": "<the sentence exactly as quoted>", "replacement": "<the reworded sentence>"}]}

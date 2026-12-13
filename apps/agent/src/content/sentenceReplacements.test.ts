@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applySentenceReplacements,
-  CITATION_CHANGED,
-  GO_LINK_CHANGED,
-  LINE_BREAK_ADDED,
-  ORIGINAL_NOT_FOUND,
+  CITATION_CHANGED_MESSAGE,
+  GO_LINK_CHANGED_MESSAGE,
+  LINE_BREAK_ADDED_MESSAGE,
+  ORIGINAL_NOT_FOUND_MESSAGE,
 } from './sentenceReplacements.js';
 
 const BODY = `## Schedule
@@ -36,7 +36,7 @@ test('a replacement that drops or retargets a /go/ link is refused', () => {
   for (const replacement of ['Compare the line before the cut.', 'Compare the line at [the TAB](/go/tab-nz) first.']) {
     const result = applySentenceReplacements(BODY, [{ original, replacement }]);
     assert.equal(result.text, BODY, replacement);
-    assert.deepEqual(result.rejected.map((r) => r.reason), [GO_LINK_CHANGED], replacement);
+    assert.deepEqual(result.rejected.map((r) => r.reason), [GO_LINK_CHANGED_MESSAGE], replacement);
   }
 });
 
@@ -52,7 +52,7 @@ test('a replacement that drops a citation marker is refused', () => {
   const original = 'The 2027 changes bring more schedule certainty for players.[2]';
   const result = applySentenceReplacements(BODY, [{ original, replacement: 'Players get a clearer schedule.' }]);
   assert.equal(result.text, BODY);
-  assert.deepEqual(result.rejected.map((r) => r.reason), [CITATION_CHANGED]);
+  assert.deepEqual(result.rejected.map((r) => r.reason), [CITATION_CHANGED_MESSAGE]);
 });
 
 test('a sentence the text does not hold verbatim, or an empty one, is refused', () => {
@@ -61,11 +61,11 @@ test('a sentence the text does not hold verbatim, or an empty one, is refused', 
     { original: '', replacement: 'Anything.' },
   ]);
   assert.equal(result.text, BODY);
-  assert.deepEqual(result.rejected.map((r) => r.reason), [ORIGINAL_NOT_FOUND, ORIGINAL_NOT_FOUND]);
+  assert.deepEqual(result.rejected.map((r) => r.reason), [ORIGINAL_NOT_FOUND_MESSAGE, ORIGINAL_NOT_FOUND_MESSAGE]);
 });
 
 test('a replacement that splits its sentence over lines is refused', () => {
   const result = applySentenceReplacements(BODY, [{ original: 'That is a lock.', replacement: 'That is\n\n## the lean.' }]);
   assert.equal(result.text, BODY);
-  assert.deepEqual(result.rejected.map((r) => r.reason), [LINE_BREAK_ADDED]);
+  assert.deepEqual(result.rejected.map((r) => r.reason), [LINE_BREAK_ADDED_MESSAGE]);
 });

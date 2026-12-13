@@ -186,13 +186,13 @@ test('the report marks wording as repairable and the sources, links and picks ta
     now: NOW,
   });
   assert.deepEqual(
-    report.map((problem) => [problem.category, problem.repairable]),
+    report.map((problem) => [problem.rule, problem.repairable]),
     [
-      ['blocked-domain', true],
-      ['blocked-source', false],
-      ['offshore-link', false],
-      ['certainty', true],
-      ['picks-table', false],
+      ['blocked domain', true],
+      ['blocked source', false],
+      ['offshore operator', false],
+      ['certainty language', true],
+      ['picks table', false],
     ],
   );
   const [domain, , , certainty] = report;

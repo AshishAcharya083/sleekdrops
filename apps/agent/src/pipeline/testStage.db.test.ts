@@ -22,6 +22,7 @@ const { runTestStage } = await import('./testStage.js');
 const { stageBudgetSeconds } = await import('./budgets.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { withModelStub } = await import('../llm/modelStub.js');
+const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
 
 import type { ArticleRow } from './types.js';
 
@@ -33,24 +34,13 @@ if (reachable) {
   await seedPlatforms();
 }
 
-const created: string[] = [];
-
 after(async () => {
-  if (reachable && created.length > 0) {
-    await q('DELETE FROM agent_sessions WHERE article_id = ANY($1)', [created]);
-    await q('DELETE FROM articles WHERE id = ANY($1)', [created]);
-  }
+  if (reachable) await deleteInsertedArticles();
   await pool.end();
 });
 
 async function seed(): Promise<ArticleRow> {
-  const [row] = await q<ArticleRow>(
-    `INSERT INTO articles (platform_id, edition_id, title, category, post_type, stage, status, draft_md, attempt)
-     VALUES ('sleekdrops', 'au', 'Test-stage budget card', 'Tech', 'guide', 'assemble', 'failed', 'A draft.', 3)
-     RETURNING *`,
-  );
-  created.push(row.id);
-  return row;
+  return insertArticle({ stage: 'assemble', status: 'failed', draft_md: 'A draft.', attempt: 3 });
 }
 
 /** A stage body that never settles - the failure the budget exists for. */
@@ -111,13 +101,16 @@ test('a test run of assemble repairs flagged wording in what it returns and writ
     sections: [],
     faq: [],
   };
-  const [article] = await q<ArticleRow>(
-    `INSERT INTO articles (platform_id, edition_id, title, category, post_type, stage, status, outline, draft_md)
-     VALUES ('peakodds', 'au', $1, 'Golf', 'article', 'assemble', 'failed', $2, $3)
-     RETURNING *`,
-    [brief.seoTitle, JSON.stringify(brief), draft],
-  );
-  created.push(article.id);
+  const article = await insertArticle({
+    platform_id: 'peakodds',
+    title: brief.seoTitle,
+    category: 'Golf',
+    post_type: 'article',
+    stage: 'assemble',
+    status: 'failed',
+    outline: JSON.stringify(brief),
+    draft_md: draft,
+  });
 
   const result = await withModelStub(
     async () => JSON.stringify({ replacements: [{ field: 'body', original: flagged, replacement: reworded }] }),

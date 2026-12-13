@@ -8,6 +8,8 @@
 // runs the same checks again on the result.
 import { z } from 'zod';
 import { chatJson, schemaCheck, UsageTracker } from '../llm/index.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
+import { PEAKODDS_REPAIR_GUIDANCE } from '../platform/peakodds/repairGuidance.js';
 import { ASSEMBLY_FIELDS, type AssemblyField, type AssemblyProblem } from './assembler.js';
 import type { PromptContext } from './context.js';
 
@@ -30,6 +32,26 @@ interface FlaggedSentence {
   breaches: string[];
 }
 
+/** The rules every rewrite follows, whatever the platform. */
+const REWRITE_RULES: readonly string[] = [
+  `Keep the sentence's meaning and tone. Never add a fact, figure, name, price or
+  claim that is not already in the sentence; dropping the clause that breaks the
+  rule is fine.`,
+  'A flagged word is never kept, whatever the sentence uses it for.',
+  `A blocked domain becomes a generic description of the site; a currency amount
+  is removed or described without the figure.`,
+  `Keep every /go/<slug> link with the same target, and every citation marker
+  such as [2] where it is. Only link text that itself breaks a rule may change.`,
+  'One sentence in, one sentence out: no line breaks, headings or list markers.',
+  'A tag stays a short tag.',
+  '"original" is the sentence exactly as quoted below, character for character.',
+];
+
+/** Each platform's own rewording rules, on top of the ones every rewrite follows. */
+const REPAIR_GUIDANCE: Readonly<Record<string, readonly string[]>> = {
+  [PEAKODDS_PLATFORM_ID]: PEAKODDS_REPAIR_GUIDANCE,
+};
+
 const FIELD_NAMES: Record<AssemblyField, string> = {
   body: 'body',
   title: 'title',
@@ -46,7 +68,7 @@ export function flaggedSentences(problems: readonly AssemblyProblem[]): FlaggedS
     for (const hit of problem.hits) {
       const key = `${problem.field}\n${hit.sentence}`;
       const flagged = bySentence.get(key) ?? { field: problem.field, sentence: hit.sentence, breaches: [] };
-      const breach = `${problem.rule}: "${hit.matched.trim()}"${hit.rule === problem.rule ? '' : ` (${hit.rule})`}`;
+      const breach = `the rule "${problem.rule}" with "${hit.matched.trim()}"${hit.rule === problem.rule ? '' : ` (${hit.rule})`}`;
       if (!flagged.breaches.includes(breach)) flagged.breaches.push(breach);
       bySentence.set(key, flagged);
     }
@@ -75,18 +97,7 @@ rules. You reword only those sentences; the rest of the article is final.`,
       prompt: `Reword each flagged sentence so it no longer breaks the rules named under it.
 
 Rules for every rewrite:
-- Keep the sentence's meaning and tone. Never add a fact, figure, name, price or
-  claim that is not already in the sentence; dropping the clause that breaks the
-  rule is fine.
-- Reword a flagged word even where it is not about betting: "more schedule
-  certainty" becomes "a clearer schedule". A flagged word is never kept.
-- A bookmaker name or domain becomes a generic phrase ("a bookmaker", "the
-  market"); a currency amount is removed or described without the figure.
-- Keep every /go/<slug> link with the same target, and every citation marker
-  such as [2] where it is. Only link text that itself breaks a rule may change.
-- One sentence in, one sentence out: no line breaks, headings or list markers.
-- A tag stays a short tag.
-- "original" is the sentence exactly as quoted below, character for character.
+${[...REWRITE_RULES, ...(REPAIR_GUIDANCE[ctx.platform.id] ?? [])].map((rule) => `- ${rule}`).join('\n')}
 
 Flagged sentences:
 ${sentences

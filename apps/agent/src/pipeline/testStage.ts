@@ -21,7 +21,7 @@ import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callT
 import { platformImageModel, UsageTracker } from '../llm/index.js';
 import { assembleWithRepair } from './complianceRepair.js';
 import { parseStageParam, type StageParse } from './retry.js';
-import { BORROWED_MODEL_AGENT, modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
+import { ASSEMBLE_REPAIR_AGENT, modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
 import { scrubSecrets, stageBudgetSeconds, stageTimeoutError } from './stageTimeout.js';
 import { StageTimeoutError, type ArticleRow, type Stage, type TopicRow } from './types.js';
 
@@ -100,7 +100,7 @@ const callAgent: StageCall = async function (
     case 'assemble': {
       // The same repair the pipeline runs, on a copy: nothing it rewords is stored.
       const { assembled } = await assembleWithRepair(ctx, article, [], tracker, () =>
-        modelFor(BORROWED_MODEL_AGENT.assemble!, article.platform_id),
+        modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
       );
       return assembled;
     }

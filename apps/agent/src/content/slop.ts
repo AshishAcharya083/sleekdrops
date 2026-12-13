@@ -766,7 +766,6 @@ function openingSentence(markdown: string): string {
   return sentenceSpans(proseLines(markdown ?? ''))[0]?.text ?? '';
 }
 
-
 /**
  * The move a sentence opens with. Two sections that both start "The Dyson V15
  * is..." and "The Shark Detect is..." are the same shape even though they

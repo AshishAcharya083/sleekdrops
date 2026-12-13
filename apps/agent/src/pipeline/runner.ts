@@ -89,12 +89,17 @@ export { STAGE_TIMEOUT_SECONDS } from './budgets.js';
 /** Stages that run deterministic code — no LLM chat, no model to pick. */
 export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
 
+/** The agent whose model assemble rewords compliance breaches on. */
+export const ASSEMBLE_REPAIR_AGENT = 'editor';
+
 /**
  * A deterministic stage that calls a model only now and then, and the agent
- * whose model it calls on: assemble rewords compliance breaches on the
- * editor's. Its model is picked when it is needed, not when the stage starts.
+ * whose model it calls on. Its model is picked when it is needed, not when the
+ * stage starts.
  */
-export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string>> = { assemble: 'editor' };
+export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string>> = {
+  assemble: ASSEMBLE_REPAIR_AGENT,
+};
 
 /**
  * Every agent that runs a prompt. All of them follow the admin engine toggle,
@@ -423,7 +428,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       // handed, which is what lets it be driven straight from a fixture.
       const offers = await offersForArticle(article.id);
       const { assembled, article: repaired, rounds } = await assembleWithRepair(ctx, article, offers, tracker, () =>
-        modelFor(BORROWED_MODEL_AGENT.assemble!, article.platform_id),
+        modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
       );
       await updateArticle(article, {
         draft_md: assembled.body,
@@ -432,8 +437,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
         // A repaired headline goes back into the brief it is built from, so a
         // re-assembly starts from the compliant wording too.
-        ...(JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
-          ? { outline: JSON.stringify(repaired.outline), title: repaired.outline!.seoTitle }
+        ...(repaired.outline && JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
+          ? { outline: JSON.stringify(repaired.outline), title: repaired.outline.seoTitle }
           : {}),
         ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
       });

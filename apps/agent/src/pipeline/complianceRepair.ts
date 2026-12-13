@@ -9,11 +9,13 @@
 // still there after the last round.
 import {
   type AssembledArticle,
-  ASSEMBLY_VALIDATION_FAILED,
+  ASSEMBLY_VALIDATION_FAILED_MESSAGE,
   type AssemblyField,
   type AssemblyProblem,
   AssemblyValidationError,
+  articleHeroAlt,
   runAssembler,
+  withArticleHeroAlt,
 } from '../agents/assembler.js';
 import { flaggedSentences, runComplianceFixer, type ComplianceRewrite } from '../agents/complianceFixer.js';
 import type { PromptContext } from '../agents/context.js';
@@ -30,7 +32,7 @@ export const COMPLIANCE_REPAIR_ROUNDS = 2;
 /** Characters of a refused rewrite's sentence the failure quotes. */
 const REFUSED_SENTENCE_CHARS = 120;
 
-export const NOT_A_FLAGGED_SENTENCE = 'it is not one of the flagged sentences';
+export const NOT_A_FLAGGED_SENTENCE_MESSAGE = 'it is not one of the flagged sentences';
 
 export interface RefusedRewrite extends RejectedReplacement {
   field: AssemblyField;
@@ -50,7 +52,7 @@ export class ComplianceRepairExhaustedError extends Error {
         `${rewrite.field} "${excerpt(rewrite.original, REFUSED_SENTENCE_CHARS)}": ${rewrite.reason}`,
     );
     super(
-      `${plural(rounds, 'compliance repair round')} ran and ${ASSEMBLY_VALIDATION_FAILED}:\n` +
+      `${plural(rounds, 'compliance repair round')} ran and ${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:\n` +
         `- ${problems.map((problem) => problem.message).join('\n- ')}` +
         (refusals.length > 0 ? `\nrewrites refused:\n- ${refusals.join('\n- ')}` : ''),
     );
@@ -146,7 +148,7 @@ function applyRewrites(
   const byField = new Map<AssemblyField, ComplianceRewrite[]>();
   for (const rewrite of rewrites) {
     if (!flagged.some((f) => f.field === rewrite.field && f.sentence === rewrite.original)) {
-      refused.push({ ...rewrite, reason: NOT_A_FLAGGED_SENTENCE });
+      refused.push({ ...rewrite, reason: NOT_A_FLAGGED_SENTENCE_MESSAGE });
       continue;
     }
     byField.set(rewrite.field, [...(byField.get(rewrite.field) ?? []), rewrite]);
@@ -158,12 +160,11 @@ function applyRewrites(
     return result.text;
   };
 
-  const brief = article.outline!;
-  const prior = article.frontmatter ?? {};
-  const heroAltFromColumn = article.hero_image_url !== null;
-  const heroAlt = heroAltFromColumn ? article.hero_alt : typeof prior.heroAlt === 'string' ? prior.heroAlt : null;
-  const repairedHeroAlt = heroAlt === null ? null : rewritten('heroAlt', heroAlt);
-  const repaired: ArticleRow = {
+  const brief = article.outline;
+  // runAssembler reads the brief before it checks anything, so a failure it raised has one.
+  if (!brief) throw new Error(`article ${article.id} failed assembly with no brief to repair`);
+  const heroAlt = articleHeroAlt(article);
+  const withRepairedText: ArticleRow = {
     ...article,
     draft_md: rewritten('body', failure.body),
     outline: {
@@ -173,11 +174,7 @@ function applyRewrites(
       // A tag holds no line break, so the list rewritten as lines splits back into the same tags.
       tags: byField.has('tags') ? rewritten('tags', brief.tags.join('\n')).split('\n') : brief.tags,
     },
-    ...(heroAltFromColumn
-      ? { hero_alt: repairedHeroAlt }
-      : repairedHeroAlt !== null
-        ? { frontmatter: { ...prior, heroAlt: repairedHeroAlt } }
-        : {}),
   };
+  const repaired = heroAlt === null ? withRepairedText : withArticleHeroAlt(withRepairedText, rewritten('heroAlt', heroAlt));
   return { article: repaired, refused };
 }

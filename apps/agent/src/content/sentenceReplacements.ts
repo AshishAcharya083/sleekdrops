@@ -15,10 +15,10 @@ export interface RejectedReplacement extends SentenceReplacement {
   reason: string;
 }
 
-export const ORIGINAL_NOT_FOUND = 'the original sentence is not in the text verbatim';
-export const GO_LINK_CHANGED = 'it drops or changes a /go/ link';
-export const CITATION_CHANGED = 'it drops or changes a citation marker';
-export const LINE_BREAK_ADDED = 'it adds a line break';
+export const ORIGINAL_NOT_FOUND_MESSAGE = 'the original sentence is not in the text verbatim';
+export const GO_LINK_CHANGED_MESSAGE = 'it drops or changes a /go/ link';
+export const CITATION_CHANGED_MESSAGE = 'it drops or changes a citation marker';
+export const LINE_BREAK_ADDED_MESSAGE = 'it adds a line break';
 
 function goLinks(text: string): string {
   return [...text.matchAll(GO_LINK)]
@@ -28,10 +28,10 @@ function goLinks(text: string): string {
 }
 
 function rejection({ original, replacement }: SentenceReplacement, text: string): string | null {
-  if (!original || !text.includes(original)) return ORIGINAL_NOT_FOUND;
-  if (goLinks(original) !== goLinks(replacement)) return GO_LINK_CHANGED;
-  if (citedSourceIndexes(original).join(' ') !== citedSourceIndexes(replacement).join(' ')) return CITATION_CHANGED;
-  if (replacement.includes('\n') && !original.includes('\n')) return LINE_BREAK_ADDED;
+  if (!original || !text.includes(original)) return ORIGINAL_NOT_FOUND_MESSAGE;
+  if (goLinks(original) !== goLinks(replacement)) return GO_LINK_CHANGED_MESSAGE;
+  if (citedSourceIndexes(original).join(' ') !== citedSourceIndexes(replacement).join(' ')) return CITATION_CHANGED_MESSAGE;
+  if (replacement.includes('\n') && !original.includes('\n')) return LINE_BREAK_ADDED_MESSAGE;
   return null;
 }
 

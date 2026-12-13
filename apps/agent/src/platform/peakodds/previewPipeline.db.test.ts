@@ -1,8 +1,9 @@
 // One Australian and one Global PeakOdds preview through the real runner's
 // assemble stage, against Postgres seeded the way boot seeds it: the edition's
 // footer lands on the stored draft, the stalest "As at" lands on
-// articles.odds_as_at, a bookmaker named in the copy is reworded and stored,
-// and wording the repair cannot clear fails with the reason on the card.
+// articles.odds_as_at, a bookmaker named in the copy and a certainty word in
+// the headline are reworded and stored, and wording the repair cannot clear
+// fails with the reason on the card.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +16,7 @@ const { runStage } = await import('../../pipeline/runner.js');
 const { AU_FOOTER, GLOBAL_FOOTER } = await import('./footers.js');
 const { withModelStub } = await import('../../llm/modelStub.js');
 const { COMPLIANCE_REPAIR_ROUNDS } = await import('../../pipeline/complianceRepair.js');
+const { deleteInsertedArticles, insertArticle } = await import('../../db/testFixtures.js');
 
 import type { ArticleRow, ContentBrief } from '../../pipeline/types.js';
 
@@ -25,12 +27,8 @@ if (reachable) {
   await seedPlatforms();
 }
 
-const inserted: string[] = [];
 after(async () => {
-  if (reachable) {
-    await q('DELETE FROM agent_sessions WHERE article_id = ANY($1::uuid[])', [inserted]);
-    await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [inserted]);
-  }
+  if (reachable) await deleteInsertedArticles();
   await pool.end();
 });
 
@@ -66,31 +64,42 @@ Their midfield won the contested ball by 18 in the last meeting.${extra}
 A lean, not a certainty: the Swans' pressure game suits a ruck-less Lions side, and the prices are subject to change.`;
 }
 
-async function insertPreview(editionId: 'au' | 'global', body: string): Promise<ArticleRow> {
-  const slug = `swans-v-lions-preview-${randomUUID().slice(0, 8)}`;
-  const brief: ContentBrief = {
-    seoTitle: 'Swans v Lions tips and preview',
-    dek: 'A ruck-less Lions side, and why the line is the lean rather than the head to head.',
-    slug,
-    author: 'desk',
-    kind: 'Match preview',
-    searchIntent: 'Informational',
-    primaryKeyword: 'swans v lions tips',
-    secondaryKeywords: [],
-    tags: ['afl'],
-    wordCountTarget: 900,
-    sections: [],
-    faq: [],
-  };
-  const [row] = await q<ArticleRow>(
-    `INSERT INTO articles (platform_id, edition_id, title, category, post_type, stage, status, claimed_by, claimed_at,
-                           event_starts_at, outline, draft_md)
-     VALUES ('peakodds', $1, $2, 'AFL', 'preview', 'assemble', 'running', 'test-worker', now(), $3, $4, $5)
-     RETURNING *`,
-    [editionId, brief.seoTitle, kickOff.toISOString(), JSON.stringify(brief), body],
-  );
-  inserted.push(row.id);
-  return row;
+const PREVIEW_BRIEF: Omit<ContentBrief, 'slug'> = {
+  seoTitle: 'Swans v Lions tips and preview',
+  dek: 'A ruck-less Lions side, and why the line is the lean rather than the head to head.',
+  author: 'desk',
+  kind: 'Match preview',
+  searchIntent: 'Informational',
+  primaryKeyword: 'swans v lions tips',
+  secondaryKeywords: [],
+  tags: ['afl'],
+  wordCountTarget: 900,
+  sections: [],
+  faq: [],
+};
+
+async function insertPreview(
+  editionId: 'au' | 'global',
+  body: string,
+  fields: Partial<Record<keyof ArticleRow, unknown>> = {},
+  seoTitle = PREVIEW_BRIEF.seoTitle,
+): Promise<ArticleRow> {
+  const brief: ContentBrief = { ...PREVIEW_BRIEF, seoTitle, slug: `swans-v-lions-preview-${randomUUID().slice(0, 8)}` };
+  return insertArticle({
+    platform_id: 'peakodds',
+    edition_id: editionId,
+    title: seoTitle,
+    category: 'AFL',
+    post_type: 'preview',
+    stage: 'assemble',
+    status: 'running',
+    claimed_by: 'test-worker',
+    claimed_at: new Date(),
+    event_starts_at: kickOff.toISOString(),
+    outline: JSON.stringify(brief),
+    draft_md: body,
+    ...fields,
+  });
 }
 
 async function reload(id: string): Promise<ArticleRow> {
@@ -153,4 +162,36 @@ test('wording the repair cannot clear fails assembly with the rounds and the sen
   assert.match(failed.error ?? '', /blocked domain[\s\S]*sportsbet\.com\.au/);
   assert.equal(failed.odds_as_at, null);
   assert.ok(!failed.draft_md?.includes(AU_FOOTER), 'nothing from the failed pass is stored');
+});
+
+test('a certainty word in the headline and hero alt is reworded into the stored brief, title and frontmatter', { skip }, async () => {
+  const title = 'Swans v Lions tips: the Swans are a certainty';
+  const alt = 'Swans ruck at the SCG, a certainty to start';
+  const rewordedTitle = 'Swans v Lions tips: why the Swans are the lean';
+  const rewordedAlt = 'Swans ruck at the SCG';
+  const article = await insertPreview(
+    'au',
+    draft(),
+    { hero_image_url: 'https://images.example.com/swans-ruck.jpg', hero_alt: alt },
+    title,
+  );
+  await withModelStub(
+    async () =>
+      JSON.stringify({
+        replacements: [
+          { field: 'title', original: title, replacement: rewordedTitle },
+          { field: 'heroAlt', original: alt, replacement: rewordedAlt },
+        ],
+      }),
+    async () => runStage(await reload(article.id)),
+  );
+
+  const assembled = await reload(article.id);
+  assert.equal(assembled.status, 'queued', assembled.error ?? '');
+  assert.equal(assembled.outline?.seoTitle, rewordedTitle, 'a re-assembly builds the title from the reworded brief');
+  assert.equal(assembled.title, rewordedTitle, 'the admin list shows the reworded title');
+  assert.equal(assembled.frontmatter?.title, rewordedTitle);
+  assert.equal(assembled.hero_alt, rewordedAlt);
+  assert.equal(assembled.frontmatter?.heroAlt, rewordedAlt);
+  assert.deepEqual(assembled.outline?.tags, PREVIEW_BRIEF.tags, 'the rest of the brief is untouched');
 });

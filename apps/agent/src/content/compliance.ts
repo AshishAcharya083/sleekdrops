@@ -469,15 +469,6 @@ export function appendComplianceFooter(body: string, edition: Pick<Edition, 'com
 
 // ------------------------------------------------------------------ the check
 
-/** What kind of rule a problem breaks. */
-export type ComplianceCategory =
-  | 'blocked-domain'
-  | 'blocked-source'
-  | 'offshore-link'
-  | 'currency-amount'
-  | 'picks-table'
-  | keyof PhraseRules;
-
 /**
  * One thing that stops the article being published. `repairable` problems are
  * wording in the checked text - rewriting the sentences in `hits` fixes them
@@ -485,7 +476,6 @@ export type ComplianceCategory =
  * rows or the picks table changed, which no rewording can do.
  */
 export interface ComplianceProblem {
-  category: ComplianceCategory;
   /** The rule's name as an operator or a model reads it: "certainty language", "blocked domain". */
   rule: string;
   /** The reader-safe sentence an operator reads. */
@@ -516,7 +506,7 @@ export function complianceProblems(
   return complianceReport(body, ctx, options).map((problem) => problem.message);
 }
 
-/** complianceProblems with each problem's category, hits and whether rewording can fix it. */
+/** complianceProblems with each problem's rule, hits and whether rewording can fix it. */
 export function complianceReport(
   body: string,
   ctx: ComplianceContext,
@@ -529,7 +519,6 @@ export function complianceReport(
   const inBody = blockedDomainHits(text, blocked);
   if (inBody.length > 0) {
     problems.push({
-      category: 'blocked-domain',
       rule: 'blocked domain',
       message: `links or names a blocked domain on ${ctx.platform.name}: ${describeHits(inBody, (hit) => hit.rule)}`,
       repairable: true,
@@ -539,7 +528,6 @@ export function complianceReport(
   const inSources = blockedDomainsIn((options.sourceUrls ?? []).join('\n'), blocked);
   if (inSources.length > 0) {
     problems.push({
-      category: 'blocked-source',
       rule: 'blocked source',
       message: `cites a blocked domain as a source: ${inSources.join(', ')}`,
       repairable: false,
@@ -552,7 +540,6 @@ export function complianceReport(
   const offshore = linkRules ? offshoreDestinations(links, linkRules) : [];
   if (offshore.length > 0) {
     problems.push({
-      category: 'offshore-link',
       rule: 'offshore operator',
       message: `${OFFSHORE_LINK_MESSAGE}: ${offshore.join(', ')}`,
       repairable: false,
@@ -568,7 +555,6 @@ export function complianceReport(
     const amounts = [...text.matchAll(CURRENCY_AMOUNT)].map((m) => hitAt(text, m.index, m[0], 'currency amount'));
     if (amounts.length > 0) {
       problems.push({
-        category: 'currency-amount',
         rule: 'currency amount in an edition with no currency',
         message: `quotes a currency amount in an edition with no currency: ${describeHits(amounts, (hit) => `"${hit.matched.trim()}"`)}`,
         repairable: true,
@@ -582,7 +568,12 @@ export function complianceReport(
     for (const [key, name] of PHRASE_CATEGORIES) {
       const hits = phraseHits(text, rules[key], key === 'bookmaker' ? bookmakerExcuse : undefined);
       if (hits.length > 0) {
-        problems.push({ category: key, rule: name, message: `${name}: ${describeHits(hits, (hit) => `"${hit.matched}" (${hit.rule})`)}`, repairable: true, hits });
+        problems.push({
+          rule: name,
+          message: `${name}: ${describeHits(hits, (hit) => `"${hit.matched}" (${hit.rule})`)}`,
+          repairable: true,
+          hits,
+        });
       }
     }
   }
@@ -590,7 +581,6 @@ export function complianceReport(
   if (options.postType === 'preview') {
     problems.push(
       ...picksTableProblems(text, options.now ?? new Date()).map((message): ComplianceProblem => ({
-        category: 'picks-table',
         rule: 'picks table',
         message,
         repairable: false,

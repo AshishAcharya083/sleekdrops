@@ -482,7 +482,6 @@ test('image', async () => {
   await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image'));
 });
 
-
 // PeakOdds is the platform with compliance rules, so it is the one whose
 // repair prompt is pinned: a body sentence with a citation marker and a title.
 test('compliance repair', async () => {

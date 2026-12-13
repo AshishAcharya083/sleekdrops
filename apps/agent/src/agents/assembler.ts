@@ -27,6 +27,7 @@ import {
   isWebUrl,
   MONETISED_INTENTS,
   pickCover,
+  storedHeroAlt,
   validateArticle,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
@@ -94,7 +95,7 @@ export interface AssemblyProblem {
   hits: readonly ComplianceHit[];
 }
 
-export const ASSEMBLY_VALIDATION_FAILED = 'assembly validation failed';
+export const ASSEMBLY_VALIDATION_FAILED_MESSAGE = 'assembly validation failed';
 
 /** The draft broke the contract or a compliance rule; `problems` says where and whether rewording can fix it. */
 export class AssemblyValidationError extends Error {
@@ -109,7 +110,7 @@ export class AssemblyValidationError extends Error {
      */
     readonly body: string,
   ) {
-    super(`${ASSEMBLY_VALIDATION_FAILED}:\n- ${problems.map((problem) => problem.message).join('\n- ')}`);
+    super(`${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:\n- ${problems.map((problem) => problem.message).join('\n- ')}`);
   }
 
   /** True when every problem is wording a rewrite of its sentences could fix. */
@@ -125,30 +126,37 @@ const HEADLINE_FIELDS: Array<[key: Exclude<AssemblyField, 'body'>, name: string]
   ['heroAlt', 'hero alt text'],
 ];
 
-/** The tag a hit in the comma-joined tag list falls in: a tag is the unit a rewording replaces. */
-function tagAt(tags: readonly string[], index: number): string {
-  let start = 0;
-  for (const tag of tags) {
-    if (index < start + tag.length) return tag;
-    start += tag.length + ', '.length;
-  }
-  return tags[tags.length - 1] ?? '';
-}
-
 function headlineComplianceProblems(frontmatter: Record<string, unknown>, ctx: PromptContext): AssemblyProblem[] {
   return HEADLINE_FIELDS.flatMap(([key, name]) => {
     const value = frontmatter[key];
-    const tags = Array.isArray(value) ? value.map(String) : null;
-    const text = tags ? tags.join(', ') : typeof value === 'string' ? value : '';
-    if (!text) return [];
-    return complianceReport(text, ctx).map((problem) => ({
-      message: `${name}: ${problem.message}`,
-      rule: problem.rule,
-      field: key,
-      repairable: problem.repairable,
-      hits: tags ? problem.hits.map((hit) => ({ ...hit, sentence: tagAt(tags, hit.index) })) : problem.hits,
-    }));
+    // Each tag is checked on its own: a tag is the unit a rewording replaces, and the one the message quotes.
+    const texts = Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : [];
+    return texts.flatMap((text) =>
+      complianceReport(text, ctx).map((problem) => ({
+        message: `${name}: ${problem.message}`,
+        rule: problem.rule,
+        field: key,
+        repairable: problem.repairable,
+        hits: key === 'tags' ? problem.hits.map((hit) => ({ ...hit, sentence: text })) : problem.hits,
+      })),
+    );
   });
+}
+
+/**
+ * The hero alt text an assembly stamps: the column beside an operator-dropped
+ * hero image, which outranks whatever an earlier pass stored, or else the alt
+ * the stored frontmatter carries.
+ */
+export function articleHeroAlt(article: ArticleRow): string | null {
+  return article.hero_image_url ? article.hero_alt : storedHeroAlt(article.frontmatter);
+}
+
+/** The article with its hero alt text replaced where articleHeroAlt reads it from. */
+export function withArticleHeroAlt(article: ArticleRow, heroAlt: string): ArticleRow {
+  return article.hero_image_url
+    ? { ...article, hero_alt: heroAlt }
+    : { ...article, frontmatter: { ...article.frontmatter, heroAlt } };
 }
 
 export async function runAssembler(
@@ -202,11 +210,7 @@ export async function runAssembler(
   // survive every re-assembly.
   const heroImage =
     article.hero_image_url ?? (typeof prior.heroImage === 'string' ? prior.heroImage : null);
-  const heroAlt = article.hero_image_url
-    ? article.hero_alt
-    : typeof prior.heroAlt === 'string'
-      ? prior.heroAlt
-      : null;
+  const heroAlt = articleHeroAlt(article);
   if (heroImage) {
     frontmatter.heroImage = heroImage;
     if (heroAlt) frontmatter.heroAlt = heroAlt;
@@ -391,6 +395,34 @@ export async function runAssembler(
   // An edition that quotes no currency amounts states none.
   if (ctx.edition.currency) frontmatter.currency = ctx.edition.currency;
 
+  // Only after healing has had its turn: a commercial piece with nothing
+  // clickable on it either linked nothing at all or named nothing a reader
+  // could be sent to. This is not a judgement about revenue - a launch-window
+  // piece settles its commission 6-12+ weeks after the traffic, so nobody can
+  // tell at publish time what a page earns. It is the page failing to do what
+  // a "which should I buy" piece exists to do. No rewording adds a link, so it
+  // stops a compliance repair before one starts.
+  // A platform that builds no Amazon links has nothing it could have built a
+  // link from, so only an attached offer could have put one on the page.
+  const intent = article.keyword_plan?.intent;
+  const nothingToClick: AssemblyProblem[] =
+    amazonLinks && finalLinks.length === 0 && intent && MONETISED_INTENTS.has(intent)
+      ? [
+          {
+            message:
+              `no affiliate links for a ${intent} piece: the dossier carried ${products.length} product(s), ` +
+              `the draft linked ${slugsInBody.length} /go/ slug(s), and healing recovered ` +
+              `${healedSlugs.length} of ${slugsInBody.length}` +
+              `${droppedSlugs.length > 0 ? ` (nothing nameable in: ${droppedSlugs.join(', ')})` : ''}. ` +
+              `There is nothing on the page for a reader to click.`,
+            rule: 'affiliate links',
+            field: null,
+            repairable: false,
+            hits: [],
+          },
+        ]
+      : [];
+
   // Anything left is a genuine contract violation (schema, raw merchant URL,
   // non-approved merchant destination, a category or post type the platform
   // does not publish).
@@ -412,31 +444,9 @@ export async function runAssembler(
     // The headline and dek are model-written too, and the most visible text
     // on the page and in every distribution post.
     ...headlineComplianceProblems(frontmatter, ctx),
+    ...nothingToClick,
   ];
   if (problems.length > 0) throw new AssemblyValidationError(problems, body);
-  // Last line, and only after healing has had its turn: a commercial piece
-  // with nothing clickable on it either linked nothing at all or named nothing
-  // a reader could be sent to. This is not a judgement about revenue - a
-  // launch-window piece settles its commission 6-12+ weeks after the traffic,
-  // so nobody can tell at publish time what a page earns. It is the page
-  // failing to do what a "which should I buy" piece exists to do.
-  // A platform that builds no Amazon links has nothing it could have built a
-  // link from, so only an attached offer could have put one on the page.
-  const intent = article.keyword_plan?.intent;
-  if (
-    amazonLinks &&
-    finalLinks.length === 0 &&
-    intent &&
-    MONETISED_INTENTS.has(intent)
-  ) {
-    throw new Error(
-      `no affiliate links for a ${intent} piece: the dossier carried ${products.length} product(s), ` +
-        `the draft linked ${slugsInBody.length} /go/ slug(s), and healing recovered ` +
-        `${healedSlugs.length} of ${slugsInBody.length}` +
-        `${droppedSlugs.length > 0 ? ` (nothing nameable in: ${droppedSlugs.join(', ')})` : ''}. ` +
-        `There is nothing on the page for a reader to click.`,
-    );
-  }
 
   const oddsAsAt = article.post_type === 'preview' ? previewOddsAsAt(body) : null;
   // Appended from the edition's data after every check, so no model ever

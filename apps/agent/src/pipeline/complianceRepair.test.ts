@@ -3,18 +3,19 @@
 import '../db/noDatabase.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASSEMBLY_VALIDATION_FAILED, AssemblyValidationError } from '../agents/assembler.js';
+import { ASSEMBLY_VALIDATION_FAILED_MESSAGE, AssemblyValidationError } from '../agents/assembler.js';
 import type { ComplianceRewrite } from '../agents/complianceFixer.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { recordingLogger } from '../lib/recordingLogger.js';
 import { UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
+import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import {
   assembleWithRepair,
   COMPLIANCE_REPAIR_ROUNDS,
   ComplianceRepairExhaustedError,
-  NOT_A_FLAGGED_SENTENCE,
+  NOT_A_FLAGGED_SENTENCE_MESSAGE,
 } from './complianceRepair.js';
 import { classifyFailure } from './failures.js';
 import type { ArticleRow, ContentBrief } from './types.js';
@@ -187,6 +188,33 @@ test('a problem rewording cannot fix fails at once, with no model asked', async 
   assert.deepEqual(fixer.calls, []);
 });
 
+test('a commercial piece with nothing to click fails at once, even beside wording a rewrite could fix', async () => {
+  // A blocked domain in the copy is repairable wording; no rewording adds the affiliate link the piece lacks.
+  const sleekdrops = promptContextFromSeed(sleekdropsSeed, 'au');
+  const withBlockedDomain = { ...sleekdrops, platform: { ...sleekdrops.platform, blockedLinkDomains: ['dealsite.example'] } };
+  const fixer = scriptedFixer([]);
+  await assert.rejects(
+    assembleWithRepair(
+      withBlockedDomain,
+      article({
+        platform_id: 'sleekdrops',
+        category: 'Home',
+        post_type: 'article',
+        outline: { ...brief, slug: 'best-budget-air-fryers' },
+        keyword_plan: { intent: 'Commercial Investigation', primaryKeyword: 'air fryer', wordCountTarget: 1500 },
+        draft_md: '## Our pick\n\nThe Ninja is the one to buy, and dealsite.example lists it.',
+      } as Partial<ArticleRow>),
+      [],
+      new UsageTracker(),
+      noModelExpected,
+      { fix: fixer.fix, log: recordingLogger().log },
+    ),
+    (err: unknown) =>
+      err instanceof AssemblyValidationError && !err.repairable && /no affiliate links for a Commercial Investigation piece/.test(err.message),
+  );
+  assert.deepEqual(fixer.calls, []);
+});
+
 test('wording still there after the last round fails as genuine, saying how many rounds ran and what was refused', async () => {
   const fixer = scriptedFixer([
     { field: 'body', original: 'A sentence the draft never had.', replacement: 'Anything.' },
@@ -203,9 +231,9 @@ test('wording still there after the last round fails as genuine, saying how many
   assert.ok(err instanceof ComplianceRepairExhaustedError);
   assert.equal(fixer.calls.length, COMPLIANCE_REPAIR_ROUNDS);
   assert.equal(err.rounds, COMPLIANCE_REPAIR_ROUNDS);
-  assert.ok(err.message.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran and ${ASSEMBLY_VALIDATION_FAILED}:`));
+  assert.ok(err.message.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran and ${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:`));
   assert.ok(err.message.includes(`certainty language: "certainty" (certainty) in "${FLAGGED}"`));
-  assert.ok(err.message.includes(NOT_A_FLAGGED_SENTENCE));
+  assert.ok(err.message.includes(NOT_A_FLAGGED_SENTENCE_MESSAGE));
   assert.deepEqual(classifyFailure(err), { failureClass: 'genuine', signal: null });
 });
 
