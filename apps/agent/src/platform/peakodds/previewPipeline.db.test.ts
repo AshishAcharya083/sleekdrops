@@ -3,33 +3,42 @@
 // footer lands on the stored draft, the stalest "As at" lands on
 // articles.odds_as_at, a bookmaker named in the copy and a certainty word in
 // the headline are reworded and stored, and wording the repair cannot clear
-// fails with the reason on the card.
+// fails with the reason on the card. A database of its own, where the editor
+// that rewords runs on a Gemini model: that needs no credential, so the stub
+// answers the repair call wherever the suite runs.
+import '../../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { poolSkip } from '../../db/testProbe.js';
+import { reachable, scratchDatabase, skip } from '../../db/scratchDatabase.js';
 
-const { pool, q } = await import('../../db/pool.js');
+const scratch = scratchDatabase('agent_peakodds_preview');
+if (reachable) {
+  await scratch.create();
+  // Everything imported below connects through this.
+  process.env.DATABASE_URL = scratch.url;
+}
+
+const { pool, q, setSetting } = await import('../../db/pool.js');
 const { migrate } = await import('../../db/migrate.js');
 const { seedPlatforms } = await import('../profiles.js');
 const { runStage } = await import('../../pipeline/runner.js');
 const { AU_FOOTER, GLOBAL_FOOTER } = await import('./footers.js');
 const { withModelStub } = await import('../../llm/modelStub.js');
 const { COMPLIANCE_REPAIR_ROUNDS } = await import('../../pipeline/complianceRepair.js');
-const { deleteInsertedArticles, insertArticle } = await import('../../db/testFixtures.js');
+const { insertArticle } = await import('../../db/testFixtures.js');
 
 import type { ArticleRow, ContentBrief } from '../../pipeline/types.js';
 
-const skip = await poolSkip(pool);
-const reachable = skip === false;
 if (reachable) {
   await migrate();
   await seedPlatforms();
+  await setSetting('peakodds', 'models', { editor: 'gemini-2.5-flash' });
 }
 
 after(async () => {
-  if (reachable) await deleteInsertedArticles();
   await pool.end();
+  if (reachable) await scratch.drop();
 });
 
 /** "YYYY-MM-DD HH:MM UTC", the way a picks table states when a price was seen. */

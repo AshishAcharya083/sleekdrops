@@ -9,34 +9,44 @@
 // Its own file because the budget has to be small to be testable, and
 // AGENT_RUN_TIMEOUT_SECONDS is read once per process: a one-second budget
 // inside retryStage.db.test.ts would race every other test-stage case there.
+//
+// Its own database too: the repair case pins PeakOdds' editor to a Gemini
+// model, which needs no credential, so the stub answers the repair call
+// wherever the suite runs.
+import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { poolSkip } from '../db/testProbe.js';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+
+const scratch = scratchDatabase('agent_test_stage');
+if (reachable) {
+  await scratch.create();
+  // Everything imported below connects through this.
+  process.env.DATABASE_URL = scratch.url;
+}
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.AGENT_RUN_TIMEOUT_SECONDS = '1';
 
-const { pool, q } = await import('../db/pool.js');
+const { pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { runTestStage } = await import('./testStage.js');
 const { stageBudgetSeconds } = await import('./budgets.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { withModelStub } = await import('../llm/modelStub.js');
-const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
+const { insertArticle } = await import('../db/testFixtures.js');
 
 import type { ArticleRow } from './types.js';
-
-const skip = await poolSkip(pool);
-const reachable = skip === false;
 
 if (reachable) {
   await migrate();
   await seedPlatforms();
+  await setSetting('peakodds', 'models', { editor: 'gemini-2.5-flash' });
 }
 
 after(async () => {
-  if (reachable) await deleteInsertedArticles();
   await pool.end();
+  if (reachable) await scratch.drop();
 });
 
 async function seed(): Promise<ArticleRow> {
