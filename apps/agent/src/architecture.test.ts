@@ -356,6 +356,8 @@ const RELEASE_BRANCHES = [
   { branch: 'main', siteEnv: 'production' },
 ] as const;
 const PAGES_DEPLOY_ACTION = './.github/actions/pages-deploy';
+/** Where a workflow writes a folder of its own, outside the checkout. */
+const RUNNER_TEMP = '${{ runner.temp }}/';
 const WRANGLER_ACTION = /^cloudflare\/wrangler-action@/;
 
 /** One Pages upload in a workflow job, and what starts that workflow. */
@@ -440,11 +442,13 @@ function siteDeployProblems(workflows: RepoFile[]): string[] {
         ' - every Pages site publishes develop to its dev copy and main to production',
     ),
   );
-  // An app's build goes out under the branch it was built from. An upload from
-  // outside apps/ is no app's build: the admin portal redirect sends both old
-  // admin addresses to the one portal from a single run on main.
+  // Every upload goes out under the branch that started it, wherever in the
+  // checkout it is made from. The one exception is a folder written outside
+  // the checkout, under the runner's temp directory, which no branch built: the
+  // admin portal redirect sends both old admin addresses to the one portal from
+  // a single run on main.
   const mismatched = deploys.flatMap((deploy) =>
-    deploy.app.startsWith('apps/') && deploy.pushBranches.length > 0 && !deploy.pushBranches.includes(deploy.branch)
+    !deploy.app.startsWith(RUNNER_TEMP) && deploy.pushBranches.length > 0 && !deploy.pushBranches.includes(deploy.branch)
       ? [
           `[ci.site-deploys] ${deploy.workflow} deploys ${deploy.app} with --branch=${deploy.branch} on a push to ${deploy.pushBranches.join(', ')}` +
             ' - deploy each branch under its own name',
@@ -529,11 +533,23 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
       source: workflow('develop', ['  repository_dispatch:', ...job('preview', pagesDeploy('apps/peakodds', 'develop'))]),
     },
     { path: 'peakodds-main.yml', source: workflow('main', job('preview', pagesDeploy('apps/peakodds', 'develop'))) },
+    // A develop push that would overwrite production, written two more ways.
+    { path: 'stray-dot.yml', source: workflow('develop', job(null, pagesDeploy('./apps/peakodds', 'main'))) },
+    {
+      path: 'stray-root.yml',
+      source: workflow('develop', job(null, [
+        `      - uses: cloudflare/wrangler-action@v3`,
+        `        with:`,
+        `          command: pages deploy apps/peakodds/dist --project-name=site --branch=main`,
+      ])),
+    },
   ];
   assert.deepEqual(siteDeployProblems(broken), [
     '[ci.site-deploys] no workflow deploys apps/peakodds with --branch=main on a push to main' +
       ' - every Pages site publishes develop to its dev copy and main to production',
     '[ci.site-deploys] peakodds-main.yml deploys apps/peakodds with --branch=develop on a push to main - deploy each branch under its own name',
+    '[ci.site-deploys] stray-dot.yml deploys ./apps/peakodds with --branch=main on a push to develop - deploy each branch under its own name',
+    '[ci.site-deploys] stray-root.yml deploys . with --branch=main on a push to develop - deploy each branch under its own name',
     '[ci.site-deploys] sleekdrops-develop.yml builds apps/sleekdrops for --branch=develop with PUBLIC_SITE_ENV production' +
       ' - set PUBLIC_SITE_ENV: preview, since only the production build may be indexed',
     '[ci.site-deploys] sleekdrops-main.yml builds apps/sleekdrops for --branch=main with PUBLIC_SITE_ENV nothing' +
@@ -631,7 +647,7 @@ test('only the pull request checks build the admin panel, and no workflow deploy
   assert.deepEqual(adminPortalProblems(files), []);
 });
 
-test('an admin panel build or Pages deploy is caught however it is written, and the pull request checks and the redirect are not', () => {
+test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks and the redirect are not', () => {
   const workflow = (...steps: string[][]): string => ['on: push', 'jobs:', '  deploy:', '    steps:', ...steps.flat()].join('\n');
   const build = 'run: pnpm --filter @hulaki/admin build';
   assert.deepEqual(

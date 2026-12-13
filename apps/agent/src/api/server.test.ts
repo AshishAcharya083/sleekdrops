@@ -11,7 +11,7 @@ process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SUPABASE_URL = '';
 process.env.SUPABASE_SERVICE_ROLE_KEY = '';
 
-const { createApp } = await import('./server.js');
+const { createApp, isLoopbackOrigin } = await import('./server.js');
 const { TRACE_HEADER } = await import('./trace.js');
 const { SESSION_HEADER } = await import('../lib/telemetrySession.js');
 const { PLATFORM_HEADER } = await import('./platform.js');
@@ -239,12 +239,13 @@ test('the CORS preflight lets both trace headers through and back', async () => 
   const { res } = await call('/api/topics/approve', {
     method: 'OPTIONS',
     headers: {
-      Origin: 'https://sleekdrops-admin.pages.dev',
+      Origin: 'http://localhost:5173',
       'Access-Control-Request-Method': 'POST',
       'Access-Control-Request-Headers': `${SESSION_HEADER}, ${TRACE_HEADER}`,
     },
   });
 
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'http://localhost:5173');
   const allowed = res.headers.get('Access-Control-Allow-Headers') ?? '';
   const exposed = res.headers.get('Access-Control-Expose-Headers') ?? '';
   assert.match(allowed, new RegExp(TRACE_HEADER, 'i'));
@@ -253,6 +254,31 @@ test('the CORS preflight lets both trace headers through and back', async () => 
   assert.match(allowed, new RegExp(PLATFORM_HEADER, 'i'));
   assert.match(exposed, new RegExp(TRACE_HEADER, 'i'));
   assert.match(exposed, new RegExp(SESSION_HEADER, 'i'));
+});
+
+test('a page served anywhere but this machine gets no CORS grant, so only the portal itself drives the API', async () => {
+  for (const origin of ['https://sleekdrops-admin.pages.dev', 'https://0a1b2c3d.sleekdrops-admin.pages.dev', 'https://example.com']) {
+    const { res } = await call('/api/topics/approve', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: origin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Authorization',
+        'Access-Control-Request-Private-Network': 'true',
+      },
+    });
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), null, origin);
+    assert.equal(res.headers.get('Access-Control-Allow-Private-Network'), null, origin);
+  }
+});
+
+test('only http(s) pages on localhost, 127.0.0.1 or [::1] count as this machine', () => {
+  for (const origin of ['http://localhost:5173', 'https://LOCALHOST:4321', 'http://127.0.0.1:8787', 'http://[::1]:5173']) {
+    assert.equal(isLoopbackOrigin(origin), true, origin);
+  }
+  for (const origin of ['', 'null', 'http://localhost.example.com', 'http://127.0.0.2', 'file:///admin', 'https://sleekdrops-admin.pages.dev']) {
+    assert.equal(isLoopbackOrigin(origin), false, origin);
+  }
 });
 
 // ── Platform scoping ────────────────────────────────────────────────────────

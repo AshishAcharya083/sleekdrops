@@ -801,7 +801,7 @@ container's runtime environment:
 | --- | --- |
 | `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
 | `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
-| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; `dev` for Hera's Development) |
+| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; the hosted environment's slug, `test` on Hera's Test) |
 | `DEVTEAM_RELEASE_VERSION` | `service.version`; when empty, the first 7 characters of the commit |
 | `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, the full commit, left out when empty |
 
@@ -888,11 +888,11 @@ refuse any database that is not on the machine running them.
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 | `CLAUDE_USAGE_HOLD_AT`, `CLAUDE_USAGE_FRESH_MINUTES` | optional: when the Claude subscription token's usage pauses Claude work (default 0.95 of a window) and how old a usage reading may be before it is checked again (default 5 minutes) |
 
-Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
-`DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
-A Development deploy is usually a commit with no version, so `service.version`
-falls back to the commit's first 7 characters and `devteam.commit_sha` carries
-the whole commit.
+Hera also sets `DEVTEAM_ENVIRONMENT` (Test's slug, `test`), `DEVTEAM_RELEASE_VERSION`
+and `DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
+Test follows `develop`, so a deploy there is usually a commit with no version:
+`service.version` falls back to the commit's first 7 characters and
+`devteam.commit_sha` carries the whole commit.
 
 `apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
 these rules (`[repo.hosting-spec]`).
@@ -927,7 +927,7 @@ Locally, or with telemetry off, no check runs and health and boot are as above.
 
 The check proves the ingest accepted the span, not that it can be read back:
 that needs a query-capable analytics key, which the container does not get.
-After a deploy, read the span back in Development's analytics by its
+After a deploy, read the span back in that environment's analytics by its
 `session_id` from the `telemetry check passed` line.
 
 To build and run the image yourself, give it what Hera would:
@@ -936,7 +936,7 @@ To build and run the image yourself, give it what Hera would:
 docker build -t hulaki-agent .
 docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
   -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
-  -e DEVTEAM_ENVIRONMENT=dev -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
+  -e DEVTEAM_ENVIRONMENT=test -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
 ```
 
 ## Tests

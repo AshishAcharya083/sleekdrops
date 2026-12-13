@@ -12,8 +12,11 @@ import { probeDatabase, remoteDatabaseSkip, SKIP_REASON } from './testProbe.js';
 
 const serverUrl = process.env.DATABASE_URL ?? '';
 
-/** Why the server must not be used, decided from its URL alone; false when it is on this machine. */
-const remote = serverUrl === '' ? false : remoteDatabaseSkip(serverUrl);
+/**
+ * Why the server must not be used, decided from its URL alone; false when it is
+ * on this machine. An empty URL is judged too: pg then connects to PGHOST.
+ */
+const remote = remoteDatabaseSkip(serverUrl);
 
 export const reachable = serverUrl !== '' && remote === false && (await probeDatabase(serverUrl));
 export const skip: string | false = reachable ? false : remote || SKIP_REASON;

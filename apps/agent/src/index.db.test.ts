@@ -43,7 +43,7 @@ const liveUrl = process.env.DATABASE_URL ?? '';
  * connects: the suites below create databases on it and boot the whole
  * pipeline against them, so only a server on this machine will do.
  */
-const remote = liveUrl ? remoteDatabaseSkip(liveUrl) : false;
+const remote = remoteDatabaseSkip(liveUrl);
 
 async function probe(poolConfig: pg.PoolConfig): Promise<unknown> {
   const probePool = new pg.Pool({ ...poolConfig, max: 1 });
