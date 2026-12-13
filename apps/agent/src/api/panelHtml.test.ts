@@ -8,12 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-const SERVER_KEY = 'dts_server-key-never-in-the-page';
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
 process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 process.env.ADMIN_TOKEN = 'admin-token-never-in-the-page';
-process.env.DEVTEAM_ANALYTICS_SERVER_KEY = SERVER_KEY;
+process.env.DEVTEAM_ANALYTICS_SERVER_KEY = 'dts_server-key-never-in-the-page';
 process.env.DEVTEAM_FEEDBACK_IDENTITY_SECRET = 'feedback-secret-never-in-the-page';
 process.env.DEVTEAM_ANALYTICS_INGEST_KEY = 'dtp_browser-ingest-key';
 process.env.DEVTEAM_ANALYTICS_HOST = 'https://ingest.example.test/';
@@ -73,8 +72,7 @@ test('the panel page carries the environment the panel reads, and is never cache
 
 test('the panel page never carries the server key, the feedback identity secret or the admin token', async () => {
   const html = await (await app.fetch(new Request('http://localhost/'))).text();
-  // config.telemetry.serverKey is DEVTEAM_ANALYTICS_SERVER_KEY.
-  for (const secret of [SERVER_KEY, config.adminPortal.feedbackIdentitySecret, config.adminToken]) {
+  for (const secret of [config.telemetry.serverKey, config.adminPortal.feedbackIdentitySecret, config.adminToken]) {
     assert.notEqual(secret, '');
     assert.ok(!html.includes(secret), 'a secret reached the panel page');
   }
