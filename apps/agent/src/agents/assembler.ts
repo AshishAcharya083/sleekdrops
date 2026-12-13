@@ -30,7 +30,12 @@ import {
   validateArticle,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
-import { appendComplianceFooter, complianceProblems, previewOddsAsAt } from '../content/compliance.js';
+import {
+  appendComplianceFooter,
+  type ComplianceHit,
+  complianceReport,
+  previewOddsAsAt,
+} from '../content/compliance.js';
 import { offerLinkRow, pickOfferFrom } from '../content/offers.js';
 import { articleSources, stripUnresolvedCitations } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
@@ -72,18 +77,77 @@ function uniqueEntities(entities: string[]): string[] {
   return [...seen];
 }
 
-const HEADLINE_FIELDS: Array<[key: string, name: string]> = [
+/** The text an assembly problem's hits sit in: the body, or a headline field the check reads. */
+export const ASSEMBLY_FIELDS = ['body', 'title', 'dek', 'tags', 'heroAlt'] as const;
+export type AssemblyField = (typeof ASSEMBLY_FIELDS)[number];
+
+/** One reason the article cannot be published as assembled. */
+export interface AssemblyProblem {
+  /** The operator-facing sentence. */
+  message: string;
+  /** The rule it breaks, by name: "certainty language", or "contract" for validateArticle's checks. */
+  rule: string;
+  /** The text its hits sit in; null for a problem with the article as a whole. */
+  field: AssemblyField | null;
+  /** True when rewording the sentences in `hits` would clear it. */
+  repairable: boolean;
+  hits: readonly ComplianceHit[];
+}
+
+export const ASSEMBLY_VALIDATION_FAILED = 'assembly validation failed';
+
+/** The draft broke the contract or a compliance rule; `problems` says where and whether rewording can fix it. */
+export class AssemblyValidationError extends Error {
+  override readonly name = 'AssemblyValidationError';
+
+  constructor(
+    readonly problems: readonly AssemblyProblem[],
+    /**
+     * The body as it was checked - after unlinkable /go/ links and unresolved
+     * citations were stripped - which is the text the body hits' sentences
+     * are verbatim slices of.
+     */
+    readonly body: string,
+  ) {
+    super(`${ASSEMBLY_VALIDATION_FAILED}:\n- ${problems.map((problem) => problem.message).join('\n- ')}`);
+  }
+
+  /** True when every problem is wording a rewrite of its sentences could fix. */
+  get repairable(): boolean {
+    return this.problems.every((problem) => problem.repairable);
+  }
+}
+
+const HEADLINE_FIELDS: Array<[key: Exclude<AssemblyField, 'body'>, name: string]> = [
   ['title', 'title'],
   ['dek', 'dek'],
   ['tags', 'tags'],
   ['heroAlt', 'hero alt text'],
 ];
 
-function headlineComplianceProblems(frontmatter: Record<string, unknown>, ctx: PromptContext): string[] {
+/** The tag a hit in the comma-joined tag list falls in: a tag is the unit a rewording replaces. */
+function tagAt(tags: readonly string[], index: number): string {
+  let start = 0;
+  for (const tag of tags) {
+    if (index < start + tag.length) return tag;
+    start += tag.length + ', '.length;
+  }
+  return tags[tags.length - 1] ?? '';
+}
+
+function headlineComplianceProblems(frontmatter: Record<string, unknown>, ctx: PromptContext): AssemblyProblem[] {
   return HEADLINE_FIELDS.flatMap(([key, name]) => {
     const value = frontmatter[key];
-    const text = Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '';
-    return text ? complianceProblems(text, ctx).map((problem) => `${name}: ${problem}`) : [];
+    const tags = Array.isArray(value) ? value.map(String) : null;
+    const text = tags ? tags.join(', ') : typeof value === 'string' ? value : '';
+    if (!text) return [];
+    return complianceReport(text, ctx).map((problem) => ({
+      message: `${name}: ${problem.message}`,
+      rule: problem.rule,
+      field: key,
+      repairable: problem.repairable,
+      hits: tags ? problem.hits.map((hit) => ({ ...hit, sentence: tagAt(tags, hit.index) })) : problem.hits,
+    }));
   });
 }
 
@@ -330,20 +394,26 @@ export async function runAssembler(
   // Anything left is a genuine contract violation (schema, raw merchant URL,
   // non-approved merchant destination, a category or post type the platform
   // does not publish).
-  const problems = [
-    ...validateArticle(body, frontmatter, finalLinks, ctx.platform),
-    ...complianceProblems(body, ctx, {
+  const problems: AssemblyProblem[] = [
+    ...validateArticle(body, frontmatter, finalLinks, ctx.platform).map(
+      (message): AssemblyProblem => ({ message, rule: 'contract', field: null, repairable: false, hits: [] }),
+    ),
+    ...complianceReport(body, ctx, {
       postType: article.post_type,
       sourceUrls: sources.map((source) => source.url),
       links: finalLinks,
-    }),
+    }).map(({ message, rule, repairable, hits }): AssemblyProblem => ({
+      message,
+      rule,
+      field: hits.length > 0 ? 'body' : null,
+      repairable,
+      hits,
+    })),
     // The headline and dek are model-written too, and the most visible text
     // on the page and in every distribution post.
     ...headlineComplianceProblems(frontmatter, ctx),
   ];
-  if (problems.length > 0) {
-    throw new Error(`assembly validation failed:\n- ${problems.join('\n- ')}`);
-  }
+  if (problems.length > 0) throw new AssemblyValidationError(problems, body);
   // Last line, and only after healing has had its turn: a commercial piece
   // with nothing clickable on it either linked nothing at all or named nothing
   // a reader could be sent to. This is not a judgement about revenue - a

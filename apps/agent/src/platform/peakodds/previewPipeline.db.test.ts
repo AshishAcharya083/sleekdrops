@@ -1,8 +1,8 @@
 // One Australian and one Global PeakOdds preview through the real runner's
 // assemble stage, against Postgres seeded the way boot seeds it: the edition's
 // footer lands on the stored draft, the stalest "As at" lands on
-// articles.odds_as_at, and a preview linking a bookmaker fails with the reason
-// on the card instead of moving on.
+// articles.odds_as_at, a bookmaker named in the copy is reworded and stored,
+// and wording the repair cannot clear fails with the reason on the card.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +13,8 @@ const { migrate } = await import('../../db/migrate.js');
 const { seedPlatforms } = await import('../profiles.js');
 const { runStage } = await import('../../pipeline/runner.js');
 const { AU_FOOTER, GLOBAL_FOOTER } = await import('./footers.js');
+const { withModelStub } = await import('../../llm/modelStub.js');
+const { COMPLIANCE_REPAIR_ROUNDS } = await import('../../pipeline/complianceRepair.js');
 
 import type { ArticleRow, ContentBrief } from '../../pipeline/types.js';
 
@@ -114,13 +116,40 @@ for (const [editionId, footer, otherFooter] of [
   });
 }
 
-test('a preview linking a bookmaker fails assembly with the reason on the card', { skip }, async () => {
-  const article = await insertPreview('au', draft(' [Compare prices](https://www.sportsbet.com.au/betting/afl)'));
-  await runStage(await reload(article.id));
+const BOOKMAKER_LINK = '[Compare prices](https://www.sportsbet.com.au/betting/afl)';
+
+/** A repair model that answers every round with the same rewrite of the bookmaker link. */
+function rewordingLink(replacement: string): (call: { prompt: string }) => Promise<string> {
+  return async () => JSON.stringify({ replacements: [{ field: 'body', original: BOOKMAKER_LINK, replacement }] });
+}
+
+test('a bookmaker link in the copy is reworded, stored, and the preview moves on', { skip }, async () => {
+  const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`));
+  await withModelStub(rewordingLink('Prices are subject to change.'), async () => runStage(await reload(article.id)));
+
+  const assembled = await reload(article.id);
+  assert.equal(assembled.status, 'queued', assembled.error ?? '');
+  assert.equal(assembled.stage, 'image');
+  assert.ok(assembled.draft_md?.startsWith(draft(' Prices are subject to change.')), 'the reworded draft is stored');
+  const [session] = await q<{ summary: string; llm_calls: number }>(
+    "SELECT summary, llm_calls FROM agent_sessions WHERE article_id = $1 AND agent = 'assembler'",
+    [article.id],
+  );
+  assert.match(session.summary, /after 1 compliance repair round/);
+  assert.equal(session.llm_calls, 1, 'the repair call is billed to the assemble session');
+});
+
+test('wording the repair cannot clear fails assembly with the rounds and the sentence on the card', { skip }, async () => {
+  const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`));
+  await withModelStub(rewordingLink(BOOKMAKER_LINK.replace('Compare prices', 'Compare')), async () =>
+    runStage(await reload(article.id)),
+  );
 
   const failed = await reload(article.id);
   assert.equal(failed.status, 'failed');
   assert.equal(failed.stage, 'assemble');
+  assert.equal(failed.failure_class, 'genuine');
+  assert.ok(failed.error?.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran`), failed.error ?? '');
   assert.match(failed.error ?? '', /blocked domain[\s\S]*sportsbet\.com\.au/);
   assert.equal(failed.odds_as_at, null);
   assert.ok(!failed.draft_md?.includes(AU_FOOTER), 'nothing from the failed pass is stored');

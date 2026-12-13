@@ -21,6 +21,7 @@ import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
 import { withDeadline } from '../lib/deadline.js';
 import { createLogger } from '../lib/log.js';
+import { plural } from '../lib/plural.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
@@ -34,7 +35,6 @@ import {
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
-import { runAssembler } from '../agents/assembler.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { runEditor } from '../agents/editor.js';
 import { runImageAgent } from '../agents/imageAgent.js';
@@ -46,6 +46,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { stageBudgetSeconds } from './budgets.js';
+import { assembleWithRepair } from './complianceRepair.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
   LEASE_LOST_MESSAGE,
@@ -86,6 +87,13 @@ export { STAGE_TIMEOUT_SECONDS } from './budgets.js';
 
 /** Stages that run deterministic code — no LLM chat, no model to pick. */
 export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
+
+/**
+ * A deterministic stage that calls a model only now and then, and the agent
+ * whose model it calls on: assemble rewords compliance breaches on the
+ * editor's. Its model is picked when it is needed, not when the stage starts.
+ */
+export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string>> = { assemble: 'editor' };
 
 /**
  * Every agent that runs a prompt. All of them follow the admin engine toggle,
@@ -413,14 +421,24 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       // assembler: the assembler stays a pure function of the card it is
       // handed, which is what lets it be driven straight from a fixture.
       const offers = await offersForArticle(article.id);
-      const assembled = await runAssembler(ctx, article, offers);
+      const { assembled, article: repaired, rounds } = await assembleWithRepair(ctx, article, offers, tracker, () =>
+        modelFor(BORROWED_MODEL_AGENT.assemble!, article.platform_id),
+      );
       await updateArticle(article, {
         draft_md: assembled.body,
         frontmatter: JSON.stringify(assembled.frontmatter),
         affiliate_links: JSON.stringify(assembled.affiliateLinks),
         ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
+        // A repaired headline goes back into the brief it is built from, so a
+        // re-assembly starts from the compliant wording too.
+        ...(JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
+          ? { outline: JSON.stringify(repaired.outline), title: repaired.outline!.seoTitle }
+          : {}),
+        ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
       });
       summary = `frontmatter + ${assembled.affiliateLinks.length} affiliate link(s) validated${
+        rounds > 0 ? ` after ${plural(rounds, 'compliance repair round')}` : ''
+      }${
         assembled.offerSlugs.length > 0
           ? ` (${assembled.offerSlugs.length} from attached offer(s): ${assembled.offerSlugs.join(', ')})`
           : ''

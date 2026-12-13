@@ -1,4 +1,4 @@
-// Every SleekDrops agent prompt, pinned byte for byte.
+// Every SleekDrops agent prompt, and PeakOdds' compliance repair prompt, pinned byte for byte.
 //
 // Each case drives a real agent entry point with fixed inputs, a fixed clock
 // and a model stub that records what the agent sent - system text and prompt -
@@ -40,10 +40,14 @@ const { runWriter } = await import('./writer.js');
 const { runSeoReviewer } = await import('./seoReviewer.js');
 const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
+const { runComplianceFixer } = await import('./complianceFixer.js');
+const { complianceReport } = await import('../content/compliance.js');
+const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord } = await import('../content/shapes.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
+import type { AssemblyProblem } from './assembler.js';
 import type {
   ArticleRow,
   ContentBrief,
@@ -314,6 +318,7 @@ const replies: Array<[RegExp, string]> = [
       summary: 'Solid.',
     }),
   ],
+  [/^Reword each flagged sentence/, '{"replacements": []}'],
   [/products/i, '{"products": []}'],
 ];
 
@@ -477,3 +482,25 @@ test('image', async () => {
   await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL));
 });
 
+
+// PeakOdds is the platform with compliance rules, so it is the one whose
+// repair prompt is pinned: a body sentence with a citation marker and a title.
+test('compliance repair', async () => {
+  const peakodds = promptContextFromSeed(peakoddsSeed, 'au');
+  const asProblems = (text: string, field: AssemblyProblem['field']): AssemblyProblem[] =>
+    complianceReport(text, peakodds).map(({ message, rule, repairable, hits }) => ({
+      message,
+      rule,
+      field,
+      repairable,
+      hits,
+    }));
+  const problems = [
+    ...asProblems(
+      'Fields stay at 144.[1] The 2027 changes bring more schedule certainty for players.[2] Compare at Sportsbet.',
+      'body',
+    ),
+    ...asProblems('2027 PGA Tour schedule: a lock for the majors', 'title'),
+  ];
+  await capture('compliance_repair', () => runComplianceFixer(peakodds, problems, MODEL, tracker()));
+});
