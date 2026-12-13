@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { feedbackControlOption, releaseOption } from './analytics-options.ts';
-import { readWorkflow, workflowEnv } from './workflow-source.ts';
+import { readSource } from './source-test.ts';
+import { workflowEnv } from './workflow-source.ts';
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
@@ -35,36 +38,33 @@ test('feedback control follows the flags host the build was given', () => {
   assert.deepEqual(feedbackControlOption(' https://flags.example.test '), { host: 'https://flags.example.test' });
 });
 
-// The admin deploys that hand these options their values.
+// The build that hands these options their values. The one deployed panel is
+// the one the agent serves on Hera, built by the root Dockerfile; the
+// Cloudflare Pages copies, and the develop copy that reported, are retired.
 
-test('the admin develop deploy names the release it builds', () => {
-  const develop = readWorkflow('deploy-admin-develop.yml');
-  assert.match(develop, /^\s*uses: \.\/\.github\/actions\/release-values\s*$/m);
-  assert.equal(workflowEnv('deploy-admin-develop.yml', 'VITE_DEVTEAM_RELEASE_VERSION'), '${{ env.DEVTEAM_RELEASE_VERSION }}');
-  assert.equal(workflowEnv('deploy-admin-develop.yml', 'VITE_DEVTEAM_COMMIT_SHA'), '${{ env.DEVTEAM_COMMIT_SHA }}');
-  assert.ok(
-    develop.indexOf('./.github/actions/release-values') < develop.indexOf('pnpm --filter @hulaki/admin build'),
-    'the release has to be named before the build reads it',
+const dockerfile = readSource('../../../Dockerfile');
+const analytics = readSource('./analytics.ts');
+
+test('the panel the agent serves is the one the Dockerfile builds', () => {
+  assert.match(dockerfile, /^RUN pnpm --filter @hulaki\/admin build$/m);
+  assert.match(dockerfile, /^COPY --from=admin \/app\/apps\/admin\/dist apps\/admin\/dist$/m);
+});
+
+test('the hosted panel is built with no analytics key or host, so its sink is off', () => {
+  // Nothing in the image build names a value the panel's analytics read, and
+  // an empty key or host is what turns the sink off - the same state the
+  // retired production copy shipped in, with its values pinned empty.
+  assert.doesNotMatch(dockerfile, /VITE_DEVTEAM_/);
+  assert.match(analytics, /if \(!ingestKey \|\| !ingestHost\) \{/);
+});
+
+test('no workflow builds a panel that reports', () => {
+  const workflows = readdirSync(fileURLToPath(new URL('../../../.github/workflows/', import.meta.url))).filter((name) =>
+    /\.ya?ml$/.test(name),
   );
-});
-
-test('the admin develop deploy reads the feedback audience from the flags host', () => {
-  assert.equal(workflowEnv('deploy-admin-develop.yml', 'VITE_DEVTEAM_FLAGS_HOST'), '${{ vars.DEVTEAM_FLAGS_HOST }}');
-});
-
-test('the admin develop deploy refuses to build without the analytics key or host', () => {
-  const develop = readWorkflow('deploy-admin-develop.yml');
-  assert.match(develop, /^\s*uses: \.\/\.github\/actions\/require-analytics\s*$/m);
-  assert.equal(workflowEnv('deploy-admin-develop.yml', 'ingest-key'), '${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}');
-  assert.equal(workflowEnv('deploy-admin-develop.yml', 'host'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
-  assert.ok(
-    develop.indexOf('./.github/actions/require-analytics') < develop.indexOf('pnpm --filter @hulaki/admin build'),
-    'the guard has to run before the build',
-  );
-});
-
-test('the admin production deploy keeps analytics off, with no guard and no release', () => {
-  assert.equal(workflowEnv('deploy-admin-production.yml', 'VITE_DEVTEAM_ANALYTICS_INGEST_KEY'), "''");
-  assert.equal(workflowEnv('deploy-admin-production.yml', 'VITE_DEVTEAM_ANALYTICS_HOST'), "''");
-  assert.doesNotMatch(readWorkflow('deploy-admin-production.yml'), /require-analytics|release-values/);
+  assert.ok(workflows.includes('pr-checks.yml'), 'found no workflows to check');
+  for (const name of workflows) {
+    assert.equal(workflowEnv(name, 'VITE_DEVTEAM_ANALYTICS_INGEST_KEY'), undefined, `${name} hands a panel build the ingest key`);
+    assert.equal(workflowEnv(name, 'VITE_DEVTEAM_ANALYTICS_HOST'), undefined, `${name} hands a panel build the ingest host`);
+  }
 });

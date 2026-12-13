@@ -2,13 +2,11 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ACTIONS, EVENTS, captureError, identifyOperator, resetIdentity, track, viewTab } from './analytics';
 import {
   api,
-  getApiBase,
   getPlatform,
   getToken,
   PLATFORM_NAME,
   PLATFORMS_PATH,
   resolveSelection,
-  setApiBase,
   setPlatform,
   setToken,
   visibleTabs,
@@ -42,13 +40,12 @@ type Tab = (typeof TABS)[number];
 /** The tab the panel opens on. main.tsx boots analytics with it before render. */
 export const INITIAL_TAB: Tab = 'Overview';
 
-/** How long the connection fields sit still before the platform list is re-read. */
+/** How long the admin token field sits still before the platform list is re-read. */
 const CONNECTION_SETTLE_MS = 500;
 
 export function App() {
   const [tab, setTab] = useState<Tab>(INITIAL_TAB);
   const [token, setTokenState] = useState(getToken());
-  const [apiBase, setApiBaseState] = useState(getApiBase());
   /** A run the Overview's stuck surface asked the Pipeline tab to open. */
   const [runToOpen, setRunToOpen] = useState<string | null>(null);
   const [platforms, setPlatforms] = useState<PlatformInfo[] | null>(null);
@@ -58,8 +55,8 @@ export function App() {
   const tabs = platform ? visibleTabs(TABS, platform) : TABS;
   const shownTab = tabs.includes(tab) ? tab : INITIAL_TAB;
 
-  // Only the newest answer counts: the list is re-read as the connection
-  // fields change, and an older reply could come from the API base before.
+  // Only the newest answer counts: the list is re-read as the admin token
+  // changes, and an older reply could have been sent with the token before.
   const platformsRequest = useRef(0);
   const loadPlatforms = useCallback(() => {
     const request = ++platformsRequest.current;
@@ -80,14 +77,14 @@ export function App() {
       });
   }, []);
 
-  // At once on boot, then again once a changed token or API base settles.
+  // At once on boot, then again once a changed token settles.
   const booted = useRef(false);
   useEffect(() => {
     const delay = booted.current ? CONNECTION_SETTLE_MS : 0;
     booted.current = true;
     const timer = setTimeout(loadPlatforms, delay);
     return () => clearTimeout(timer);
-  }, [loadPlatforms, token, apiBase]);
+  }, [loadPlatforms, token]);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -127,16 +124,6 @@ export function App() {
     track(EVENTS.connectionSettingChanged, { field: 'admin_token', value_present: has });
   };
 
-  const onApiBaseChange = (next: string) => {
-    const had = apiBase.trim() !== '';
-    const has = next.trim() !== '';
-    setApiBaseState(next);
-    setApiBase(next);
-    if (had !== has) {
-      track(EVENTS.connectionSettingChanged, { field: 'api_base', value_present: has });
-    }
-  };
-
   return (
     <div className="shell">
       <div className="topbar">
@@ -164,13 +151,9 @@ export function App() {
             </button>
           ))}
         </nav>
+        {/* The panel always calls the agent that serves it, so the token is the
+            only connection setting. */}
         <div className="conn">
-          <input
-            aria-label="API base"
-            placeholder="API base (empty = this host)"
-            value={apiBase}
-            onChange={(e) => onApiBaseChange(e.target.value)}
-          />
           <input
             type="password"
             aria-label="Admin token"

@@ -10,6 +10,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is loaded: the could-not-start case is driven by a Claude
@@ -30,11 +31,8 @@ const { UsageTracker } = await import('../llm/index.js');
 import type { PlatformSeed } from '../platform/types.js';
 import type { ArticleRow } from './types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 const PLATFORM_ID = 'scope-test';
 

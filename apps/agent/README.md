@@ -772,7 +772,9 @@ reachable from anywhere but your own machine.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
-`DATABASE_URL` at the Supabase project to work on production data.
+`DATABASE_URL` at the Supabase project to work on production data, but never
+while Hera's Test environment runs the agent (see
+[Hosting on Hera Cloud](#hosting-on-hera-cloud)).
 
 `DATABASE_URL` has no built-in default. Left unset, the `pg` driver resolves
 the connection from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` and
@@ -865,8 +867,11 @@ So a hosted run publishes into the same `posts` and `affiliate_links` tables
 sleekdrops.com and PeakOdds read, and its rebuild dispatch puts the article
 live, the way a run on the operator's machine does.
 Boot migrates and seeds that database as it does locally.
-Run one hosted environment against it at a time: two workers on one database
-pick up the same queue and the scheduler would scout twice.
+The agent is hosted in one environment, Hera's Test, and only Test holds that
+`DATABASE_URL`: two workers on one database pick up the same queue and the
+scheduler would scout twice.
+Development never gets it - it builds and tests branches, and the agent's tests
+refuse any database that is not on the machine running them.
 
 | Setting | Why |
 | --- | --- |
@@ -972,6 +977,11 @@ save would make every other suite's model check stand down.
 Give it a live database with `pnpm db:up` (then
 `DATABASE_URL=postgres://sleekdrops:sleekdrops@localhost:5544/sleekdrops_agent`);
 CI runs it against a Postgres service container.
+Only a Postgres on the machine running the tests is ever used: every db suite
+reads the host `DATABASE_URL` (or `PGHOST`) names before it connects, and skips,
+naming that host, when it is not a loopback address or a Unix socket
+(`db/testProbe.ts`). A sandbox holding the shared database's URL never has test
+databases created or test rows written on it.
 
 ## Typical day
 

@@ -2,6 +2,7 @@
 // worker must serialize claims, and abandoned work must become claimable again.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 
@@ -17,11 +18,8 @@ const {
 const { recoverStranded } = await import('./worker.js');
 const { createApp } = await import('../api/server.js');
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 if (reachable) await migrate();
 

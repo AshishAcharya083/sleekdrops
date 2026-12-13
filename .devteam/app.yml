@@ -6,8 +6,9 @@
 # The agent has no database of its own on Hera: DATABASE_URL is the shared
 # Supabase project's Session pooler URI, the one database both websites build
 # from, so what a hosted run publishes reaches sleekdrops.com and PeakOdds.
-# Run one hosted environment against it at a time - two workers on one
-# database pick up the same queue. See apps/agent/README.md.
+# Only the Test environment is given it - never Development, a sandbox or a
+# preview - since two workers on one database pick up the same queue. Test's
+# agent also serves the one admin portal. See apps/agent/README.md.
 version: 1
 services:
   agent:

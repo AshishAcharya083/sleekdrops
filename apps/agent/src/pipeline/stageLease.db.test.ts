@@ -14,6 +14,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../db/testProbe.js';
 
 // A stage that never settles has to be stopped in a second here, not in an
 // hour. Set before config.js reads it.
@@ -51,11 +52,8 @@ const { retryFromStage } = await import('./retry.js');
 
 import type { ArticleRow } from './types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 if (reachable) await migrate();
 

@@ -1,6 +1,6 @@
 /**
- * The panel header holds the title, six tabs and the two connection fields on
- * one flex row. Until v0.10.0 nothing in that row could shrink or wrap, so its
+ * The panel header holds the title, the tabs and the admin token field on one
+ * flex row. Until v0.10.0 nothing in that row could shrink or wrap, so its
  * natural width (~1000px) simply pushed past the viewport and the whole page
  * scrolled sideways on anything narrower. The panel has no layout harness -
  * the fix was measured in Chromium from 320px to 1440px - so this guards the

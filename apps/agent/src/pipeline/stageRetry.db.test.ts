@@ -16,6 +16,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is read. Publishing needs a rebuild target configured to
@@ -45,11 +46,8 @@ import type { ArticleRow } from './types.js';
  */
 type FailureColumns = { failure_class: string | null; stage_attempts: number };
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 if (reachable) await migrate();
 
