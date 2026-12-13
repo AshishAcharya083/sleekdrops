@@ -9,23 +9,17 @@ name: Upload admin source maps (Test)
 #
 # It never deploys anything and never fails a push: an empty key or host, or a
 # refused upload, leaves a warning on the run instead.
+#
+# Test deploys every develop commit, whatever it changes, as its own release,
+# so this runs on every develop push with no paths filter, and each commit's
+# run has its own concurrency group so a newer push never cancels it.
 on:
   push:
     branches: [develop]
-    paths:
-      - 'apps/admin/**'
-      - '.github/workflows/upload-admin-sourcemaps.yml'
-      - '.github/actions/setup/**'
-      - '.github/actions/release-values/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
-# Every develop commit Hera deploys is its own release, so a newer push waits
-# for the running upload rather than cancelling it.
 concurrency:
-  group: upload-admin-sourcemaps
+  group: upload-admin-sourcemaps-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:

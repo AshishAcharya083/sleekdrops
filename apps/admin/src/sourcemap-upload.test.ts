@@ -36,27 +36,15 @@ test('the image deletes every map after the panel is built and before its dist i
   assert.ok(build !== -1 && deletion > build && deletion < runtime, 'the admin stage builds, then deletes its maps');
 });
 
-test('every develop push that changes the panel or its build uploads its maps from the test environment', () => {
-  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[develop\]\n/m);
-  const paths = /^ {4}paths:\n((?: {6}- .+\n)+)/m.exec(workflow)?.[1];
-  assert.deepEqual(
-    paths?.trimEnd().split('\n').map((line) => line.trim()),
-    [
-      "- 'apps/admin/**'",
-      `- '.github/workflows/${WORKFLOW_NAME}'`,
-      "- '.github/actions/setup/**'",
-      "- '.github/actions/release-values/**'",
-      "- 'package.json'",
-      "- 'pnpm-lock.yaml'",
-      "- 'pnpm-workspace.yaml'",
-    ],
-  );
+test('every develop push uploads its maps from the test environment, since Test deploys each develop commit', () => {
+  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[develop\]\n {2}workflow_dispatch:\n/m);
+  assert.doesNotMatch(workflow, /^ {4}paths(?:-ignore)?:/m, 'a paths filter skips releases Test still deploys');
   assert.match(workflow, /^ {4}environment: test$/m);
 });
 
-test('the job runs with read-only permissions, one upload at a time and a time limit', () => {
+test('the job runs with read-only permissions, one run per commit that a newer push never cancels, and a time limit', () => {
   assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
-  assert.match(workflow, /^concurrency:\n {2}group: upload-admin-sourcemaps\n/m);
+  assert.match(workflow, /^concurrency:\n {2}group: upload-admin-sourcemaps-\$\{\{ github\.sha \}\}\n {2}cancel-in-progress: false\n/m);
   assert.match(workflow, /^ {4}timeout-minutes: \d+$/m);
 });
 

@@ -386,7 +386,7 @@ An error object is reported at most once, and identical signatures are dropped i
 #### Source maps
 
 The build writes hidden source maps (`build.sourcemap: 'hidden'` in [`vite.config.ts`](../vite.config.ts)), so no bundle links to them, and the Dockerfile's admin stage deletes every `.map` before the agent's image copies the dist: the portal never serves them.
-[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on each develop push that changes it and uploads its maps to Test's analytics under the release the portal reports there - the commit's first 7 characters, since Test deploys develop commits untagged - so an error's stack shows its original file and line in Test's Logs.
+[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on every develop push and uploads its maps to Test's analytics under the release the portal reports there - the commit's first 7 characters, since Test deploys every develop commit, untagged, as its own release - so an error's stack shows its original file and line in Test's Logs.
 It reads `DEVTEAM_ANALYTICS_SOURCEMAP_KEY` (secret) and `DEVTEAM_ANALYTICS_HOST` (variable) from the GitHub `test` environment.
 With either empty, or when the upload is refused, it leaves a warning on the run and still succeeds.
 
