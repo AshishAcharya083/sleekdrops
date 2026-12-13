@@ -10,6 +10,7 @@ import { config } from '../config.js';
 /**
  * The panel's operator id: a UUID, or an `op-` id where crypto.randomUUID is
  * missing. The id is signed exactly as sent, so nothing here trims or rewrites it.
+ * Any other field is dropped: it changes nothing about the signature.
  */
 export const operatorSignatureRequestSchema = z
   .object({
@@ -18,8 +19,7 @@ export const operatorSignatureRequestSchema = z
       .min(1)
       .max(128)
       .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'letters, digits, hyphens and underscores only'),
-  })
-  .strict();
+  });
 
 export type OperatorSignatureRequest = z.infer<typeof operatorSignatureRequestSchema>;
 
