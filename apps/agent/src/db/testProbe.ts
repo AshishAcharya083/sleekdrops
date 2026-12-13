@@ -20,9 +20,9 @@ const LOCAL_ONLY =
 /**
  * The host a connection string reaches, read the way pg reads one: a string
  * starting with / is a socket directory, a socket: URL names one in its path,
- * a `host` query parameter wins over the URL's own host, and no host at all -
- * an empty string included - falls back to PGHOST, else localhost. Undefined
- * when it is not a URL pg could read.
+ * the last `host` query parameter wins over the URL's own host unless it is
+ * empty, and no host at all - an empty string included - falls back to
+ * PGHOST, else localhost. Undefined when it is not a URL pg could read.
  */
 export function databaseHost(connectionString: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const named = namedHost(connectionString);
@@ -53,7 +53,9 @@ function namedHost(connectionString: string): string | undefined {
   }
   try {
     if (url.protocol === 'socket:') return decodeURI(url.pathname);
-    return url.searchParams.get('host') || decodeURIComponent(hostless ? '' : url.hostname);
+    // pg copies every query parameter into its config in order, so a repeated
+    // host is the last one, and an empty last one leaves the URL's own host.
+    return url.searchParams.getAll('host').at(-1) || decodeURIComponent(hostless ? '' : url.hostname);
   } catch {
     // A percent escape that decodes to nothing.
     return undefined;

@@ -35,6 +35,8 @@ const REMOTE = [
   ],
   ['a plain remote host', 'postgres://u:not-the-password@db.remote.invalid:5432/x', 'db.remote.invalid'],
   ['a remote host parameter on a local URL', 'postgres://u:p@localhost/x?host=db.remote.invalid', 'db.remote.invalid'],
+  ['a remote host parameter after a local one', 'postgres://u:p@localhost/x?host=localhost&host=db.remote.invalid', 'db.remote.invalid'],
+  ['an empty host parameter after a local one', 'postgres://u:p@db.remote.invalid/x?host=localhost&host=', 'db.remote.invalid'],
   ['a name that only starts like localhost', 'postgres://u:p@localhost.remote.invalid/x', 'localhost.remote.invalid'],
 ] as const;
 
