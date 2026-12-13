@@ -1,6 +1,7 @@
 // The admin portal's page as the agent serves it: the deploy values the panel
 // reads are written into it at request time, escaped, never cached, and
 // nothing secret rides along.
+import '../db/noDatabase.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,6 @@ import { runInNewContext } from 'node:vm';
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
-process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 process.env.ADMIN_TOKEN = 'admin-token-never-in-the-page';
 process.env.DEVTEAM_ANALYTICS_SERVER_KEY = 'dts_server-key-never-in-the-page';
 process.env.DEVTEAM_FEEDBACK_IDENTITY_SECRET = 'feedback-secret-never-in-the-page';

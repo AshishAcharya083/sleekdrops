@@ -1,9 +1,9 @@
 // POST /api/operator-signature as the panel calls it: behind the admin token,
 // before the panel has chosen a site, with the operator id in a JSON body.
+import '../db/noDatabase.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 process.env.DEVTEAM_FEEDBACK_IDENTITY_SECRET = 'test-feedback-identity-secret';
 
 const { TEST_ADMIN_TOKEN, call } = await import('./testClient.js');
