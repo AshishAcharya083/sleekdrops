@@ -6,7 +6,15 @@
 // published a buying guide with an empty affiliate table.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractJson, JSON_REPROMPT_BUDGET, repromptJson, requireKeys, UnusableJsonError } from './index.js';
+import { z } from 'zod';
+import {
+  extractJson,
+  JSON_REPROMPT_BUDGET,
+  repromptJson,
+  requireKeys,
+  schemaCheck,
+  UnusableJsonError,
+} from './index.js';
 
 test('a bare JSON object parses', () => {
   assert.deepEqual(extractJson('{"a":1}'), { a: 1 });
@@ -50,6 +58,12 @@ test('requireKeys rejects an array where an object was asked for', () => {
   const check = requireKeys<{ facts: unknown }>('facts');
   const complaint = check([{ fact: 'x' }]);
   assert.match(String(complaint), /got an array/);
+});
+
+test('schemaCheck passes a reply its schema accepts and names the path of each field it refuses', () => {
+  const check = schemaCheck(z.object({ items: z.array(z.object({ name: z.string() })) }));
+  assert.equal(check({ items: [{ name: 'a' }] }), null);
+  assert.match(String(check({ items: [{ name: 'a' }, { name: 3 }] })), /^items\.1\.name: Expected string, received number$/);
 });
 
 test('requireKeys names every missing field, and passes a complete object', () => {
