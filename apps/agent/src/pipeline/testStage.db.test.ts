@@ -11,6 +11,7 @@
 // inside retryStage.db.test.ts would race every other test-stage case there.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.AGENT_RUN_TIMEOUT_SECONDS = '1';
@@ -22,11 +23,8 @@ const { stageBudgetSeconds } = await import('./budgets.js');
 
 import type { ArticleRow } from './types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 if (reachable) await migrate();
 

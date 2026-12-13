@@ -10,6 +10,7 @@
 // request carry that id, so a client error in the Analytics tab leads straight
 // to them.
 import { SERVER_TRACE_HEADER, TRACE_HEADER, captureError, getTraceId, log } from './analytics';
+import { apiBase } from './api-base';
 import { ApiError, apiErrorFromResponse } from './api-error';
 import { requestLogLine, type RequestLogLine, type RequestResult } from './api-log';
 
@@ -652,22 +653,8 @@ export function setToken(token: string): void {
   localStorage.setItem('sleekdrops_admin_token', token);
 }
 
-/**
- * Where the agent API lives. Empty = same origin (the agent server serves
- * this SPA locally). The Cloudflare Pages build bakes in a default via
- * VITE_API_BASE (the AGENT_API_BASE repository variable, else
- * http://localhost:8787 for the platform running on the operator's machine);
- * the header field (localStorage) can still override it.
- */
-export function getApiBase(): string {
-  const stored = localStorage.getItem('sleekdrops_api_base');
-  const base = stored ?? (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
-  return base.replace(/\/+$/, '');
-}
-
-export function setApiBase(base: string): void {
-  localStorage.setItem('sleekdrops_api_base', base.trim());
-}
+/** Where the agent API lives: the origin that served the panel - see api-base.ts. */
+const API_BASE = apiBase(import.meta.env.VITE_API_BASE);
 
 const platformSelection = createPlatformSelection(localStorage);
 
@@ -720,7 +707,7 @@ async function request<T>(path: string, init: RequestInit, headers: Record<strin
 
   let res: Response;
   try {
-    res = await fetch(`${getApiBase()}${path}`, { ...init, headers });
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch (e) {
     const line = outcome({ unreachable: e });
     logOutcome(line);

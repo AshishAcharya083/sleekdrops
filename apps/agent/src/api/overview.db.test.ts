@@ -7,6 +7,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 
@@ -14,11 +15,8 @@ const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { createApp } = await import('./server.js');
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 const app = createApp();
 const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };

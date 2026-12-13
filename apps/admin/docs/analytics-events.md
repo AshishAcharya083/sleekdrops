@@ -24,12 +24,14 @@ It is a deliberate simplification of the website's wrapper: same chokepoint and 
 Either value being empty disables analytics silently after one `console.warn` - the panel keeps working and never throws.
 No key, host or fallback value is hardcoded in source.
 
-The develop deploy (`.github/workflows/deploy-admin-develop.yml`) is the one that reports, so it fails before it builds when either value is empty in the GitHub `develop` environment ([`.github/actions/require-analytics`](../../../.github/actions/require-analytics/action.yml)).
-The production deploy keeps both empty and has no such check.
+The only deployed panel is the one admin portal: the panel the agent serves on Hera Cloud's Test environment, built by the root [`Dockerfile`](../../../Dockerfile) with neither value, so its sink is off - as the retired Cloudflare Pages production copy's was.
+The develop copy that reported is retired too, and no workflow builds a panel that reports; [`src/analytics-options.test.ts`](../src/analytics-options.test.ts) pins all of this.
+To watch events, build the panel locally with both values set.
 
-- **Release.** The develop deploy names the release in [`.github/actions/release-values`](../../../.github/actions/release-values/action.yml) and forwards it as `VITE_DEVTEAM_RELEASE_VERSION` (`git describe --tags` of the built commit) and `VITE_DEVTEAM_COMMIT_SHA`.
+- **Release.** `VITE_DEVTEAM_RELEASE_VERSION` (`git describe --tags` of the built commit) and `VITE_DEVTEAM_COMMIT_SHA` name the release a build reports.
   `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes them as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
-- **Feedback.** `VITE_DEVTEAM_FLAGS_HOST` (the `DEVTEAM_FLAGS_HOST` variable) is where the SDK's `feedbackControl` option reads the environment's feedback audience, which decides who sees the in-app feedback widget.
+  The hosted build sets neither.
+- **Feedback.** `VITE_DEVTEAM_FLAGS_HOST` is where the SDK's `feedbackControl` option reads the environment's feedback audience, which decides who sees the in-app feedback widget.
   An empty host keeps feedback off.
 
 ## No secrets, no operator prose
@@ -248,12 +250,13 @@ Owning screen: `pages/Channels.tsx`.
 
 ### Connection Setting Changed
 
-The header-bar API base or admin token gained or lost a value.
+The header-bar admin token gained or lost a value.
 It fires on the transition only, not per keystroke, and **never carries the entered value** - only whether one is now present.
+The token is the only connection setting: the panel always calls the agent that serves it, so there is no API base field.
 
 | Property | Type | Notes |
 |---|---|---|
-| `field` | string | `api_base` or `admin_token`. |
+| `field` | string | `admin_token`. |
 | `value_present` | boolean | Whether the field now holds a value. |
 
 Owning screen: `App.tsx`.

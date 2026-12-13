@@ -3,6 +3,11 @@
 // half of the change - that every brand-specific line follows the platform and
 // edition a piece is written for, and that a platform's goal for a stage
 // reaches that stage.
+//
+// The SEO reviewer and editor read the published corpus. noDatabase points
+// them at no database at all, so this test never reads a real one - and an
+// unreachable database only means no corpus (content/corpus.test.ts).
+import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 

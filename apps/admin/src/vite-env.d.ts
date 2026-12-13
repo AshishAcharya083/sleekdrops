@@ -1,7 +1,11 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Default agent API base baked in at build time (Cloudflare Pages builds). */
+  /**
+   * An agent API on another origin, for a local Vite build only. Unset - as
+   * the Dockerfile builds the panel the agent serves - the panel calls the
+   * origin that served it.
+   */
   readonly VITE_API_BASE?: string;
   /**
    * DevTeam Analytics public ingest key (dtp_...) — must point at the same

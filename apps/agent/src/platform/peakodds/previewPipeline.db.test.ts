@@ -6,6 +6,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../../db/testProbe.js';
 
 const { pool, q } = await import('../../db/pool.js');
 const { migrate } = await import('../../db/migrate.js');
@@ -15,11 +16,8 @@ const { AU_FOOTER, GLOBAL_FOOTER } = await import('./footers.js');
 
 import type { ArticleRow, ContentBrief } from '../../pipeline/types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 if (reachable) {
   await migrate();
   await seedPlatforms();

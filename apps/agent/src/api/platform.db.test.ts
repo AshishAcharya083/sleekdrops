@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { withEnv } from '../lib/testEnv.js';
 import { call, TEST_ADMIN_TOKEN } from './testClient.js';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
@@ -22,11 +23,8 @@ const { insertPost } = await import('../db/testFixtures.js');
 
 import type { SocialProvider } from '../distribution/types.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 const app = createApp();
 

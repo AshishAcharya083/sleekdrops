@@ -1,0 +1,114 @@
+name: Admin portal redirect
+
+# There is one admin portal: the panel the agent serves on Hera Cloud's Test
+# environment (.devteam/app.yml builds it into the agent's image). The
+# sleekdrops-admin Pages project used to hold two more copies of the panel -
+# main at sleekdrops-admin.pages.dev and develop at
+# develop.sleekdrops-admin.pages.dev - and both addresses now only send their
+# visitors on to the portal, path included.
+#
+# The portal's address lives in the ADMIN_PORTAL_URL repository variable and
+# never in this repository. Run this workflow by hand (Actions > Admin portal
+# redirect > Run workflow) after changing it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/admin-portal-redirect.yml'
+  workflow_dispatch:
+
+# One run at a time. A newer run waits rather than cancelling one that is
+# mid-upload.
+concurrency:
+  group: admin-portal-redirect
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  redirect:
+    name: Redirect the old admin addresses to the portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # GitHub reads a local action from the workspace, so fetch the shared
+      # actions first. Nothing else from the repository is needed.
+      - name: Check out the shared actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+
+      # The deploy installs wrangler, which needs the Node version
+      # package.json's engines field allows, as every other deploy runs it on.
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: package.json
+
+      # Written outside the checkout: pages-deploy runs wrangler in its
+      # working directory and installs it there, so the folder has a
+      # package.json of its own for that and the upload is only site/.
+      - name: Write the redirect
+        env:
+          ADMIN_PORTAL_URL: ${{ vars.ADMIN_PORTAL_URL }}
+          FOLDER: ${{ runner.temp }}/admin-portal-redirect
+        run: |
+          portal="${ADMIN_PORTAL_URL%/}"
+          if [[ ! "$portal" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo "::error::The ADMIN_PORTAL_URL repository variable must be the admin portal's https origin with no path, such as https://admin.example.com - set it under Settings > Secrets and variables > Actions > Variables, then run this workflow again."
+            exit 1
+          fi
+          mkdir -p "$FOLDER/site"
+          echo '{ "private": true }' > "$FOLDER/package.json"
+          printf '/* %s/:splat 302\n' "$portal" > "$FOLDER/site/_redirects"
+          # Served only if the redirect is not: no search engine should keep
+          # this address, and a visitor still gets on to the portal.
+          cat > "$FOLDER/site/index.html" <<HTML
+          <!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="robots" content="noindex">
+          <meta http-equiv="refresh" content="0; url=$portal/">
+          <title>The admin portal has moved</title>
+          </head>
+          <body>
+          <p>The admin portal has moved to <a href="$portal/">$portal</a>.</p>
+          </body>
+          </html>
+          HTML
+
+      # The project was created with develop as its production branch. Until
+      # main is, the develop deploy below would replace what main serves, so
+      # every run makes sure first.
+      - name: Make main the production branch
+        uses: ./.github/actions/pages-production-branch
+        with:
+          project-name: sleekdrops-admin
+          production-branch: main
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Redirect sleekdrops-admin.pages.dev
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: sleekdrops-admin
+          branch: main
+          directory: site
+          working-directory: ${{ runner.temp }}/admin-portal-redirect
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Any branch but the production branch is a preview, served at
+      # develop.sleekdrops-admin.pages.dev.
+      - name: Redirect develop.sleekdrops-admin.pages.dev
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: sleekdrops-admin
+          branch: develop
+          directory: site
+          working-directory: ${{ runner.temp }}/admin-portal-redirect
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
