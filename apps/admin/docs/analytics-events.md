@@ -71,7 +71,7 @@ Fired on boot and on every tab change.
 
 | Property | Type | Notes |
 |---|---|---|
-| `tab` | string | `Overview`, `Topics`, `Pipeline`, `Published`, `Channels`, `Sessions` or `Settings`. Channels is not offered on a platform that does not distribute. |
+| `tab` | string | `Overview`, `Topics`, `Pipeline`, `Published`, `Betting links`, `Channels`, `Sessions` or `Settings`. Channels is not offered on a platform that does not distribute, and Betting links only on a betting site. |
 | `path` | string | The SPA's path - constant in practice, kept for parity with the website. |
 
 Owning screen: `App.tsx`.
@@ -226,10 +226,15 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
 | `max_revision_rounds` | number | |
-| `prose_engine` | string | `claude` or `gemini`. |
+| `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
+| `claude_auth` | string | How Claude signs in, as chosen in Settings. |
+| `codex_auth_mode` | string | How Codex signs in, as chosen in Settings. |
 | `models_configured` | number | Per-agent model overrides set. |
 | `gemini_key_set` | boolean | Whether a Gemini key is present. **Never the key.** |
-| `claude_token_set` | boolean | Whether a Claude token is present. **Never the token.** |
+| `claude_token_set` | boolean | Whether a Claude subscription token is present. **Never the token.** |
+| `anthropic_key_set` | boolean | Whether an Anthropic API key is present. **Never the key.** |
+| `codex_login_set` | boolean | Whether a ChatGPT login for Codex is present. **Never the login.** |
+| `openai_key_set` | boolean | Whether an OpenAI API key is present. **Never the key.** |
 
 Owning screen: `pages/Settings.tsx`.
 
@@ -343,6 +348,19 @@ A betting-app link was removed. A link a published post still uses is refused by
 | `edition_id` | string | The edition it was for. |
 
 Owning screen: `pages/BettingLinks.tsx`.
+
+### Claude Usage Checked
+
+The operator pressed **Check usage now** for the Claude subscription token, and the agent answered with a reading.
+
+| Property | Type | Notes |
+|---|---|---|
+| `status` | string | `clear`, `held` (Claude stages are paused until a window resets), `not_read` (the check brought no reading) or `credential_rejected` (Anthropic refused the token). |
+| `surface` | string | `settings`. |
+
+Never the token, the usage figures' reasons or the error text.
+
+Owning screen: `pages/Settings.tsx`.
 
 ### `$error` (SDK)
 
@@ -464,11 +482,11 @@ The trace id deliberately stops at the HTTP boundary.
 An API request and a pipeline stage run are decoupled by a database poll, so an `AsyncLocalStorage` id cannot flow into stage execution.
 Where a request enqueues asynchronous work (topic approve, manual-topic approve, article retry, publish approval, feedback), the log line records the trace id **together with** the topic or article id - that entity id is what joins the worker's later `[pipeline]` lines back to the originating request.
 
-There is no server-side analytics SDK and no server ingest key: stdout is the agent's sink (Cloud Run collects it) and the shared trace id is what correlates the two halves.
+The agent exports its own traces and logs to Hera Analytics ([`apps/agent/src/lib/telemetry.ts`](../../agent/src/lib/telemetry.ts)), and the shared trace id is what correlates the two halves.
 
 ## Verification
 
-Last verified: 2026-08-04.
+Last verified: 2026-12-13.
 
 ### Automated
 

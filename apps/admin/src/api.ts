@@ -529,6 +529,9 @@ export interface ClaudeUsage {
   hold_at: number;
 }
 
+/** GET and PUT: the selected platform's settings. */
+export const SETTINGS_PATH = '/api/settings';
+
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
 

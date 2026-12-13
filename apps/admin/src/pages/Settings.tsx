@@ -11,9 +11,9 @@ import type {
   ProseEngine,
   Settings,
 } from '../api';
-import { api, CLAUDE_USAGE_CHECK_PATH } from '../api';
+import { api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
 import { providerLabel } from '../channels';
-import { claudeUsageLine, claudeUsageNote } from '../claude-usage';
+import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
 import { usePlatform } from '../hooks';
 import { authFromChoice, codexLoginProblem, engineReady, shownAuth } from '../settings-engines';
 import { PlatformProfileEditor } from './PlatformProfile';
@@ -91,7 +91,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    api<Settings>('/api/settings')
+    api<Settings>(SETTINGS_PATH)
       .then(setSettings)
       .catch((e: Error) => {
         captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
@@ -117,7 +117,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         claude_usage: _usage,
         ...writable
       } = settings;
-      const next = await api<Settings>('/api/settings', {
+      const next = await api<Settings>(SETTINGS_PATH, {
         method: 'PUT',
         body: JSON.stringify({ ...writable, llm: { ...writable.llm, ...pending } }),
       });
@@ -533,6 +533,7 @@ function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (
     try {
       const reply = await api<{ claude_usage: ClaudeUsage }>(CLAUDE_USAGE_CHECK_PATH, { method: 'POST' });
       onChecked(reply.claude_usage);
+      track(EVENTS.claudeUsageChecked, { status: claudeUsageOutcome(reply.claude_usage), surface: SURFACES.settings });
     } catch (e) {
       captureError(e, { action: ACTIONS.claudeUsageCheck, surface: SURFACES.settings });
       setCheckErr((e as Error).message);

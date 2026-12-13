@@ -62,6 +62,7 @@ export const EVENTS = {
   bettingLinkEdited: 'Betting Link Edited',
   bettingLinkRemoved: 'Betting Link Removed',
   liveLinkOpened: 'Live Link Opened',
+  claudeUsageChecked: 'Claude Usage Checked',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
