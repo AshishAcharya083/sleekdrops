@@ -11,6 +11,9 @@
  * operator is therefore identified by a pseudonymous, device-bound UUID kept in
  * localStorage; the admin token (and any derivative of it) is never sent.
  *
+ * The key, host, release and feedback host come from the agent that served the
+ * page, through runtime-env.ts, never from the build.
+ *
  * Every outgoing payload - event property, log attribute or error attribute -
  * passes through scrubProps() first, and every error message and stack through
  * sanitizeError(), so secrets and operator prose cannot leave the browser.
@@ -23,6 +26,7 @@ import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web
 
 import { feedbackControlOption, releaseOption } from './analytics-options';
 import { ErrorDeduper, errorSignature } from './error-report';
+import { runtimeEnv } from './runtime-env';
 import { redactText, sanitizeError, scrubProps, type EventProps } from './scrub';
 
 export type { EventProps };
@@ -136,18 +140,14 @@ export const SERVER_TRACE_HEADER = 'X-Trace-Id';
 /** localStorage key holding the pseudonymous, device-bound operator id. */
 const OPERATOR_ID_KEY = 'sleekdrops_operator_id';
 
-// DevTeam Analytics ingest key (dtp_...) and host. Both come from the build
-// environment; there is deliberately no fallback in source, and an empty value
-// disables the sink silently after one warning.
-const ingestKey = import.meta.env.VITE_DEVTEAM_ANALYTICS_INGEST_KEY ?? '';
-const ingestHost = import.meta.env.VITE_DEVTEAM_ANALYTICS_HOST ?? '';
-// The release the deploy built, and where the environment's feedback audience
-// is read. Either left out when the build was given nothing for it.
-const release = releaseOption({
-  version: import.meta.env.VITE_DEVTEAM_RELEASE_VERSION,
-  commit: import.meta.env.VITE_DEVTEAM_COMMIT_SHA,
-});
-const feedbackControl = feedbackControlOption(import.meta.env.VITE_DEVTEAM_FLAGS_HOST);
+// The DevTeam Analytics ingest key (dtp_...) and host, the release the agent
+// runs and where the environment's feedback audience is read, as the agent
+// that served this page was given them. There is deliberately no fallback in
+// source: an empty key or host disables the sink after one warning, an empty
+// release value is left out, and an empty flags host keeps feedback off.
+const env = runtimeEnv();
+const release = releaseOption({ version: env.releaseVersion, commit: env.commitSha });
+const feedbackControl = feedbackControlOption(env.flagsHost);
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -161,16 +161,16 @@ let currentTab = '';
 function ensureClient(): AnalyticsClient | null {
   if (resolved) return client;
   resolved = true;
-  if (!ingestKey || !ingestHost) {
+  if (!env.analyticsIngestKey || !env.analyticsHost) {
     console.warn(
-      '[analytics] DevTeam analytics disabled — VITE_DEVTEAM_ANALYTICS_INGEST_KEY / VITE_DEVTEAM_ANALYTICS_HOST are not set',
+      '[analytics] DevTeam analytics disabled - the agent serving this page has no DEVTEAM_ANALYTICS_INGEST_KEY / DEVTEAM_ANALYTICS_HOST',
     );
     return null;
   }
   try {
     client = createAnalytics({
-      key: ingestKey,
-      host: ingestHost,
+      key: env.analyticsIngestKey,
+      host: env.analyticsHost,
       // Page views are emitted explicitly on boot and on every tab change: the
       // panel is a tabbed SPA with no router, so the SDK's URL-driven auto
       // pageview would only ever see the one URL.
@@ -182,7 +182,8 @@ function ensureClient(): AnalyticsClient | null {
       // release check can compare this deploy with the one before it.
       ...(release === undefined ? {} : { release }),
       // The in-app feedback widget, shown to whoever the environment's feedback
-      // audience includes.
+      // audience includes. allowUserFeedback is deliberately not passed: the
+      // audience alone decides.
       ...(feedbackControl === undefined ? {} : { feedbackControl }),
       onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
     });

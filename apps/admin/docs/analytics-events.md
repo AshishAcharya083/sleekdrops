@@ -20,19 +20,28 @@ It is a deliberate simplification of the website's wrapper: same chokepoint and 
 
 ## Configuration
 
-`VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and `VITE_DEVTEAM_ANALYTICS_HOST` (see [`.env.example`](../.env.example)) configure the sink at build time.
-Either value being empty disables analytics silently after one `console.warn` - the panel keeps working and never throws.
-No key, host or fallback value is hardcoded in source.
+The panel is built inside the agent's image with no deploy values.
+The agent that serves it writes them into `index.html` at request time, from its own environment, as `window.__DEVTEAM_ENV__` ([`apps/agent/src/api/panelHtml.ts`](../../agent/src/api/panelHtml.ts)), and sends the page with `Cache-Control: no-store`.
+[`src/runtime-env.ts`](../src/runtime-env.ts) is the only module that reads that object; [`src/architecture.test.ts`](../src/architecture.test.ts) fails on a read anywhere else and on any `VITE_DEVTEAM_*` build value.
 
-The only deployed panel is the one admin portal: the panel the agent serves on Hera Cloud's Test environment, built by the root [`Dockerfile`](../../../Dockerfile) with neither value, so its sink is off - as the retired Cloudflare Pages production copy's was.
-The develop copy that reported is retired too, and no workflow builds a panel that reports; [`src/analytics-options.test.ts`](../src/analytics-options.test.ts) pins all of this.
-To watch events, build the panel locally with both values set.
+| Injected value | Agent setting | Used as |
+|---|---|---|
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | `config.adminPortal.analyticsIngestKey` | The browser ingest key (`dtp_...`). |
+| `DEVTEAM_ANALYTICS_HOST` | `config.telemetry.analyticsHost` | The ingest host. |
+| `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` | `release.version`; when empty, the commit's first 7 characters. |
+| `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` | `release.commit`, the full SHA. |
+| `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` | `feedbackControl.host`. |
 
-- **Release.** `VITE_DEVTEAM_RELEASE_VERSION` (`git describe --tags` of the built commit) and `VITE_DEVTEAM_COMMIT_SHA` name the release a build reports.
-  `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes them as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
-  The hosted build sets neither.
-- **Feedback.** `VITE_DEVTEAM_FLAGS_HOST` is where the SDK's `feedbackControl` option reads the environment's feedback audience, which decides who sees the in-app feedback widget.
+Every value is a string, empty when unset, and the page never carries the agent's server key, the feedback identity secret or the admin token.
+
+- **Off when unconfigured.** An empty key or host disables analytics after one `console.warn` - the panel keeps working and never throws.
+  No key, host or fallback value is hardcoded in source.
+- **Release.** `releaseOption()` in [`src/analytics-options.ts`](../src/analytics-options.ts) passes the version and commit as the SDK's `release` option, leaving out an empty one, so every event carries `context.app_version` / `context.commit_sha` and every logs batch `resource.app_version` / `resource.commit_sha`.
+- **Feedback.** The SDK's `feedbackControl` option reads the environment's feedback audience from the flags host, and that audience alone decides who sees the in-app feedback widget: `allowUserFeedback` is never passed.
   An empty host keeps feedback off.
+  On Test the audience is Nobody, so the widget stays hidden.
+
+To watch events locally, set `DEVTEAM_ANALYTICS_INGEST_KEY` and `DEVTEAM_ANALYTICS_HOST` in `apps/agent/.env` and run `./up.sh`, which serves the built panel from the agent; the Vite dev server serves the page without them.
 
 ## No secrets, no operator prose
 
@@ -464,4 +473,4 @@ Last verified: 2026-08-04.
 
 Run `./up.sh`, open the panel, and confirm in the browser console (`[analytics]` prefix) that each instrumented action emits exactly one event.
 Then force a failure (wrong admin token, or stop the API) and confirm a single `[analytics] error captured` line with a stack, and that `.run/agent.log` holds a line with the identical `trace_id`.
-Finally, rebuild with an empty `VITE_DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.
+Finally, restart the agent with an empty `DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.
