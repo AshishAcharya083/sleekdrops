@@ -3,6 +3,7 @@
 // and SleekDrops - which blocks no topic class - is not filtered at all.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poolSkip } from '../db/testProbe.js';
 
 delete process.env.TAVILY_API_KEY;
 
@@ -16,15 +17,12 @@ const { seedPlatforms } = await import('../platform/profiles.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 if (reachable) {
   await migrate();
   await seedPlatforms();
 }
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
 
 const RUN = `scout-racing-${Date.now()}`;
 const title = (name: string) => `${RUN} ${name}`;

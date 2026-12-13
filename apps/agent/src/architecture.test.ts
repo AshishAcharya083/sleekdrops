@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, extname, join, relative } from 'node:path';
+import { dirname, extname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ciFilePaths, readRepoFile, repoFilePaths, repoFolders } from './lib/workflowSource.js';
@@ -344,18 +344,20 @@ test('an apps/web folder and an apps/web path are caught wherever they appear', 
 /**
  * Every app published to Cloudflare Pages. A merge to develop publishes its dev
  * copy and a merge to main its production copy; a public site's dev copy is a
- * preview build that search engines may not index.
+ * preview build that search engines may not index. The admin panel is not one:
+ * the agent serves it, and nothing else may ([repo.one-admin-portal]).
  */
 const PAGES_SITES = [
   { app: 'apps/sleekdrops', public: true },
   { app: 'apps/peakodds', public: true },
-  { app: 'apps/admin', public: false },
 ] as const;
 const RELEASE_BRANCHES = [
   { branch: 'develop', siteEnv: 'preview' },
   { branch: 'main', siteEnv: 'production' },
 ] as const;
 const PAGES_DEPLOY_ACTION = './.github/actions/pages-deploy';
+/** Where a workflow writes a folder of its own, outside the checkout. */
+const RUNNER_TEMP = '${{ runner.temp }}/';
 const WRANGLER_ACTION = /^cloudflare\/wrangler-action@/;
 
 /** One Pages upload in a workflow job, and what starts that workflow. */
@@ -440,8 +442,13 @@ function siteDeployProblems(workflows: RepoFile[]): string[] {
         ' - every Pages site publishes develop to its dev copy and main to production',
     ),
   );
+  // Every upload goes out under the branch that started it, wherever in the
+  // checkout it is made from. The one exception is a folder written outside
+  // the checkout, under the runner's temp directory, which no branch built: the
+  // admin portal redirect sends both old admin addresses to the one portal from
+  // a single run on main.
   const mismatched = deploys.flatMap((deploy) =>
-    deploy.pushBranches.length > 0 && !deploy.pushBranches.includes(deploy.branch)
+    !deploy.app.startsWith(RUNNER_TEMP) && deploy.pushBranches.length > 0 && !deploy.pushBranches.includes(deploy.branch)
       ? [
           `[ci.site-deploys] ${deploy.workflow} deploys ${deploy.app} with --branch=${deploy.branch} on a push to ${deploy.pushBranches.join(', ')}` +
             ' - deploy each branch under its own name',
@@ -501,6 +508,7 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
     '    steps:',
     ...steps,
   ];
+  const redirectFolder = '${{ runner.temp }}/admin-portal-redirect';
   const healthy: RepoFile[] = [
     { path: 'sleekdrops-develop.yml', source: workflow('develop', job('preview', wranglerDeploy('apps/sleekdrops', 'develop'))) },
     { path: 'sleekdrops-main.yml', source: workflow('main', job('production', wranglerDeploy('apps/sleekdrops', 'main'))) },
@@ -509,8 +517,11 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
       path: 'peakodds-main.yml',
       source: workflow('main', ['  repository_dispatch:', ...job('production', pagesDeploy('apps/peakodds', 'main'))]),
     },
-    { path: 'admin-develop.yml', source: workflow('develop', job(null, pagesDeploy('apps/admin', 'develop'))) },
-    { path: 'admin-main.yml', source: workflow('main', job(null, pagesDeploy('apps/admin', 'main'))) },
+    // No app's build: one run on main points both old admin addresses at the portal.
+    {
+      path: 'admin-portal-redirect.yml',
+      source: workflow('main', job(null, [...pagesDeploy(redirectFolder, 'main'), ...pagesDeploy(redirectFolder, 'develop')])),
+    },
   ];
   assert.deepEqual(siteDeployProblems(healthy), []);
 
@@ -521,21 +532,204 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
       path: 'peakodds-develop.yml',
       source: workflow('develop', ['  repository_dispatch:', ...job('preview', pagesDeploy('apps/peakodds', 'develop'))]),
     },
-    { path: 'peakodds-main.yml', source: workflow('main', job('production', pagesDeploy('apps/peakodds', 'main'))) },
-    { path: 'admin-develop.yml', source: workflow('develop', job(null, pagesDeploy('apps/admin', 'main'))) },
+    { path: 'peakodds-main.yml', source: workflow('main', job('preview', pagesDeploy('apps/peakodds', 'develop'))) },
+    // A develop push that would overwrite production, written two more ways.
+    { path: 'stray-dot.yml', source: workflow('develop', job(null, pagesDeploy('./apps/peakodds', 'main'))) },
+    {
+      path: 'stray-root.yml',
+      source: workflow('develop', job(null, [
+        `      - uses: cloudflare/wrangler-action@v3`,
+        `        with:`,
+        `          command: pages deploy apps/peakodds/dist --project-name=site --branch=main`,
+      ])),
+    },
   ];
   assert.deepEqual(siteDeployProblems(broken), [
-    '[ci.site-deploys] no workflow deploys apps/admin with --branch=develop on a push to develop' +
+    '[ci.site-deploys] no workflow deploys apps/peakodds with --branch=main on a push to main' +
       ' - every Pages site publishes develop to its dev copy and main to production',
-    '[ci.site-deploys] no workflow deploys apps/admin with --branch=main on a push to main' +
-      ' - every Pages site publishes develop to its dev copy and main to production',
-    '[ci.site-deploys] admin-develop.yml deploys apps/admin with --branch=main on a push to develop - deploy each branch under its own name',
+    '[ci.site-deploys] peakodds-main.yml deploys apps/peakodds with --branch=develop on a push to main - deploy each branch under its own name',
+    '[ci.site-deploys] stray-dot.yml deploys ./apps/peakodds with --branch=main on a push to develop - deploy each branch under its own name',
+    '[ci.site-deploys] stray-root.yml deploys . with --branch=main on a push to develop - deploy each branch under its own name',
     '[ci.site-deploys] sleekdrops-develop.yml builds apps/sleekdrops for --branch=develop with PUBLIC_SITE_ENV production' +
       ' - set PUBLIC_SITE_ENV: preview, since only the production build may be indexed',
     '[ci.site-deploys] sleekdrops-main.yml builds apps/sleekdrops for --branch=main with PUBLIC_SITE_ENV nothing' +
       ' - set PUBLIC_SITE_ENV: production, since only the production build may be indexed',
     '[ci.site-deploys] peakodds-develop.yml runs on a push to develop and on repository_dispatch - content rebuilds reach production only',
   ]);
+});
+
+// [repo.one-admin-portal] -----------------------------------------------------
+
+/**
+ * There is one admin portal: the panel the agent serves on Hera Cloud's Test
+ * environment, built into its image by the root Dockerfile. A copy deployed
+ * anywhere else is a second place articles get produced from, so only the
+ * pull request checks build the panel in CI, and nothing publishes it to Pages.
+ */
+const ADMIN_APP = 'apps/admin';
+const PR_CHECKS_WORKFLOW = /^\.github\/workflows\/pr-checks[^/]*\.ya?ml$/;
+/** A pnpm build of the admin panel, by filter or by the root script. */
+const ADMIN_BUILD = /(?:--filter[=\s]+|-F\s*)["']?@hulaki\/admin(?:\.\.\.)?["']?\s+(?:run\s+)?build\b|\bbuild:admin\b/;
+/** A `pages deploy`, with the folder it names when it names one. */
+const PAGES_DEPLOY_FOLDER = /\bpages\s+deploy(?:\s+(?!-)["']?([^"'\s]+))?/;
+/** The folder a script changes into, as in `cd apps/admin && ...`. */
+const CHANGED_INTO = /(?:^|[\s;&|(])cd\s+["']?(?:\.\/)?([^"'\s;&|)]+)/;
+
+function adminBuildLines({ path, source }: RepoFile): string[] {
+  if (PR_CHECKS_WORKFLOW.test(path)) return [];
+  return source.split('\n').flatMap((line, index) =>
+    !line.trim().startsWith('#') && ADMIN_BUILD.test(line)
+      ? [
+          `[repo.one-admin-portal] ${path}:${index + 1} builds the admin panel in "${line.trim()}"` +
+            ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel',
+        ]
+      : [],
+  );
+}
+
+/** Every step of a workflow's jobs, or of a composite action. */
+function ciSteps(source: string): YamlMap[] {
+  const file: unknown = parseYaml(source);
+  if (!isMap(file)) return [];
+  const jobSteps = Object.values(mapAt(file, 'jobs')).flatMap((job) => (isMap(job) && Array.isArray(job.steps) ? job.steps : []));
+  const actionSteps = mapAt(file, 'runs').steps;
+  return [...jobSteps, ...(Array.isArray(actionSteps) ? actionSteps : [])].filter(isMap);
+}
+
+/** The folder a step uploads to Cloudflare Pages when it is the admin panel's, else null. */
+function adminPagesUpload(step: YamlMap): string | null {
+  const uses = stringAt(step, 'uses') ?? '';
+  const inputs = mapAt(step, 'with');
+  let base: string;
+  let folder: string;
+  if (uses === PAGES_DEPLOY_ACTION) {
+    base = stringAt(inputs, 'working-directory') ?? '.';
+    folder = stringAt(inputs, 'directory') ?? '.';
+  } else {
+    const viaAction = WRANGLER_ACTION.test(uses);
+    const command = (viaAction ? stringAt(inputs, 'command') : stringAt(step, 'run')) ?? '';
+    const deploy = PAGES_DEPLOY_FOLDER.exec(command);
+    if (!deploy) return null;
+    const directory = (viaAction ? stringAt(inputs, 'workingDirectory') : stringAt(step, 'working-directory')) ?? '.';
+    const changedInto = viaAction ? undefined : CHANGED_INTO.exec(command)?.[1];
+    base = changedInto === undefined ? directory : posix.join(directory, changedInto);
+    folder = deploy[1] ?? '.';
+  }
+  const uploaded = posix.isAbsolute(folder) ? posix.normalize(folder) : posix.join(base, folder);
+  return uploaded === ADMIN_APP || uploaded.startsWith(`${ADMIN_APP}/`) ? uploaded : null;
+}
+
+function adminPagesDeploys({ path, source }: RepoFile): string[] {
+  return ciSteps(source).flatMap((step) => {
+    const uploaded = adminPagesUpload(step);
+    return uploaded === null
+      ? []
+      : [
+          `[repo.one-admin-portal] ${path} deploys ${uploaded} to Cloudflare Pages` +
+            ' - the agent serves the one admin portal; never publish another copy of the panel',
+        ];
+  });
+}
+
+function adminPortalProblems(files: RepoFile[]): string[] {
+  return [...files.flatMap(adminBuildLines), ...files.flatMap(adminPagesDeploys)];
+}
+
+test('only the pull request checks build the admin panel, and no workflow deploys it to Pages', () => {
+  const paths = ciFilePaths().filter((path) => /\.ya?ml$/.test(path));
+  assert.ok(paths.includes('.github/workflows/pr-checks.yml'), '[repo.one-admin-portal] found no workflows to check');
+  const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
+  assert.ok(
+    files.some(({ path, source }) => PR_CHECKS_WORKFLOW.test(path) && ADMIN_BUILD.test(source)),
+    '[repo.one-admin-portal] no pull request check builds the panel - the build pattern matches nothing',
+  );
+
+  assert.deepEqual(adminPortalProblems(files), []);
+});
+
+test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks and the redirect are not', () => {
+  const workflow = (...steps: string[][]): string => ['on: push', 'jobs:', '  deploy:', '    steps:', ...steps.flat()].join('\n');
+  const build = 'run: pnpm --filter @hulaki/admin build';
+  assert.deepEqual(
+    adminPortalProblems([
+      { path: '.github/workflows/pr-checks.yml', source: workflow([`      - ${build}`]) },
+      { path: '.github/workflows/pr-checks-admin.yml', source: workflow([`      - ${build}`]) },
+      {
+        path: '.github/workflows/deploy-develop.yml',
+        source: workflow(
+          ['      # Only the website deploys here; pnpm --filter @hulaki/admin build never runs.'],
+          [
+            '      - uses: cloudflare/wrangler-action@v3',
+            '        with:',
+            '          workingDirectory: apps/sleekdrops',
+            '          command: pages deploy dist --project-name=sleekdrops --branch=develop',
+          ],
+        ),
+      },
+      {
+        path: '.github/workflows/admin-portal-redirect.yml',
+        source: workflow([
+          `      - uses: ${PAGES_DEPLOY_ACTION}`,
+          '        with:',
+          '          directory: site',
+          '          working-directory: ${{ runner.temp }}/admin-portal-redirect',
+        ]),
+      },
+    ]),
+    [],
+  );
+
+  const builds = (path: string, line: number, step: string): string =>
+    `[repo.one-admin-portal] ${path}:${line} builds the admin panel in "- ${step}"` +
+    ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel';
+  const deploys = (path: string, folder: string): string =>
+    `[repo.one-admin-portal] ${path} deploys ${folder} to Cloudflare Pages` +
+    ' - the agent serves the one admin portal; never publish another copy of the panel';
+  assert.deepEqual(
+    adminPortalProblems([
+      {
+        path: '.github/workflows/deploy-admin.yml',
+        source: workflow(
+          [`      - ${build}`],
+          [`      - uses: ${PAGES_DEPLOY_ACTION}`, '        with:', '          directory: dist', '          working-directory: apps/admin'],
+        ),
+      },
+      {
+        path: '.github/workflows/admin-preview.yml',
+        source: workflow(
+          ["      - run: pnpm -F '@hulaki/admin' build"],
+          [
+            '      - uses: cloudflare/wrangler-action@v3',
+            '        with:',
+            '          workingDirectory: apps/admin',
+            '          command: pages deploy dist --project-name=admin --branch=preview',
+          ],
+        ),
+      },
+      {
+        path: '.github/workflows/release.yml',
+        source: workflow(
+          ['      - run: pnpm build:admin'],
+          ['      - run: npx wrangler pages deploy apps/admin/dist --project-name=admin'],
+          ['      - run: cd apps/admin && npx wrangler pages deploy dist --project-name=admin'],
+        ),
+      },
+      {
+        path: '.github/actions/admin/action.yml',
+        source: ['runs:', '  using: composite', '  steps:', '    - run: pnpm --filter=@hulaki/admin... build', '      shell: bash'].join('\n'),
+      },
+    ]),
+    [
+      builds('.github/workflows/deploy-admin.yml', 5, build),
+      builds('.github/workflows/admin-preview.yml', 5, "run: pnpm -F '@hulaki/admin' build"),
+      builds('.github/workflows/release.yml', 5, 'run: pnpm build:admin'),
+      builds('.github/actions/admin/action.yml', 4, 'run: pnpm --filter=@hulaki/admin... build'),
+      deploys('.github/workflows/deploy-admin.yml', 'apps/admin/dist'),
+      deploys('.github/workflows/admin-preview.yml', 'apps/admin/dist'),
+      deploys('.github/workflows/release.yml', 'apps/admin/dist'),
+      deploys('.github/workflows/release.yml', 'apps/admin/dist'),
+    ],
+  );
 });
 
 // [repo.hosting-spec] ---------------------------------------------------------

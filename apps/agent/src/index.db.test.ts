@@ -12,6 +12,7 @@ import net from 'node:net';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { remoteDatabaseSkip, SKIP_REASON } from './db/testProbe.js';
 import { startIngestFake } from './lib/telemetryIngestFake.js';
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -37,6 +38,13 @@ function containerCommand(): { argv: string[]; cwd: string } {
 /** The live database this sandbox/CI provides, or nothing. */
 const liveUrl = process.env.DATABASE_URL ?? '';
 
+/**
+ * Why that server must not be used, decided from its URL before anything
+ * connects: the suites below create databases on it and boot the whole
+ * pipeline against them, so only a server on this machine will do.
+ */
+const remote = remoteDatabaseSkip(liveUrl);
+
 async function probe(poolConfig: pg.PoolConfig): Promise<unknown> {
   const probePool = new pg.Pool({ ...poolConfig, max: 1 });
   const result = await probePool
@@ -47,7 +55,7 @@ async function probe(poolConfig: pg.PoolConfig): Promise<unknown> {
   return result;
 }
 
-const reachable = liveUrl ? (await probe({ connectionString: liveUrl })) === undefined : false;
+const reachable = liveUrl && !remote ? (await probe({ connectionString: liveUrl })) === undefined : false;
 
 async function migrationsRecorded(url: URL): Promise<boolean> {
   const readPool = new pg.Pool({ connectionString: url.href, max: 1 });
@@ -116,7 +124,7 @@ async function rejectsWrongPassword(): Promise<boolean> {
 
 const skipLive: string | false = reachable
   ? false
-  : 'no reachable DATABASE_URL - start Postgres to run these';
+  : remote || SKIP_REASON;
 
 const skip: string | false = skipLive
   ? skipLive

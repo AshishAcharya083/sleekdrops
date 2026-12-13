@@ -6,6 +6,7 @@
 // (SLE-138's migration), and skips with that reason on a schema without them.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { poolSkip } from '../db/testProbe.js';
 
 delete process.env.TAVILY_API_KEY;
 
@@ -22,10 +23,8 @@ const { insertPost } = await import('../db/testFixtures.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
+const databaseSkip = await poolSkip(pool);
+const reachable = databaseSkip === false;
 if (reachable) await migrate();
 const scoped =
   reachable &&
@@ -36,7 +35,7 @@ const scoped =
     )
   )[0].n === 3;
 const skip = !reachable
-  ? 'no reachable DATABASE_URL - start Postgres to run these'
+  ? databaseSkip
   : scoped
     ? false
     : 'topics has no platform_id / edition_id / event_starts_at yet (SLE-138 migration)';

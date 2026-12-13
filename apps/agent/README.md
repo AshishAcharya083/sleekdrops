@@ -772,7 +772,9 @@ reachable from anywhere but your own machine.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
-`DATABASE_URL` at the Supabase project to work on production data.
+`DATABASE_URL` at the Supabase project to work on production data, but never
+while Hera's Test environment runs the agent (see
+[Hosting on Hera Cloud](#hosting-on-hera-cloud)).
 
 `DATABASE_URL` has no built-in default. Left unset, the `pg` driver resolves
 the connection from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` and
@@ -799,7 +801,7 @@ container's runtime environment:
 | --- | --- |
 | `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
 | `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
-| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; `dev` for Hera's Development) |
+| `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; the hosted environment's slug, `test` on Hera's Test) |
 | `DEVTEAM_RELEASE_VERSION` | `service.version`; when empty, the first 7 characters of the commit |
 | `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, the full commit, left out when empty |
 
@@ -865,8 +867,11 @@ So a hosted run publishes into the same `posts` and `affiliate_links` tables
 sleekdrops.com and PeakOdds read, and its rebuild dispatch puts the article
 live, the way a run on the operator's machine does.
 Boot migrates and seeds that database as it does locally.
-Run one hosted environment against it at a time: two workers on one database
-pick up the same queue and the scheduler would scout twice.
+The agent is hosted in one environment, Hera's Test, and only Test holds that
+`DATABASE_URL`: two workers on one database pick up the same queue and the
+scheduler would scout twice.
+Development never gets it - it builds and tests branches, and the agent's tests
+refuse any database that is not on the machine running them.
 
 | Setting | Why |
 | --- | --- |
@@ -883,11 +888,11 @@ pick up the same queue and the scheduler would scout twice.
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 | `CLAUDE_USAGE_HOLD_AT`, `CLAUDE_USAGE_FRESH_MINUTES` | optional: when the Claude subscription token's usage pauses Claude work (default 0.95 of a window) and how old a usage reading may be before it is checked again (default 5 minutes) |
 
-Hera also sets `DEVTEAM_ENVIRONMENT` (`dev`), `DEVTEAM_RELEASE_VERSION` and
-`DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
-A Development deploy is usually a commit with no version, so `service.version`
-falls back to the commit's first 7 characters and `devteam.commit_sha` carries
-the whole commit.
+Hera also sets `DEVTEAM_ENVIRONMENT` (Test's slug, `test`), `DEVTEAM_RELEASE_VERSION`
+and `DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
+Test follows `develop`, so a deploy there is usually a commit with no version:
+`service.version` falls back to the commit's first 7 characters and
+`devteam.commit_sha` carries the whole commit.
 
 `apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
 these rules (`[repo.hosting-spec]`).
@@ -922,7 +927,7 @@ Locally, or with telemetry off, no check runs and health and boot are as above.
 
 The check proves the ingest accepted the span, not that it can be read back:
 that needs a query-capable analytics key, which the container does not get.
-After a deploy, read the span back in Development's analytics by its
+After a deploy, read the span back in that environment's analytics by its
 `session_id` from the `telemetry check passed` line.
 
 To build and run the image yourself, give it what Hera would:
@@ -931,7 +936,7 @@ To build and run the image yourself, give it what Hera would:
 docker build -t hulaki-agent .
 docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
   -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
-  -e DEVTEAM_ENVIRONMENT=dev -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
+  -e DEVTEAM_ENVIRONMENT=test -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
 ```
 
 ## Tests
@@ -972,6 +977,11 @@ save would make every other suite's model check stand down.
 Give it a live database with `pnpm db:up` (then
 `DATABASE_URL=postgres://sleekdrops:sleekdrops@localhost:5544/sleekdrops_agent`);
 CI runs it against a Postgres service container.
+Only a Postgres on the machine running the tests is ever used: every db suite
+reads the host `DATABASE_URL` (or `PGHOST`) names before it connects, and skips,
+naming that host, when it is not a loopback address or a Unix socket
+(`db/testProbe.ts`). A sandbox holding the shared database's URL never has test
+databases created or test rows written on it.
 
 ## Typical day
 

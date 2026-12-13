@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import pg from 'pg';
+import { remoteDatabaseSkip, SKIP_REASON } from './testProbe.js';
 
 /** Where the real database is, from the ambient DATABASE_URL or the PG* vars. */
 function ambientUrl(): string {
@@ -26,14 +27,25 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-const upstream = new URL(ambientUrl());
-const upstreamPool = new pg.Pool({ connectionString: upstream.href, max: 1 });
-const reachable = await upstreamPool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-await upstreamPool.end();
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const ambient = ambientUrl();
+/**
+ * Why that server must not be used, decided from its URL before anything
+ * connects: these tests migrate it, so only a server on this machine will do.
+ * One that may not be used is never dialled - not by the probe, and not by the
+ * proxy, which then points at a stand-in.
+ */
+const remote = remoteDatabaseSkip(ambient);
+const upstream = new URL(remote ? 'postgres://localhost/unused' : ambient);
+let reachable = false;
+if (!remote) {
+  const upstreamPool = new pg.Pool({ connectionString: upstream.href, max: 1 });
+  reachable = await upstreamPool
+    .query('SELECT 1')
+    .then(() => true)
+    .catch(() => false);
+  await upstreamPool.end();
+}
+const skip = reachable ? false : remote || SKIP_REASON;
 
 const proxyPort = await freePort();
 const proxyUrl = new URL(upstream.href);

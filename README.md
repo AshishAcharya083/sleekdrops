@@ -6,18 +6,18 @@ Everything SleekDrops in one repo:
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | [`apps/sleekdrops`](apps/sleekdrops) | The public website — sleekdrops.com                                                                          | Astro → Cloudflare Pages, content and images from Supabase                                                   |
 | [`apps/agent`](apps/agent)           | The agent platform — a multi-agent pipeline that discovers trending topics and writes SEO-optimized articles | Node/TypeScript, PostgreSQL (Supabase), Gemini via Google ADK + Claude subscription via the Claude Agent SDK |
-| [`apps/admin`](apps/admin)           | Admin panel for the agent platform — pick topics, watch progress, approve publishes, track AI spend          | React + Vite → Cloudflare Pages                                                                              |
+| [`apps/admin`](apps/admin)           | Admin panel for the agent platform — pick topics, watch progress, approve publishes, track AI spend          | React + Vite, served by the agent (the one admin portal)                                                     |
 
 The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archived.
 
 ## How the whole thing fits together
 
 ```
-        ┌───────────────── apps/admin (Cloudflare Pages) ─────────────────┐
+        ┌─────────────── apps/admin (served by the agent) ────────────────┐
         │      Topics · Pipeline board · Sessions · Usage · Settings      │
         └───────────────────────────┬─────────────────────────────────────┘
                                     │ REST (/api/*, ADMIN_TOKEN bearer)
-┌─ apps/agent (./up.sh on the operator's machine) ▼───────────────────────┐
+┌─ apps/agent (Hera Cloud Test; ./up.sh locally) ─▼───────────────────────┐
 │ topic scout → [you approve topics] → research → outline → write         │
 │    → SEO review ⇄ edit (bounded loop) → assemble → image → publish      │
 │                                                                          │
@@ -88,7 +88,9 @@ OpenAI Codex (`CODEX_AUTH_JSON` from `codex login`, or `OPENAI_API_KEY`) or
 Gemini. With the example's
 `DATABASE_URL` everything runs against a local Docker Postgres; set it to the
 Supabase Session pooler URI (and `SUPABASE_SERVICE_ROLE_KEY` for images) to run
-against production - `./up.sh` then skips the container.
+against production - `./up.sh` then skips the container - but never while
+Hera's Test environment is running: two workers on one database pick up the
+same queue (see [Where everything runs](#where-everything-runs)).
 Every engine key, token and login can also be pasted straight into admin
 **Settings**, no restart; once saved, the panel never shows it again.
 Logs live in `.run/`.
@@ -108,9 +110,8 @@ image bucket.
 | Published posts + affiliate links                 | Supabase `posts`, `affiliate_links` (public schema)           | the agent's publisher, or the Supabase table editor |
 | Hero images                                       | Supabase Storage, public bucket `images`                      | the image stage and the admin hero-image drops   |
 | Pipeline state                                    | the same Supabase database (topics, articles, sessions, ...)  | the agent's migrations, applied on boot          |
-| Agent platform (API + worker + scheduler + admin) | the operator's machine (`./up.sh`), against Supabase          | —                                                |
-| Admin panel (develop)                             | develop.sleekdrops-admin.pages.dev                            | push to `develop` touching `apps/admin`          |
-| Admin panel (production)                          | sleekdrops-admin.pages.dev                                    | push to `main` touching `apps/admin`             |
+| Agent platform (API + worker + scheduler + admin) | Hera Cloud's **Test** environment, against Supabase           | a deploy of the `agent` service in Hera          |
+| Old admin addresses                               | sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirecting to the admin portal | **Admin portal redirect**, from the `ADMIN_PORTAL_URL` variable |
 | Website (develop)                                 | develop.sleekdrops.pages.dev                                  | push to `develop` touching `apps/sleekdrops`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
 | PeakOdds (develop)                                | develop.<PeakOdds Pages project>.pages.dev                    | push to `develop` touching `apps/peakodds`       |
@@ -125,15 +126,34 @@ RLS on and no grant to the Data API roles at all (migration 019 sets this up,
 including for tables later migrations create). Hero images are plain public
 object URLs, `https://ofcujovpxfoxvpfkszmf.supabase.co/storage/v1/object/public/images/<path>`.
 
-The agent needs two Supabase credentials, both kept in `apps/agent/.env` and
-nowhere else: `DATABASE_URL` (the **Session pooler** URI with the database
-password, plus `?sslmode=no-verify` - see `apps/agent/.env.example`) and
-`SUPABASE_SERVICE_ROLE_KEY` for uploading images. Supabase cannot host the
-worker itself - it is a long-running Node process that drives the Claude Agent
-SDK - so until it gets a host it runs where `./up.sh` runs it; the
-[`Dockerfile`](Dockerfile) still builds it for any container host, and the
-hosted admin panel takes that host's URL from the `AGENT_API_BASE` repository
-variable (or the **API base** field in its header).
+The agent needs two Supabase credentials: `DATABASE_URL` (the **Session
+pooler** URI with the database password, plus `?sslmode=no-verify` - see
+`apps/agent/.env.example`) and `SUPABASE_SERVICE_ROLE_KEY` for uploading
+images. They belong in two places only: Hera's Test environment and the
+operator's own `apps/agent/.env`. Never give the shared `DATABASE_URL` to Hera's
+Development environment, a sandbox, a preview or a test - the agent's tests
+refuse any database that is not on the machine running them.
+
+The agent runs on **Hera Cloud's Test environment**: the admin API, the worker,
+the scheduler and the admin panel in one container, built from the
+[`Dockerfile`](Dockerfile) as `.devteam/app.yml` declares, against the Supabase
+database above. That panel is the one admin portal. Find its address in Hera,
+on the project's **Cloud** screen, and sign in by pasting Test's `ADMIN_TOKEN`
+into the token field in its header. The old admin addresses,
+sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirect
+there: the `ADMIN_PORTAL_URL` repository variable holds the portal's address
+(it is never written into this repository), and
+[`admin-portal-redirect.yml`](.github/workflows/admin-portal-redirect.yml)
+publishes the redirect - run it from Actions after changing the variable.
+`[repo.one-admin-portal]` in `apps/agent/src/architecture.test.ts` fails a
+workflow that builds the panel outside the pull request checks or uploads
+`apps/admin` to Pages, and the agent answers cross-origin calls only from pages
+on the same machine, so a copy of the panel served anywhere else cannot drive it.
+
+`./up.sh` stays for local work against a local database, with the agent
+serving its own copy of the panel on http://localhost:8787. Never run its
+worker against the shared Supabase database while Test is running: two workers
+on one database pick up the same queue and the scheduler would scout twice.
 
 Gemini calls go to the AI Studio key (`GEMINI_API_KEY`, or pasted in admin
 Settings); Vertex AI is still supported where a GCP service account exists.
@@ -182,12 +202,27 @@ exempt publisher Page. Until they are answered the default placement is
 `first_comment` (admin Channels tab or Settings → `facebook_link_placement`), which never
 depends on the cap.
 
-The agent serves the admin panel itself on http://localhost:8787. The hosted
-copies (sleekdrops-admin.pages.dev from `main`, develop.sleekdrops-admin.pages.dev
-from `develop`) default to that same local platform, baked in
-at build time via `VITE_API_BASE` from the `AGENT_API_BASE` repository
-variable; paste the platform's `ADMIN_TOKEN` into its header field once, and
-point the **API base** field elsewhere when the agent has a host.
+The agent serves the admin panel itself, and the panel always talks to the
+agent that served it. The one hosted copy is the Test environment's (see
+[Where everything runs](#where-everything-runs)); a local `./up.sh` serves its
+own on http://localhost:8787. Either way, paste that agent's `ADMIN_TOKEN` into
+the token field in the panel's header once.
 
 See [`apps/agent/README.md`](apps/agent/README.md) for the pipeline design and
 [`apps/sleekdrops/README.md`](apps/sleekdrops/README.md) for the editorial rules.
+
+## Domains
+
+sleekdrops.com is registered with Cloudflare Registrar. Check its expiry date,
+and keep **Auto-renew** on, under **Domain Registration > Manage Domains** in
+that Cloudflare account.
+
+When PeakOdds gets a domain, buy it in the same Cloudflare account, then:
+
+1. Add it as a custom domain on the `peakodds` Pages project.
+2. Set the `PEAKODDS_SITE_URL` repository variable to its origin, such as
+   `https://<the domain>`.
+3. Set `PEAKODDS_SITE_URL` to the same origin on Hera's Test environment, so
+   the agent's publish target names it (that value wins over the pages.dev
+   default in `.devteam/app.yml`).
+4. Run **Deploy PeakOdds** from Actions, so the live site is rebuilt for it.

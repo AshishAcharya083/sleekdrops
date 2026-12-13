@@ -538,6 +538,18 @@ function budgets(): { default_seconds: number; per_stage: Record<Stage, number> 
 
 const ADMIN_DIST = resolve(dirname(fileURLToPath(import.meta.url)), '../../../admin/dist');
 
+/** Whether a request's Origin is a page on this machine: http(s) on localhost, 127.0.0.1 or [::1]. */
+export function isLoopbackOrigin(origin: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
+}
+
 export interface AppOptions {
   /** How an X-Platform id is resolved - the registry unless a test supplies one. */
   loadPlatform?: PlatformLoader;
@@ -546,21 +558,17 @@ export interface AppOptions {
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
   app.use('*', routeSpanMiddleware());
-  // Chrome's Local Network Access: the Pages-hosted admin (https) calling a
-  // localhost agent API needs this header on the CORS preflight response.
-  app.use('*', async (c, next) => {
-    await next();
-    if (c.req.header('Access-Control-Request-Private-Network')) {
-      c.res.headers.set('Access-Control-Allow-Private-Network', 'true');
-    }
-  });
-  // Explicit CORS: X-Devteam-Trace-Id (X-Trace-Id from an older panel) and
-  // X-Platform have to survive the preflight from the Cloudflare Pages origin,
-  // and the browser has to be allowed to read the echoed trace id back.
+  // The one admin portal is the panel this server serves, which calls its own
+  // origin and needs no CORS. Only a panel run by Vite on this machine, built
+  // with VITE_API_BASE, calls from another origin, so only loopback origins
+  // are allowed: a copy of the panel served anywhere else cannot drive this API.
+  // X-Devteam-Trace-Id (X-Trace-Id from an older panel) and X-Platform have to
+  // survive that preflight, and the browser has to be allowed to read the
+  // echoed trace id back.
   app.use(
     '*',
     cors({
-      origin: '*',
+      origin: (origin) => (isLoopbackOrigin(origin) ? origin : null),
       allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization', SESSION_HEADER, TRACE_HEADER, PLATFORM_HEADER],
       exposeHeaders: [TRACE_HEADER, SESSION_HEADER],

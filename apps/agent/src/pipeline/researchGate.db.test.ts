@@ -10,6 +10,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is loaded: the stage below is driven to failure by a Claude
@@ -30,11 +31,8 @@ const { assertEvidenceSufficient, checkEvidence, normaliseDossier } = await impo
 import type { ArticleRow, ResearchDossier } from './types.js';
 import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
 
-const reachable = await pool
-  .query('SELECT 1')
-  .then(() => true)
-  .catch(() => false);
-const skip = reachable ? false : 'no reachable DATABASE_URL - start Postgres to run these';
+const skip = await poolSkip(pool);
+const reachable = skip === false;
 
 // Migrate before anything reads a table: on an empty database `settings` does
 // not exist until this runs, and a `before()` hook would run too late for the

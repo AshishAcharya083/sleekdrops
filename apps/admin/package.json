@@ -24,7 +24,6 @@
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "catalog:",
-    "vite": "^6.3.5",
-    "wrangler": "catalog:"
+    "vite": "^6.3.5"
   }
 }
