@@ -48,7 +48,9 @@ import {
   recentItems,
 } from '../distribution/queue.js';
 import { isLinkPlacement } from '../distribution/types.js';
+import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
+import { OperatorSignatureError, operatorSignatureRequestSchema, signOperator } from '../lib/operatorSignature.js';
 import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
@@ -112,6 +114,7 @@ import {
   type HeroImageUpload,
 } from '../tools/heroImages.js';
 import {
+  OPERATOR_SIGNATURE_PATH,
   PLATFORM_HEADER,
   platformMiddleware,
   type ApiEnv,
@@ -282,7 +285,7 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
 function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
-  if (err instanceof ChannelAdminError || err instanceof BettingLinkError) {
+  if (err instanceof ChannelAdminError || err instanceof BettingLinkError || err instanceof OperatorSignatureError) {
     return c.json({ error: err.message }, err.status);
   }
   throw err;
@@ -1855,6 +1858,18 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   app.get('/api/platform/profile/versions', async (c) => {
     const versions = await listProfileVersions(c.get('platform').id);
     return c.json({ versions });
+  });
+
+  // The signature the panel passes to its analytics identify() call. Not
+  // platform-scoped: the operator is the same person on every site.
+  app.post(OPERATOR_SIGNATURE_PATH, async (c) => {
+    const parsed = operatorSignatureRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ operator_signature: signOperator(parsed.data) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
   });
 
   // ── Admin SPA (built apps/admin) ─────────────────────────────────────────
