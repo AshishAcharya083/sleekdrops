@@ -86,7 +86,6 @@ function cardStub(): {
   };
 }
 
-
 const failingCard: CardRenderer = async () => {
   throw new Error('image model returned no image data');
 };

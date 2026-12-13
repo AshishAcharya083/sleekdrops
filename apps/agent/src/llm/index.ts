@@ -121,6 +121,9 @@ export function isProseEngine(value: unknown): value is ProseEngine {
  * The Gemini models that may generate a hero or a social card. Nano Banana
  * comes first and is the default; Imagen 4 is reached through a different
  * Gemini API call (generateImages) than the other two (generateContent).
+ *
+ * Mirrors apps/admin/src/image-models.ts (IMAGE_MODELS), pinned on both sides
+ * by a test of the same literal list.
  */
 export const IMAGE_MODELS = ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview', 'imagen-4.0-generate-001'] as const;
 export type ImageModel = (typeof IMAGE_MODELS)[number];

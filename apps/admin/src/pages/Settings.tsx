@@ -322,8 +322,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           hero with the image model below when none is usable, which is why that one
           stage is pinned here — plus every other stage when the engine above says so.
           Social cards for channel posts are generated with the same image model.
-          Goes through Google ADK, with Google Search grounding on the stages that verify facts. Where a
-          GCP service account runs the agent (Vertex ADC) the key is optional.
+          Goes through Google ADK, with Google Search grounding on the stages that
+          verify facts. Where a GCP service account runs the agent (Vertex ADC) the
+          key is optional.
           Values are stored in the platform database — set ADMIN_TOKEN if the API is
           reachable by others.
           <Readiness engine="gemini" readiness={engines?.gemini} />
