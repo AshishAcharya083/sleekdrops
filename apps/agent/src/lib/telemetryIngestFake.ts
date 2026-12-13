@@ -24,12 +24,16 @@ export interface IngestFake {
   received: IngestRequest[];
   /** The bodies of the trace exports received so far. */
   traceBodies(): string[];
+  /** Every distinct X-DevTeam-Key the ingest was sent, in the order first seen; an empty string for a request without one. */
+  keysSent(): string[];
   /** Resolves once `count` trace exports have arrived. */
   traceExports(count: number): Promise<void>;
   close(): Promise<void>;
 }
 
 const TRACE_EXPORT_PATH_SUFFIX = '/v1/traces';
+/** Node lower-cases incoming header names. */
+const KEY_HEADER = 'x-devteam-key';
 
 export async function startIngestFake({ status = 200, gate }: IngestFakeOptions = {}): Promise<IngestFake> {
   const received: IngestRequest[] = [];
@@ -56,6 +60,7 @@ export async function startIngestFake({ status = 200, gate }: IngestFakeOptions 
     url: `http://127.0.0.1:${port}`,
     received,
     traceBodies,
+    keysSent: () => [...new Set(received.map(({ headers }) => String(headers[KEY_HEADER] ?? '')))],
     traceExports: (count) =>
       new Promise((resolve) => {
         const check = (): void => (traceBodies().length >= count ? resolve() : void waiters.push(check));

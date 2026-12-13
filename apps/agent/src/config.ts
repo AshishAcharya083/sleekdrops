@@ -197,28 +197,28 @@ export const config = {
   reaperEveryTicks: positiveNumber('REAPER_EVERY_TICKS', 12),
 
   /**
-   * Traces and logger lines exported to Hera Analytics (lib/telemetry.ts).
-   * Off unless both the host and the ingest key are set. The key is a
-   * credential supplied at run time, never baked into an image; on Hera Cloud
-   * the environment, release version and commit are set by Hera at run time.
+   * Hera Analytics for the agent's own export. Traces and logger lines are
+   * exported (lib/telemetry.ts) with the write-only server key, and export is
+   * off unless both the host and that key are set. The key is a credential
+   * supplied at run time, never baked into an image; on Hera Cloud the
+   * environment, release version and commit are set by Hera at run time.
    */
   telemetry: {
     analyticsHost: env('DEVTEAM_ANALYTICS_HOST').replace(/\/+$/, ''),
-    ingestKey: env('DEVTEAM_ANALYTICS_INGEST_KEY'),
+    serverKey: env('DEVTEAM_ANALYTICS_SERVER_KEY'),
     environment: env('DEVTEAM_ENVIRONMENT').trim() || 'local',
     releaseVersion: env('DEVTEAM_RELEASE_VERSION').trim(),
     commitSha: env('DEVTEAM_COMMIT_SHA').trim(),
   },
 
   /**
-   * What the admin portal this agent serves is given at request time: the
-   * browser-shipped analytics key and the flags host go into the page, while
-   * the feedback identity secret only signs operator ids and never leaves the
-   * agent. Each is '' when unset.
+   * The admin panel's Hera values, handed to it at run time. The ingest key
+   * ships in the browser, so it never authenticates the agent's own export.
    */
   adminPortal: {
     analyticsIngestKey: env('DEVTEAM_ANALYTICS_INGEST_KEY'),
     flagsHost: env('DEVTEAM_FLAGS_HOST').replace(/\/+$/, ''),
+    /** Signs the operator's identity for the panel's feedback widget. */
     feedbackIdentitySecret: env('DEVTEAM_FEEDBACK_IDENTITY_SECRET'),
   },
 };

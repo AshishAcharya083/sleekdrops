@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateTraceId, resolveRequestTraceId, resolveTraceId } from './trace.js';
+import { Hono } from 'hono';
+import { captureConsole } from '../lib/captureConsole.js';
+import { generateTraceId, resolveRequestTraceId, resolveTraceId, traceMiddleware } from './trace.js';
 
 const generate = () => 'generated-trace-id';
 
@@ -69,4 +71,35 @@ test('refuses an X-Devteam-Trace-Id that is not 32 hex characters', () => {
     assert.equal(resolveRequestTraceId({ devteam: malformed }, generate), 'generated-trace-id', malformed);
   }
   assert.equal(resolveRequestTraceId({ devteam: 'not-a-session', legacy: 'abcd1234efgh' }, generate), 'abcd1234efgh');
+});
+
+/** The request lines the middleware logs for each of `requests`, against routes answering `status`. */
+async function requestLines(status: 200 | 503, paths: string[]): Promise<Array<Record<string, unknown>>> {
+  const app = new Hono();
+  app.use('/api/*', traceMiddleware());
+  app.get('/api/health', (c) => c.json({ ok: status === 200 }, status));
+  app.get('/api/platforms', (c) => c.json({ platforms: [] }, status));
+  const captured = captureConsole(['log', 'warn', 'error']);
+  try {
+    for (const path of paths) await app.fetch(new Request(`http://localhost${path}`));
+  } finally {
+    captured.restore();
+  }
+  return captured.lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.message === 'request');
+}
+
+test('a successful health probe writes no log line, while any other request does', async () => {
+  const lines = await requestLines(200, ['/api/health', '/api/health', '/api/platforms']);
+  assert.deepEqual(
+    lines.map(({ path, status }) => ({ path, status })),
+    [{ path: '/api/platforms', status: 200 }],
+  );
+});
+
+test('a failed health probe is logged once, with its status', async () => {
+  const lines = await requestLines(503, ['/api/health']);
+  assert.deepEqual(
+    lines.map(({ path, status }) => ({ path, status })),
+    [{ path: '/api/health', status: 503 }],
+  );
 });

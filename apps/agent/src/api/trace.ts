@@ -6,8 +6,9 @@
  * before that sends it as X-Trace-Id, which is still accepted. This middleware
  * adopts that id - or mints one when the caller sent none - puts it in scope
  * for the whole request so every log line carries it, logs one line per
- * request, and echoes it back as X-Trace-Id so the browser can attach the
- * server-side id to its own error reports.
+ * request (except a successful health probe), and echoes it back as
+ * X-Trace-Id so the browser can attach the server-side id to its own error
+ * reports.
  *
  * The same session is recorded as the request span's session_id by the
  * telemetry setup (see lib/telemetry.ts).
@@ -33,6 +34,9 @@ export type TraceEnv = { Variables: { traceId: string } };
 const TRACE_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 
 const log = createLogger('api');
+
+/** Probed every few seconds by Hera Cloud; only a failed probe is worth a log line. */
+const HEALTH_PATH = '/api/health';
 
 /** Generate a trace id in the same 32-hex-character shape the panel's SDK uses. */
 export function generateTraceId(): string {
@@ -64,10 +68,11 @@ export function resolveRequestTraceId(
 }
 
 /**
- * Put the request's trace id in scope, log one line per request, and echo the
- * id on the response. Hono turns an uncaught route error into a response
- * further down the chain, so a failing request still gets its line here - with
- * the 500 status - alongside the stack the app's onError handler logs.
+ * Put the request's trace id in scope, log one line per request (none for a
+ * successful health probe), and echo the id on the response. Hono turns an
+ * uncaught route error into a response further down the chain, so a failing
+ * request still gets its line here - with the 500 status - alongside the stack
+ * the app's onError handler logs.
  */
 export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
   return async (c, next) => {
@@ -79,6 +84,7 @@ export function traceMiddleware(): MiddlewareHandler<TraceEnv> {
     const startedAt = Date.now();
     await runWithTrace(traceId, async () => {
       await next();
+      if (c.req.path === HEALTH_PATH && c.res.ok) return;
       log.info('request', {
         method: c.req.method,
         path: c.req.path,
