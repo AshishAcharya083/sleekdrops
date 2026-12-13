@@ -43,6 +43,7 @@
 import { z } from 'zod';
 import { config } from '../config.js';
 import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
+import { describeIssue } from '../lib/inputIssue.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
@@ -727,6 +728,17 @@ export function requireKeys<T>(...keys: Array<keyof T & string>): ShapeCheck<T> 
     }
     const missing = keys.filter((k) => (value as Record<string, unknown>)[k] === undefined);
     return missing.length > 0 ? `Missing required field(s): ${missing.join(', ')}.` : null;
+  };
+}
+
+/**
+ * The shape check a Zod schema makes: null when the reply parses, else every
+ * failing field named by its path, which is what the reprompt hands back.
+ */
+export function schemaCheck<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): ShapeCheck<T> {
+  return (value) => {
+    const parsed = schema.safeParse(value);
+    return parsed.success ? null : parsed.error.issues.map((issue) => describeIssue('', issue)).join('; ');
   };
 }
 

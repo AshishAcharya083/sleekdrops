@@ -5,6 +5,7 @@
 // that land in agent_sessions.error are the ones an SDK wrote about the child
 // process it just ran, and that child's environment is where the Claude
 // subscription token lives.
+import { plural } from '../lib/plural.js';
 import { formatDuration } from '../llm/callTrace.js';
 import { StageTimeoutError, type StageTimeoutDetail } from './types.js';
 
@@ -20,7 +21,6 @@ export {
 
 /** A limit as an operator states it: "60 minutes", "90 seconds". */
 export function formatBudget(seconds: number): string {
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
   return seconds >= 60 && seconds % 60 === 0
     ? plural(seconds / 60, 'minute')
     : plural(Math.round(seconds), 'second');

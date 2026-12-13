@@ -115,6 +115,9 @@ function describe(err: unknown): string {
   return parts.join(' | ');
 }
 
+/** Errors named for a verdict on the article, matched by name for the same reason as the gate below. */
+const GENUINE_ERROR_NAMES = new Set(['AssemblyValidationError', 'ComplianceRepairExhaustedError']);
+
 export function classifyFailure(err: unknown): FailureVerdict {
   // The gate is a deterministic count of what the research stage gathered
   // against a fixed bar. A stage-level retry re-runs that identical gather and
@@ -125,6 +128,14 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // guarantees to keep; `instanceof` alone would quietly stop matching if the
   // error ever crossed a second copy of the module.
   if (err instanceof EvidenceGateError || (err instanceof Error && err.name === 'EvidenceGateError')) {
+    return { failureClass: 'genuine', signal: null };
+  }
+
+  // Assembly's verdict on the content, with or without a compliance repair
+  // behind it: the same draft meets the same checks. Its message quotes the
+  // article's own sentences, which may say anything - "the match was aborted",
+  // "a rate limit on entries" - so it must never reach the signatures below.
+  if (err instanceof Error && GENUINE_ERROR_NAMES.has(err.name)) {
     return { failureClass: 'genuine', signal: null };
   }
 

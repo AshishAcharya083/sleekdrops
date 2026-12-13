@@ -27,10 +27,16 @@ import {
   isWebUrl,
   MONETISED_INTENTS,
   pickCover,
+  storedHeroAlt,
   validateArticle,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
-import { appendComplianceFooter, complianceProblems, previewOddsAsAt } from '../content/compliance.js';
+import {
+  appendComplianceFooter,
+  type ComplianceHit,
+  complianceReport,
+  previewOddsAsAt,
+} from '../content/compliance.js';
 import { offerLinkRow, pickOfferFrom } from '../content/offers.js';
 import { articleSources, stripUnresolvedCitations } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
@@ -72,19 +78,85 @@ function uniqueEntities(entities: string[]): string[] {
   return [...seen];
 }
 
-const HEADLINE_FIELDS: Array<[key: string, name: string]> = [
+/** The text an assembly problem's hits sit in: the body, or a headline field the check reads. */
+export const ASSEMBLY_FIELDS = ['body', 'title', 'dek', 'tags', 'heroAlt'] as const;
+export type AssemblyField = (typeof ASSEMBLY_FIELDS)[number];
+
+/** One reason the article cannot be published as assembled. */
+export interface AssemblyProblem {
+  /** The operator-facing sentence. */
+  message: string;
+  /** The rule it breaks, by name: "certainty language", or "contract" for validateArticle's checks. */
+  rule: string;
+  /** The text its hits sit in; null for a problem with the article as a whole. */
+  field: AssemblyField | null;
+  /** True when rewording the sentences in `hits` would clear it. */
+  repairable: boolean;
+  hits: readonly ComplianceHit[];
+}
+
+export const ASSEMBLY_VALIDATION_FAILED_MESSAGE = 'assembly validation failed';
+
+/** The draft broke the contract or a compliance rule; `problems` says where and whether rewording can fix it. */
+export class AssemblyValidationError extends Error {
+  override readonly name = 'AssemblyValidationError';
+
+  constructor(
+    readonly problems: readonly AssemblyProblem[],
+    /**
+     * The body as it was checked - after unlinkable /go/ links and unresolved
+     * citations were stripped - which is the text the body hits' sentences
+     * are verbatim slices of.
+     */
+    readonly body: string,
+  ) {
+    super(`${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:\n- ${problems.map((problem) => problem.message).join('\n- ')}`);
+  }
+
+  /** True when every problem is wording a rewrite of its sentences could fix. */
+  get repairable(): boolean {
+    return this.problems.every((problem) => problem.repairable);
+  }
+}
+
+const HEADLINE_FIELDS: Array<[key: Exclude<AssemblyField, 'body'>, name: string]> = [
   ['title', 'title'],
   ['dek', 'dek'],
   ['tags', 'tags'],
   ['heroAlt', 'hero alt text'],
 ];
 
-function headlineComplianceProblems(frontmatter: Record<string, unknown>, ctx: PromptContext): string[] {
+function headlineComplianceProblems(frontmatter: Record<string, unknown>, ctx: PromptContext): AssemblyProblem[] {
   return HEADLINE_FIELDS.flatMap(([key, name]) => {
     const value = frontmatter[key];
-    const text = Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '';
-    return text ? complianceProblems(text, ctx).map((problem) => `${name}: ${problem}`) : [];
+    // Each tag is checked on its own: a tag is the unit a rewording replaces, and the one the message quotes.
+    const texts = Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : [];
+    return texts.flatMap((text) =>
+      complianceReport(text, ctx).map((problem) => ({
+        message: `${name}: ${problem.message}`,
+        rule: problem.rule,
+        field: key,
+        repairable: problem.repairable,
+        hits: key === 'tags' ? problem.hits.map((hit) => ({ ...hit, sentence: text })) : problem.hits,
+      })),
+    );
   });
+}
+
+/**
+ * The hero alt text an assembly stamps: the column beside an operator-dropped
+ * hero image, which outranks whatever an earlier pass stored, or else the alt
+ * the stored frontmatter carries.
+ */
+export function articleHeroAlt(article: ArticleRow): string | null {
+  return article.hero_image_url ? article.hero_alt : storedHeroAlt(article.frontmatter);
+}
+
+/** The article with its hero alt text replaced where articleHeroAlt reads it from. */
+export function withArticleHeroAlt(article: ArticleRow, heroAlt: string): ArticleRow {
+  return article.hero_image_url
+    ? { ...article, hero_alt: heroAlt }
+    : { ...article, frontmatter: { ...article.frontmatter, heroAlt } };
 }
 
 export async function runAssembler(
@@ -138,11 +210,7 @@ export async function runAssembler(
   // survive every re-assembly.
   const heroImage =
     article.hero_image_url ?? (typeof prior.heroImage === 'string' ? prior.heroImage : null);
-  const heroAlt = article.hero_image_url
-    ? article.hero_alt
-    : typeof prior.heroAlt === 'string'
-      ? prior.heroAlt
-      : null;
+  const heroAlt = articleHeroAlt(article);
   if (heroImage) {
     frontmatter.heroImage = heroImage;
     if (heroAlt) frontmatter.heroAlt = heroAlt;
@@ -327,46 +395,58 @@ export async function runAssembler(
   // An edition that quotes no currency amounts states none.
   if (ctx.edition.currency) frontmatter.currency = ctx.edition.currency;
 
-  // Anything left is a genuine contract violation (schema, raw merchant URL,
-  // non-approved merchant destination, a category or post type the platform
-  // does not publish).
-  const problems = [
-    ...validateArticle(body, frontmatter, finalLinks, ctx.platform),
-    ...complianceProblems(body, ctx, {
-      postType: article.post_type,
-      sourceUrls: sources.map((source) => source.url),
-      links: finalLinks,
-    }),
-    // The headline and dek are model-written too, and the most visible text
-    // on the page and in every distribution post.
-    ...headlineComplianceProblems(frontmatter, ctx),
-  ];
-  if (problems.length > 0) {
-    throw new Error(`assembly validation failed:\n- ${problems.join('\n- ')}`);
-  }
-  // Last line, and only after healing has had its turn: a commercial piece
-  // with nothing clickable on it either linked nothing at all or named nothing
-  // a reader could be sent to. This is not a judgement about revenue - a
-  // launch-window piece settles its commission 6-12+ weeks after the traffic,
-  // so nobody can tell at publish time what a page earns. It is the page
-  // failing to do what a "which should I buy" piece exists to do.
+  // Only after healing has had its turn: a commercial piece with nothing
+  // clickable on it either linked nothing at all or named nothing a reader
+  // could be sent to. This is not a judgement about revenue - a launch-window
+  // piece settles its commission 6-12+ weeks after the traffic, so nobody can
+  // tell at publish time what a page earns. It is the page failing to do what
+  // a "which should I buy" piece exists to do. No rewording adds a link, so it
+  // stops a compliance repair before one starts.
   // A platform that builds no Amazon links has nothing it could have built a
   // link from, so only an attached offer could have put one on the page.
   const intent = article.keyword_plan?.intent;
-  if (
-    amazonLinks &&
-    finalLinks.length === 0 &&
-    intent &&
-    MONETISED_INTENTS.has(intent)
-  ) {
-    throw new Error(
-      `no affiliate links for a ${intent} piece: the dossier carried ${products.length} product(s), ` +
-        `the draft linked ${slugsInBody.length} /go/ slug(s), and healing recovered ` +
-        `${healedSlugs.length} of ${slugsInBody.length}` +
-        `${droppedSlugs.length > 0 ? ` (nothing nameable in: ${droppedSlugs.join(', ')})` : ''}. ` +
-        `There is nothing on the page for a reader to click.`,
-    );
-  }
+  const nothingToClick: AssemblyProblem[] =
+    amazonLinks && finalLinks.length === 0 && intent && MONETISED_INTENTS.has(intent)
+      ? [
+          {
+            message:
+              `no affiliate links for a ${intent} piece: the dossier carried ${products.length} product(s), ` +
+              `the draft linked ${slugsInBody.length} /go/ slug(s), and healing recovered ` +
+              `${healedSlugs.length} of ${slugsInBody.length}` +
+              `${droppedSlugs.length > 0 ? ` (nothing nameable in: ${droppedSlugs.join(', ')})` : ''}. ` +
+              `There is nothing on the page for a reader to click.`,
+            rule: 'affiliate links',
+            field: null,
+            repairable: false,
+            hits: [],
+          },
+        ]
+      : [];
+
+  // Anything left is a genuine contract violation (schema, raw merchant URL,
+  // non-approved merchant destination, a category or post type the platform
+  // does not publish).
+  const problems: AssemblyProblem[] = [
+    ...validateArticle(body, frontmatter, finalLinks, ctx.platform).map(
+      (message): AssemblyProblem => ({ message, rule: 'contract', field: null, repairable: false, hits: [] }),
+    ),
+    ...complianceReport(body, ctx, {
+      postType: article.post_type,
+      sourceUrls: sources.map((source) => source.url),
+      links: finalLinks,
+    }).map(({ message, rule, repairable, hits }): AssemblyProblem => ({
+      message,
+      rule,
+      field: hits.length > 0 ? 'body' : null,
+      repairable,
+      hits,
+    })),
+    // The headline and dek are model-written too, and the most visible text
+    // on the page and in every distribution post.
+    ...headlineComplianceProblems(frontmatter, ctx),
+    ...nothingToClick,
+  ];
+  if (problems.length > 0) throw new AssemblyValidationError(problems, body);
 
   const oddsAsAt = article.post_type === 'preview' ? previewOddsAsAt(body) : null;
   // Appended from the edition's data after every check, so no model ever

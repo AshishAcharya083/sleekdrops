@@ -34,6 +34,7 @@
 // Everything here stays synchronous, deterministic and offline: the corpus is
 // passed in (see content/corpus.ts), never fetched, so the scan can run on
 // every review round.
+import { excerpt } from '../lib/excerpt.js';
 
 export type SlopCategory =
   | 'banned-word'
@@ -100,6 +101,9 @@ export interface SlopScanOptions {
 export type ScanOptions = SlopScanOptions;
 
 const EXAMPLES_PER_RULE = 5;
+
+/** How much of a matched passage a finding quotes. */
+const MATCH_EXCERPT_CHARS = 80;
 
 // ---------------------------------------------------------------------------
 // Rule tables
@@ -760,11 +764,6 @@ function firstSentence(text: string): string {
 /** The first sentence of an article's running prose, headings skipped. */
 function openingSentence(markdown: string): string {
   return sentenceSpans(proseLines(markdown ?? ''))[0]?.text ?? '';
-}
-
-function excerpt(text: string, chars = 80): string {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  return clean.length > chars ? `${clean.slice(0, chars - 1)}…` : clean;
 }
 
 /**
@@ -1433,7 +1432,7 @@ export function detectSlop(markdown: string, options?: SlopScanOptions): SlopRep
     findings.push({
       category: 'rhythm',
       rule: 'Metronomic sentence rhythm',
-      matches: shown.map((s) => excerpt(s.text)),
+      matches: shown.map((s) => excerpt(s.text, MATCH_EXCERPT_CHARS)),
       lines: shown.map((s) => s.line),
       count: flatRuns.length,
       fix: `${flatRuns.length} run(s) of ${SCAN_THRESHOLDS.rhythmRunLength}+ consecutive sentences within ${SCAN_THRESHOLDS.rhythmRunSpread} words of each other, starting at the line(s) above. Break them up - mix a 5-word sentence into the 25-word ones.`,
@@ -1481,7 +1480,7 @@ function structureFindings(lines: string[], spans: SentenceSpan[]): SlopFinding[
       out.push({
         category: 'uniformity',
         rule: 'Flat sentence-length variance',
-        matches: shown.map((s) => excerpt(s.text)),
+        matches: shown.map((s) => excerpt(s.text, MATCH_EXCERPT_CHARS)),
         lines: shown.map((s) => s.line),
         count: Math.max(flat.length, 1),
         fix: `Sentence lengths vary by only ${Math.round(variance * 100)}% around a ${Math.round(average)}-word mean (want ${Math.round(T.sentenceVariationMin * 100)}%+). ${flat.length} of ${spans.length} sentences sit within three words of that mean. Cut some to four or five words and let others run long.`,

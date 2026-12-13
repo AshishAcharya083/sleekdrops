@@ -9,6 +9,7 @@
 // it lets through is the link text of a /go/ link editors attached to that
 // bookmaker, and never one that sends the reader offshore.
 import type { AffiliateLink } from './contract.js';
+import { excerpt } from '../lib/excerpt.js';
 import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
 import { bookmakerDomainsForName, PEAKODDS_PHRASE_RULES } from '../platform/peakodds/phrases.js';
@@ -70,13 +71,16 @@ function isBlockedHost(host: string, blocked: readonly string[]): string | null 
 
 /** Every blocked domain the text links or names, each once, in order of appearance. */
 export function blockedDomainsIn(text: string, blocked: readonly string[]): string[] {
+  return [...new Set(blockedDomainHits(text, blocked).map((hit) => hit.rule))];
+}
+
+/** Every place the text links or names a blocked domain; each hit's rule is the domain. */
+function blockedDomainHits(text: string, blocked: readonly string[]): ComplianceHit[] {
   if (blocked.length === 0) return [];
-  const found = new Set<string>();
-  for (const match of text.matchAll(HOSTNAME)) {
+  return [...text.matchAll(HOSTNAME)].flatMap((match) => {
     const domain = isBlockedHost(match[1], blocked);
-    if (domain) found.add(domain);
-  }
-  return [...found];
+    return domain ? [hitAt(text, match.index, match[0], domain)] : [];
+  });
 }
 
 // ------------------------------------------------------------------ phrases
@@ -122,18 +126,79 @@ function isRestored(text: string, end: number): boolean {
 /** True when a match at this index is not a breach after all. */
 type HitExcuse = (index: number, matched: string) => boolean;
 
-function phraseHits(text: string, rules: readonly PhraseRule[], isExcused: HitExcuse = () => false): string[] {
-  const hits = new Set<string>();
+/** One place a check fired: what matched, under which rule, and the sentence around it. */
+export interface ComplianceHit {
+  /** The words that broke the rule, as the text has them. */
+  matched: string;
+  /** The phrase rule's label, or what kind of thing a domain or amount hit is. */
+  rule: string;
+  /** Where the match starts in the checked text. */
+  index: number;
+  /** The sentence the match sits in, verbatim from the checked text: what a rewording replaces. */
+  sentence: string;
+}
+
+/** Characters of the surrounding sentence a phrase hit quotes in its problem. */
+export const COMPLIANCE_SENTENCE_CHARS = 160;
+
+/** A sentence's closing mark and any citation markers after it: ".", "![2]", "?[1][4]". */
+const SENTENCE_CLOSE = /^[.!?](?:\[\d{1,3}\])*/;
+const ENDS_A_SENTENCE = /[.!?](?:\[\d{1,3}\])*$/;
+const BLOCK_MARKER = /^(?:#{1,6}|[-*+>]|\d{1,3}[.)])\s+/;
+
+/**
+ * The sentence around text[start, end): back to the previous sentence end, line
+ * break or table cell edge, forward to the next, with the citation markers that
+ * follow its full stop and without the list, heading or quote marker that opens
+ * a line. Always a verbatim slice of `text`.
+ */
+export function sentenceAround(text: string, start: number, end: number): string {
+  let from = start;
+  while (from > 0) {
+    const before = text[from - 1];
+    if (before === '\n' || before === '|') break;
+    if (/\s/.test(text[from]) && ENDS_A_SENTENCE.test(text.slice(Math.max(0, from - 20), from))) break;
+    from--;
+  }
+  let to = end;
+  while (to < text.length) {
+    const at = text[to];
+    if (at === '\n' || at === '|') break;
+    const close = SENTENCE_CLOSE.exec(text.slice(to, to + 20));
+    if (close) {
+      const after = to + close[0].length;
+      if (after === text.length || /\s/.test(text[after])) {
+        to = after;
+        break;
+      }
+    }
+    to++;
+  }
+  return text.slice(from, to).trim().replace(BLOCK_MARKER, '');
+}
+
+function hitAt(text: string, index: number, matched: string, rule: string): ComplianceHit {
+  return { matched, rule, index, sentence: sentenceAround(text, index, index + matched.length) };
+}
+
+function phraseHits(text: string, rules: readonly PhraseRule[], isExcused: HitExcuse = () => false): ComplianceHit[] {
+  const hits: ComplianceHit[] = [];
   for (const rule of rules) {
     for (const match of text.matchAll(rule.pattern)) {
       if (rule.negatable && isNegated(text, match.index) && !isRestored(text, match.index + match[0].length)) {
         continue;
       }
       if (isExcused(match.index, match[0])) continue;
-      hits.add(`"${match[0]}" (${rule.label})`);
+      hits.push(hitAt(text, match.index, match[0], rule.label));
     }
   }
-  return [...hits];
+  return hits;
+}
+
+/** Each hit once per sentence, as `label` names it, with the sentence it sits in. */
+function describeHits(hits: readonly ComplianceHit[], label: (hit: ComplianceHit) => string): string {
+  const described = hits.map((hit) => `${label(hit)} in "${excerpt(hit.sentence, COMPLIANCE_SENTENCE_CHARS)}"`);
+  return [...new Set(described)].join(', ');
 }
 
 /** A money amount: "$20", "A$1.5m", "£500", "20 dollars", "USD 100". Not "pounds": that is a fighter's weight as often as a price. */
@@ -405,6 +470,30 @@ export function appendComplianceFooter(body: string, edition: Pick<Edition, 'com
 // ------------------------------------------------------------------ the check
 
 /**
+ * One thing that stops the article being published. `repairable` problems are
+ * wording in the checked text - rewriting the sentences in `hits` fixes them
+ * without touching anything else; the rest need the sources, the affiliate
+ * rows or the picks table changed, which no rewording can do.
+ */
+export interface ComplianceProblem {
+  /** The rule's name as an operator or a model reads it: "certainty language", "blocked domain". */
+  rule: string;
+  /** The reader-safe sentence an operator reads. */
+  message: string;
+  repairable: boolean;
+  /** The places in the checked text it fired; empty for a problem with no one place. */
+  hits: ComplianceHit[];
+}
+
+const PHRASE_CATEGORIES: ReadonlyArray<[keyof PhraseRules, string]> = [
+  ['certainty', 'certainty language'],
+  ['inducement', 'inducement terms'],
+  ['income', 'betting framed as income'],
+  ['staking', 'staking advice'],
+  ['bookmaker', BOOKMAKER_NAMED_MESSAGE],
+];
+
+/**
  * Everything that stops this article being published on this platform, as
  * reader-safe sentences; empty when it passes. The footer this code appends is
  * not checked - it is ours, and its "nothing here is a guarantee" is the point.
@@ -414,50 +503,90 @@ export function complianceProblems(
   ctx: ComplianceContext,
   options: ComplianceOptions = {},
 ): string[] {
+  return complianceReport(body, ctx, options).map((problem) => problem.message);
+}
+
+/** complianceProblems with each problem's rule, hits and whether rewording can fix it. */
+export function complianceReport(
+  body: string,
+  ctx: ComplianceContext,
+  options: ComplianceOptions = {},
+): ComplianceProblem[] {
   const text = stripComplianceFooter(body, ctx.edition);
-  const problems: string[] = [];
+  const problems: ComplianceProblem[] = [];
 
   const blocked = ctx.platform.blockedLinkDomains;
-  const inBody = blockedDomainsIn(text, blocked);
+  const inBody = blockedDomainHits(text, blocked);
   if (inBody.length > 0) {
-    problems.push(`links or names a blocked domain on ${ctx.platform.name}: ${inBody.join(', ')}`);
+    problems.push({
+      rule: 'blocked domain',
+      message: `links or names a blocked domain on ${ctx.platform.name}: ${describeHits(inBody, (hit) => hit.rule)}`,
+      repairable: true,
+      hits: inBody,
+    });
   }
   const inSources = blockedDomainsIn((options.sourceUrls ?? []).join('\n'), blocked);
   if (inSources.length > 0) {
-    problems.push(`cites a blocked domain as a source: ${inSources.join(', ')}`);
+    problems.push({
+      rule: 'blocked source',
+      message: `cites a blocked domain as a source: ${inSources.join(', ')}`,
+      repairable: false,
+      hits: [],
+    });
   }
 
   const links = options.links ?? [];
   const linkRules = BOOKMAKER_LINK_RULES[ctx.platform.id];
   const offshore = linkRules ? offshoreDestinations(links, linkRules) : [];
-  if (offshore.length > 0) problems.push(`${OFFSHORE_LINK_MESSAGE}: ${offshore.join(', ')}`);
+  if (offshore.length > 0) {
+    problems.push({
+      rule: 'offshore operator',
+      message: `${OFFSHORE_LINK_MESSAGE}: ${offshore.join(', ')}`,
+      repairable: false,
+      hits: [],
+    });
+  }
   const bookmakerExcuse: HitExcuse | undefined = linkRules
     ? attachedLinkExcuse(attachedBookmakerLinks(text, links, blocked, linkRules), linkRules)
     : undefined;
 
   // An edition with no currency serves readers in many, so it quotes none.
   if (ctx.edition.currency === null) {
-    const amounts = [...new Set([...text.matchAll(CURRENCY_AMOUNT)].map((m) => `"${m[0].trim()}"`))];
-    if (amounts.length > 0) problems.push(`quotes a currency amount in an edition with no currency: ${amounts.join(', ')}`);
+    const amounts = [...text.matchAll(CURRENCY_AMOUNT)].map((m) => hitAt(text, m.index, m[0], 'currency amount'));
+    if (amounts.length > 0) {
+      problems.push({
+        rule: 'currency amount in an edition with no currency',
+        message: `quotes a currency amount in an edition with no currency: ${describeHits(amounts, (hit) => `"${hit.matched.trim()}"`)}`,
+        repairable: true,
+        hits: amounts,
+      });
+    }
   }
 
   const rules = PHRASE_RULES[ctx.platform.id];
   if (rules) {
-    const categories: Array<[keyof PhraseRules, string]> = [
-      ['certainty', 'certainty language'],
-      ['inducement', 'inducement terms'],
-      ['income', 'betting framed as income'],
-      ['staking', 'staking advice'],
-      ['bookmaker', BOOKMAKER_NAMED_MESSAGE],
-    ];
-    for (const [key, name] of categories) {
+    for (const [key, name] of PHRASE_CATEGORIES) {
       const hits = phraseHits(text, rules[key], key === 'bookmaker' ? bookmakerExcuse : undefined);
-      if (hits.length > 0) problems.push(`${name}: ${hits.join(', ')}`);
+      if (hits.length > 0) {
+        problems.push({
+          rule: name,
+          message: `${name}: ${describeHits(hits, (hit) => `"${hit.matched}" (${hit.rule})`)}`,
+          repairable: true,
+          hits,
+        });
+      }
     }
   }
 
   if (options.postType === 'preview') {
-    problems.push(...picksTableProblems(text, options.now ?? new Date()));
+    problems.push(
+      ...picksTableProblems(text, options.now ?? new Date()).map((message): ComplianceProblem => ({
+        rule: 'picks table',
+        message,
+        repairable: false,
+        hits: [],
+      })),
+    );
   }
   return problems;
 }
