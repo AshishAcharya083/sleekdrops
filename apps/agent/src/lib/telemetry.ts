@@ -133,10 +133,7 @@ export interface JobSpan {
 }
 
 /** The values the exporter needs, as config.ts reads them. */
-export type TelemetrySettings = Pick<
-  typeof config.telemetry,
-  'analyticsHost' | 'serverKey' | 'environment' | 'releaseVersion' | 'commitSha'
->;
+export type TelemetrySettings = typeof config.telemetry;
 
 /** The environment a laptop runs in; any other names a hosted environment. */
 const LOCAL_ENVIRONMENT = 'local';
