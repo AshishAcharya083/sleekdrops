@@ -26,6 +26,7 @@ const PROVIDER_CREDENTIAL_KEYS = [
   // Telemetry export: a test must never ship spans or log lines to a real host.
   'DEVTEAM_ANALYTICS_HOST',
   'DEVTEAM_ANALYTICS_INGEST_KEY',
+  'DEVTEAM_ANALYTICS_SERVER_KEY',
 ] as const;
 
 process.env.DOTENV_CONFIG_PATH = join(PACKAGE_ROOT, '.env.does-not-exist');

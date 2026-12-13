@@ -742,6 +742,12 @@ const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
 /** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
 const RELEASE_IDENTITY_NAMES = ['DEVTEAM_RELEASE_VERSION', 'DEVTEAM_COMMIT_SHA', 'DEVTEAM_ENVIRONMENT'];
 const ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
+/** The agent exports with the server key, and hands the admin panel the ingest key and host it runs with. */
+const REQUIRED_ANALYTICS_NAMES = ['DEVTEAM_ANALYTICS_HOST', 'DEVTEAM_ANALYTICS_INGEST_KEY', 'DEVTEAM_ANALYTICS_SERVER_KEY'];
+/** The admin panel's feedback settings: without them the widget stays hidden and nothing else changes. */
+const OPTIONAL_ANALYTICS_NAMES = ['DEVTEAM_FLAGS_HOST', 'DEVTEAM_FEEDBACK_IDENTITY_SECRET'];
+/** Uploads source maps when the panel is built; the running container never needs it. */
+const SOURCEMAP_KEY_NAME = 'DEVTEAM_ANALYTICS_SOURCEMAP_KEY';
 
 function hostingFileProblems(paths: string[]): string[] {
   return paths.flatMap((path) => {
@@ -802,7 +808,27 @@ function hostingSpecProblems(source: string): string[] {
             ? [`[repo.hosting-spec] the agent service lists ${DATABASE_URL_NAME} as optional - it cannot run without the shared database`]
             : []),
       ];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase];
+  const analytics = !agent ? [] : analyticsNameProblems(namesAt(agent, 'env'), namesAt(agent, 'optionalEnv'));
+  const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
+    ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
+    : [];
+  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...sourcemapKey];
+}
+
+function analyticsNameProblems(env: string[], optionalEnv: string[]): string[] {
+  const required = REQUIRED_ANALYTICS_NAMES.flatMap((name) =>
+    !env.includes(name)
+      ? [`[repo.hosting-spec] the agent service's env does not list ${name} - a deploy must wait for Hera Analytics' values`]
+      : optionalEnv.includes(name)
+        ? [`[repo.hosting-spec] the agent service lists ${name} as optional - a deploy must wait for it rather than run without telemetry`]
+        : [],
+  );
+  const optional = OPTIONAL_ANALYTICS_NAMES.flatMap((name) =>
+    env.includes(name) && optionalEnv.includes(name)
+      ? []
+      : [`[repo.hosting-spec] the agent service must list ${name} in both env and optionalEnv - the admin panel serves without it`],
+  );
+  return [...required, ...optional];
 }
 
 interface DockerStage {
@@ -914,9 +940,16 @@ const GOOD_SPEC = [
   'services:',
   '  agent:',
   '    kind: api',
-  '    env: [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST]',
+  '    env:',
+  '      [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
+  '    optionalEnv: [DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
   '    buildEnv: []',
 ];
+
+/** GOOD_SPEC with `name` also listed as optional. */
+function withOptional(name: string): string {
+  return GOOD_SPEC.join('\n').replace('optionalEnv: [', `optionalEnv: [${name}, `);
+}
 
 test('a release identity name declared anywhere in the spec is caught, and one in a comment is not', () => {
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n')), []);
@@ -948,7 +981,7 @@ test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () 
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('ADMIN_TOKEN, ', '')), [
     "[repo.hosting-spec] the agent service's env does not list ADMIN_TOKEN - the hosted admin API must require its token",
   ]);
-  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [ADMIN_TOKEN]'].join('\n')), [
+  assert.deepEqual(hostingSpecProblems(withOptional('ADMIN_TOKEN')), [
     '[repo.hosting-spec] the agent service lists ADMIN_TOKEN as optional - a deploy must wait for it rather than serve an open admin API',
   ]);
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
@@ -964,8 +997,23 @@ test('an agent with a managed database, or without the shared one required, is c
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('DATABASE_URL, ', '')), [
     "[repo.hosting-spec] the agent service's env does not list DATABASE_URL - a deploy must wait for the shared database's address",
   ]);
-  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [DATABASE_URL]'].join('\n')), [
+  assert.deepEqual(hostingSpecProblems(withOptional('DATABASE_URL')), [
     '[repo.hosting-spec] the agent service lists DATABASE_URL as optional - it cannot run without the shared database',
+  ]);
+});
+
+test('an agent without the analytics server key required, or with the source map key, is caught', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace(' DEVTEAM_ANALYTICS_SERVER_KEY,', '')), [
+    "[repo.hosting-spec] the agent service's env does not list DEVTEAM_ANALYTICS_SERVER_KEY - a deploy must wait for Hera Analytics' values",
+  ]);
+  assert.deepEqual(hostingSpecProblems(withOptional('DEVTEAM_ANALYTICS_SERVER_KEY')), [
+    '[repo.hosting-spec] the agent service lists DEVTEAM_ANALYTICS_SERVER_KEY as optional - a deploy must wait for it rather than run without telemetry',
+  ]);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('optionalEnv: [DEVTEAM_FLAGS_HOST, ', 'optionalEnv: [')), [
+    '[repo.hosting-spec] the agent service must list DEVTEAM_FLAGS_HOST in both env and optionalEnv - the admin panel serves without it',
+  ]);
+  assert.deepEqual(hostingSpecProblems(withOptional('DEVTEAM_ANALYTICS_SOURCEMAP_KEY')), [
+    '[repo.hosting-spec] .devteam/app.yml declares DEVTEAM_ANALYTICS_SOURCEMAP_KEY - it uploads source maps at build time and never belongs in the running agent',
   ]);
 });
 

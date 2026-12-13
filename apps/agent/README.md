@@ -800,13 +800,16 @@ container's runtime environment:
 | Variable | Meaning |
 | --- | --- |
 | `DEVTEAM_ANALYTICS_HOST` | Hera Analytics origin; export goes to `<host>/v1/ingest/otlp/v1/traces` and `/v1/logs` |
-| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key, sent as `X-DevTeam-Key` - a credential, runtime only |
+| `DEVTEAM_ANALYTICS_SERVER_KEY` | the environment's write-only server key, sent as `X-DevTeam-Key` on every export - a credential, runtime only |
 | `DEVTEAM_ENVIRONMENT` | `deployment.environment` (default `local`; the hosted environment's slug, `test` on Hera's Test) |
 | `DEVTEAM_RELEASE_VERSION` | `service.version`; when empty, the first 7 characters of the commit |
 | `DEVTEAM_COMMIT_SHA` | `devteam.commit_sha`, the full commit, left out when empty |
 
 With either of the first two empty nothing is started and the only sign is one
 `telemetry off` boot line.
+Export never uses `DEVTEAM_ANALYTICS_INGEST_KEY`: that key ships in the admin
+panel's browser bundle, and Hera Analytics treats what it sends as unverified
+client data, so setting it alone leaves telemetry off.
 On Hera Cloud the last three are set by Hera when the container runs (see
 [Hosting on Hera Cloud](#hosting-on-hera-cloud)); nothing about a release is
 baked into the image.
@@ -817,7 +820,8 @@ admin panel's analytics session - has it recorded as `session_id` on its span
 and on every log line written while it runs, so a panel error leads to the
 agent's own request.
 Request spans are named by method and route template (`GET /api/articles/:id`);
-`/api/health` is not traced, and database and fetch calls outside a request or
+`/api/health` is not traced, a successful health probe writes no `request`
+log line (a failed one is logged once, with its status), and database and fetch calls outside a request or
 a job span are not recorded, so idle worker polling exports nothing.
 Background work gets its span from `withJobSpan` (`pipeline.stage` carries
 `article_id`, `stage` and `platform_id`; `pipeline.scout` carries
@@ -877,8 +881,10 @@ refuse any database that is not on the machine running them.
 | --- | --- |
 | `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
 | `DATABASE_URL` | required: the shared Supabase Session pooler URI |
-| `DEVTEAM_ANALYTICS_HOST` | where telemetry goes |
-| `DEVTEAM_ANALYTICS_INGEST_KEY` | the environment's ingest key |
+| `DEVTEAM_ANALYTICS_HOST` | required: where telemetry goes |
+| `DEVTEAM_ANALYTICS_SERVER_KEY` | required: the write-only server key every span and log line is exported with |
+| `DEVTEAM_ANALYTICS_INGEST_KEY` | required: the environment's ingest key, for the admin panel only - never used to export |
+| `DEVTEAM_FLAGS_HOST`, `DEVTEAM_FEEDBACK_IDENTITY_SECRET` | optional: the admin panel's feedback audience and the secret that signs the operator's identity; without them the feedback widget stays hidden |
 | `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (the site's pages.dev address until it has a domain) |
@@ -893,6 +899,9 @@ and `DEVTEAM_COMMIT_SHA` at run time, so app.yml never declares them.
 Test follows `develop`, so a deploy there is usually a commit with no version:
 `service.version` falls back to the commit's first 7 characters and
 `devteam.commit_sha` carries the whole commit.
+
+`DEVTEAM_ANALYTICS_SOURCEMAP_KEY` is never listed: it uploads the panel's
+source maps when it is built, and the running agent never needs it.
 
 `apps/agent/src/architecture.test.ts` holds the spec and the Dockerfile to
 these rules (`[repo.hosting-spec]`).
@@ -935,7 +944,7 @@ To build and run the image yourself, give it what Hera would:
 ```bash
 docker build -t hulaki-agent .
 docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
-  -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
+  -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_SERVER_KEY=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
   -e DEVTEAM_ENVIRONMENT=test -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
 ```
 
