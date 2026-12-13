@@ -30,6 +30,7 @@ import {
   engineNotConfigured,
   engineOf,
   llmSettings,
+  platformImageModel,
   proseModel,
   UsageTracker,
 } from '../llm/index.js';
@@ -451,7 +452,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       } else if (existing.heroImage) {
         summary = 'hero image already set — keeping it';
       } else {
-        const image = await runImageAgent(ctx, article, model!);
+        const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
         if (image.heroImage) {
           await updateArticle(article, {
             frontmatter: JSON.stringify({

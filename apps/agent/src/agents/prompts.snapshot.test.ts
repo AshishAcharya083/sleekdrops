@@ -474,6 +474,6 @@ test('edit', async () => {
 });
 
 test('image', async () => {
-  await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL));
+  await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image'));
 });
 

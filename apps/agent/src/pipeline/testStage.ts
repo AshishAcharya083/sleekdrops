@@ -19,7 +19,7 @@ import { runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
-import { UsageTracker } from '../llm/index.js';
+import { platformImageModel, UsageTracker } from '../llm/index.js';
 import { parseStageParam, type StageParse } from './retry.js';
 import { modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
 import { scrubSecrets, stageBudgetSeconds, stageTimeoutError } from './stageTimeout.js';
@@ -100,7 +100,7 @@ const callAgent: StageCall = async function (
     case 'assemble':
       return runAssembler(ctx, article);
     case 'image':
-      return runImageAgent(ctx, article, model!);
+      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
     default:
       // publish and done are refused before this is reached.
       throw new Error(UNTESTABLE_STAGE_ERROR);
