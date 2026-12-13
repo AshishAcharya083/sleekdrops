@@ -15,6 +15,8 @@ const { skip } = await import('../db/testDb.js');
 const { config } = await import('../config.js');
 
 const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+const SERVER_KEY = 'test-server-key-0a6d';
+/** The admin panel's browser key: set beside the server key, and never sent by the exporter. */
 const INGEST_KEY = 'test-ingest-key-5be1';
 const ADMIN_TOKEN = 'admin-token-header-value-93f0';
 const SESSION_ID = '0123456789abcdef0123456789ABCDEF';
@@ -150,6 +152,7 @@ before(async () => {
   const app = await startTestApp(
     {
       DEVTEAM_ANALYTICS_HOST: receiver.url,
+      DEVTEAM_ANALYTICS_SERVER_KEY: SERVER_KEY,
       DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY,
       DEVTEAM_ENVIRONMENT: ' test-environment ',
       DEVTEAM_RELEASE_VERSION: ' v0.0.0-test ',
@@ -212,11 +215,11 @@ function requestLogRecord(span: OtlpSpan): OtlpLogRecord {
   return record;
 }
 
-test('exports traces and logs to the ingest paths with the ingest key', { skip }, () => {
-  const paths = new Set(receiver.received.filter(({ path }) => path.startsWith('/v1/')).map(({ path }) => path));
-  assert.deepEqual([...paths].sort(), ['/v1/ingest/otlp/v1/logs', '/v1/ingest/otlp/v1/traces']);
-  for (const { path, headers } of receiver.received.filter(({ path }) => path.startsWith('/v1/'))) {
-    assert.equal(headers['x-devteam-key'], INGEST_KEY, path);
+test('exports traces and logs to the ingest paths with the server key, never the ingest key', { skip }, () => {
+  const exports = receiver.received.filter(({ path }) => path.startsWith('/v1/'));
+  assert.deepEqual([...new Set(exports.map(({ path }) => path))].sort(), ['/v1/ingest/otlp/v1/logs', '/v1/ingest/otlp/v1/traces']);
+  for (const { path, headers } of exports) {
+    assert.equal(headers['x-devteam-key'], SERVER_KEY, path);
   }
 });
 
@@ -235,7 +238,7 @@ test('leaves out an empty version and commit and falls back to the local environ
   const app = await startTestApp(
     {
       DEVTEAM_ANALYTICS_HOST: receiver.url,
-      DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY,
+      DEVTEAM_ANALYTICS_SERVER_KEY: SERVER_KEY,
       DEVTEAM_ENVIRONMENT: '  ',
       DEVTEAM_RELEASE_VERSION: '',
       DEVTEAM_COMMIT_SHA: '',
@@ -311,6 +314,7 @@ test('exports no query string, header value or SQL parameter value', { skip }, (
     HEADER_VALUE,
     USER_AGENT,
     ADMIN_TOKEN,
+    SERVER_KEY,
     INGEST_KEY,
   ]) {
     assert.equal(exported.includes(secret), false, `${secret} was exported`);
@@ -329,23 +333,28 @@ test('records a failed query by its Postgres error type and code alone', { skip 
   assert.equal(attributes(logged.attributes).error, "PostgreSQL error of type 'error' occurred (code: 22P02)");
 });
 
-test('with no analytics host it starts nothing and says so once', { skip }, async () => {
-  const before = receiver.received.length;
-  const app = await startTestApp(
-    { DEVTEAM_ANALYTICS_HOST: '', DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY },
-    `${receiver.url}/fetched-while-off`,
-  );
-  await fetch(`http://127.0.0.1:${app.port}/api/topics`, {
-    headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'X-Platform': 'sleekdrops' },
-  });
-  await app.stop();
+for (const [name, env] of [
+  ['with no analytics host it starts nothing and says so once', { DEVTEAM_ANALYTICS_HOST: '', DEVTEAM_ANALYTICS_SERVER_KEY: SERVER_KEY }],
+  [
+    'with no server key it starts nothing and says so once, even with the ingest key set',
+    { DEVTEAM_ANALYTICS_HOST: receiver.url, DEVTEAM_ANALYTICS_INGEST_KEY: INGEST_KEY },
+  ],
+] as const) {
+  test(name, { skip }, async () => {
+    const before = receiver.received.length;
+    const app = await startTestApp(env, `${receiver.url}/fetched-while-off`);
+    await fetch(`http://127.0.0.1:${app.port}/api/topics`, {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'X-Platform': 'sleekdrops' },
+    });
+    await app.stop();
 
-  const telemetryLines = app.stdout.filter((line) => line.includes('"scope":"telemetry"'));
-  assert.equal(telemetryLines.length, 1);
-  assert.equal(JSON.parse(telemetryLines[0]).message, 'telemetry off');
-  assert.deepEqual(
-    receiver.received.slice(before).map(({ path }) => path),
-    ['/fetched-while-off'],
-    'only the job fetch reached the receiver',
-  );
-});
+    const telemetryLines = app.stdout.filter((line) => line.includes('"scope":"telemetry"'));
+    assert.equal(telemetryLines.length, 1);
+    assert.equal(JSON.parse(telemetryLines[0]).message, 'telemetry off');
+    assert.deepEqual(
+      receiver.received.slice(before).map(({ path }) => path),
+      ['/fetched-while-off'],
+      'only the job fetch reached the receiver',
+    );
+  });
+}

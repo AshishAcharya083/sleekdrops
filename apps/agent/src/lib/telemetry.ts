@@ -4,9 +4,11 @@
  * it down, and the one that gives background work its span (withJobSpan).
  *
  * Loaded before any application module by telemetryBootstrap.ts, so the
- * instrumentations patch `http` and `pg` before the app imports them. With no
- * analytics host or ingest key nothing is started: no SDK, no exporter, no
- * timer, and every function here behaves as the plain call it wraps.
+ * instrumentations patch `http` and `pg` before the app imports them. Export
+ * authenticates with the write-only server key, never the ingest key the admin
+ * panel ships to the browser. With no analytics host or server key nothing is
+ * started: no SDK, no exporter, no timer, and every function here behaves as
+ * the plain call it wraps.
  *
  * What never leaves the process: URL query strings (stripped from every URL
  * attribute), request and response header values (header capture stays off,
@@ -72,7 +74,7 @@ import {
 
 const TRACES_PATH = '/v1/ingest/otlp/v1/traces';
 const LOGS_PATH = '/v1/ingest/otlp/v1/logs';
-const INGEST_KEY_HEADER = 'X-DevTeam-Key';
+const KEY_HEADER = 'X-DevTeam-Key';
 
 /** One export request to the ingest host, and the batch processor's wait for it. */
 const EXPORT_TIMEOUT_MS = 5_000;
@@ -131,7 +133,10 @@ export interface JobSpan {
 }
 
 /** The values the exporter needs, as config.ts reads them. */
-export type TelemetrySettings = typeof config.telemetry;
+export type TelemetrySettings = Pick<
+  typeof config.telemetry,
+  'analyticsHost' | 'serverKey' | 'environment' | 'releaseVersion' | 'commitSha'
+>;
 
 /** The environment a laptop runs in; any other names a hosted environment. */
 const LOCAL_ENVIRONMENT = 'local';
@@ -151,7 +156,7 @@ let deliveryCheckPending = false;
  * once, before the application's modules are imported.
  */
 export function startTelemetry(settings: TelemetrySettings = config.telemetry): void {
-  if (!settings.analyticsHost || !settings.ingestKey) {
+  if (!settings.analyticsHost || !settings.serverKey) {
     log.info('telemetry off');
     return;
   }
@@ -159,11 +164,11 @@ export function startTelemetry(settings: TelemetrySettings = config.telemetry): 
 
   registerEsmHook();
 
-  diag.setLogger(new StderrDiagLogger(settings.ingestKey), {
+  diag.setLogger(new StderrDiagLogger(settings.serverKey), {
     logLevel: DiagLogLevel.WARN,
     suppressOverrideMessage: true,
   });
-  const headers = { [INGEST_KEY_HEADER]: settings.ingestKey };
+  const headers = { [KEY_HEADER]: settings.serverKey };
   const traceExporter = new WatchedSpanExporter(
     new OTLPTraceExporter({
       url: `${settings.analyticsHost}${TRACES_PATH}`,
@@ -459,12 +464,12 @@ function pathOf(url: string | undefined): string {
  * OpenTelemetry's own warnings and errors - a failed export above all -
  * written straight to stderr as one JSON line. Never through the logger: its
  * lines are exported too, and a line about a failed export would feed the
- * failure. The ingest key is cut out of every message.
+ * failure. The server key is cut out of every message.
  */
 class StderrDiagLogger implements DiagLogger {
   private readonly lastWritten = new Map<string, number>();
 
-  constructor(private readonly ingestKey: string) {}
+  constructor(private readonly serverKey: string) {}
 
   error(message: string, ...args: unknown[]): void {
     this.write('error', message, args);
@@ -482,7 +487,7 @@ class StderrDiagLogger implements DiagLogger {
 
   private write(level: 'warn' | 'error', message: string, args: unknown[]): void {
     const text = [message, ...args.map((arg) => (arg instanceof Error ? arg.message : String(arg)))].join(' ');
-    const detail = text.split(this.ingestKey).join('[redacted]').slice(0, DIAGNOSTIC_MAX_LENGTH);
+    const detail = text.split(this.serverKey).join('[redacted]').slice(0, DIAGNOSTIC_MAX_LENGTH);
     const now = Date.now();
     const last = this.lastWritten.get(detail);
     if (last !== undefined && now - last < DIAGNOSTIC_REPEAT_MS) return;

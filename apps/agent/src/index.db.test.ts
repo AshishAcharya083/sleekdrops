@@ -156,7 +156,7 @@ function bootAgent(
   { script = ENTRYPOINT, preload, command }: BootOptions = {},
 ): Booted {
   // PORT 0 by default keeps a booting agent off a port another suite may want.
-  // The analytics host and key are cleared so a test agent never exports to a
+  // The analytics host and keys are cleared so a test agent never exports to a
   // real host; set empty rather than unset, because dotenv only fills in what
   // is absent and would otherwise take them from apps/agent/.env.
   const env: NodeJS.ProcessEnv = {
@@ -164,6 +164,7 @@ function bootAgent(
     PORT: '0',
     DEVTEAM_ANALYTICS_HOST: '',
     DEVTEAM_ANALYTICS_INGEST_KEY: '',
+    DEVTEAM_ANALYTICS_SERVER_KEY: '',
     ...overrides,
   };
   for (const [key, value] of Object.entries(overrides)) {
@@ -326,7 +327,7 @@ test(
       {
         DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unreachable',
         DEVTEAM_ANALYTICS_HOST: `http://127.0.0.1:${port}`,
-        DEVTEAM_ANALYTICS_INGEST_KEY: 'test-ingest-key',
+        DEVTEAM_ANALYTICS_SERVER_KEY: 'test-server-key',
       },
       { command: containerCommand() },
     );
@@ -589,6 +590,8 @@ test('the migrate CLI waits for the database instead of failing on the first ref
 });
 
 const HOSTED_COMMIT_SHA = 'fedcba9876543210fedcba9876543210fedcba98';
+const HOSTED_SERVER_KEY = 'hosted-server-key-5d07';
+const HOSTED_INGEST_KEY = 'hosted-ingest-key-81f2';
 
 /** The container CMD as Hera Development runs it: telemetry on, the dev environment and a commit with no version. */
 function bootHosted(databaseUrl: string, ingestUrl: string, port: number): Booted {
@@ -598,7 +601,8 @@ function bootHosted(databaseUrl: string, ingestUrl: string, port: number): Boote
       PORT: String(port),
       ADMIN_TOKEN: 'hosted-admin-token-3c9a',
       DEVTEAM_ANALYTICS_HOST: ingestUrl,
-      DEVTEAM_ANALYTICS_INGEST_KEY: 'hosted-ingest-key-81f2',
+      DEVTEAM_ANALYTICS_SERVER_KEY: HOSTED_SERVER_KEY,
+      DEVTEAM_ANALYTICS_INGEST_KEY: HOSTED_INGEST_KEY,
       DEVTEAM_ENVIRONMENT: 'dev',
       DEVTEAM_RELEASE_VERSION: '',
       DEVTEAM_COMMIT_SHA: HOSTED_COMMIT_SHA,
@@ -636,7 +640,9 @@ test(
       for (const value of ['dev', HOSTED_COMMIT_SHA.slice(0, 7), HOSTED_COMMIT_SHA]) {
         assert.ok(exported.includes(`"stringValue":"${value}"`), `the resource carries ${value}`);
       }
-      assert.doesNotMatch(agent.output(), /hosted-admin-token-3c9a|hosted-ingest-key-81f2/);
+      assert.deepEqual(ingest.keysSent(), [HOSTED_SERVER_KEY], 'every export carried the server key, never the ingest key');
+      assert.doesNotMatch(ingest.received.map(({ body }) => body).join('\n'), new RegExp(HOSTED_INGEST_KEY));
+      assert.doesNotMatch(agent.output(), new RegExp(`hosted-admin-token-3c9a|${HOSTED_SERVER_KEY}|${HOSTED_INGEST_KEY}`));
     } finally {
       agent.killAll();
       await agent.exited;
