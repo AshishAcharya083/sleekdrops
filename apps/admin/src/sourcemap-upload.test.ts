@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { runtimeEnv } from './runtime-env.ts';
 import { readSource } from './source-test.ts';
-import { readWorkflow, workflowEnv } from './workflow-source.ts';
+import { envAssignment, readWorkflow, workflowEnv } from './workflow-source.ts';
 
 const WORKFLOW_NAME = 'upload-admin-sourcemaps.yml';
 const workflow = readWorkflow(WORKFLOW_NAME);
@@ -52,6 +52,7 @@ test('it builds the panel the way the image does, through the shared setup', () 
   const actions = [...workflow.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)].map(([, action, rest]) => `${action}${rest}`);
   assert.deepEqual(actions, [
     'actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0',
+    './.github/actions/deploy-settings',
     './.github/actions/setup',
     './.github/actions/release-values',
   ]);
@@ -72,21 +73,27 @@ test('the maps are uploaded under the release the portal reports for the commit'
   assert.match(upload, /"\$\{host%\/\}\/v1\/sourcemaps"/);
 });
 
-test('the upload key reaches only the upload, on curl standard input', () => {
-  assert.equal(workflowEnv(WORKFLOW_NAME, 'DEVTEAM_ANALYTICS_SOURCEMAP_KEY'), '${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}');
-  assert.equal(workflowEnv(WORKFLOW_NAME, 'DEVTEAM_ANALYTICS_HOST'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
-  assert.equal(workflow.match(/secrets\./g)?.length, 1, 'the workflow hands a secret to more than the upload');
+test('the upload key reaches only the configuration check and the upload, on curl standard input', () => {
   const upload = stepText('Upload the source maps');
+  for (const step of [stepText('Check the upload is configured'), upload]) {
+    assert.equal(envAssignment(step, 'DEVTEAM_ANALYTICS_SOURCEMAP_KEY'), '${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}');
+    assert.equal(envAssignment(step, 'DEVTEAM_ANALYTICS_HOST'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
+  }
+  assert.equal(workflow.match(/secrets\./g)?.length, 2, 'the workflow hands a secret to more than the check and the upload');
   assert.match(upload, /printf 'X-DevTeam-Key: %s\\n' "\$DEVTEAM_ANALYTICS_SOURCEMAP_KEY" \| curl /);
   assert.match(upload, /-H @-/);
   assert.doesNotMatch(appSpec, /DEVTEAM_ANALYTICS_SOURCEMAP_KEY/);
 });
 
-test('a missing key or host, or a failed upload, warns and never fails the push', () => {
+test('a missing key or host skips the install, build and upload with a warning, and a failed upload only warns', () => {
+  const config = stepText('Check the upload is configured');
+  assert.match(config, /^ {8}id: config$/m);
+  assert.match(config, /^ {10}required: DEVTEAM_ANALYTICS_SOURCEMAP_KEY DEVTEAM_ANALYTICS_HOST$/m);
+  for (const name of ['Set up the workspace', 'Name the release', 'Build the admin panel', 'Upload the source maps']) {
+    assert.match(stepText(name), /^ {8}if: steps\.config\.outputs\.ready == 'true'$/m, `"${name}" runs without the key and host`);
+  }
   const upload = stepText('Upload the source maps');
   assert.doesNotMatch(upload, /exit [1-9]|::error::/);
-  assert.match(upload, /::warning::DEVTEAM_ANALYTICS_SOURCEMAP_KEY secret is empty in the GitHub test environment/);
-  assert.match(upload, /::warning::DEVTEAM_ANALYTICS_HOST variable is empty in the GitHub test environment/);
   assert.match(upload, /::warning::Hera Analytics source map upload failed: HTTP \$status/);
   assert.match(upload, /::warning::Hera Analytics source map upload failed: no response within/);
   assert.equal(workflowEnv(WORKFLOW_NAME, 'ERROR_BODY_CHARS'), '300');

@@ -40,20 +40,36 @@ jobs:
         with:
           sparse-checkout: .github/actions
 
+      - name: Check the upload is configured
+        id: config
+        uses: ./.github/actions/deploy-settings
+        env:
+          DEVTEAM_ANALYTICS_SOURCEMAP_KEY: ${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}
+          DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+        with:
+          required: DEVTEAM_ANALYTICS_SOURCEMAP_KEY DEVTEAM_ANALYTICS_HOST
+          site: The admin portal's source maps for Test
+          outcome: were not uploaded, so its errors on Test show minified lines
+          guide: apps/admin/docs/analytics-events.md
+
       - name: Set up the workspace
+        if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/setup
 
       - name: Name the release
         id: release
+        if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/release-values
         with:
           environment: test
 
       # The Dockerfile's admin stage runs this exact command.
       - name: Build the admin panel
+        if: steps.config.outputs.ready == 'true'
         run: pnpm --filter @hulaki/admin build
 
       - name: Upload the source maps
+        if: steps.config.outputs.ready == 'true'
         env:
           DEVTEAM_ANALYTICS_SOURCEMAP_KEY: ${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}
           DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
@@ -62,15 +78,7 @@ jobs:
           UPLOAD_TIMEOUT_SECONDS: 120
           ERROR_BODY_CHARS: 300
         run: |
-          if [ -z "$(printf '%s' "$DEVTEAM_ANALYTICS_SOURCEMAP_KEY" | tr -d '[:space:]')" ]; then
-            echo "::warning::DEVTEAM_ANALYTICS_SOURCEMAP_KEY secret is empty in the GitHub test environment - the admin portal's source maps were not uploaded, so its errors on Test show minified lines"
-            exit 0
-          fi
           host=$(printf '%s' "$DEVTEAM_ANALYTICS_HOST" | tr -d '[:space:]')
-          if [ -z "$host" ]; then
-            echo "::warning::DEVTEAM_ANALYTICS_HOST variable is empty in the GitHub test environment - the admin portal's source maps were not uploaded, so its errors on Test show minified lines"
-            exit 0
-          fi
 
           # The portal reports DEVTEAM_RELEASE_VERSION, else the commit's first
           # 7 characters (apps/admin/src/runtime-env.ts). Test deploys develop
