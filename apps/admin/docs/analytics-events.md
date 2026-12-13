@@ -383,6 +383,13 @@ Message and stack are redacted; attributes are scrubbed like any other payload.
 
 An error object is reported at most once, and identical signatures are dropped inside a 10s window, so the 4s `usePoll` loop against an unreachable API reports once rather than fifteen times a minute.
 
+#### Source maps
+
+The build writes hidden source maps (`build.sourcemap: 'hidden'` in [`vite.config.ts`](../vite.config.ts)), so no bundle links to them, and the Dockerfile's admin stage deletes every `.map` before the agent's image copies the dist: the portal never serves them.
+[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on each develop push that changes it and uploads its maps to Test's analytics under the release the portal reports there - the commit's first 7 characters, since Test deploys develop commits untagged - so an error's stack shows its original file and line in Test's Logs.
+It reads `DEVTEAM_ANALYTICS_SOURCEMAP_KEY` (secret) and `DEVTEAM_ANALYTICS_HOST` (variable) from the GitHub `test` environment.
+With either empty, or when the upload is refused, it leaves a warning on the run and still succeeds.
+
 ## Surfaces
 
 Every event and failure report that says where in the panel it happened names its `surface` prop from the `SURFACES` map in `src/analytics.ts`.

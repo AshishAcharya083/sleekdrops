@@ -1,0 +1,105 @@
+/**
+ * The admin portal's source maps: built hidden, kept out of the image the
+ * agent serves, and uploaded to Test's analytics by
+ * .github/workflows/upload-admin-sourcemaps.yml under the release the portal
+ * reports, so a portal error's stack maps back to its original lines.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { runtimeEnv } from './runtime-env.ts';
+import { readSource } from './source-test.ts';
+import { readWorkflow, workflowEnv } from './workflow-source.ts';
+
+const WORKFLOW_NAME = 'upload-admin-sourcemaps.yml';
+const workflow = readWorkflow(WORKFLOW_NAME);
+const dockerfile = readSource('../../../Dockerfile');
+const appSpec = readSource('../../../.devteam/app.yml');
+const COMMIT = '0123456789abcdef0123456789abcdef01234567';
+
+/** The workflow's text from the step named `name` up to the next step. */
+function stepText(name: string): string {
+  const start = workflow.indexOf(`- name: ${name}\n`);
+  assert.notEqual(start, -1, `${WORKFLOW_NAME} has no step named "${name}"`);
+  const next = workflow.indexOf('\n      - name: ', start + 1);
+  return workflow.slice(start, next === -1 ? undefined : next);
+}
+
+test('the panel builds hidden source maps, which no bundle links to', () => {
+  assert.match(readSource('../vite.config.ts'), /^\s*sourcemap: 'hidden',$/m);
+});
+
+test('the image deletes every map after the panel is built and before its dist is copied in', () => {
+  const build = dockerfile.indexOf('RUN pnpm --filter @hulaki/admin build\n');
+  const deletion = dockerfile.indexOf("RUN find apps/admin/dist -name '*.map' -type f -delete\n");
+  const runtime = dockerfile.indexOf('FROM workspace AS runtime');
+  assert.ok(build !== -1 && deletion > build && deletion < runtime, 'the admin stage builds, then deletes its maps');
+});
+
+test('every develop push that changes the panel or its build uploads its maps from the test environment', () => {
+  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[develop\]\n/m);
+  const paths = /^ {4}paths:\n((?: {6}- .+\n)+)/m.exec(workflow)?.[1];
+  assert.deepEqual(
+    paths?.trimEnd().split('\n').map((line) => line.trim()),
+    [
+      "- 'apps/admin/**'",
+      `- '.github/workflows/${WORKFLOW_NAME}'`,
+      "- '.github/actions/setup/**'",
+      "- '.github/actions/release-values/**'",
+      "- 'package.json'",
+      "- 'pnpm-lock.yaml'",
+      "- 'pnpm-workspace.yaml'",
+    ],
+  );
+  assert.match(workflow, /^ {4}environment: test$/m);
+});
+
+test('the job runs with read-only permissions, one upload at a time and a time limit', () => {
+  assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
+  assert.match(workflow, /^concurrency:\n {2}group: upload-admin-sourcemaps\n/m);
+  assert.match(workflow, /^ {4}timeout-minutes: \d+$/m);
+});
+
+test('it builds the panel the way the image does, through the shared setup', () => {
+  const actions = [...workflow.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)].map(([, action, rest]) => `${action}${rest}`);
+  assert.deepEqual(actions, [
+    'actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0',
+    './.github/actions/setup',
+    './.github/actions/release-values',
+  ]);
+  assert.match(stepText('Build the admin panel'), /^ {8}run: pnpm --filter @hulaki\/admin build$/m);
+  assert.match(dockerfile, /^RUN pnpm --filter @hulaki\/admin build$/m);
+});
+
+test('the maps are uploaded under the release the portal reports for the commit', () => {
+  const upload = stepText('Upload the source maps');
+  assert.equal(workflowEnv(WORKFLOW_NAME, 'COMMIT_SHA'), '${{ steps.release.outputs.commit }}');
+  // Test deploys untagged develop commits, so the portal reports the commit's first 7 characters.
+  assert.equal(runtimeEnv({ DEVTEAM_COMMIT_SHA: COMMIT }).releaseVersion, COMMIT.slice(0, 7));
+  assert.match(upload, /^ {10}release="\$\{COMMIT_SHA:0:7\}"$/m);
+  assert.match(upload, /--form-string "release=\$release"/);
+  assert.match(upload, /--form-string "commit=\$COMMIT_SHA"/);
+  assert.match(upload, /--form-string platform=web/);
+  assert.match(upload, /-F "files=@\$map;filename=\$\(basename "\$map"\);type=application\/json"/);
+  assert.match(upload, /"\$\{host%\/\}\/v1\/sourcemaps"/);
+});
+
+test('the upload key reaches only the upload, on curl standard input', () => {
+  assert.equal(workflowEnv(WORKFLOW_NAME, 'DEVTEAM_ANALYTICS_SOURCEMAP_KEY'), '${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}');
+  assert.equal(workflowEnv(WORKFLOW_NAME, 'DEVTEAM_ANALYTICS_HOST'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
+  assert.equal(workflow.match(/secrets\./g)?.length, 1, 'the workflow hands a secret to more than the upload');
+  const upload = stepText('Upload the source maps');
+  assert.match(upload, /printf 'X-DevTeam-Key: %s\\n' "\$DEVTEAM_ANALYTICS_SOURCEMAP_KEY" \| curl /);
+  assert.match(upload, /-H @-/);
+  assert.doesNotMatch(appSpec, /DEVTEAM_ANALYTICS_SOURCEMAP_KEY/);
+});
+
+test('a missing key or host, or a failed upload, warns and never fails the push', () => {
+  const upload = stepText('Upload the source maps');
+  assert.doesNotMatch(upload, /exit [1-9]|::error::/);
+  assert.match(upload, /::warning::DEVTEAM_ANALYTICS_SOURCEMAP_KEY secret is empty in the GitHub test environment/);
+  assert.match(upload, /::warning::DEVTEAM_ANALYTICS_HOST variable is empty in the GitHub test environment/);
+  assert.match(upload, /::warning::Hera Analytics source map upload failed: HTTP \$status/);
+  assert.match(upload, /::warning::Hera Analytics source map upload failed: no response within/);
+  assert.equal(workflowEnv(WORKFLOW_NAME, 'ERROR_BODY_CHARS'), '300');
+});

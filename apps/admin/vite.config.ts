@@ -14,5 +14,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Maps for the source map upload (.github/workflows/upload-admin-sourcemaps.yml),
+    // never referenced from a bundle; the Dockerfile deletes them from the image.
+    sourcemap: 'hidden',
   },
 });

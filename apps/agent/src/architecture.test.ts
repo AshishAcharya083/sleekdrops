@@ -564,10 +564,13 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
  * There is one admin portal: the panel the agent serves on Hera Cloud's Test
  * environment, built into its image by the root Dockerfile. A copy deployed
  * anywhere else is a second place articles get produced from, so only the
- * pull request checks build the panel in CI, and nothing publishes it to Pages.
+ * pull request checks build the panel in CI - with the source map upload,
+ * which builds it only to send its maps to Test's analytics - and nothing
+ * publishes it to Pages.
  */
 const ADMIN_APP = 'apps/admin';
 const PR_CHECKS_WORKFLOW = /^\.github\/workflows\/pr-checks[^/]*\.ya?ml$/;
+const SOURCEMAP_UPLOAD_WORKFLOW = '.github/workflows/upload-admin-sourcemaps.yml';
 /** A pnpm build of the admin panel, by filter or by the root script. */
 const ADMIN_BUILD = /(?:--filter[=\s]+|-F\s*)["']?@hulaki\/admin(?:\.\.\.)?["']?\s+(?:run\s+)?build\b|\bbuild:admin\b/;
 /** A `pages deploy`, with the folder it names when it names one. */
@@ -576,12 +579,12 @@ const PAGES_DEPLOY_FOLDER = /\bpages\s+deploy(?:\s+(?!-)["']?([^"'\s]+))?/;
 const CHANGED_INTO = /(?:^|[\s;&|(])cd\s+["']?(?:\.\/)?([^"'\s;&|)]+)/;
 
 function adminBuildLines({ path, source }: RepoFile): string[] {
-  if (PR_CHECKS_WORKFLOW.test(path)) return [];
+  if (PR_CHECKS_WORKFLOW.test(path) || path === SOURCEMAP_UPLOAD_WORKFLOW) return [];
   return source.split('\n').flatMap((line, index) =>
     !line.trim().startsWith('#') && ADMIN_BUILD.test(line)
       ? [
           `[repo.one-admin-portal] ${path}:${index + 1} builds the admin panel in "${line.trim()}"` +
-            ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel',
+            ` - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) and ${SOURCEMAP_UPLOAD_WORKFLOW} build the panel`,
         ]
       : [],
   );
@@ -635,7 +638,7 @@ function adminPortalProblems(files: RepoFile[]): string[] {
   return [...files.flatMap(adminBuildLines), ...files.flatMap(adminPagesDeploys)];
 }
 
-test('only the pull request checks build the admin panel, and no workflow deploys it to Pages', () => {
+test('only the pull request checks and the source map upload build the admin panel, and no workflow deploys it to Pages', () => {
   const paths = ciFilePaths().filter((path) => /\.ya?ml$/.test(path));
   assert.ok(paths.includes('.github/workflows/pr-checks.yml'), '[repo.one-admin-portal] found no workflows to check');
   const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
@@ -647,13 +650,14 @@ test('only the pull request checks build the admin panel, and no workflow deploy
   assert.deepEqual(adminPortalProblems(files), []);
 });
 
-test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks and the redirect are not', () => {
+test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks, the source map upload and the redirect are not', () => {
   const workflow = (...steps: string[][]): string => ['on: push', 'jobs:', '  deploy:', '    steps:', ...steps.flat()].join('\n');
   const build = 'run: pnpm --filter @hulaki/admin build';
   assert.deepEqual(
     adminPortalProblems([
       { path: '.github/workflows/pr-checks.yml', source: workflow([`      - ${build}`]) },
       { path: '.github/workflows/pr-checks-admin.yml', source: workflow([`      - ${build}`]) },
+      { path: SOURCEMAP_UPLOAD_WORKFLOW, source: workflow([`      - ${build}`]) },
       {
         path: '.github/workflows/deploy-develop.yml',
         source: workflow(
@@ -681,7 +685,7 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
 
   const builds = (path: string, line: number, step: string): string =>
     `[repo.one-admin-portal] ${path}:${line} builds the admin panel in "- ${step}"` +
-    ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel';
+    ` - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) and ${SOURCEMAP_UPLOAD_WORKFLOW} build the panel`;
   const deploys = (path: string, folder: string): string =>
     `[repo.one-admin-portal] ${path} deploys ${folder} to Cloudflare Pages` +
     ' - the agent serves the one admin portal; never publish another copy of the panel';
@@ -715,6 +719,13 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
         ),
       },
       {
+        path: SOURCEMAP_UPLOAD_WORKFLOW,
+        source: workflow(
+          [`      - ${build}`],
+          [`      - uses: ${PAGES_DEPLOY_ACTION}`, '        with:', '          directory: dist', '          working-directory: apps/admin'],
+        ),
+      },
+      {
         path: '.github/actions/admin/action.yml',
         source: ['runs:', '  using: composite', '  steps:', '    - run: pnpm --filter=@hulaki/admin... build', '      shell: bash'].join('\n'),
       },
@@ -728,6 +739,7 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
       deploys('.github/workflows/admin-preview.yml', 'apps/admin/dist'),
       deploys('.github/workflows/release.yml', 'apps/admin/dist'),
       deploys('.github/workflows/release.yml', 'apps/admin/dist'),
+      deploys(SOURCEMAP_UPLOAD_WORKFLOW, 'apps/admin/dist'),
     ],
   );
 });
