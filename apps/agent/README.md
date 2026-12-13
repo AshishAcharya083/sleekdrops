@@ -817,7 +817,8 @@ admin panel's analytics session - has it recorded as `session_id` on its span
 and on every log line written while it runs, so a panel error leads to the
 agent's own request.
 Request spans are named by method and route template (`GET /api/articles/:id`);
-`/api/health` is not traced, and database and fetch calls outside a request or
+`/api/health` is not traced, a successful health probe writes no `request`
+log line (a failed one is logged once, with its status), and database and fetch calls outside a request or
 a job span are not recorded, so idle worker polling exports nothing.
 Background work gets its span from `withJobSpan` (`pipeline.stage` carries
 `article_id`, `stage` and `platform_id`; `pipeline.scout` carries
