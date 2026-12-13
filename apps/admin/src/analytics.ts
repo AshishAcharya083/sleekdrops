@@ -9,7 +9,8 @@
  * surface, so there is nothing to prompt for - but there is also no user
  * account to identify, since authentication is one shared ADMIN_TOKEN. The
  * operator is therefore identified by a pseudonymous, device-bound UUID kept in
- * localStorage; the admin token (and any derivative of it) is never sent.
+ * localStorage, signed by the agent (operator-identity.ts); the admin token (and
+ * any derivative of it) is never sent.
  *
  * The key, host, release and feedback host come from the agent that served the
  * page, through runtime-env.ts, never from the build.
@@ -26,6 +27,7 @@ import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web
 
 import { feedbackControlOption, releaseOption } from './analytics-options';
 import { ErrorDeduper, errorSignature } from './error-report';
+import { identifySigned, type OperatorSigner } from './operator-identity';
 import { runtimeEnv } from './runtime-env';
 import { redactText, sanitizeError, scrubProps, type EventProps } from './scrub';
 
@@ -124,6 +126,7 @@ export const ACTIONS = {
   bettingLinkAdd: 'betting_link_add',
   bettingLinkEdit: 'betting_link_edit',
   bettingLinkRemove: 'betting_link_remove',
+  operatorIdentify: 'operator_identify',
 } as const;
 
 export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
@@ -157,6 +160,14 @@ let resolved = false;
 let booted = false;
 /** The tab the operator is on, attached to every payload as context. */
 let currentTab = '';
+/** Asks the agent to sign the operator id; set by boot(). */
+let signOperator: OperatorSigner | null = null;
+/** Whether the operator's current identity carries the agent's signature. */
+let identitySigned = false;
+/** Bumped by resetIdentity(), so a signature that lands after a reset identifies no one. */
+let identityGeneration = 0;
+/** The identification in flight, if any. */
+let pendingIdentity: Promise<void> | null = null;
 
 function ensureClient(): AnalyticsClient | null {
   if (resolved) return client;
@@ -230,9 +241,39 @@ function operatorId(): string {
   }
 }
 
-/** Identify the operator by their device-bound pseudonymous id. */
-export function identifyOperator(): void {
-  ensureClient()?.identify(operatorId());
+/**
+ * Identify the operator by their device-bound pseudonymous id, with the
+ * signature the agent makes for it - or, when the agent gives none, without.
+ * Called after boot, when an admin token is entered and when the connection
+ * to the agent is restored.
+ */
+export function identifyOperator(): Promise<void> {
+  const analytics = ensureClient();
+  const sign = signOperator;
+  if (!analytics || !sign) return Promise.resolve();
+  const generation = identityGeneration;
+  const identification = identifySigned(operatorId(), {
+    sign,
+    identify: (id, traits, options) => {
+      if (generation === identityGeneration) analytics.identify(id, traits, options);
+    },
+    warn: (message, attributes) => log('warn', message, attributes),
+    report: (error) => captureError(error, { action: ACTIONS.operatorIdentify }),
+  }).then((signed) => {
+    if (generation === identityGeneration) identitySigned = signed;
+    if (pendingIdentity === identification) pendingIdentity = null;
+  });
+  pendingIdentity = identification;
+  return identification;
+}
+
+/**
+ * Once the agent answers again after failing, identify the operator again if
+ * their identity carries no signature and none is on its way.
+ */
+export function restoreOperatorIdentity(): void {
+  if (identitySigned || pendingIdentity) return;
+  void identifyOperator();
 }
 
 /**
@@ -241,6 +282,8 @@ export function identifyOperator(): void {
  * cleared, which is the panel's only "log out".
  */
 export function resetIdentity(): void {
+  identityGeneration += 1;
+  identitySigned = false;
   try {
     localStorage.removeItem(OPERATOR_ID_KEY);
   } catch {
@@ -327,18 +370,19 @@ function installGlobalErrorCapture(): void {
 }
 
 /**
- * Start analytics for the panel: create the client, identify the operator, arm
- * global error capture and emit the first page view. main.tsx calls this before
- * render, so the operator is identified and the trace id exists by the time the
+ * Start analytics for the panel: create the client, arm global error capture,
+ * emit the first page view and identify the operator with `sign`'s signature.
+ * main.tsx calls this before render, so the trace id exists by the time the
  * first page issues its first request. Idempotent, so a second call is a no-op.
  */
-export function boot(tab: string): void {
+export function boot(tab: string, sign: OperatorSigner): void {
   if (booted) return;
   booted = true;
   currentTab = tab;
+  signOperator = sign;
   try {
     ensureClient();
-    identifyOperator();
+    void identifyOperator();
     installGlobalErrorCapture();
     log('info', 'admin panel booted');
     viewTab(tab);
