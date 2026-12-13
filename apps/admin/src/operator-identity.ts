@@ -3,7 +3,7 @@
  * so feedback from this panel can be told apart from a forged identity. A
  * signature the agent cannot give - no signing secret, a rejected token, an
  * unreachable agent - never stops identification: the panel then identifies
- * without one, after one warn line.
+ * without one, after one warn line on top of the request's own outcome line.
  *
  * Pure apart from what it is handed, so it is unit-tested in isolation
  * (operator-identity.test.ts); analytics.ts wires it to the SDK and api.ts.

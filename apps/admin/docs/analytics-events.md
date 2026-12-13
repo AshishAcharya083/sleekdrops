@@ -57,7 +57,9 @@ On boot the panel resolves a pseudonymous, device-bound operator id - a random U
 It asks the agent to sign it (`POST /api/operator-signature`, behind the admin token) and calls `identify(operatorId, undefined, { userSignature })`.
 The signature is the lowercase hex HMAC-SHA256 of the id, keyed with the agent's `DEVTEAM_FEEDBACK_IDENTITY_SECRET`, which never leaves the agent.
 The panel identifies the same way when an admin token is entered, and again when the agent answers after failing to (a restored connection) while the identity carries no signature.
-When the signature request fails - no secret on the agent (503), a rejected token, an unreachable agent - the panel writes one warn line (`operator identified without a signature`, see [Logs](#logs)), reports the failure under `operator_identify` and identifies without a signature.
+When the signature request fails - no secret on the agent (503), a rejected token, an unreachable agent - the panel identifies without a signature.
+That request writes its own `api request` line and `$error` with its `route` and `method`, like every request through `api()`, and the panel adds one warn line (`operator identified without a signature`, see [Logs](#logs)).
+Only a 200 reply without a signature is reported as an `$error` under `operator_identify`.
 Clearing the admin token calls `reset()` and drops the stored id, so the next session starts a fresh pseudonym; a signature that arrives after the reset identifies no one.
 The shared `ADMIN_TOKEN`, and any hash, prefix or derivative of it, is never used as the identity and never sent.
 
@@ -440,7 +442,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_add` - adding a betting-app link.
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
-- `operator_identify` - asking the agent to sign the operator's analytics id.
+- `operator_identify` - a signature reply from the agent that carries no signature.
 
 ## Logs
 
@@ -459,7 +461,7 @@ Every request through `api()` writes exactly one line, once its outcome is known
 The body is `api request <outcome>`, and the attributes are `operation` (`api_request`), `outcome`, `method`, `route`, `duration_ms`, `status` (left out when the agent never answered) and, on a refusal or failure, `server_trace_id`.
 A refusal or failure is also reported with `captureError`, so it carries its stack.
 
-When the agent does not sign the operator's id, [`src/operator-identity.ts`](../src/operator-identity.ts) writes one more line: `operator identified without a signature` at warn, with `operation` `operator_identify` and `outcome` `unsigned`.
+When the agent does not sign the operator's id, [`src/operator-identity.ts`](../src/operator-identity.ts) writes one more line on top of that request's own line: `operator identified without a signature` at warn, with `operation` `operator_identify` and `outcome` `unsigned`.
 Log attributes go through the same scrub, and bodies - which interpolate the request path - are redacted the same way error messages are, so nothing reaches the Logs view that the event pipeline would have dropped.
 
 ## The `X-Devteam-Trace-Id` contract
