@@ -4,7 +4,9 @@ import {
   appendComplianceFooter,
   blockedDomainsIn,
   BOOKMAKER_NAMED_MESSAGE,
+  COMPLIANCE_SENTENCE_CHARS,
   complianceProblems,
+  complianceReport,
   OFFSHORE_LINK_MESSAGE,
   parseAsAt,
   previewOddsAsAt,
@@ -13,6 +15,7 @@ import {
 import type { ComplianceContext } from './compliance.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
 import { AU_FOOTER, GLOBAL_FOOTER } from '../platform/peakodds/footers.js';
+import { excerpt } from '../lib/excerpt.js';
 
 function peakodds(editionId: 'au' | 'global'): ComplianceContext {
   const edition = peakoddsSeed.editions.find((e) => e.id === editionId)!;
@@ -150,6 +153,53 @@ test('certainty language is rejected', () => {
   assert.match(problems[0], /guaranteed/);
   assert.match(problems[0], /dead cert/);
   assert.match(problems[0], /you can't go wrong/);
+});
+
+test('a phrase hit quotes the sentence it sits in beside the word and its rule', () => {
+  const body =
+    '## Schedule\n\n- The tour starts in January. The 2027 changes bring more schedule certainty for players. Fields stay at 144.';
+  assert.deepEqual(complianceProblems(body, peakodds('au')), [
+    'certainty language: "certainty" (certainty) in "The 2027 changes bring more schedule certainty for players."',
+  ]);
+});
+
+test('a quoted sentence keeps the citation markers after its full stop and stops there', () => {
+  const body = 'Fields stay at 144.[1] The changes bring schedule certainty.[2][3] Entries close Friday.';
+  assert.deepEqual(complianceProblems(body, peakodds('au')), [
+    'certainty language: "certainty" (certainty) in "The changes bring schedule certainty.[2][3]"',
+  ]);
+});
+
+test('a long sentence is quoted shortened, with the cut marked', () => {
+  const sentence = `The Swans are a lock ${'and the midfield will win the contested ball again '.repeat(6)}tonight.`;
+  const [problem] = complianceProblems(sentence, peakodds('au'));
+  assert.equal(problem, `certainty language: "a lock" (lock) in "${excerpt(sentence, COMPLIANCE_SENTENCE_CHARS)}"`);
+  assert.ok(problem.endsWith('…"'));
+});
+
+test('the report marks wording as repairable and the sources, links and picks table as not', () => {
+  const body = 'The Swans are a lock. Prices at sportsbet.com.au move fast.';
+  const report = complianceReport(body, peakodds('au'), {
+    postType: 'preview',
+    sourceUrls: ['https://www.tab.com.au/racing'],
+    links: [{ slug: 'stake', default_url: 'https://stake.com/sports', manual: true }],
+    now: NOW,
+  });
+  assert.deepEqual(
+    report.map((problem) => [problem.category, problem.repairable]),
+    [
+      ['blocked-domain', true],
+      ['blocked-source', false],
+      ['offshore-link', false],
+      ['certainty', true],
+      ['picks-table', false],
+    ],
+  );
+  const [domain, , , certainty] = report;
+  assert.deepEqual(domain.hits.map((hit) => hit.sentence), ['Prices at sportsbet.com.au move fast.']);
+  assert.deepEqual(certainty.hits.map((hit) => [hit.matched, hit.rule, hit.sentence]), [
+    ['a lock', 'lock', 'The Swans are a lock.'],
+  ]);
 });
 
 test('a negated certainty phrase is the responsible copy the rules ask for', () => {
@@ -294,7 +344,9 @@ test('ordinary sports copy is not caught by the phrase rules', () => {
 
 test('a bookmaker named by brand alone is rejected', () => {
   const problems = complianceProblems('Sportsbet has the Swans at 1.90 - get on at Sportsbet.', peakodds('au'));
-  assert.deepEqual(problems, ['names a bookmaker: "Sportsbet" (bookmaker)']);
+  assert.deepEqual(problems, [
+    'names a bookmaker: "Sportsbet" (bookmaker) in "Sportsbet has the Swans at 1.90 - get on at Sportsbet."',
+  ]);
   for (const body of ['The TAB has them at 2.10.', 'DraftKings and William Hill both lean Kansas City.', 'Odds via Paddy-Power.']) {
     assert.equal(complianceProblems(body, peakodds('global')).length, 1, body);
   }
@@ -315,9 +367,16 @@ test('the Global edition quotes no currency amount; Australia may', () => {
   const body = 'The winner takes home $3.6 million, and the runner-up £1m. Tickets cost 40 euros.';
   const problems = complianceProblems(body, peakodds('global'));
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /edition with no currency: "\$3.6 million", "£1m", "40 euros"/);
+  const prize = 'The winner takes home $3.6 million, and the runner-up £1m.';
+  assert.equal(
+    problems[0],
+    `quotes a currency amount in an edition with no currency: "$3.6 million" in "${prize}", "£1m" in "${prize}", "40 euros" in "Tickets cost 40 euros."`,
+  );
   assert.deepEqual(complianceProblems(body, peakodds('au')), []);
-  assert.match(complianceProblems('A $50 bet returns $92.50.', peakodds('global'))[0], /"\$50", "\$92.50"$/);
+  assert.match(
+    complianceProblems('A $50 bet returns $92.50.', peakodds('global'))[0],
+    /"\$50" in "A \$50 bet returns \$92\.50\.", "\$92\.50" in "A \$50 bet returns \$92\.50\."$/,
+  );
   assert.deepEqual(complianceProblems('He fights at 155 pounds.', peakodds('global')), []);
 });
 
@@ -423,12 +482,14 @@ test('odds_as_at is the oldest As at in the picks table', () => {
 const BET365_LINK = 'Compare the line at [bet365](/go/bet365-au) before the bounce.';
 const bet365Row = { slug: 'bet365-au', default_url: 'https://www.bet365.com.au/#/AS/B36/', manual: true };
 
+const namedIn = (name: string, sentence: string): string => `${BOOKMAKER_NAMED_MESSAGE}: "${name}" (bookmaker) in "${sentence}"`;
+
 test('a bookmaker named in a /go/ link editors attached to that bookmaker passes', () => {
   assert.deepEqual(complianceProblems(BET365_LINK, peakodds('au'), { links: [bet365Row] }), []);
 });
 
 test('the same link fails with no row, a pipeline-built row, or a row for another bookmaker', () => {
-  const named = [`${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`];
+  const named = [namedIn('bet365', BET365_LINK)];
   for (const [label, links] of [
     ['no rows', []],
     ['a row for another slug', [{ ...bet365Row, slug: 'bet365' }]],
@@ -444,15 +505,13 @@ test('the same link fails with no row, a pipeline-built row, or a row for anothe
 test('a link to one bookmaker does not excuse another bookmaker named in its text', () => {
   const body = 'Compare the line at [bet365 or Sportsbet](/go/bet365-au).';
   assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
-    `${BOOKMAKER_NAMED_MESSAGE}: "Sportsbet" (bookmaker)`,
+    namedIn('Sportsbet', body),
   ]);
 });
 
 test('a bookmaker named in prose beside an attached link still fails', () => {
   const body = 'bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).';
-  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
-    `${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`,
-  ]);
+  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [namedIn('bet365', body)]);
 });
 
 test('an attached link to an offshore operator fails and excuses nothing', () => {
@@ -460,7 +519,7 @@ test('an attached link to an offshore operator fails and excuses nothing', () =>
   const links = [{ slug: '1xbet', default_url: 'https://www.1xbet.com/en/line', manual: true }];
   assert.deepEqual(complianceProblems(body, peakodds('global'), { links }), [
     `${OFFSHORE_LINK_MESSAGE}: 1xbet.com`,
-    `${BOOKMAKER_NAMED_MESSAGE}: "1xBet" (bookmaker), "1xbet" (bookmaker)`,
+    `${BOOKMAKER_NAMED_MESSAGE}: "1xBet" (bookmaker) in "${body}", "1xbet" (bookmaker) in "${body}"`,
   ]);
   // An operator the brand rule cannot catch by name is still caught by its destination.
   const stake = [{ slug: 'stake', default_url: 'https://stake.com/sports', manual: true }];
@@ -495,18 +554,18 @@ test('SleekDrops passes through untouched with or without links', () => {
 });
 
 test('a bookmaker in prose after an unclosed bracket is not excused by a later attached link', () => {
-  const named = [`${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`];
-  for (const body of [
-    'An aside [bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).',
-    'An aside [bet365 has the Swans at 1.90.\n\nCompare the line at [bet365](/go/bet365-au).',
+  for (const [body, sentence] of [
+    [
+      'An aside [bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).',
+      'An aside [bet365 has the Swans at 1.90, so compare the line at [bet365](/go/bet365-au).',
+    ],
+    ['An aside [bet365 has the Swans at 1.90.\n\nCompare the line at [bet365](/go/bet365-au).', 'An aside [bet365 has the Swans at 1.90.'],
   ]) {
-    assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), named, body);
+    assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [namedIn('bet365', sentence)], body);
   }
 });
 
 test('a bookmaker named as the alt text of a /go/ image is not excused', () => {
   const body = 'Compare the line here: ![bet365](/go/bet365-au)';
-  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [
-    `${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`,
-  ]);
+  assert.deepEqual(complianceProblems(body, peakodds('au'), { links: [bet365Row] }), [namedIn('bet365', body)]);
 });
