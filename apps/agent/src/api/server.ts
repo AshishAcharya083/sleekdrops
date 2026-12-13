@@ -1,6 +1,6 @@
 // Admin API — everything the admin panel (apps/admin) needs to observe and
 // steer the pipeline. Also serves the built admin SPA in production.
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
@@ -117,6 +117,7 @@ import {
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
+import { injectPanelEnv, panelEnv } from './panelHtml.js';
 import {
   articleBelongs,
   channelBelongs,
@@ -553,6 +554,8 @@ export function isLoopbackOrigin(origin: string): boolean {
 export interface AppOptions {
   /** How an X-Platform id is resolved - the registry unless a test supplies one. */
   loadPlatform?: PlatformLoader;
+  /** Where the built admin panel is - apps/admin/dist unless a test supplies one. */
+  adminDist?: string;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -1855,17 +1858,22 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   // ── Admin SPA (built apps/admin) ─────────────────────────────────────────
-  const staticRoot = relative(process.cwd(), ADMIN_DIST) || '.';
+  const adminDist = options.adminDist ?? ADMIN_DIST;
+  const staticRoot = relative(process.cwd(), adminDist) || '.';
   app.use('/assets/*', serveStatic({ root: staticRoot }));
-  app.get('*', (c) => {
+  // The page carries this environment's analytics values, so no copy of it is
+  // ever cached: a re-provisioned key or a new release reaches the next load.
+  app.get('*', async (c) => {
+    let html: string;
     try {
-      return c.html(readFileSync(resolve(ADMIN_DIST, 'index.html'), 'utf8'));
+      html = await readFile(resolve(adminDist, 'index.html'), 'utf8');
     } catch {
       return c.text(
         'Admin UI not built yet. Run: pnpm --filter @hulaki/admin build (or use pnpm dev:admin for the dev server).',
         200,
       );
     }
+    return c.html(injectPanelEnv(html, panelEnv()), 200, { 'Cache-Control': 'no-store' });
   });
 
   return app;

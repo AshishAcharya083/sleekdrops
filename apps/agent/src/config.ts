@@ -209,4 +209,16 @@ export const config = {
     releaseVersion: env('DEVTEAM_RELEASE_VERSION').trim(),
     commitSha: env('DEVTEAM_COMMIT_SHA').trim(),
   },
+
+  /**
+   * What the admin portal this agent serves is given at request time: the
+   * browser-shipped analytics key and the flags host go into the page, while
+   * the feedback identity secret only signs operator ids and never leaves the
+   * agent. Each is '' when unset.
+   */
+  adminPortal: {
+    analyticsIngestKey: env('DEVTEAM_ANALYTICS_INGEST_KEY'),
+    flagsHost: env('DEVTEAM_FLAGS_HOST').replace(/\/+$/, ''),
+    feedbackIdentitySecret: env('DEVTEAM_FEEDBACK_IDENTITY_SECRET'),
+  },
 };
