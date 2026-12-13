@@ -145,8 +145,10 @@ there: the `ADMIN_PORTAL_URL` repository variable holds the portal's address
 (it is never written into this repository), and
 [`admin-portal-redirect.yml`](.github/workflows/admin-portal-redirect.yml)
 publishes the redirect - run it from Actions after changing the variable.
-`[repo.one-admin-portal]` in `apps/agent/src/architecture.test.ts` fails any
-workflow that would build or deploy another copy of the panel.
+`[repo.one-admin-portal]` in `apps/agent/src/architecture.test.ts` fails a
+workflow that builds the panel outside the pull request checks or uploads
+`apps/admin` to Pages, and the agent answers cross-origin calls only from pages
+on the same machine, so a copy of the panel served anywhere else cannot drive it.
 
 `./up.sh` stays for local work against a local database, with the agent
 serving its own copy of the panel on http://localhost:8787. Never run its
