@@ -10,7 +10,9 @@ import { resolveClaudeCredential } from './claude.js';
 import { resolveCodexCredential } from './codex.js';
 import {
   credentialStatus,
+  defaultImageModel,
   defaultModelForEngine,
+  IMAGE_MODELS,
   engineNotConfigured,
   engineOf,
   llmSettingsSchema,
@@ -52,6 +54,17 @@ test("each engine's default model routes back to that engine", () => {
   for (const engine of ['claude', 'gemini', 'codex'] as const) {
     assert.equal(engineOf(defaultModelForEngine(engine, {})), engine, engine);
   }
+});
+
+// The admin panel offers the same list: apps/admin/src/image-models.ts mirrors it.
+test('the image models are Nano Banana, then Nano Banana Pro and Imagen 4', () => {
+  assert.deepEqual(IMAGE_MODELS, ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview', 'imagen-4.0-generate-001']);
+});
+
+test('a platform that never picked an image model generates with Nano Banana', () => {
+  assert.equal(defaultImageModel({}), 'gemini-2.5-flash-image');
+  assert.equal(defaultImageModel({ image_model: 'gemini-3-pro-image-preview' }), 'gemini-3-pro-image-preview');
+  assert.equal(defaultImageModel({ image_model: 'imagen-3.0-retired' as never }), 'gemini-2.5-flash-image');
 });
 
 test('the toggle accepts codex and still refuses an engine that does not exist', () => {

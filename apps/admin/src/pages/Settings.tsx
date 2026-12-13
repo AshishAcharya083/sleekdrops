@@ -15,6 +15,7 @@ import { api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
 import { providerLabel } from '../channels';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
 import { usePlatform } from '../hooks';
+import { IMAGE_MODEL_LABELS, IMAGE_MODELS, isImageModel, shownImageModel } from '../image-models';
 import { authFromChoice, codexLoginProblem, engineReady, shownAuth } from '../settings-engines';
 import { PlatformProfileEditor } from './PlatformProfile';
 
@@ -318,10 +319,12 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         <h2>Gemini engine</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Runs the image agent — vision-checking candidate photos and generating a
-          hero when none is usable, which is why that one stage is pinned here —
-          plus every other stage when the engine above says so. Goes through Google
-          ADK, with Google Search grounding on the stages that verify facts. Where a
-          GCP service account runs the agent (Vertex ADC) the key is optional.
+          hero with the image model below when none is usable, which is why that one
+          stage is pinned here — plus every other stage when the engine above says so.
+          Social cards for channel posts are generated with the same image model.
+          Goes through Google ADK, with Google Search grounding on the stages that
+          verify facts. Where a GCP service account runs the agent (Vertex ADC) the
+          key is optional.
           Values are stored in the platform database — set ADMIN_TOKEN if the API is
           reachable by others.
           <Readiness engine="gemini" readiness={engines?.gemini} />
@@ -335,6 +338,20 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
             value={llm.gemini_model ?? ''}
             onChange={(e) => setLlm({ gemini_model: e.target.value })}
           />
+          <label htmlFor="settings-image-model">Image model</label>
+          <select
+            id="settings-image-model"
+            value={shownImageModel(llm.image_model)}
+            onChange={(e) => {
+              if (isImageModel(e.target.value)) setLlm({ image_model: e.target.value });
+            }}
+          >
+            {IMAGE_MODELS.map((model) => (
+              <option key={model} value={model}>
+                {IMAGE_MODEL_LABELS[model]}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

@@ -302,7 +302,7 @@ test('every stage tells the model about this platform, with its goal', async () 
 });
 
 test('the hero image prompt carries the image goal', async () => {
-  const [call] = await callsOf(() => runImageAgent(ctx, article(), 'm'));
+  const [call] = await callsOf(() => runImageAgent(ctx, article(), 'm', 'gemini-2.5-flash-image'));
   assert.equal(call.kind, 'image');
   assert.ok(call.prompt.endsWith(goal('image')));
 });

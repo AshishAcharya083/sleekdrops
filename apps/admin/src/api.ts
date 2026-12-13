@@ -24,6 +24,7 @@ import { fmtSeconds, type StageBudgets } from './stages';
 export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
+import type { ImageModel } from './image-models';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
 /** A markdown reference the operator supplied (uploaded file or pasted block). */
@@ -492,6 +493,7 @@ export interface CredentialStatus {
 /** A site's own engine choices. */
 export interface LlmSettings {
   gemini_model?: string;
+  image_model?: ImageModel;
   claude_model?: string;
   claude_auth?: AuthMode;
   codex_model?: string;
