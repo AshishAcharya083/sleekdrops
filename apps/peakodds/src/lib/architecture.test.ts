@@ -101,11 +101,16 @@ function monetisationBreaches(file: string, source: string): string[] {
   const holdsGoLinks = GO_LINK_FILES.has(path.split(sep).join('/'));
   return source.split('\n').flatMap((line, index) => {
     const at = `${path}:${index + 1}`;
+    // Allow only the Google Analytics loader URL in the consented adapter.
+    // The publisher ads API (googletag), ad tags and other loaders remain forbidden.
+    const checkAds = path.split(sep).join('/') === 'src/lib/google-analytics.ts'
+      ? line.replace("https://www.googletagmanager.com/gtm.js?id=", '')
+      : line;
     return [
       ...(!holdsGoLinks && GO_LINK_CODE.test(line)
         ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read`]
         : []),
-      ...(AD_CODE.test(line) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
+      ...(AD_CODE.test(checkAds) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
       ...(SPONSORED_CODE.test(line)
         ? [`[peakodds.monetisation] ${at} has sponsored-link code - PeakOdds earns only through its /go/ links`]
         : []),
@@ -385,4 +390,12 @@ test('an SDK import or a direct track() call is caught however it is written', (
     [],
   );
   assert.deepEqual(analyticsEventBreaches(join(APP_ROOT, EVENTS_MODULE), 'state.client.track(name, properties);'), []);
+});
+
+test('only the consented GA4 loader can name the Google script host, and ads remain forbidden there', () => {
+  const adapter = join(APP_ROOT, 'src/lib/google-analytics.ts');
+  const loader = "script.src = 'https://www.googletagmanager.com/gtm.js?id=' + id;";
+  assert.equal(monetisationBreaches(adapter, loader).length, 0);
+  assert.equal(monetisationBreaches(join(APP_ROOT, 'src/scripts/other.ts'), loader).length, 1);
+  assert.equal(monetisationBreaches(adapter, loader + ' window.googletag.cmd.push(renderAd);').length, 1);
 });

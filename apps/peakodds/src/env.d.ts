@@ -3,9 +3,11 @@
 interface ImportMetaEnv {
   /** Which deployment this build is. Only 'production' may be indexed; empty, unset or anything else builds a noindexed preview. */
   readonly PUBLIC_SITE_ENV?: string;
-  /** The DevTeam analytics ingest key. Empty or unset: no analytics, and no consent banner. */
+  /** Optional Google Analytics measurement ID for the public site. */
+  readonly PUBLIC_GA4_ID?: string;
+  /** The DevTeam analytics ingest key. Empty or unset disables the DevTeam SDK. */
   readonly PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY?: string;
-  /** The DevTeam analytics ingest origin. Empty or unset: no analytics, and no consent banner. */
+  /** The DevTeam analytics ingest origin. Empty or unset disables the DevTeam SDK. */
   readonly PUBLIC_DEVTEAM_ANALYTICS_HOST?: string;
   /** Where the analytics feedback control reads who may see it. Empty or unset: no feedback control; page views, errors and events still run. Set but not an absolute URL: the build fails. */
   readonly PUBLIC_DEVTEAM_FLAGS_HOST?: string;

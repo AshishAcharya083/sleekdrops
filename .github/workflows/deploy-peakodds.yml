@@ -38,7 +38,8 @@ jobs:
       # Without it the live site noindexes itself, so a test over the deploy
       # workflows (apps/agent/src/architecture.test.ts) fails if it goes missing.
       PUBLIC_SITE_ENV: production
-      # Optional. Unset, the site is built with no analytics and no consent banner.
+      # Each analytics provider is optional and only runs after reader consent.
+      PUBLIC_GA4_ID: ${{ vars.PUNTERGANG_GA4_ID }}
       PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}
       PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
 

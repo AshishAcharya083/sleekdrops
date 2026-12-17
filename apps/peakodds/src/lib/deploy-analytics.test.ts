@@ -51,3 +51,8 @@ test('the live deploy keeps its optional analytics, with no release values and n
   assert.equal(workflowEnv(LIVE, 'PUBLIC_DEVTEAM_FLAGS_HOST'), undefined);
   assert.doesNotMatch(readWorkflow(LIVE), /require-analytics|release-values|DEVTEAM_RELEASE_VERSION|DEVTEAM_COMMIT_SHA/);
 });
+
+test('the live measurement ID never goes into a develop build', () => {
+  assert.equal(workflowEnv(LIVE, 'PUBLIC_GA4_ID'), '${{ vars.PUNTERGANG_GA4_ID }}');
+  assert.equal(workflowEnv(DEVELOP, 'PUBLIC_GA4_ID'), undefined);
+});
