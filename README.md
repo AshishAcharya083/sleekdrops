@@ -114,7 +114,7 @@ image bucket.
 | Old admin addresses                               | sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirecting to the admin portal | **Admin portal redirect**, from the `ADMIN_PORTAL_URL` variable |
 | Website (develop)                                 | develop.sleekdrops.pages.dev                                  | every push to `develop`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
-| PunterGang (develop)                                | develop.peakodds.pages.dev                    | every push to `develop`       |
+| PunterGang (develop)                                | develop.puntergang.pages.dev                    | every push to `develop`       |
 | PunterGang (production)                             | puntergang.com                                           | push to `main` or `peakodds-content-updated` dispatch |
 
 Both sites rebuild from published rows on every merge. A publish from the one

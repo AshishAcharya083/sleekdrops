@@ -114,8 +114,8 @@ Until every value below is set, both workflows fail with a message naming what i
 A person with access to Cloudflare and the GitHub repository does this once.
 
 1. In the repository's Actions settings, add these variables:
-   - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: `peakodds`.
-     The first deploy creates it for direct upload, in the account `CLOUDFLARE_ACCOUNT_ID` names, with `main` as its production branch (`.github/actions/pages-production-branch`).
+   - `PUNTERGANG_PAGES_PROJECT`: `puntergang`.
+     The first deploy creates it for direct upload, in the account that owns `puntergang.com`, with `main` as its production branch (`.github/actions/pages-production-branch`).
      Every other branch, such as `develop`, is a preview deployment.
    - `PEAKODDS_SITE_URL`: `https://puntergang.com`, also set on the single Hera Test agent.
    - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
@@ -123,8 +123,8 @@ A person with access to Cloudflare and the GitHub repository does this once.
 2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
    Once the hosting values are set, the develop deploy fails without them.
 3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
-4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
-   The token needs Cloudflare Pages edit access to that account.
+4. Check the repository secret `CLOUDFLARE_API_TOKEN` used by both sites.
+   The token needs Cloudflare Pages Edit for the account that owns puntergang.com and Zone Read for that zone.
 5. Grant Zone Read and DNS Edit for `puntergang.com` to the deploy token or a separate `PUNTERGANG_DNS_TOKEN`.
    After each production upload, `.github/scripts/puntergang-domains.mjs` attaches the apex and www to Pages
-   and creates missing proxied CNAMEs to `peakodds.pages.dev`. Conflicting routes stop the job without replacing records.
+   and creates missing proxied CNAMEs to `puntergang.pages.dev`. Conflicting routes stop the job without replacing records.

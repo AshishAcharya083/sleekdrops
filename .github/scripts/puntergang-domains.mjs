@@ -8,12 +8,12 @@ const hosts = [zone, 'www.' + zone];
 export async function provision(env, request = fetch) {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token,
     PEAKODDS_CLOUDFLARE_PROJECT_NAME: project, PUNTERGANG_DNS_TOKEN } = env;
-  if (!account || !token || project !== 'peakodds') throw Error('Expected Cloudflare account, Pages token and peakodds project');
+  if (!account || !token || project !== 'puntergang') throw Error('Expected Cloudflare account, Pages token and puntergang project');
   const target = project + '.pages.dev';
   const pages = '/accounts/' + account + '/pages/projects/' + project + '/domains';
-  async function api(path, permission, data) {
+  async function api(path, permission, data, method = data ? 'POST' : 'GET') {
     const response = await request('https://api.cloudflare.com/client/v4' + path, {
-      method: data ? 'POST' : 'GET',
+      method,
       headers: { Authorization: 'Bearer ' + (path.startsWith('/zones') && PUNTERGANG_DNS_TOKEN || token),
         'Content-Type': 'application/json' },
       body: data && JSON.stringify(data),
@@ -40,12 +40,15 @@ export async function provision(env, request = fetch) {
       throw Error('Conflicting route for ' + name + '. No DNS records changed.');
     }
     const domain = domains.find(d => d.name === name);
-    if (['error', 'blocked', 'deactivated'].includes(domain?.status)) throw Error('Inspect Pages validation for ' + name);
+    if (['blocked', 'deactivated'].includes(domain?.status)) throw Error('Inspect Pages validation for ' + name);
     plan.push({name, domain, needsDns: !routes.length});
   }
   for (const {name, domain, needsDns} of plan) {
     if (!domain) await api(pages, 'Cloudflare Pages Edit', {name});
     if (needsDns) await api(dns, 'DNS Edit', {type: 'CNAME', name, content: target, proxied: true, ttl: 1});
+    if (domain?.status === 'error') {
+      await api(pages + '/' + name, 'Cloudflare Pages Edit', undefined, 'PATCH');
+    }
     console.log(name, domain?.status ?? 'attached', needsDns ? 'CNAME created' : 'DNS unchanged');
   }
 }

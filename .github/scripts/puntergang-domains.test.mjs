@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { provision } from './puntergang-domains.mjs';
 
-const env = { CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'pages', PEAKODDS_CLOUDFLARE_PROJECT_NAME: 'peakodds', PUNTERGANG_DNS_TOKEN: 'dns' };
+const env = { CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'pages', PEAKODDS_CLOUDFLARE_PROJECT_NAME: 'puntergang', PUNTERGANG_DNS_TOKEN: 'dns' };
 
 function fixture() {
   const domains = [], records = [], writes = [];
@@ -29,7 +29,7 @@ test('attach both hostnames before routing them, then leave correct records alon
   await provision(env, request);
   assert.equal(writes.length, 4);
   assert.deepEqual(records.map(r => r.name), ['puntergang.com', 'www.puntergang.com']);
-  assert.ok(records.every(r => r.type === 'CNAME' && r.proxied && r.content === 'peakodds.pages.dev'));
+  assert.ok(records.every(r => r.type === 'CNAME' && r.proxied && r.content === 'puntergang.pages.dev'));
 });
 
 test('a conflicting www record stops the entire plan before any write', async () => {
@@ -43,4 +43,19 @@ test('a rejected DNS request identifies the missing permission', async () => {
   const {request} = fixture();
   await assert.rejects(provision(env, (url, options) => url.includes('/dns_records')
     ? Response.json({ success: false }, { status: 403 }) : request(url, options)), /DNS Edit/);
+});
+
+test('retry a failed validation after creating the missing DNS record', async () => {
+  const {request, domains, records} = fixture();
+  domains.push({name: 'puntergang.com', status: 'error'});
+  let retried = false;
+  await provision(env, (url, options) => {
+    if (options.method === 'PATCH') {
+      assert.ok(url.endsWith('/domains/puntergang.com'));
+      assert.equal(records[0].name, 'puntergang.com');
+      retried = true;
+    }
+    return request(url, options);
+  });
+  assert.ok(retried);
 });

@@ -1,0 +1,30 @@
+name: Resolve the PunterGang Pages account
+description: Use the account that owns puntergang.com. The SleekDrops account cannot serve this apex domain.
+inputs:
+  token:
+    description: Zone Read for puntergang.com
+    required: true
+outputs:
+  account:
+    description: Cloudflare account hosting the zone
+    value: ${{ steps.lookup.outputs.account }}
+runs:
+  using: composite
+  steps:
+    - id: lookup
+      shell: bash
+      env:
+        ZONE_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        account=$(curl --fail --silent --show-error --max-time 30 --retry 2 \
+          -H "Authorization: Bearer $ZONE_TOKEN" \
+          'https://api.cloudflare.com/client/v4/zones?name=puntergang.com' |
+          jq -er '[.result[]? | select(.name == "puntergang.com" and .status == "active") | .account.id]
+                   | if length == 1 then .[0] else empty end') || {
+          echo "::error::Check Zone Read on the active puntergang.com zone"
+          exit 1
+        }
+        [[ "$account" =~ ^[a-f0-9]{32}$ ]] || exit 1
+        echo "::add-mask::$account"
+        echo "account=$account" >> "$GITHUB_OUTPUT"
