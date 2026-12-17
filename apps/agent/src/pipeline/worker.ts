@@ -29,7 +29,7 @@ import { claudeMayStart, claudeUsageApplies, engineOf } from '../llm/index.js';
 import { admitClaimed, dropStartedEvents, stageMayStartSql } from './eventWindow.js';
 import { STAGE_LEASE_SECONDS } from './lease.js';
 import { activePlatforms } from './platforms.js';
-import { agentModels, NO_LLM_AGENTS, STAGE_AGENT, runStage } from './runner.js';
+import { agentModels, BORROWED_MODEL_AGENT, NO_LLM_AGENTS, STAGE_AGENT, runStage } from './runner.js';
 import { recoverStaleScoutRuns } from './scout.js';
 import type { ArticleRow, Stage } from './types.js';
 
@@ -101,10 +101,13 @@ export interface HeldStage {
   stage: Exclude<Stage, 'done'>;
 }
 
-/** The stages that run a prompt, and so may run on Claude. */
+/** The stages that may run a prompt, and so may run on Claude. */
 const PROMPT_STAGES = (Object.keys(STAGE_AGENT) as Array<Exclude<Stage, 'done'>>).filter(
-  (stage) => !NO_LLM_AGENTS.has(STAGE_AGENT[stage]),
+  (stage) => !NO_LLM_AGENTS.has(STAGE_AGENT[stage]) || BORROWED_MODEL_AGENT[stage] !== undefined,
 );
+
+/** The agent whose model a stage's prompts run on. */
+const modelAgent = (stage: Exclude<Stage, 'done'>): string => BORROWED_MODEL_AGENT[stage] ?? STAGE_AGENT[stage];
 
 /** Whether any of these stages is queued and could be claimed now. */
 async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
@@ -137,12 +140,9 @@ export async function stagesOnClaudeHold(
   const onClaude: HeldStage[] = [];
   for (const platformId of platformIds) {
     if (!(await claudeUsageApplies(platformId))) continue;
-    const models = await agentModels(
-      platformId,
-      PROMPT_STAGES.map((stage) => STAGE_AGENT[stage]),
-    );
+    const models = await agentModels(platformId, PROMPT_STAGES.map(modelAgent));
     for (const stage of PROMPT_STAGES) {
-      if (engineOf(models.get(STAGE_AGENT[stage]) ?? '') === 'claude') onClaude.push({ platformId, stage });
+      if (engineOf(models.get(modelAgent(stage)) ?? '') === 'claude') onClaude.push({ platformId, stage });
     }
   }
   if (onClaude.length === 0) return [];

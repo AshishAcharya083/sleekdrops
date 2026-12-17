@@ -6,11 +6,14 @@ import {
   GoogleGenAI,
   type GenerateContentParameters,
   type GenerateContentResponse,
+  type GenerateImagesParameters,
+  type GenerateImagesResponse,
   type GoogleGenAIOptions,
 } from '@google/genai';
 import { config } from '../config.js';
+import { errorText } from '../lib/errorText.js';
 import { settingsCache } from '../lib/settingsCache.js';
-import { extractJson, llmCredentials } from './index.js';
+import { extractJson, llmCredentials, NANO_BANANA, type ImageModel } from './index.js';
 import { activeModelStub } from './modelStub.js';
 
 /** The slice of a GoogleGenAI client the image work calls. */
@@ -19,6 +22,7 @@ export interface GenaiClient {
     generateContent(
       params: GenerateContentParameters,
     ): Promise<Partial<Pick<GenerateContentResponse, 'text' | 'candidates'>>>;
+    generateImages(params: GenerateImagesParameters): Promise<Pick<GenerateImagesResponse, 'generatedImages'>>;
   };
 }
 
@@ -80,21 +84,39 @@ export async function visionJson<T>(
   return extractJson<T>(text);
 }
 
+export interface GeneratedImage {
+  data: Buffer;
+  mimeType: string;
+}
+
 /**
- * Generate one image and return its bytes. Uses the Gemini image model
- * (gemini-2.5-flash-image); retries once without imageConfig for older
- * API surfaces that reject it.
+ * Which Gemini API call makes each image model's pictures: the Gemini image
+ * models answer generateContent with an image part, Imagen has a call of its own.
  */
+const IMAGE_CALL: Record<ImageModel, 'generateContent' | 'generateImages'> = {
+  'gemini-2.5-flash-image': 'generateContent',
+  'gemini-3-pro-image-preview': 'generateContent',
+  'imagen-4.0-generate-001': 'generateImages',
+};
+
+/** Generate one 16:9 image with `model` and return its bytes. */
 export async function generateImage(
   prompt: string,
-  model = 'gemini-2.5-flash-image',
+  model: ImageModel,
   deps: GenaiDeps = {},
-): Promise<{ data: Buffer; mimeType: string }> {
+): Promise<GeneratedImage> {
   const stub = activeModelStub();
   if (stub) {
     return { data: Buffer.from(await stub({ kind: 'image', model, prompt }), 'base64'), mimeType: 'image/png' };
   }
   const ai = await client(deps);
+  return IMAGE_CALL[model] === 'generateImages'
+    ? imagenImage(ai, prompt, model)
+    : geminiImage(ai, prompt, model);
+}
+
+/** Retries once without imageConfig for older API surfaces that reject it. */
+async function geminiImage(ai: GenaiClient, prompt: string, model: ImageModel): Promise<GeneratedImage> {
   const attempt = async (withAspect: boolean) =>
     ai.models.generateContent({
       model,
@@ -120,4 +142,69 @@ export async function generateImage(
     }
   }
   throw new Error('image model returned no image data');
+}
+
+async function imagenImage(ai: GenaiClient, prompt: string, model: ImageModel): Promise<GeneratedImage> {
+  const res = await ai.models.generateImages({
+    model,
+    prompt,
+    config: { numberOfImages: 1, aspectRatio: '16:9' },
+  });
+  const [generated] = res.generatedImages ?? [];
+  const bytes = generated?.image?.imageBytes;
+  if (!bytes) {
+    const filtered = generated?.raiFilteredReason;
+    throw new Error(`image model returned no image data${filtered ? ` (filtered: ${filtered})` : ''}`);
+  }
+  return { data: Buffer.from(bytes, 'base64'), mimeType: generated.image?.mimeType ?? 'image/png' };
+}
+
+/** One image generator: generateImage itself, or a test's stand-in. */
+export type ImageGenerator = (prompt: string, model: ImageModel) => Promise<GeneratedImage>;
+
+/** An image, and which model actually made it. */
+export interface MadeImage extends GeneratedImage {
+  model: ImageModel;
+  /** The model that was asked first and failed, when Nano Banana stood in for it. */
+  fallback: { from: ImageModel; error: string } | null;
+}
+
+export interface ImageFallbackDeps {
+  generateImage?: ImageGenerator;
+}
+
+/**
+ * Generate with the platform's chosen model, and when that is not Nano Banana
+ * and it fails, try the same prompt once with Nano Banana: a pricier or
+ * stricter model refusing never costs the article its image. Throws only when
+ * every model asked failed, naming each one.
+ */
+export async function generateImageWithFallback(
+  prompt: string,
+  model: ImageModel,
+  deps: ImageFallbackDeps = {},
+): Promise<MadeImage> {
+  const generate = deps.generateImage ?? ((p: string, m: ImageModel) => generateImage(p, m));
+  let chosenError: string;
+  try {
+    return { ...(await generate(prompt, model)), model, fallback: null };
+  } catch (err) {
+    if (model === NANO_BANANA) throw err;
+    chosenError = errorText(err);
+  }
+  try {
+    const image = await generate(prompt, NANO_BANANA);
+    return { ...image, model: NANO_BANANA, fallback: { from: model, error: chosenError } };
+  } catch (err) {
+    throw new Error(`${model} failed (${chosenError}), then ${NANO_BANANA} failed (${errorText(err)})`, {
+      cause: err,
+    });
+  }
+}
+
+/** Which model made an image, as a stage summary or a log reader reads it. */
+export function imageMadeBy(image: Pick<MadeImage, 'model' | 'fallback'>): string {
+  return image.fallback
+    ? `${image.model} (fallback after ${image.fallback.from} failed: ${image.fallback.error})`
+    : image.model;
 }

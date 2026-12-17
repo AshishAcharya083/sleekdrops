@@ -1,9 +1,7 @@
-// Autonomous topic scouting — every platform researches new topics on its own
-// on its own settings-driven interval; humans still pick which ones get written
-// (and approve publishes, unless publish_mode is switched to auto). A paused
-// platform (worker_enabled off) schedules nothing, and no platform's backlog,
-// cadence or last run holds another back.
-import { getSetting, q } from '../db/pool.js';
+// Scouting and commissioning are separate, per-site switches. Manual topic
+// selection remains the default, even for a site with auto publish enabled.
+import { getSetting, lockAdvisoryXact, q, withTransaction } from '../db/pool.js';
+import { stageMayStartSql } from './eventWindow.js';
 import type { Platform } from '../platform/types.js';
 import { activePlatforms } from './platforms.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
@@ -12,6 +10,53 @@ import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './s
 // each platform's suggestions are triaged on their own; a platform's
 // `max_pending_suggestions` setting overrides it.
 const MAX_PENDING_SUGGESTIONS = 30;
+
+async function automatic(platformId: string): Promise<boolean> {
+  return (await getSetting(platformId, 'daily_auto_topic', false)) === true &&
+    (await getSetting<string>(platformId, 'publish_mode', 'approval')) === 'auto';
+}
+
+// Only successful scouts can supply a topic, never an operator's draft. The
+// lock serialises ticks, while the row lock also respects a concurrent editor.
+// An insert failure rolls the approval back. Failed articles still use the
+// day's allowance so a provider outage cannot drain the backlog or budget.
+export async function scheduleArticle(platform: Platform): Promise<string | null> {
+  const id = platform.id;
+  if (!(await automatic(id)) ||
+      !(await getSetting(id, 'worker_enabled', true)) ||
+      !(await getSetting(id, 'scout_interval_hours', 24) > 0)) return null;
+  return withTransaction(async (client) => {
+    await lockAdvisoryXact(client, 'daily-topic', id);
+    const { rows } = await client.query<{ id: string }>(
+      `WITH candidate AS (
+         SELECT t.id FROM topics t
+         JOIN scout_runs s ON s.id = t.scout_run_id AND s.platform_id = t.platform_id
+                          AND s.edition_id = t.edition_id AND s.status = 'done'
+         WHERE t.platform_id = $1 AND t.status = 'suggested'
+           AND t.created_at > now() - interval '48 hours'
+           AND (t.post_type <> 'preview' OR t.event_starts_at IS NOT NULL)
+           AND ${stageMayStartSql('t')}
+           AND NOT EXISTS (
+             SELECT 1 FROM articles a WHERE a.platform_id = $1 AND a.daily_auto
+               AND (a.created_at > now() - interval '24 hours'
+                    OR a.status IN ('queued','running','waiting_approval'))
+           )
+         ORDER BY t.event_starts_at ASC NULLS LAST, t.created_at DESC, t.id
+         LIMIT 1 FOR UPDATE OF t SKIP LOCKED
+       ), picked AS (
+         UPDATE topics t SET status = 'approved', updated_at = now()
+         FROM candidate c WHERE t.id = c.id AND t.status = 'suggested' RETURNING t.*
+       )
+       INSERT INTO articles (platform_id, edition_id, topic_id, title, category, post_type,
+                             hero_image_url, hero_alt, event_starts_at, profile_version, daily_auto)
+       SELECT t.platform_id, t.edition_id, t.id, t.title, t.category, t.post_type,
+              t.hero_image_url, t.hero_alt, t.event_starts_at, p.profile_version, true
+       FROM picked t JOIN platforms p ON p.id = t.platform_id RETURNING id`,
+      [id],
+    );
+    return rows[0]?.id ?? null;
+  });
+}
 
 /**
  * Queue one topic search per edition of this platform when its scout is due.
@@ -22,9 +67,12 @@ export async function scheduleScout(platform: Platform, now: Date = new Date()):
   if (!hours || hours <= 0) return [];
   if (await hasPendingScoutRuns(platform.id)) return [];
 
+  // An old, untriaged backlog must not permanently stop a daily site.
+  const daily = await automatic(platform.id);
   const [pending] = await q<{ n: string }>(
-    "SELECT count(*) n FROM topics WHERE platform_id = $1 AND status = 'suggested'",
-    [platform.id],
+    `SELECT count(*) n FROM topics WHERE platform_id = $1 AND status = 'suggested'
+       AND (NOT $2::boolean OR created_at > now() - interval '24 hours')`,
+    [platform.id, daily],
   );
   const limit = await getSetting<number>(platform.id, 'max_pending_suggestions', MAX_PENDING_SUGGESTIONS);
   if (Number(pending.n) >= limit) return [];
@@ -52,6 +100,9 @@ async function tick(): Promise<void> {
     // the others from being scheduled.
     await scheduleScout(platform).catch((err) =>
       console.error(`[scheduler] ${platform.id} tick failed:`, err),
+    );
+    await scheduleArticle(platform).catch((err) =>
+      console.error(`[scheduler] ${platform.id} daily article failed:`, err),
     );
   }
 }

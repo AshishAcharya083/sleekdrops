@@ -158,7 +158,7 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
   // is not configured is an operator fix, like the credential above.
   let target: SiteTarget;
   try {
-    target = await siteTargetFor(connection.platform_id);
+    target = await siteTargetFor(connection.platform_id, item.slug);
   } catch (err) {
     await releaseItem(item.id, retryDelaySeconds(1), err instanceof Error ? err.message : String(err));
     return 'blocked';

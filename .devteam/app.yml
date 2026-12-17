@@ -26,6 +26,9 @@ services:
       - DATABASE_URL
       - DEVTEAM_ANALYTICS_HOST
       - DEVTEAM_ANALYTICS_INGEST_KEY
+      - DEVTEAM_ANALYTICS_SERVER_KEY
+      - DEVTEAM_FLAGS_HOST
+      - DEVTEAM_FEEDBACK_IDENTITY_SECRET
       - GITHUB_TOKEN
       - GITHUB_REPO
       - SITE_URL
@@ -50,14 +53,17 @@ services:
       GITHUB_REPO: AshishAcharya083/sleekdrops
       SITE_URL: https://sleekdrops.com
       PEAKODDS_GITHUB_REPO: AshishAcharya083/sleekdrops
-      PEAKODDS_SITE_URL: https://peakodds.pages.dev
+      PEAKODDS_SITE_URL: https://puntergang.com
       SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
       SUPABASE_IMAGES_BUCKET: images
     # It starts and serves without these: a stage with no engine credential
     # fails naming it, the image stage skips itself without the Supabase key,
     # and research tools fail closed without Tavily. Engine credentials can
-    # also be saved in admin Settings instead.
+    # also be saved in admin Settings instead. The admin panel's feedback
+    # widget stays hidden without the flags host and the identity secret.
     optionalEnv:
+      - DEVTEAM_FLAGS_HOST
+      - DEVTEAM_FEEDBACK_IDENTITY_SECRET
       - SUPABASE_SERVICE_ROLE_KEY
       - TAVILY_API_KEY
       - CLAUDE_CODE_OAUTH_TOKEN

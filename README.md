@@ -112,10 +112,18 @@ image bucket.
 | Pipeline state                                    | the same Supabase database (topics, articles, sessions, ...)  | the agent's migrations, applied on boot          |
 | Agent platform (API + worker + scheduler + admin) | Hera Cloud's **Test** environment, against Supabase           | a deploy of the `agent` service in Hera          |
 | Old admin addresses                               | sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirecting to the admin portal | **Admin portal redirect**, from the `ADMIN_PORTAL_URL` variable |
-| Website (develop)                                 | develop.sleekdrops.pages.dev                                  | push to `develop` touching `apps/sleekdrops`     |
+| Website (develop)                                 | develop.sleekdrops.pages.dev                                  | every push to `develop`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
-| PeakOdds (develop)                                | develop.<PeakOdds Pages project>.pages.dev                    | push to `develop` touching `apps/peakodds`       |
-| PeakOdds (production)                             | the PeakOdds domain                                           | push to `main` or `peakodds-content-updated` dispatch |
+| PunterGang (develop)                                | develop.puntergang.pages.dev                    | every push to `develop`       |
+| PunterGang (production)                             | puntergang.com                                           | push to `main` or `peakodds-content-updated` dispatch |
+
+Both sites rebuild from published rows on every merge. A publish from the one
+admin also rebuilds the affected live site immediately. PunterGang keeps the
+`peakodds` ID. To commission up to one website article per site every 24 hours,
+set **Daily website article** on, **Publish mode** auto, **Autonomous topic scout**
+daily and **Worker enabled** yes in each site's Settings. Only suggestions from
+successful scouts in the last 48 hours qualify. All editorial checks still run,
+and a failure consumes the day's slot. Daily articles skip social distribution.
 
 The website build reads the posts and affiliate links through Supabase's Data
 API with the project's **publishable key** (`SUPABASE_URL`,

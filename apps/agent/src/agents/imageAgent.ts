@@ -4,14 +4,17 @@
 //      and vision-check each one (related to the piece? free of watermarks /
 //      stock-site overlays / promo text?).
 //   2. GENERATE: if nothing usable is found, generate a clean 16:9 editorial
-//      hero with the Gemini image model.
+//      hero with the platform's Gemini image model, falling back to Nano
+//      Banana once when that model fails.
 // Whatever wins is uploaded to our own Supabase Storage bucket and the public
 // URL goes into frontmatter (heroImage/heroAlt) — never a hotlink to someone
 // else's server.
 //
 // This stage degrades, never blocks: any failure returns heroImage null and
 // the site keeps rendering its cover-fill fallback.
-import { generateImage, visionJson } from '../llm/genai.js';
+import { generateImageWithFallback, imageMadeBy, visionJson, type ImageGenerator } from '../llm/genai.js';
+import type { ImageModel } from '../llm/index.js';
+import { errorText } from '../lib/errorText.js';
 import { isHeroImageMime, pipelineHeroObjectName } from '../tools/heroImages.js';
 import { storageConfigured, uploadPublicImage } from '../tools/storage.js';
 import { tavilyImageSearch } from '../tools/tavily.js';
@@ -55,7 +58,7 @@ export interface ImageAgentDeps {
   searchImages?: typeof tavilyImageSearch;
   downloadImage?: (url: string) => Promise<ImageBytes | null>;
   vetImage?: (model: string, image: ImageBytes, prompt: string) => Promise<VisionVerdict>;
-  generateImage?: (prompt: string) => Promise<ImageBytes>;
+  generateImage?: ImageGenerator;
 }
 
 async function download(url: string): Promise<ImageBytes | null> {
@@ -82,13 +85,13 @@ export async function runImageAgent(
   ctx: PromptContext,
   article: ArticleRow,
   visionModel: string,
+  imageModel: ImageModel,
   deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
   const uploadImage = deps.uploadImage ?? uploadPublicImage;
   const searchImages = deps.searchImages ?? tavilyImageSearch;
   const downloadImage = deps.downloadImage ?? download;
   const vetImage = deps.vetImage ?? visionJson<VisionVerdict>;
-  const generate = deps.generateImage ?? generateImage;
 
   if (!(deps.storageConfigured ?? storageConfigured)()) {
     return {
@@ -148,11 +151,13 @@ Return JSON:
   // ── 2. GENERATE: fall back to the image model ────────────────────────────
   try {
     const goal = ctx.platform.agentGoals.image?.trim();
-    const generated = await generate(
+    const generated = await generateImageWithFallback(
       `Photorealistic editorial hero photograph for a consumer product article titled "${title}".
 ${topProducts.length > 0 ? `Feature: ${topProducts.join(' and ')}.` : ''}
 Wide 16:9 composition, natural lighting, clean uncluttered background, magazine quality.
 Absolutely NO text, NO logos, NO watermarks, NO people's faces.${goal ? `\n\n${agentGoalBlock(ctx, goal)}` : ''}`,
+      imageModel,
+      { generateImage: deps.generateImage },
     );
     const url = await uploadImage(
       pipelineHeroObjectName(ctx.platform.id, slug, generated.mimeType),
@@ -162,14 +167,14 @@ Absolutely NO text, NO logos, NO watermarks, NO people's faces.${goal ? `\n\n${a
     return {
       heroImage: url,
       heroAlt: `Illustrative image: ${title}`,
-      summary: `no usable web image (checked ${checked}) — generated one → ${url}`,
+      summary: `no usable web image (checked ${checked}) — generated one with ${imageMadeBy(generated)} → ${url}`,
       source: 'generated',
     };
   } catch (err) {
     return {
       heroImage: null,
       heroAlt: null,
-      summary: `no hero image: web search found nothing usable (checked ${checked}) and generation failed (${err instanceof Error ? err.message : err})`,
+      summary: `no hero image: web search found nothing usable (checked ${checked}) and generation failed (${errorText(err)})`,
       source: null,
     };
   }

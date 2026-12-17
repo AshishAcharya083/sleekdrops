@@ -9,7 +9,6 @@
 import { q } from '../db/pool.js';
 import { withDeadline } from '../lib/deadline.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
-import { runAssembler } from '../agents/assembler.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { runEditor } from '../agents/editor.js';
 import { runImageAgent } from '../agents/imageAgent.js';
@@ -19,9 +18,10 @@ import { runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
-import { UsageTracker } from '../llm/index.js';
+import { platformImageModel, UsageTracker } from '../llm/index.js';
+import { assembleWithRepair } from './complianceRepair.js';
 import { parseStageParam, type StageParse } from './retry.js';
-import { modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
+import { ASSEMBLE_REPAIR_AGENT, modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
 import { scrubSecrets, stageBudgetSeconds, stageTimeoutError } from './stageTimeout.js';
 import { StageTimeoutError, type ArticleRow, type Stage, type TopicRow } from './types.js';
 
@@ -97,10 +97,15 @@ const callAgent: StageCall = async function (
       return runSeoReviewer(ctx, article, model!, tracker);
     case 'edit':
       return runEditor(ctx, article, model!, tracker);
-    case 'assemble':
-      return runAssembler(ctx, article);
+    case 'assemble': {
+      // The same repair the pipeline runs, on a copy: nothing it rewords is stored.
+      const { assembled } = await assembleWithRepair(ctx, article, [], tracker, () =>
+        modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
+      );
+      return assembled;
+    }
     case 'image':
-      return runImageAgent(ctx, article, model!);
+      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
     default:
       // publish and done are refused before this is reached.
       throw new Error(UNTESTABLE_STAGE_ERROR);

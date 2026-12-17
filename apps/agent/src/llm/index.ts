@@ -43,6 +43,7 @@
 import { z } from 'zod';
 import { config } from '../config.js';
 import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
+import { describeIssue } from '../lib/inputIssue.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
@@ -83,6 +84,8 @@ export interface LlmSettings {
   gemini_api_key?: string;
   /** Default Gemini model for every agent without an override. */
   gemini_model?: string;
+  /** Gemini model that generates heroes and social cards. Unset = Nano Banana. */
+  image_model?: ImageModel;
   /** Claude subscription OAuth token from `claude setup-token`, shared by every platform. */
   claude_token?: string;
   /** Anthropic API key, billed per token, shared by every platform. Empty = ANTHROPIC_API_KEY. */
@@ -113,6 +116,23 @@ export type ProseEngine = (typeof PROSE_ENGINES)[number];
 
 export function isProseEngine(value: unknown): value is ProseEngine {
   return typeof value === 'string' && (PROSE_ENGINES as readonly string[]).includes(value);
+}
+
+/**
+ * The Gemini models that may generate a hero or a social card. Nano Banana
+ * comes first and is the default; Imagen 4 is reached through a different
+ * Gemini API call (generateImages) than the other two (generateContent).
+ *
+ * Mirrors apps/admin/src/image-models.ts (IMAGE_MODELS), pinned on both sides
+ * by a test of the same literal list.
+ */
+export const IMAGE_MODELS = ['gemini-2.5-flash-image', 'gemini-3-pro-image-preview', 'imagen-4.0-generate-001'] as const;
+export type ImageModel = (typeof IMAGE_MODELS)[number];
+
+export const NANO_BANANA: ImageModel = 'gemini-2.5-flash-image';
+
+export function isImageModel(value: unknown): value is ImageModel {
+  return typeof value === 'string' && (IMAGE_MODELS as readonly string[]).includes(value);
 }
 
 /** How an engine signs in: a subscription (token or login) or an API key billed per token. */
@@ -146,6 +166,7 @@ const loginFile = z
 export const llmSettingsSchema = z.object({
   gemini_api_key: credential,
   gemini_model: modelId,
+  image_model: z.enum(IMAGE_MODELS).optional(),
   claude_token: credential,
   anthropic_api_key: credential,
   claude_auth: authMode,
@@ -267,6 +288,17 @@ export function llmSettings(platformId: string): Promise<LlmSettings> {
 export function defaultGeminiModel(s: LlmSettings): string {
   // Tolerate the old OpenRouter-style "google/gemini-*" ids in stale settings.
   return (s.gemini_model || config.geminiModelDefault).replace(/^google\//, '');
+}
+
+/** The model that generates this platform's images: its saved pick, else Nano Banana. */
+export function defaultImageModel(s: LlmSettings): ImageModel {
+  // The row is read back from the database unchecked, so a value no longer offered falls back too.
+  return isImageModel(s.image_model) ? s.image_model : NANO_BANANA;
+}
+
+/** The image model a platform's heroes and social cards are generated with. */
+export async function platformImageModel(platformId: string): Promise<ImageModel> {
+  return defaultImageModel(await llmSettings(platformId));
 }
 
 export function defaultClaudeModel(s: LlmSettings): string {
@@ -696,6 +728,17 @@ export function requireKeys<T>(...keys: Array<keyof T & string>): ShapeCheck<T> 
     }
     const missing = keys.filter((k) => (value as Record<string, unknown>)[k] === undefined);
     return missing.length > 0 ? `Missing required field(s): ${missing.join(', ')}.` : null;
+  };
+}
+
+/**
+ * The shape check a Zod schema makes: null when the reply parses, else every
+ * failing field named by its path, which is what the reprompt hands back.
+ */
+export function schemaCheck<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>): ShapeCheck<T> {
+  return (value) => {
+    const parsed = schema.safeParse(value);
+    return parsed.success ? null : parsed.error.issues.map((issue) => describeIssue('', issue)).join('; ');
   };
 }
 

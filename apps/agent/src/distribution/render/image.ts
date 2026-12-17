@@ -14,12 +14,14 @@
 //   2. anything else      -> render a fresh social card and upload that
 //   3. the card failed    -> no image, and the placement resolves to 'in_body'
 //      so the link preview carries the post instead of nothing carrying it
-import { createLogger } from '../../lib/log.js';
-import { generateImage } from '../../llm/genai.js';
+import { errorText } from '../../lib/errorText.js';
+import { createLogger, type Logger } from '../../lib/log.js';
+import { generateImageWithFallback, type ImageGenerator } from '../../llm/genai.js';
+import { platformImageModel, type ImageModel } from '../../llm/index.js';
 import { storageConfigured, uploadPublicImage } from '../../tools/storage.js';
 import type { DistributableArticle, HeroImageSource, LinkPlacement } from '../types.js';
 
-const log = createLogger('distribution');
+const distributionLog = createLogger('distribution');
 
 /**
  * The card's target size. 1200x630 is the link-card size every network crops
@@ -35,8 +37,8 @@ const EXT: Record<string, string> = {
   'image/webp': 'webp',
 };
 
-/** One generated image. Injected so a test never reaches an image model. */
-export type CardRenderer = (prompt: string) => Promise<{ data: Buffer; mimeType: string }>;
+/** One generated image with the named model. Injected so a test never reaches an image model. */
+export type CardRenderer = ImageGenerator;
 
 /** One upload to our own bucket, returning the public URL. */
 export type CardUploader = (
@@ -48,6 +50,9 @@ export type CardUploader = (
 export interface ImageDeps {
   renderCard?: CardRenderer;
   uploadCard?: CardUploader;
+  /** The image model the article's platform generates with. */
+  imageModelFor?: (platformId: string) => Promise<ImageModel>;
+  log?: Logger;
 }
 
 /** Where the image we are about to post came from. */
@@ -94,6 +99,7 @@ export async function resolveImage(
   placement: LinkPlacement,
   deps: ImageDeps = {},
 ): Promise<ResolvedImage> {
+  const log = deps.log ?? distributionLog;
   const hero = heroImage(article);
   const imageSource = hero ? article.hero_image_source : null;
   if (hero && imageSource === 'generated') {
@@ -108,15 +114,24 @@ export async function resolveImage(
     return { imageUrl: null, imageSource, strategy: 'none', placement: 'in_body' };
   }
 
-  const render = deps.renderCard ?? ((prompt: string) => generateImage(prompt));
   const upload = deps.uploadCard ?? uploadPublicImage;
+  const imageModel = await (deps.imageModelFor ?? platformImageModel)(article.platform_id);
   try {
-    const card = await render(cardPrompt(article));
+    const card = await generateImageWithFallback(cardPrompt(article), imageModel, {
+      generateImage: deps.renderCard,
+    });
     const url = await upload(
       `social/${slug}-${channel}.${EXT[card.mimeType] ?? 'png'}`,
       card.data,
       card.mimeType,
     );
+    log.info('social card rendered', {
+      slug,
+      channel,
+      image_model: card.model,
+      fallback_from: card.fallback?.from,
+      fallback_error: card.fallback?.error,
+    });
     return { imageUrl: url, imageSource, strategy: 'card', placement };
   } catch (err) {
     // Never a reason not to post: the body link still earns a preview card
@@ -125,7 +140,8 @@ export async function resolveImage(
       slug,
       channel,
       hero_image_source: imageSource,
-      error: err instanceof Error ? err.message : String(err),
+      image_model: imageModel,
+      error: errorText(err),
     });
     return { imageUrl: null, imageSource, strategy: 'none', placement: 'in_body' };
   }

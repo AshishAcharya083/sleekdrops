@@ -1,0 +1,119 @@
+name: Upload admin source maps (Test)
+
+# Hera Cloud's Test environment follows develop and serves the one admin
+# portal, built into the agent's image by the Dockerfile's admin stage with
+# hidden source maps that the image never ships. This rebuilds the panel from
+# the same commit with the same command and uploads its maps to Test's
+# analytics under the release the portal reports, so a portal error's stack
+# shows its original file and line.
+#
+# It never deploys anything and never fails a push: an empty key or host, or a
+# refused upload, leaves a warning on the run instead.
+#
+# Test deploys every develop commit, whatever it changes, as its own release,
+# so this runs on every develop push with no paths filter, and each commit's
+# run has its own concurrency group so a newer push never cancels it.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: upload-admin-sourcemaps-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Upload the admin portal's source maps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: test
+
+    steps:
+      # GitHub reads a local action from the workspace, so fetch the shared
+      # actions first; the setup action then checks out the whole repository.
+      - name: Check out the shared actions
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+
+      - name: Check the upload is configured
+        id: config
+        uses: ./.github/actions/deploy-settings
+        env:
+          DEVTEAM_ANALYTICS_SOURCEMAP_KEY: ${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}
+          DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+        with:
+          required: DEVTEAM_ANALYTICS_SOURCEMAP_KEY DEVTEAM_ANALYTICS_HOST
+          site: The admin portal's source maps for Test
+          outcome: were not uploaded, so its errors on Test show minified lines
+          guide: apps/admin/docs/analytics-events.md
+
+      - name: Set up the workspace
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+
+      - name: Name the release
+        id: release
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/release-values
+        with:
+          environment: test
+
+      # The Dockerfile's admin stage runs this exact command.
+      - name: Build the admin panel
+        if: steps.config.outputs.ready == 'true'
+        run: pnpm --filter @hulaki/admin build
+
+      - name: Upload the source maps
+        if: steps.config.outputs.ready == 'true'
+        env:
+          DEVTEAM_ANALYTICS_SOURCEMAP_KEY: ${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}
+          DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          COMMIT_SHA: ${{ steps.release.outputs.commit }}
+          DIST_DIR: apps/admin/dist
+          UPLOAD_TIMEOUT_SECONDS: 120
+          ERROR_BODY_CHARS: 300
+        run: |
+          host=$(printf '%s' "$DEVTEAM_ANALYTICS_HOST" | tr -d '[:space:]')
+
+          # The portal reports DEVTEAM_RELEASE_VERSION, else the commit's first
+          # 7 characters (apps/admin/src/runtime-env.ts). Test deploys develop
+          # commits untagged, so Hera leaves the version empty there.
+          release="${COMMIT_SHA:0:7}"
+
+          mapfile -t maps < <(find "$DIST_DIR" -type f -name '*.map' | sort)
+          if [ "${#maps[@]}" -eq 0 ]; then
+            echo "::warning::The admin panel build wrote no source maps to $DIST_DIR - nothing was uploaded for release $release"
+            exit 0
+          fi
+
+          # Each map's part is named after its bundle plus .map, as the stack
+          # frames name the bundle.
+          parts=()
+          for map in "${maps[@]}"; do
+            parts+=(-F "files=@$map;filename=$(basename "$map");type=application/json")
+          done
+
+          # The key goes to curl on stdin, never in its arguments or the log.
+          status=$(printf 'X-DevTeam-Key: %s\n' "$DEVTEAM_ANALYTICS_SOURCEMAP_KEY" | curl -sS \
+            --max-time "$UPLOAD_TIMEOUT_SECONDS" \
+            -o "$RUNNER_TEMP/sourcemaps-response.txt" -w '%{http_code}' \
+            -H @- \
+            --form-string "release=$release" \
+            --form-string "commit=$COMMIT_SHA" \
+            --form-string platform=web \
+            "${parts[@]}" \
+            "${host%/}/v1/sourcemaps") || {
+              echo "::warning::Hera Analytics source map upload failed: no response within ${UPLOAD_TIMEOUT_SECONDS}s or the request could not be sent - the admin portal's errors for release $release show minified lines"
+              exit 0
+            }
+          if [ "${status:0:1}" != "2" ]; then
+            body=$(head -c "$ERROR_BODY_CHARS" "$RUNNER_TEMP/sourcemaps-response.txt" 2>/dev/null | tr '\n' ' ' || true)
+            echo "::warning::Hera Analytics source map upload failed: HTTP $status for release $release${body:+ - $body}"
+            exit 0
+          fi
+          echo "Uploaded ${#maps[@]} source maps for release $release ($COMMIT_SHA)."

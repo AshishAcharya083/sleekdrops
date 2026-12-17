@@ -145,8 +145,8 @@ test('while the token is held, the claim passes over Claude stages and still tak
   const held = await stagesOnClaudeHold(PLATFORMS);
   assert.deepEqual(
     held.map((h) => `${h.platformId}:${h.stage}`).sort(),
-    ['angle', 'edit', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
-    "SleekDrops' prompt stages on Claude, and none of PeakOdds' Gemini ones",
+    ['angle', 'assemble', 'edit', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
+    "SleekDrops' prompt stages on Claude - assemble's compliance repair runs on the editor's - and none of PeakOdds' Gemini ones",
   );
 
   const claimed: string[] = [];

@@ -18,7 +18,7 @@ const { SLEEKDROPS_PLATFORM_ID } = await import('../platform/sleekdrops/index.js
 const { claimNext } = await import('./worker.js');
 const { activePlatforms } = await import('./platforms.js');
 const { claimNextScoutRun, enqueueScoutRun, scoutQueueStatus } = await import('./scout.js');
-const { scheduleScout } = await import('./scheduler.js');
+const { scheduleScout, scheduleArticle } = await import('./scheduler.js');
 const {
   admitClaimed,
   dropStartedEvents,
@@ -411,4 +411,55 @@ test('a claimed stage is checked again on the worker clock before it runs', { sk
   assert.equal(dropped.status, 'cancelled');
   assert.equal(dropped.error, EVENT_STARTED_ERROR);
   assert.equal(dropped.claimed_by, null);
+});
+
+test('daily topics are opt-in, fresh, event-safe and atomic across overlapping ticks', { skip }, async () => {
+  const id = await makePlatform();
+  const platform = await loadPlatform(id);
+  const [run] = await q<{ id: string }>(
+    "INSERT INTO scout_runs (platform_id, edition_id, status) VALUES ($1, 'au', 'done') RETURNING id", [id],
+  );
+  for (const [title, age, lead] of [
+    ['old', 72, 8], ['too soon', 1, 2], ['eligible', 1, 20], ['later', 1, 30], ['undated', 1, null],
+  ] as const) {
+    await q(
+      `INSERT INTO topics (platform_id, edition_id, scout_run_id, title, norm_title, category, post_type,
+                           created_at, event_starts_at)
+       VALUES ($1, 'au', $2, $3, $3, 'Tech', 'preview', now() - make_interval(hours => $4),
+               now() + make_interval(hours => $5))`,
+      [id, run.id, title, age, lead],
+    );
+  }
+  await setSetting(id, 'publish_mode', 'auto');
+  assert.equal(await scheduleArticle(platform), null);
+  await setSetting(id, 'daily_auto_topic', true);
+  await setSetting(id, 'worker_enabled', false);
+  assert.equal(await scheduleArticle(platform), null);
+  await setSetting(id, 'worker_enabled', true);
+  await setSetting(id, 'publish_mode', 'approval');
+  assert.equal(await scheduleArticle(platform), null);
+  await setSetting(id, 'publish_mode', 'auto');
+  const results = await Promise.all([scheduleArticle(platform), scheduleArticle(platform)]);
+  assert.equal(results.filter(Boolean).length, 1);
+  const rows = await q(
+    `SELECT a.title, a.daily_auto, a.stage, t.status FROM articles a JOIN topics t ON a.topic_id = t.id
+     WHERE a.platform_id = $1`, [id],
+  );
+  assert.deepEqual(rows, [{title: 'eligible', daily_auto: true, stage: 'research', status: 'approved'}]);
+  await q("UPDATE articles SET status = 'failed' WHERE platform_id = $1", [id]);
+  assert.equal(await scheduleArticle(platform), null, 'no second attempt in one day');
+  await q("UPDATE articles SET created_at = now() - interval '25 hours' WHERE platform_id = $1", [id]);
+  assert.ok(await scheduleArticle(platform), 'the next day can proceed');
+});
+
+test('old suggestions cannot stop fresh daily scouting', { skip }, async () => {
+  const id = await makePlatform();
+  await setSetting(id, 'max_pending_suggestions', 1);
+  await setSetting(id, 'publish_mode', 'auto');
+  await setSetting(id, 'daily_auto_topic', true);
+  await q(
+    `INSERT INTO topics (title, norm_title, category, platform_id, edition_id, created_at)
+       VALUES ('old', 'old', 'Tech', $1, 'au', now() - interval '3 days')`, [id],
+  );
+  assert.equal((await scheduleScout(await loadPlatform(id))).length, 1);
 });

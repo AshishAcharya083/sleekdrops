@@ -105,28 +105,32 @@ async function call(
   }
 }
 
+// Any route but a successful health probe writes a request line; an
+// unauthenticated topics call answers without touching the database.
+const TRACED_PATH = '/api/topics';
+
 test('echoes the trace id the panel sent and logs the request under it', async () => {
-  const { res, logs } = await call('/api/health', { headers: { [TRACE_HEADER]: CLIENT_TRACE_ID } });
+  const { res, logs } = await call(TRACED_PATH, { headers: { [TRACE_HEADER]: CLIENT_TRACE_ID } });
 
   assert.equal(res.headers.get(TRACE_HEADER), CLIENT_TRACE_ID);
   const request = logs.find((l) => l.message === 'request');
   assert.ok(request, 'the middleware logs one request line');
   assert.equal(request.trace_id, CLIENT_TRACE_ID);
   assert.equal(request.method, 'GET');
-  assert.equal(request.path, '/api/health');
+  assert.equal(request.path, TRACED_PATH);
   assert.equal(request.status, res.status);
   assert.equal(typeof request.duration_ms, 'number');
 });
 
 test('adopts the analytics session the panel sends as X-Devteam-Trace-Id', async () => {
-  const { res, logs } = await call('/api/health', { headers: { [SESSION_HEADER]: CLIENT_TRACE_ID } });
+  const { res, logs } = await call(TRACED_PATH, { headers: { [SESSION_HEADER]: CLIENT_TRACE_ID } });
 
   assert.equal(res.headers.get(TRACE_HEADER), CLIENT_TRACE_ID);
   assert.equal(logs.find((l) => l.message === 'request')?.trace_id, CLIENT_TRACE_ID);
 });
 
 test('mints a trace id when the panel sends none (analytics disabled)', async () => {
-  const { res, logs } = await call('/api/health');
+  const { res, logs } = await call(TRACED_PATH);
 
   const traceId = res.headers.get(TRACE_HEADER);
   assert.match(traceId ?? '', /^[0-9a-f]{32}$/);
@@ -134,7 +138,7 @@ test('mints a trace id when the panel sends none (analytics disabled)', async ()
 });
 
 test('a rejected trace id is replaced, so a hostile header cannot poison a log line', async () => {
-  const { res, logs } = await call('/api/health', {
+  const { res, logs } = await call(TRACED_PATH, {
     headers: { [TRACE_HEADER]: 'abc"} {"level":"error","message":"injected"' },
   });
 

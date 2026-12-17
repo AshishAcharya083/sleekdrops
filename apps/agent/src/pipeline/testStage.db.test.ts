@@ -9,43 +9,48 @@
 // Its own file because the budget has to be small to be testable, and
 // AGENT_RUN_TIMEOUT_SECONDS is read once per process: a one-second budget
 // inside retryStage.db.test.ts would race every other test-stage case there.
+//
+// Its own database too: the repair case pins PeakOdds' editor to a Gemini
+// model, which needs no credential, so the stub answers the repair call
+// wherever the suite runs.
+import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { poolSkip } from '../db/testProbe.js';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+
+const scratch = scratchDatabase('agent_test_stage');
+if (reachable) {
+  await scratch.create();
+  // Everything imported below connects through this.
+  process.env.DATABASE_URL = scratch.url;
+}
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.AGENT_RUN_TIMEOUT_SECONDS = '1';
 
-const { pool, q } = await import('../db/pool.js');
+const { pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { runTestStage } = await import('./testStage.js');
 const { stageBudgetSeconds } = await import('./budgets.js');
+const { seedPlatforms } = await import('../platform/profiles.js');
+const { withModelStub } = await import('../llm/modelStub.js');
+const { insertArticle } = await import('../db/testFixtures.js');
 
 import type { ArticleRow } from './types.js';
 
-const skip = await poolSkip(pool);
-const reachable = skip === false;
-
-if (reachable) await migrate();
-
-const created: string[] = [];
+if (reachable) {
+  await migrate();
+  await seedPlatforms();
+  await setSetting('peakodds', 'models', { editor: 'gemini-2.5-flash' });
+}
 
 after(async () => {
-  if (reachable && created.length > 0) {
-    await q('DELETE FROM agent_sessions WHERE article_id = ANY($1)', [created]);
-    await q('DELETE FROM articles WHERE id = ANY($1)', [created]);
-  }
   await pool.end();
+  if (reachable) await scratch.drop();
 });
 
 async function seed(): Promise<ArticleRow> {
-  const [row] = await q<ArticleRow>(
-    `INSERT INTO articles (platform_id, edition_id, title, category, post_type, stage, status, draft_md, attempt)
-     VALUES ('sleekdrops', 'au', 'Test-stage budget card', 'Tech', 'guide', 'assemble', 'failed', 'A draft.', 3)
-     RETURNING *`,
-  );
-  created.push(row.id);
-  return row;
+  return insertArticle({ stage: 'assemble', status: 'failed', draft_md: 'A draft.', attempt: 3 });
 }
 
 /** A stage body that never settles - the failure the budget exists for. */
@@ -86,4 +91,45 @@ test('a test run that never comes back is stopped at its budget', { skip }, asyn
   assert.equal(unchanged.status, 'failed', 'and the article is left exactly where it was');
   assert.equal(unchanged.stage, 'assemble');
   assert.equal(unchanged.frontmatter, null);
+});
+
+test('a test run of assemble repairs flagged wording in what it returns and writes none of it', { skip }, async () => {
+  const flagged = 'The 2027 changes bring more schedule certainty for players.';
+  const reworded = 'The 2027 changes give players a clearer schedule.';
+  const draft = `The PGA Tour has moved three events for 2027.\n\n${flagged} Fields stay at 144.`;
+  const brief = {
+    seoTitle: '2027 PGA Tour schedule changes',
+    dek: 'Three events move.',
+    slug: 'pga-tour-schedule-test-stage',
+    author: 'desk',
+    kind: 'explainer',
+    searchIntent: 'informational',
+    primaryKeyword: 'pga tour schedule 2027',
+    secondaryKeywords: [],
+    tags: ['golf'],
+    wordCountTarget: 900,
+    sections: [],
+    faq: [],
+  };
+  const article = await insertArticle({
+    platform_id: 'peakodds',
+    title: brief.seoTitle,
+    category: 'Golf',
+    post_type: 'article',
+    stage: 'assemble',
+    status: 'failed',
+    outline: JSON.stringify(brief),
+    draft_md: draft,
+  });
+
+  const result = await withModelStub(
+    async () => JSON.stringify({ replacements: [{ field: 'body', original: flagged, replacement: reworded }] }),
+    () => runTestStage(article, 'assemble'),
+  );
+
+  assert.ok((result.output as { body: string }).body.includes(reworded));
+  assert.equal(result.llmCalls, 1, 'the repair call is recorded on the test session');
+  const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
+  assert.equal(unchanged.draft_md, draft, 'the stored draft keeps its wording');
+  assert.equal(unchanged.status, 'failed');
 });

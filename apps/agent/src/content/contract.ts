@@ -422,6 +422,12 @@ export const frontmatterSchema = z.object({
 
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 
+/** The hero alt text stored frontmatter carries; null when it carries none. */
+export function storedHeroAlt(frontmatter: Record<string, unknown> | null): string | null {
+  const heroAlt = frontmatterSchema.shape.heroAlt.safeParse(frontmatter?.heroAlt);
+  return heroAlt.success ? (heroAlt.data ?? null) : null;
+}
+
 export const ASIN_RE = /^[A-Z0-9]{10}$/;
 
 // regions_json rides through affiliate_links → fetch-content.mjs → the /go/ resolver, which

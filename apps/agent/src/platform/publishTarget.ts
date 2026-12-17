@@ -6,6 +6,8 @@
 // are read, at the moment a publish needs them. Nothing falls back to another
 // platform's value or to a built-in default - a PeakOdds piece with no
 // PeakOdds site configured must fail, not rebuild SleekDrops'.
+import { q } from '../db/pool.js';
+import { PEAKODDS_PLATFORM_ID } from './peakodds/index.js';
 import { listPlatforms, loadPlatform } from './registry.js';
 import type { Platform } from './types.js';
 
@@ -105,9 +107,19 @@ export async function publishTargetFor(platformId: string): Promise<ResolvedPubl
   return resolvePublishTarget(await loadPlatform(platformId));
 }
 
-/** The site of the platform `platformId`. */
-export async function siteTargetFor(platformId: string): Promise<Pick<ResolvedPublishTarget, 'siteUrl'>> {
-  return resolveSiteTarget(await loadPlatform(platformId));
+/** Read the edition actually published, including for older distribution items. */
+export async function siteTargetFor(platformId: string, slug: string): Promise<{ siteUrl: string; edition?: string }> {
+  const platform = await loadPlatform(platformId);
+  const site = resolveSiteTarget(platform);
+  if (platformId !== PEAKODDS_PLATFORM_ID) return site;
+  const [post] = await q<{ edition_id: string }>(
+    "SELECT edition_id FROM posts WHERE platform_id = $1 AND slug = $2 AND status = 'published'",
+    [platformId, slug],
+  );
+  if (!post || !platform.editions.some(e => e.id === post.edition_id)) {
+    throw new PublishTargetError(platformId, 'cannot resolve the published edition for ' + slug);
+  }
+  return { ...site, edition: post.edition_id };
 }
 
 /**

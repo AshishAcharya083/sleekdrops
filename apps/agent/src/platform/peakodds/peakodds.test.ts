@@ -166,7 +166,7 @@ test('a brand is looked up the way the rule matches it', () => {
 test('the brand text owns up to affiliate links without promising offers', () => {
   const brand = platform.brandText.replace(/\s+/g, ' ');
   assert.match(brand, /independent editorial/);
-  assert.match(brand, /Some links to betting apps are affiliate links PeakOdds may earn from/);
+  assert.match(brand, /Some links to betting apps are affiliate links PunterGang may earn from/);
   assert.match(brand, /no pick, price or opinion is chosen because of them/);
   assert.doesNotMatch(brand, /no bookmaker money|no affiliate/i);
   assert.doesNotMatch(brand, /sign-up|offers?|promotions?|bonus/i);

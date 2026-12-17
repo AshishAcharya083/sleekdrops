@@ -9,7 +9,7 @@ import type {
   QueueItemDetail,
   RecoveryOutcome,
 } from '../api';
-import { api, fmtTime, siteArticleUrl } from '../api';
+import { api, fmtTime, SETTINGS_PATH, siteArticleUrl } from '../api';
 import {
   bulkOutcomeMessage,
   channelBadge,
@@ -352,7 +352,7 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
     setSaved(false);
     setErr(null);
     try {
-      await api('/api/settings', { method: 'PUT', body: JSON.stringify({ [key]: placement }) });
+      await api(SETTINGS_PATH, { method: 'PUT', body: JSON.stringify({ [key]: placement }) });
       track(EVENTS.channelActioned, { action: 'placement_default', provider: channel.provider, placement });
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -671,7 +671,7 @@ function QueueRow({
   const action = recoveryAction(item);
   const reason = rowReason(item);
   const title = item.title ?? item.slug;
-  const url = siteArticleUrl(platform, item.slug);
+  const url = siteArticleUrl(platform, item.slug, item.editionId);
   const resolvedAway = item.payload.renderedAt && item.payload.placement !== item.placement;
   return (
     <tr>

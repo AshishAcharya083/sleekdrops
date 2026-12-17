@@ -16,9 +16,11 @@ const { render, needsDisclosure, AFFILIATE_DISCLOSURE, FIRST_COMMENT_CUE, channe
   await import('./index.js');
 const { clamp, fallbackHeadline, headlineTrip, HEADLINE_MAX_CHARS } = await import('./copy.js');
 const { detectSlop, houseBlock } = await import('../../content/slop.js');
+const { recordingLogger } = await import('../../lib/recordingLogger.js');
 
 import type { CopyWriter } from './copy.js';
 import type { CardRenderer, CardUploader } from './image.js';
+import type { ImageModel } from '../../llm/index.js';
 import type { DistributableArticle } from '../types.js';
 
 /** Copy the scan passes: specific, priced, and nothing on the banned lists. */
@@ -63,8 +65,15 @@ function writer(...replies: string[]): CopyWriter & { calls: Array<string | unde
   return Object.assign(stub as CopyWriter, { calls });
 }
 
+const NANO_BANANA: ImageModel = 'gemini-2.5-flash-image';
+
 /** A card renderer that succeeds, and the uploads it produced. */
-function cardStub(): { renderCard: CardRenderer; uploadCard: CardUploader; keys: string[] } {
+function cardStub(): {
+  renderCard: CardRenderer;
+  uploadCard: CardUploader;
+  imageModelFor: (platformId: string) => Promise<ImageModel>;
+  keys: string[];
+} {
   const keys: string[] = [];
   return {
     renderCard: async () => ({ data: Buffer.from('card-bytes'), mimeType: 'image/png' }),
@@ -72,6 +81,7 @@ function cardStub(): { renderCard: CardRenderer; uploadCard: CardUploader; keys:
       keys.push(objectName);
       return `https://example.supabase.co/storage/v1/object/public/images/${objectName}`;
     },
+    imageModelFor: async () => NANO_BANANA,
     keys,
   };
 }
@@ -270,6 +280,7 @@ test('no safe image means no image, and the link moves into the body', async () 
     writeCopy: writer(CLEAN),
     renderCard: failingCard,
     uploadCard: async () => 'never reached',
+    imageModelFor: async () => NANO_BANANA,
   });
 
   assert.equal(payload.imageUrl, null);
@@ -293,6 +304,84 @@ test('an article with no hero at all still gets a card', async () => {
   assert.equal(payload.imageSource, null, 'there is no hero to report a provenance for');
   assert.equal(payload.imageUrl, 'https://example.supabase.co/storage/v1/object/public/images/social/quiet-commutes-facebook.png');
   assert.equal(payload.expected.ogImage, null, 'nothing to wait for on the live page');
+});
+
+test("a card is generated with the article's platform image model", async () => {
+  const asked: Array<{ platformId?: string; model?: ImageModel }> = [];
+  const card = cardStub();
+  const { log, lines } = recordingLogger();
+  await render(article({ platform_id: 'peakodds', hero_image_source: 'found' }), SITE, 'facebook', 'first_comment', {
+    writeCopy: writer(CLEAN),
+    ...card,
+    log,
+    imageModelFor: async (platformId) => {
+      asked.push({ platformId });
+      return 'imagen-4.0-generate-001';
+    },
+    renderCard: async (prompt, model) => {
+      asked.push({ model });
+      return card.renderCard(prompt, model);
+    },
+  });
+
+  assert.deepEqual(asked, [{ platformId: 'peakodds' }, { model: 'imagen-4.0-generate-001' }]);
+  assert.deepEqual(card.keys, ['social/quiet-commutes-facebook.png']);
+  const rendered = lines.find((line) => line.message === 'social card rendered');
+  assert.deepEqual(rendered?.fields, { slug: 'quiet-commutes', channel: 'facebook', image_model: 'imagen-4.0-generate-001' });
+});
+
+test('a card whose chosen model fails is made by Nano Banana, and the log says so', async () => {
+  const card = cardStub();
+  const models: ImageModel[] = [];
+  const { log, lines } = recordingLogger();
+  const payload = await render(article({ hero_image_source: 'found' }), SITE, 'facebook', 'first_comment', {
+    writeCopy: writer(CLEAN),
+    ...card,
+    log,
+    imageModelFor: async () => 'gemini-3-pro-image-preview',
+    renderCard: async (prompt, model) => {
+      models.push(model);
+      if (model !== NANO_BANANA) throw new Error('quota exceeded');
+      return card.renderCard(prompt, model);
+    },
+  });
+
+  assert.deepEqual(models, ['gemini-3-pro-image-preview', NANO_BANANA]);
+  assert.deepEqual(card.keys, ['social/quiet-commutes-facebook.png']);
+  assert.equal(payload.placement, 'first_comment', 'the fallback card keeps the placement');
+  const rendered = lines.find((line) => line.message === 'social card rendered');
+  assert.deepEqual(rendered?.fields, {
+    slug: 'quiet-commutes',
+    channel: 'facebook',
+    image_model: NANO_BANANA,
+    fallback_from: 'gemini-3-pro-image-preview',
+    fallback_error: 'quota exceeded',
+  });
+});
+
+test('a card fails over to a body link only when both its model and Nano Banana fail', async () => {
+  const models: ImageModel[] = [];
+  const { log, lines } = recordingLogger();
+  const payload = await render(article({ hero_image_source: 'found' }), SITE, 'facebook', 'first_comment', {
+    writeCopy: writer(CLEAN),
+    uploadCard: async () => 'never reached',
+    log,
+    imageModelFor: async () => 'imagen-4.0-generate-001',
+    renderCard: async (prompt, model) => {
+      models.push(model);
+      return failingCard(prompt, model);
+    },
+  });
+
+  assert.deepEqual(models, ['imagen-4.0-generate-001', NANO_BANANA]);
+  assert.equal(payload.imageUrl, null);
+  assert.equal(payload.placement, 'in_body');
+  const failed = lines.find((line) => line.message === 'social card failed; falling back to a body link');
+  assert.equal(failed?.fields.image_model, 'imagen-4.0-generate-001');
+  assert.equal(
+    failed?.fields.error,
+    'imagen-4.0-generate-001 failed (image model returned no image data), then gemini-2.5-flash-image failed (image model returned no image data)',
+  );
 });
 
 // ── Per channel ────────────────────────────────────────────────────────────

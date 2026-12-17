@@ -31,7 +31,7 @@ after(async () => {
 
 test('the boot seed makes PeakOdds a platform the registry loads', { skip }, async () => {
   const platform = await loadPlatform(PEAKODDS_PLATFORM_ID);
-  assert.equal(platform.name, 'PeakOdds');
+  assert.equal(platform.name, 'PunterGang');
   assert.equal(platform.monetisation, 'betting');
   assert.deepEqual(platform.blockedTopics, ['racing']);
   assert.deepEqual(platform.blockedLinkDomains, peakoddsSeed.platform.blockedLinkDomains);

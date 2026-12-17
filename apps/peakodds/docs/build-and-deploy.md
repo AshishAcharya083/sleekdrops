@@ -93,13 +93,13 @@ Two workflows build the site and upload `dist/` to the same Cloudflare Pages pro
 `.github/workflows/deploy-peakodds.yml` publishes the live site from `main`, with `PUBLIC_SITE_ENV=production`.
 It runs:
 
-- on a push to `main` that changes `apps/peakodds` or the files it is built with;
+- on every push to `main`;
 - on a `peakodds-content-updated` repository dispatch, which the agent sends after a PeakOdds publish;
 - by hand, from the Actions tab.
 
 `.github/workflows/deploy-peakodds-develop.yml` publishes the dev copy from `develop` to the project's `develop` branch, served at `develop.<project>.pages.dev`.
 It builds a preview (`PUBLIC_SITE_ENV=preview`) whose canonical URLs still name the live site, with the same content and consent-gated analytics that report to the Development analytics environment.
-It runs on a push to `develop` that changes `apps/peakodds` or the files it is built with, and by hand.
+It runs on every push to `develop`, and by hand.
 It does not listen for the content dispatch, so a PeakOdds publish rebuilds only the live site.
 
 The develop deploy takes its analytics values from the GitHub `develop` environment: the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, the same ones the SleekDrops develop deploy reads.
@@ -107,23 +107,24 @@ Before it builds, it names the release with `.github/actions/release-values` and
 It then runs `.github/actions/require-analytics`, which fails the deploy, naming each missing secret or variable, when the ingest key, host or flags host is empty.
 The live deploy has neither step: its analytics stay optional, from the `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable.
 
-Until every value below is set, both workflows end with a warning naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
+Until every value below is set, both workflows fail with a message naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
 
 ## One-time hosting setup
 
 A person with access to Cloudflare and the GitHub repository does this once.
 
 1. In the repository's Actions settings, add these variables:
-   - `PEAKODDS_CLOUDFLARE_PROJECT_NAME`: the name of the Pages project, such as `peakodds`.
-     The first deploy creates it for direct upload, in the account `CLOUDFLARE_ACCOUNT_ID` names, with `main` as its production branch (`.github/actions/pages-production-branch`).
+   - `PUNTERGANG_PAGES_PROJECT`: `puntergang`.
+     The first deploy creates it for direct upload, in the account that owns `puntergang.com`, with `main` as its production branch (`.github/actions/pages-production-branch`).
      Every other branch, such as `develop`, is a preview deployment.
-   - `PEAKODDS_SITE_URL`: the site's public origin.
-     Until the site has its own domain, that is the project's `https://<project>.pages.dev` address.
+   - `PEAKODDS_SITE_URL`: `https://puntergang.com`, also set on the single Hera Test agent.
    - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
      The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
 2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
    Once the hosting values are set, the develop deploy fails without them.
 3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
-4. Check the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, which the SleekDrops deploys already use.
-   The token needs Cloudflare Pages edit access to that account.
-5. Once the site has a domain, add it to the Pages project under Custom domains and change `PEAKODDS_SITE_URL` to it.
+4. Check the repository secret `CLOUDFLARE_API_TOKEN` used by both sites.
+   The token needs Cloudflare Pages Edit for the account that owns puntergang.com and Zone Read for that zone.
+5. Grant Zone Read and DNS Edit for `puntergang.com` to the deploy token or a separate `PUNTERGANG_DNS_TOKEN`.
+   After each production upload, `.github/actions/pages-domains/provision.mjs` attaches the apex and www to Pages
+   and creates missing proxied CNAMEs to `puntergang.pages.dev`. Conflicting routes stop the job without replacing records.

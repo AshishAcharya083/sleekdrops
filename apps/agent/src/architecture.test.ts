@@ -564,10 +564,13 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
  * There is one admin portal: the panel the agent serves on Hera Cloud's Test
  * environment, built into its image by the root Dockerfile. A copy deployed
  * anywhere else is a second place articles get produced from, so only the
- * pull request checks build the panel in CI, and nothing publishes it to Pages.
+ * pull request checks build the panel in CI - with the source map upload,
+ * which builds it only to send its maps to Test's analytics - and nothing
+ * publishes it to Pages.
  */
 const ADMIN_APP = 'apps/admin';
 const PR_CHECKS_WORKFLOW = /^\.github\/workflows\/pr-checks[^/]*\.ya?ml$/;
+const SOURCEMAP_UPLOAD_WORKFLOW = '.github/workflows/upload-admin-sourcemaps.yml';
 /** A pnpm build of the admin panel, by filter or by the root script. */
 const ADMIN_BUILD = /(?:--filter[=\s]+|-F\s*)["']?@hulaki\/admin(?:\.\.\.)?["']?\s+(?:run\s+)?build\b|\bbuild:admin\b/;
 /** A `pages deploy`, with the folder it names when it names one. */
@@ -576,12 +579,12 @@ const PAGES_DEPLOY_FOLDER = /\bpages\s+deploy(?:\s+(?!-)["']?([^"'\s]+))?/;
 const CHANGED_INTO = /(?:^|[\s;&|(])cd\s+["']?(?:\.\/)?([^"'\s;&|)]+)/;
 
 function adminBuildLines({ path, source }: RepoFile): string[] {
-  if (PR_CHECKS_WORKFLOW.test(path)) return [];
+  if (PR_CHECKS_WORKFLOW.test(path) || path === SOURCEMAP_UPLOAD_WORKFLOW) return [];
   return source.split('\n').flatMap((line, index) =>
     !line.trim().startsWith('#') && ADMIN_BUILD.test(line)
       ? [
           `[repo.one-admin-portal] ${path}:${index + 1} builds the admin panel in "${line.trim()}"` +
-            ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel',
+            ` - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) and ${SOURCEMAP_UPLOAD_WORKFLOW} build the panel`,
         ]
       : [],
   );
@@ -635,7 +638,7 @@ function adminPortalProblems(files: RepoFile[]): string[] {
   return [...files.flatMap(adminBuildLines), ...files.flatMap(adminPagesDeploys)];
 }
 
-test('only the pull request checks build the admin panel, and no workflow deploys it to Pages', () => {
+test('only the pull request checks and the source map upload build the admin panel, and no workflow deploys it to Pages', () => {
   const paths = ciFilePaths().filter((path) => /\.ya?ml$/.test(path));
   assert.ok(paths.includes('.github/workflows/pr-checks.yml'), '[repo.one-admin-portal] found no workflows to check');
   const files = paths.map((path) => ({ path, source: readRepoFile(path) }));
@@ -647,13 +650,14 @@ test('only the pull request checks build the admin panel, and no workflow deploy
   assert.deepEqual(adminPortalProblems(files), []);
 });
 
-test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks and the redirect are not', () => {
+test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught, and the pull request checks, the source map upload and the redirect are not', () => {
   const workflow = (...steps: string[][]): string => ['on: push', 'jobs:', '  deploy:', '    steps:', ...steps.flat()].join('\n');
   const build = 'run: pnpm --filter @hulaki/admin build';
   assert.deepEqual(
     adminPortalProblems([
       { path: '.github/workflows/pr-checks.yml', source: workflow([`      - ${build}`]) },
       { path: '.github/workflows/pr-checks-admin.yml', source: workflow([`      - ${build}`]) },
+      { path: SOURCEMAP_UPLOAD_WORKFLOW, source: workflow([`      - ${build}`]) },
       {
         path: '.github/workflows/deploy-develop.yml',
         source: workflow(
@@ -681,7 +685,7 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
 
   const builds = (path: string, line: number, step: string): string =>
     `[repo.one-admin-portal] ${path}:${line} builds the admin panel in "- ${step}"` +
-    ' - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) build the panel';
+    ` - the agent serves the one admin portal; only the pull request checks (pr-checks*.yml) and ${SOURCEMAP_UPLOAD_WORKFLOW} build the panel`;
   const deploys = (path: string, folder: string): string =>
     `[repo.one-admin-portal] ${path} deploys ${folder} to Cloudflare Pages` +
     ' - the agent serves the one admin portal; never publish another copy of the panel';
@@ -715,6 +719,13 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
         ),
       },
       {
+        path: SOURCEMAP_UPLOAD_WORKFLOW,
+        source: workflow(
+          [`      - ${build}`],
+          [`      - uses: ${PAGES_DEPLOY_ACTION}`, '        with:', '          directory: dist', '          working-directory: apps/admin'],
+        ),
+      },
+      {
         path: '.github/actions/admin/action.yml',
         source: ['runs:', '  using: composite', '  steps:', '    - run: pnpm --filter=@hulaki/admin... build', '      shell: bash'].join('\n'),
       },
@@ -728,6 +739,7 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
       deploys('.github/workflows/admin-preview.yml', 'apps/admin/dist'),
       deploys('.github/workflows/release.yml', 'apps/admin/dist'),
       deploys('.github/workflows/release.yml', 'apps/admin/dist'),
+      deploys(SOURCEMAP_UPLOAD_WORKFLOW, 'apps/admin/dist'),
     ],
   );
 });
@@ -742,6 +754,12 @@ const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
 /** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
 const RELEASE_IDENTITY_NAMES = ['DEVTEAM_RELEASE_VERSION', 'DEVTEAM_COMMIT_SHA', 'DEVTEAM_ENVIRONMENT'];
 const ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
+/** The agent exports with the server key, and hands the admin panel the ingest key and host it runs with. */
+const REQUIRED_ANALYTICS_NAMES = ['DEVTEAM_ANALYTICS_HOST', 'DEVTEAM_ANALYTICS_INGEST_KEY', 'DEVTEAM_ANALYTICS_SERVER_KEY'];
+/** The admin panel's feedback settings: without them the widget stays hidden and nothing else changes. */
+const OPTIONAL_ANALYTICS_NAMES = ['DEVTEAM_FLAGS_HOST', 'DEVTEAM_FEEDBACK_IDENTITY_SECRET'];
+/** Uploads source maps when the panel is built; the running container never needs it. */
+const SOURCEMAP_KEY_NAME = 'DEVTEAM_ANALYTICS_SOURCEMAP_KEY';
 
 function hostingFileProblems(paths: string[]): string[] {
   return paths.flatMap((path) => {
@@ -802,7 +820,27 @@ function hostingSpecProblems(source: string): string[] {
             ? [`[repo.hosting-spec] the agent service lists ${DATABASE_URL_NAME} as optional - it cannot run without the shared database`]
             : []),
       ];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase];
+  const analytics = !agent ? [] : analyticsNameProblems(namesAt(agent, 'env'), namesAt(agent, 'optionalEnv'));
+  const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
+    ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
+    : [];
+  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...sourcemapKey];
+}
+
+function analyticsNameProblems(env: string[], optionalEnv: string[]): string[] {
+  const required = REQUIRED_ANALYTICS_NAMES.flatMap((name) =>
+    !env.includes(name)
+      ? [`[repo.hosting-spec] the agent service's env does not list ${name} - a deploy must wait for Hera Analytics' values`]
+      : optionalEnv.includes(name)
+        ? [`[repo.hosting-spec] the agent service lists ${name} as optional - a deploy must wait for it rather than run without telemetry`]
+        : [],
+  );
+  const optional = OPTIONAL_ANALYTICS_NAMES.flatMap((name) =>
+    env.includes(name) && optionalEnv.includes(name)
+      ? []
+      : [`[repo.hosting-spec] the agent service must list ${name} in both env and optionalEnv - the admin panel serves without it`],
+  );
+  return [...required, ...optional];
 }
 
 interface DockerStage {
@@ -914,9 +952,16 @@ const GOOD_SPEC = [
   'services:',
   '  agent:',
   '    kind: api',
-  '    env: [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST]',
+  '    env:',
+  '      [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
+  '    optionalEnv: [DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
   '    buildEnv: []',
 ];
+
+/** GOOD_SPEC with `name` also listed as optional. */
+function withOptional(name: string): string {
+  return GOOD_SPEC.join('\n').replace('optionalEnv: [', `optionalEnv: [${name}, `);
+}
 
 test('a release identity name declared anywhere in the spec is caught, and one in a comment is not', () => {
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n')), []);
@@ -948,7 +993,7 @@ test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () 
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('ADMIN_TOKEN, ', '')), [
     "[repo.hosting-spec] the agent service's env does not list ADMIN_TOKEN - the hosted admin API must require its token",
   ]);
-  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [ADMIN_TOKEN]'].join('\n')), [
+  assert.deepEqual(hostingSpecProblems(withOptional('ADMIN_TOKEN')), [
     '[repo.hosting-spec] the agent service lists ADMIN_TOKEN as optional - a deploy must wait for it rather than serve an open admin API',
   ]);
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
@@ -964,8 +1009,23 @@ test('an agent with a managed database, or without the shared one required, is c
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('DATABASE_URL, ', '')), [
     "[repo.hosting-spec] the agent service's env does not list DATABASE_URL - a deploy must wait for the shared database's address",
   ]);
-  assert.deepEqual(hostingSpecProblems([...GOOD_SPEC, '    optionalEnv: [DATABASE_URL]'].join('\n')), [
+  assert.deepEqual(hostingSpecProblems(withOptional('DATABASE_URL')), [
     '[repo.hosting-spec] the agent service lists DATABASE_URL as optional - it cannot run without the shared database',
+  ]);
+});
+
+test('an agent without the analytics server key required, or with the source map key, is caught', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace(' DEVTEAM_ANALYTICS_SERVER_KEY,', '')), [
+    "[repo.hosting-spec] the agent service's env does not list DEVTEAM_ANALYTICS_SERVER_KEY - a deploy must wait for Hera Analytics' values",
+  ]);
+  assert.deepEqual(hostingSpecProblems(withOptional('DEVTEAM_ANALYTICS_SERVER_KEY')), [
+    '[repo.hosting-spec] the agent service lists DEVTEAM_ANALYTICS_SERVER_KEY as optional - a deploy must wait for it rather than run without telemetry',
+  ]);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('optionalEnv: [DEVTEAM_FLAGS_HOST, ', 'optionalEnv: [')), [
+    '[repo.hosting-spec] the agent service must list DEVTEAM_FLAGS_HOST in both env and optionalEnv - the admin panel serves without it',
+  ]);
+  assert.deepEqual(hostingSpecProblems(withOptional('DEVTEAM_ANALYTICS_SOURCEMAP_KEY')), [
+    '[repo.hosting-spec] .devteam/app.yml declares DEVTEAM_ANALYTICS_SOURCEMAP_KEY - it uploads source maps at build time and never belongs in the running agent',
   ]);
 });
 

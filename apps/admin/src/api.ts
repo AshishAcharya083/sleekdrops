@@ -24,6 +24,7 @@ import { fmtSeconds, type StageBudgets } from './stages';
 export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
+import type { ImageModel } from './image-models';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
 /** A markdown reference the operator supplied (uploaded file or pasted block). */
@@ -492,6 +493,7 @@ export interface CredentialStatus {
 /** A site's own engine choices. */
 export interface LlmSettings {
   gemini_model?: string;
+  image_model?: ImageModel;
   claude_model?: string;
   claude_auth?: AuthMode;
   codex_model?: string;
@@ -529,8 +531,31 @@ export interface ClaudeUsage {
   hold_at: number;
 }
 
+/** GET and PUT: the selected platform's settings. */
+export const SETTINGS_PATH = '/api/settings';
+
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
+
+/** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
+export interface OperatorSignatureReply {
+  operator_signature: {
+    operator_id: string;
+    /** 64 lowercase hex characters. */
+    signature: string;
+  };
+}
+
+export const OPERATOR_SIGNATURE_PATH = '/api/operator-signature';
+
+/** The signature the agent makes for `operatorId`, passed to the analytics identify() call. */
+export async function signOperator(operatorId: string): Promise<string> {
+  const reply = await api<OperatorSignatureReply>(OPERATOR_SIGNATURE_PATH, {
+    method: 'POST',
+    body: JSON.stringify({ operator_id: operatorId }),
+  });
+  return reply.operator_signature.signature;
+}
 
 export interface Settings {
   models: Record<string, string>;
@@ -541,6 +566,7 @@ export interface Settings {
   /** Derived server-side, read-only — the API ignores it on save. */
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
+  daily_auto_topic?: boolean;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */
@@ -603,6 +629,7 @@ export interface DistributionOverview {
 
 /** One queue row, as the Channels queue table and drawer read it. */
 export interface QueueItem {
+  editionId: string | null;
   id: string;
   articleId: string | null;
   title: string | null;

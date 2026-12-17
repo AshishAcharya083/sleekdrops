@@ -391,12 +391,12 @@ const databaseRenderer: PayloadRenderer = {
   async forItem(item) {
     const article = await distributableArticle(item);
     if (!article) return item.payload;
-    return renderForItem(item, article, await siteTargetFor(article.platform_id));
+    return renderForItem(item, article, await siteTargetFor(article.platform_id, item.slug));
   },
   async forPlacement(item, placement) {
     const article = await distributableArticle(item);
     if (!article) return null;
-    const target = await siteTargetFor(article.platform_id);
+    const target = await siteTargetFor(article.platform_id, item.slug);
     const payload = await render(article, target, FACEBOOK_PROVIDER, placement);
     await storeRenderedPayload(item.id, payload);
     return payload;

@@ -8,18 +8,6 @@ name: Deploy PeakOdds (develop)
 on:
   push:
     branches: [develop]
-    paths:
-      - 'apps/peakodds/**'
-      - '.github/workflows/deploy-peakodds-develop.yml'
-      - '.github/actions/setup/**'
-      - '.github/actions/deploy-settings/**'
-      - '.github/actions/pages-production-branch/**'
-      - '.github/actions/pages-deploy/**'
-      - '.github/actions/release-values/**'
-      - '.github/actions/require-analytics/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
 # A newer develop commit replaces an older one's deploy.
@@ -33,15 +21,16 @@ permissions:
 jobs:
   deploy:
     name: Build & deploy PeakOdds (develop)
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
       name: develop
       # Pages serves the production branch (main) at the bare host and every
       # other branch at <branch>.<project>.pages.dev.
-      url: https://develop.${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}.pages.dev
+      url: https://develop.${{ vars.PUNTERGANG_PAGES_PROJECT }}.pages.dev
     env:
-      PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+      PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
       # The same shared Supabase content production reads, through
       # src/lib/content-source.ts.
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
@@ -69,20 +58,30 @@ jobs:
         with:
           sparse-checkout: .github/actions
 
-      # Until the PeakOdds hosting is set up the run says what is missing and
-      # stops green instead of failing every push to develop.
+      - name: Locate the Pages account for this origin
+        id: zone
+        uses: ./.github/actions/pages-account
+        with:
+          token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          fallback: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          site-url: ${{ vars.PEAKODDS_SITE_URL }}
+
       - name: Check the deploy is configured
         id: config
         uses: ./.github/actions/deploy-settings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.zone.outputs.account }}
         with:
           required: >-
             PEAKODDS_CLOUDFLARE_PROJECT_NAME SUPABASE_URL SUPABASE_PUBLISHABLE_KEY PEAKODDS_SITE_URL
             CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
           site: PeakOdds (develop)
           guide: apps/peakodds/docs/build-and-deploy.md
+
+      - name: Require deploy settings
+        if: steps.config.outputs.ready != 'true'
+        run: exit 1
 
       - name: Set up the workspace
         if: steps.config.outputs.ready == 'true'
@@ -123,10 +122,10 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/pages-production-branch
         with:
-          project-name: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+          project-name: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
           production-branch: main
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          account-id: ${{ steps.zone.outputs.account }}
 
       # Any branch but the project's production branch (main) becomes a preview
       # deployment, served at develop.<project>.pages.dev.
@@ -134,9 +133,9 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/pages-deploy
         with:
-          project-name: ${{ vars.PEAKODDS_CLOUDFLARE_PROJECT_NAME }}
+          project-name: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
           branch: develop
           directory: dist
           working-directory: apps/peakodds
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          account-id: ${{ steps.zone.outputs.account }}
