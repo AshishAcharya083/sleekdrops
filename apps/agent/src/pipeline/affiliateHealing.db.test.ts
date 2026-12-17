@@ -164,10 +164,11 @@ test('the panel reads the healed rows back off the card', { skip }, async () => 
 });
 
 test('a card with nothing nameable behind its links still fails, and says so', { skip }, async () => {
+  // Its rewrite rounds with the writer already spent, so the failure stops for a person.
   const [article] = await q<ArticleRow>(
     `INSERT INTO articles (platform_id, edition_id, title, category, post_type, stage, status, claimed_by, claimed_at,
-                           research, keyword_plan, outline, draft_md)
-     VALUES ('sleekdrops', 'au', $1, 'Tech', 'guide', 'assemble', 'running', 'test-worker', now(), $2, $3, $4, $5)
+                           research, keyword_plan, outline, draft_md, assembly_rewrite_round)
+     VALUES ('sleekdrops', 'au', $1, 'Tech', 'guide', 'assemble', 'running', 'test-worker', now(), $2, $3, $4, $5, 2)
      RETURNING *`,
     [
       brief.seoTitle,

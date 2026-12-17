@@ -64,7 +64,15 @@ import {
   saveLlmSettings,
   type LlmSettings,
 } from '../llm/index.js';
+import {
+  assemblySendBackReasonSql,
+  MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR,
+  MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
+  maxAssemblyRewriteRounds,
+  maxAssemblyRewriteRoundsSchema,
+} from '../pipeline/assemblyRewrite.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
+import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -268,14 +276,20 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines, claudeUsage] = await Promise.all([
+  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds] = await Promise.all([
     platformSettings(platformId),
     llmSettingsForPanel(platformId),
     engineStatus(platformId),
     claudeUsageForPanel(platformId),
+    maxRevisionRounds(platformId),
+    maxAssemblyRewriteRounds(platformId),
   ]);
   return {
     ...settingsPayload(rows),
+    // The rewrite limits the pipeline runs with, default included, for a
+    // platform that has never saved its own.
+    [MAX_REVISION_ROUNDS_SETTING]: revisionRounds,
+    [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: assemblyRewriteRounds,
     [LLM_SETTING]: panel.llm,
     llm_credentials: panel.llm_credentials,
     engines,
@@ -1003,11 +1017,17 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
               a.hero_image_url, (a.seo_review ->> 'score') seo_score,
               a.attempt, a.stale_from_stage, a.claimed_at, a.heartbeat_at, a.lease_expires_at,
               a.edition_id, a.event_starts_at, a.odds_as_at,
+              a.assembly_rewrite_round, ${assemblySendBackReasonSql('a')} AS assembly_send_back_reason,
               ${reviewStaleSql('a')} AS review_stale
        FROM articles a WHERE a.platform_id = $1 ORDER BY a.updated_at DESC LIMIT 200`,
       [c.get('platform').id],
     );
-    return c.json({ articles: rows, stageBudgets: stageBudgets(), budgets: budgets() });
+    return c.json({
+      articles: rows,
+      stageBudgets: stageBudgets(),
+      budgets: budgets(),
+      maxAssemblyRewriteRounds: await maxAssemblyRewriteRounds(c.get('platform').id),
+    });
   });
 
   app.get('/api/articles/:id', async (c) => {
@@ -1775,11 +1795,18 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
       return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
     }
+    if (
+      MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body &&
+      !maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]).success
+    ) {
+      return c.json({ error: MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR }, 400);
+    }
     const allowed = [
       'daily_auto_topic',
       'models',
       'publish_mode',
-      'max_revision_rounds',
+      MAX_REVISION_ROUNDS_SETTING,
+      MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
       'worker_enabled',
       'scout_interval_hours',
       'distribution_enabled',

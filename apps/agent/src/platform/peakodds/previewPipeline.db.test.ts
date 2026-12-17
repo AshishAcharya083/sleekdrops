@@ -158,7 +158,8 @@ test('a bookmaker link in the copy is reworded, stored, and the preview moves on
 });
 
 test('wording the repair cannot clear fails assembly with the rounds and the sentence on the card', { skip }, async () => {
-  const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`));
+  // Its rewrite rounds with the writer already spent, so the failure stops for a person.
+  const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`), { assembly_rewrite_round: 2 });
   await withModelStub(rewordingLink(BOOKMAKER_LINK.replace('Compare prices', 'Compare')), async () =>
     runStage(await reload(article.id)),
   );

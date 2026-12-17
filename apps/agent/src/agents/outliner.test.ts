@@ -21,6 +21,7 @@ function anArticle(overrides: Partial<ArticleRow> = {}): ArticleRow {
     stage: 'outline',
     status: 'running',
     revision_round: 0,
+    assembly_rewrite_round: 0,
     research: null,
     keyword_plan: null,
     editorial_angle: null,
