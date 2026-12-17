@@ -132,6 +132,12 @@ export interface ArticleRow {
   stage: Stage;
   status: ArticleStatus;
   revision_round: number;
+  /**
+   * Times the assemble stage sent this article back to the edit stage with its
+   * assembly failures, bounded by max_assembly_rewrite_rounds. Apart from
+   * revision_round, which only the SEO review's loop reads.
+   */
+  assembly_rewrite_round: number;
   research: ResearchDossier | null;
   /** Live SERP read: which keyword we're built to win, and what it takes. */
   keyword_plan: KeywordPlan | null;

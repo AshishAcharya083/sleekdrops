@@ -47,7 +47,18 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { stageBudgetSeconds } from './budgets.js';
+import {
+  AssemblyRewritesExhaustedError,
+  assemblyRejection,
+  carryPendingAssemblyIssues,
+  maxAssemblyRewriteRounds,
+  pendingAssemblyIssues,
+  sendBackSummary,
+  withAssemblyIssues,
+  withoutAssemblyIssues,
+} from './assemblyRewrite.js';
 import { assembleWithRepair } from './complianceRepair.js';
+import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
   LEASE_LOST_MESSAGE,
@@ -397,8 +408,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'seo_review': {
-      const review = await runSeoReviewer(ctx, article, model!, tracker);
-      const maxRounds = await getSetting<number>(ctx.platform.id, 'max_revision_rounds', 2);
+      const review = carryPendingAssemblyIssues(await runSeoReviewer(ctx, article, model!, tracker), article);
+      const maxRounds = await maxRevisionRounds(ctx.platform.id);
       if (!review.pass && article.revision_round >= maxRounds) {
         review.forcedThrough = true;
       }
@@ -412,54 +423,27 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'edit': {
       const revised = await runEditor(ctx, article, model!, tracker);
+      // The SEO title lives in the brief the assembler builds the page from,
+      // so a revised one goes back there, and onto the title the board shows.
+      const retitled =
+        revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
+          ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
+          : {};
       await updateArticle(article, {
-        draft_md: revised,
+        draft_md: revised.body,
+        ...retitled,
         revision_round: article.revision_round + 1,
         // Admin feedback is consumed by exactly one edit pass.
         feedback: null,
       });
-      summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}`;
+      summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
+        'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
+      }`;
       next = { stage: 'seo_review', status: 'queued' };
       break;
     }
-    case 'assemble': {
-      // The offers an editor attached are read here, not inside the
-      // assembler: the assembler stays a pure function of the card it is
-      // handed, which is what lets it be driven straight from a fixture.
-      const offers = await offersForArticle(article.id);
-      const { assembled, article: repaired, rounds } = await assembleWithRepair(ctx, article, offers, tracker, () =>
-        modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
-      );
-      await updateArticle(article, {
-        draft_md: assembled.body,
-        frontmatter: JSON.stringify(assembled.frontmatter),
-        affiliate_links: JSON.stringify(assembled.affiliateLinks),
-        ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
-        // A repaired headline goes back into the brief it is built from, so a
-        // re-assembly starts from the compliant wording too.
-        ...(repaired.outline && JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
-          ? { outline: JSON.stringify(repaired.outline), title: repaired.outline.seoTitle }
-          : {}),
-        ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
-      });
-      summary = `frontmatter + ${assembled.affiliateLinks.length} affiliate link(s) validated${
-        rounds > 0 ? ` after ${plural(rounds, 'compliance repair round')}` : ''
-      }${
-        assembled.offerSlugs.length > 0
-          ? ` (${assembled.offerSlugs.length} from attached offer(s): ${assembled.offerSlugs.join(', ')})`
-          : ''
-      }${
-        assembled.healedSlugs.length > 0
-          ? ` (${assembled.healedSlugs.length} healed from the draft: ${assembled.healedSlugs.join(', ')})`
-          : ''
-      }${
-        assembled.droppedSlugs.length > 0
-          ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}`
-          : ''
-      }`;
-      next = { stage: 'image', status: 'queued' };
-      break;
-    }
+    case 'assemble':
+      return assembleStage(article, ctx, tracker);
     case 'image': {
       const existing = article.frontmatter ?? {};
       // Every path that settles a hero also records where it came from.
@@ -520,6 +504,78 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
 
   return { next, summary };
 };
+
+/**
+ * Assemble, and when the assembly check rejects the draft, send it back to the
+ * edit stage with the reasons while the article has rewrite rounds left.
+ */
+async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: UsageTracker): Promise<StageOutcome> {
+  // The offers an editor attached are read here, not inside the assembler:
+  // the assembler stays a pure function of the card it is handed, which is
+  // what lets it be driven straight from a fixture.
+  const offers = await offersForArticle(article.id);
+  let result: Awaited<ReturnType<typeof assembleWithRepair>>;
+  try {
+    result = await assembleWithRepair(ctx, article, offers, tracker, () =>
+      modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
+    );
+  } catch (err) {
+    return sendBackFromAssembly(article, ctx, err);
+  }
+  const { assembled, article: repaired, rounds } = result;
+  await updateArticle(article, {
+    draft_md: assembled.body,
+    frontmatter: JSON.stringify(assembled.frontmatter),
+    affiliate_links: JSON.stringify(assembled.affiliateLinks),
+    ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
+    // A repaired headline goes back into the brief it is built from, so a
+    // re-assembly starts from the compliant wording too.
+    ...(repaired.outline && JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
+      ? { outline: JSON.stringify(repaired.outline), title: repaired.outline.seoTitle }
+      : {}),
+    ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
+    // What a send-back asked for has now passed the check it came from.
+    ...(article.seo_review && pendingAssemblyIssues(article).length > 0
+      ? { seo_review: JSON.stringify(withoutAssemblyIssues(article.seo_review)) }
+      : {}),
+  });
+  const summary = `frontmatter + ${assembled.affiliateLinks.length} affiliate link(s) validated${
+    rounds > 0 ? ` after ${plural(rounds, 'compliance repair round')}` : ''
+  }${
+    assembled.offerSlugs.length > 0
+      ? ` (${assembled.offerSlugs.length} from attached offer(s): ${assembled.offerSlugs.join(', ')})`
+      : ''
+  }${
+    assembled.healedSlugs.length > 0
+      ? ` (${assembled.healedSlugs.length} healed from the draft: ${assembled.healedSlugs.join(', ')})`
+      : ''
+  }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}`;
+  return { next: { stage: 'image', status: 'queued' }, summary };
+}
+
+/**
+ * Where an assembly failure goes: back to the edit stage, its problems filed
+ * as "Assembly - " issues on the review the editor reads, while the article
+ * has rewrite rounds left; otherwise the stage fails as it always has, saying
+ * how many rounds ran. Anything that is not the assembly check's verdict is
+ * rethrown for the runner to classify.
+ */
+async function sendBackFromAssembly(article: ArticleRow, ctx: PromptContext, err: unknown): Promise<StageOutcome> {
+  const rejection = assemblyRejection(err);
+  if (!rejection) throw err;
+  const maxRounds = await maxAssemblyRewriteRounds(ctx.platform.id);
+  const spent = article.assembly_rewrite_round;
+  if (spent >= maxRounds) throw new AssemblyRewritesExhaustedError(spent, rejection);
+  const round = spent + 1;
+  await updateArticle(article, {
+    seo_review: JSON.stringify(withAssemblyIssues(article.seo_review, rejection.problems)),
+    assembly_rewrite_round: round,
+  });
+  return {
+    next: { stage: 'edit', status: 'queued' },
+    summary: sendBackSummary(round, maxRounds, rejection.problems),
+  };
+}
 
 /** Overridable seams. Only the clock, and only so a test can skip the backoff. */
 export interface StageDeps {

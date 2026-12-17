@@ -228,6 +228,7 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
 | `max_revision_rounds` | number | |
+| `max_assembly_rewrite_rounds` | number | How often assembly sends one article back to the writer. |
 | `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
 | `claude_auth` | string | How Claude signs in, as chosen in Settings. |
 | `codex_auth_mode` | string | How Codex signs in, as chosen in Settings. |

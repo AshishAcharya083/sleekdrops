@@ -214,6 +214,7 @@ const article = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
     stage: 'research',
     status: 'running',
     revision_round: 0,
+    assembly_rewrite_round: 0,
     research: dossier,
     keyword_plan: plan,
     editorial_angle: angle,
@@ -465,7 +466,19 @@ test('edit', async () => {
             score: 72,
             pass: false,
             dimensions: { evidence: 70 },
-            issues: [{ severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' }],
+            issues: [
+              { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
+              {
+                severity: 'high',
+                issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
+                fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
+              },
+              {
+                severity: 'high',
+                issue: 'Assembly - a table carries a forbidden column: "Rating"',
+                fix: 'Change the draft so it meets what this names.',
+              },
+            ],
           } as never,
         }),
         MODEL,

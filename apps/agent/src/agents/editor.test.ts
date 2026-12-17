@@ -6,7 +6,7 @@
 // the scan is handed the published corpus.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { issuesForEditor, voiceScanBrief } from './editor.js';
+import { issuesForEditor, parseEditReply, voiceScanBrief } from './editor.js';
 import { ISSUE_PREFIX } from './seoReviewer.js';
 import type { CorpusDocument } from '../content/corpus.js';
 import type { ArticleRow } from '../pipeline/types.js';
@@ -66,4 +66,14 @@ test('the brief carries the repetition findings the review can fail the draft on
 
 test('without a corpus the same draft reads clean of repetition, which is why it is passed one', () => {
   assert.doesNotMatch(voiceScanBrief(RECYCLED, []), /published article/);
+});
+
+test('an edit reply revises the SEO title only when the pass was allowed to', () => {
+  const reply = '```markdown\nSEO title: Rodriguez vs Garcia prediction and tips\n\n# Stray H1\n\nGarcia by decision.\n```';
+  assert.deepEqual(parseEditReply(reply, true), {
+    seoTitle: 'Rodriguez vs Garcia prediction and tips',
+    body: 'Garcia by decision.',
+  });
+  assert.deepEqual(parseEditReply(reply, false), { seoTitle: null, body: 'Garcia by decision.' });
+  assert.deepEqual(parseEditReply('Garcia by decision.', true), { seoTitle: null, body: 'Garcia by decision.' });
 });

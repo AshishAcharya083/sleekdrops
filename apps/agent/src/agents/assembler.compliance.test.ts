@@ -67,6 +67,7 @@ function article(overrides: Partial<ArticleRow> = {}): ArticleRow {
     stage: 'assemble',
     status: 'running',
     revision_round: 0,
+    assembly_rewrite_round: 0,
     research: null,
     outline: brief,
     draft_md: previewBody(),

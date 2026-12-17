@@ -195,6 +195,7 @@ const article = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
     hero_alt: null,
     feedback: null,
     revision_round: 0,
+    assembly_rewrite_round: 0,
     ...overrides,
   }) as ArticleRow;
 

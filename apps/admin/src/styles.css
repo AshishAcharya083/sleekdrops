@@ -161,6 +161,8 @@ button.btn.approve-inline {
 }
 .cardlet:hover { border-color: var(--accent); }
 .cardlet .meta { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.cardlet-reason { color: var(--red); margin-top: 6px; font-size: 12px; }
+.badge.sent-back { white-space: normal; }
 
 .topic-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-bottom: 1px solid var(--border); }
 .topic-row:last-child { border-bottom: none; }

@@ -227,6 +227,13 @@ const VERDICT_CLEARED = 'error = NULL, failure_class = NULL, stage_attempts = 0,
 const restartsTheDraft = (stage: Stage): boolean => stageIndex(stage) <= stageIndex('write');
 
 /**
+ * Both rewrite budgets, restarted for a new draft: the SEO review's edit
+ * rounds, and the rounds assembly may send the article back for. Restarted
+ * and kept together, since a new draft owes neither loop anything.
+ */
+const REVISIONS_RESTARTED = 'revision_round = 0, assembly_rewrite_round = 0';
+
+/**
  * Re-run `stage` against the article's stored upstream columns and continue
  * forward. The upstream columns are deliberately left untouched - that is the
  * retry-forward guarantee, and the reason this costs one stage rather than a
@@ -245,7 +252,7 @@ export async function retryFromStage(id: string, stage: Stage): Promise<RetryOut
     }
   }
 
-  const restartRevisions = restartsTheDraft(stage) ? 'revision_round = 0, ' : '';
+  const restartRevisions = restartsTheDraft(stage) ? `${REVISIONS_RESTARTED}, ` : '';
   const [article] = await q<RequeuedArticle>(
     `UPDATE articles
         SET attempt = attempt + 1, stage = $2, status = 'queued', ${VERDICT_CLEARED},
@@ -272,7 +279,7 @@ export async function rerunAll(id: string): Promise<RetryOutcome> {
   const [article] = await q<RequeuedArticle>(
     `UPDATE articles
         SET attempt = attempt + 1, stage = 'research', status = 'queued', ${VERDICT_CLEARED},
-            stale_from_stage = 'research', revision_round = 0, ${CLAIM_CLEARED},
+            stale_from_stage = 'research', ${REVISIONS_RESTARTED}, ${CLAIM_CLEARED},
             updated_at = now()
       WHERE id = $1 AND (status <> 'running' OR ${LEASE_LAPSED})
       RETURNING id, stage, status, attempt, stale_from_stage`,

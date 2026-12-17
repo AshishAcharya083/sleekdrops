@@ -95,8 +95,11 @@ const callAgent: StageCall = async function (
       return runWriter(ctx, article, await topicFor(article), model!, tracker);
     case 'seo_review':
       return runSeoReviewer(ctx, article, model!, tracker);
-    case 'edit':
-      return runEditor(ctx, article, model!, tracker);
+    case 'edit': {
+      // Shown as the markdown it is, with a revised SEO title above it as the editor wrote it.
+      const revised = await runEditor(ctx, article, model!, tracker);
+      return revised.seoTitle ? `SEO title: ${revised.seoTitle}\n\n${revised.body}` : revised.body;
+    }
     case 'assemble': {
       // The same repair the pipeline runs, on a copy: nothing it rewords is stored.
       const { assembled } = await assembleWithRepair(ctx, article, [], tracker, () =>
