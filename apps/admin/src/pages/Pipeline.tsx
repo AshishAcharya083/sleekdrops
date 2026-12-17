@@ -113,7 +113,7 @@ export function Pipeline({
                 {lane.title} <span className="count">{items.length}</span>
               </h4>
               {items.map((a) => {
-                const sentBack = sentBackNote(a, data?.maxAssemblyRewriteRounds);
+                const sentBack = sentBackNote(a, data?.max_assembly_rewrite_rounds);
                 const reason = a.error ?? sentBack?.reason;
                 return (
                   <div className="cardlet" key={a.id} onClick={() => setOpenId(a.id)}>

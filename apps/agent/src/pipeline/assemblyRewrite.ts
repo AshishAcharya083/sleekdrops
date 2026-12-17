@@ -26,9 +26,6 @@ const DEFAULT_MAX_ASSEMBLY_REWRITE_ROUNDS = 2;
 /** What an operator may set it to: no send-backs at all, up to five. */
 export const maxAssemblyRewriteRoundsSchema = z.number().int().min(0).max(5);
 
-/** The refusal for a value the schema above does not allow. */
-export const MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR = `${MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING} must be a whole number from 0 to 5`;
-
 /** How many times this platform sends one article back from assembly before it needs a person. */
 export function maxAssemblyRewriteRounds(platformId: string): Promise<number> {
   return getSetting<number>(platformId, MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, DEFAULT_MAX_ASSEMBLY_REWRITE_ROUNDS);

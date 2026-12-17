@@ -178,7 +178,7 @@ export interface ArticleList {
   articles: ArticleSummary[];
   budgets?: StageBudgets;
   /** This platform's max_assembly_rewrite_rounds. Absent from an older agent. */
-  maxAssemblyRewriteRounds?: number;
+  max_assembly_rewrite_rounds?: number;
 }
 
 /** Keyword strategist output — mirrors KeywordPlan in the agent app. */

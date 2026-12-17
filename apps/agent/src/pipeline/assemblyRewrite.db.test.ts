@@ -29,7 +29,7 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
 const { ISSUE_PREFIX } = await import('../agents/seoReviewer.js');
 const { ASSEMBLY_VALIDATION_FAILED_MESSAGE } = await import('../agents/assembler.js');
-const { MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR, MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING } = await import('./assemblyRewrite.js');
+const { MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING } = await import('./assemblyRewrite.js');
 const { createApp } = await import('../api/server.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
@@ -162,10 +162,10 @@ interface BoardRow {
 }
 
 async function boardRow(platformId: string, id: string): Promise<{ row: BoardRow; maxRounds: number }> {
-  const { body } = await call<{ articles: BoardRow[]; maxAssemblyRewriteRounds: number }>(app, platformId, '/api/articles');
+  const { body } = await call<{ articles: BoardRow[]; max_assembly_rewrite_rounds: number }>(app, platformId, '/api/articles');
   const row = body.articles.find((article) => article.id === id);
   assert.ok(row, 'the article is on the board');
-  return { row, maxRounds: body.maxAssemblyRewriteRounds };
+  return { row, maxRounds: body.max_assembly_rewrite_rounds };
 }
 
 test('a picks table assembly rejects goes back to the writer, and passes after the rewrite', { skip }, async () => {
@@ -272,7 +272,7 @@ test('the rewrite rounds are a per-platform setting, and with none the stage fai
     body: { [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: 7 },
   });
   assert.equal(refused.status, 400);
-  assert.equal(refused.body.error, MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR);
+  assert.equal(refused.body.error, 'max_assembly_rewrite_rounds: Number must be less than or equal to 5');
 
   const saved = await call<Record<string, unknown>>(app, 'peakodds', '/api/settings', {
     method: 'PUT',

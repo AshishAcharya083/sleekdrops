@@ -66,7 +66,6 @@ import {
 } from '../llm/index.js';
 import {
   assemblySendBackReasonSql,
-  MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR,
   MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
   maxAssemblyRewriteRounds,
   maxAssemblyRewriteRoundsSchema,
@@ -1026,7 +1025,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       articles: rows,
       stageBudgets: stageBudgets(),
       budgets: budgets(),
-      maxAssemblyRewriteRounds: await maxAssemblyRewriteRounds(c.get('platform').id),
+      [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: await maxAssemblyRewriteRounds(c.get('platform').id),
     });
   });
 
@@ -1795,11 +1794,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
       return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
     }
-    if (
-      MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body &&
-      !maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]).success
-    ) {
-      return c.json({ error: MAX_ASSEMBLY_REWRITE_ROUNDS_ERROR }, 400);
+    if (MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body) {
+      const parsed = maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]);
+      if (!parsed.success) {
+        return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
+      }
     }
     const allowed = [
       'daily_auto_topic',
