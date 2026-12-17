@@ -8,7 +8,7 @@ function fixture() {
   const domains = [], records = [], writes = [];
   async function request(url, options) {
     const { pathname, searchParams } = new URL(url);
-    const pages = pathname.endsWith('/domains');
+    const pages = pathname.includes('/domains');
     assert.equal(options.headers.Authorization, pages ? 'Bearer pages' : 'Bearer dns');
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
