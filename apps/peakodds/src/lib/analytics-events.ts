@@ -15,6 +15,9 @@ export const APP_SOURCE = 'puntergang';
  * The page a page view, log line or feedback report names: the pathname alone,
  * with no origin, query string or fragment, and with trailing slashes trimmed
  * so /au/ and /au count as one page. Undefined for a value that is not a URL.
+ *
+ * Mirrors apps/sleekdrops/src/lib/visit.ts (normalizePath) for absolute URLs; analytics-events.test.ts
+ * and apps/sleekdrops/src/lib/visit.test.ts pin both copies to the same examples.
  */
 export function pagePath(href: string): string | undefined {
   let url: URL;

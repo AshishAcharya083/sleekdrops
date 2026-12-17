@@ -38,7 +38,7 @@ For a trend, funnel or breakdown, add a property filter `app_source = puntergang
 SDK limits: `@getdevteam/analytics-web` 0.13 adds global properties to neither `$identify` (never called on this site) nor feedback reports, so those carry no `app_source`.
 
 No event, property or log line carries a secret, personal data or a query string: the two events' properties are fixed values, page paths go through `pagePath`, and error messages and stacks go through `scrubbedError`.
-`stripUrlQueries` and `redactEmails` mirror SleekDrops' `pii.ts`, and both apps' tests pin them to the same examples.
+`pagePath`, `stripUrlQueries` and `redactEmails` mirror SleekDrops' `normalizePath` and `pii.ts`, and both apps' tests pin them to the same examples.
 
 ## Events
 

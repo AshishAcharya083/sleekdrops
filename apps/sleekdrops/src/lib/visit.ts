@@ -129,6 +129,9 @@ export function newEventId(source: RandomSource | undefined = globalThis.crypto)
  *
  * An empty value stays empty rather than becoming the root, so an absent referrer
  * is reported as absent (see `urlToPath`); the root itself normalizes to `/`.
+ *
+ * Mirrors apps/peakodds/src/lib/analytics-events.ts (pagePath) for absolute URLs; visit.test.ts and
+ * apps/peakodds/src/lib/analytics-events.test.ts pin both copies to the same examples.
  */
 export function normalizePath(value: string): string {
   const path = urlToPath(value);
