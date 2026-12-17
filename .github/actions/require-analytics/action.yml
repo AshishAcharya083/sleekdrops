@@ -31,6 +31,10 @@ inputs:
     description: Set to 'true' to also fail when the feedback-control host is empty.
     required: false
     default: 'false'
+  environment:
+    description: The GitHub environment the values come from, as the error names it.
+    required: false
+    default: develop
 
 runs:
   using: composite
@@ -47,11 +51,12 @@ runs:
         FLAGS_HOST: ${{ inputs.flags-host }}
         FLAGS_HOST_NAME: ${{ inputs.flags-host-name }}
         REQUIRE_FLAGS_HOST: ${{ inputs.require-flags-host }}
+        GITHUB_ENVIRONMENT_NAME: ${{ inputs.environment }}
       run: |
         missing=0
         require() {
           if [ -z "$(printf '%s' "$1" | tr -d '[:space:]')" ]; then
-            echo "::error::$2 is empty in the GitHub develop environment - analytics would ship silently off"
+            echo "::error::$2 is empty in the GitHub $GITHUB_ENVIRONMENT_NAME environment - analytics would ship silently off"
             missing=1
           fi
         }

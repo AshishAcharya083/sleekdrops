@@ -107,7 +107,10 @@ It does not listen for the content dispatch, so a PeakOdds publish rebuilds only
 The develop deploy takes its analytics values from the GitHub `develop` environment: the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, the same ones the SleekDrops develop deploy reads.
 Before it builds, it names the release with `.github/actions/release-values` and passes it to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
 It then runs `.github/actions/require-analytics`, which fails the deploy, naming each missing secret or variable, when the ingest key, host or flags host is empty.
-The live deploy has neither step: its analytics stay optional, from the `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable.
+The live deploy runs in the GitHub `production` environment and reports to Hera only while that environment's `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED` variable is exactly `true`.
+Then it runs both steps, with `environment: production`, and builds with the production environment's `DEVTEAM_ANALYTICS_INGEST_KEY` secret and `DEVTEAM_ANALYTICS_HOST` variable; otherwise it builds with no Hera values and writes one notice saying Hera is off.
+It never passes a flags host, so the feedback control stays off on the live site.
+The switch, the values and the rollout are described in [`apps/sleekdrops/docs/hera-analytics-production.md`](../../sleekdrops/docs/hera-analytics-production.md).
 
 Until every value below is set, both workflows fail with a message naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
 
@@ -120,8 +123,7 @@ A person with access to Cloudflare and the GitHub repository does this once.
      The first deploy creates it for direct upload, in the account that owns `puntergang.com`, with `main` as its production branch (`.github/actions/pages-production-branch`).
      Every other branch, such as `develop`, is a preview deployment.
    - `PEAKODDS_SITE_URL`: `https://puntergang.com`, also set on the single Hera Test agent.
-   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
-     The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
+   The live deploy no longer reads a `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable; delete it if it is still set.
 2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
    Once the hosting values are set, the develop deploy fails without them.
 3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
