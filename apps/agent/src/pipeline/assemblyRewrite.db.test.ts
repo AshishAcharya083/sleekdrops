@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { DAY_MS, HOUR_MS } from '../lib/timeUnits.js';
 
 const scratch = scratchDatabase('agent_assembly_rewrite');
 if (reachable) await scratch.create();
@@ -62,9 +63,9 @@ function asAtUtc(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-const priceSeen = new Date(Date.now() - 3_600_000);
+const priceSeen = new Date(Date.now() - HOUR_MS);
 priceSeen.setUTCSeconds(0, 0);
-const kickOff = new Date(Date.now() + 3 * 86_400_000);
+const kickOff = new Date(Date.now() + 3 * DAY_MS);
 
 const ROW_WITH_A_NOTE = `| Line | Swans -6.5 | 1.90 | ${asAtUtc(priceSeen)} | our best bet |`;
 const FIXED_ROW = `| Line | Swans -6.5 | 1.90 | ${asAtUtc(priceSeen)} |`;
