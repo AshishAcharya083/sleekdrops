@@ -28,6 +28,7 @@
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
+import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
 import { structureBrief } from '../content/shapes.js';
 import {
   ANTI_SLOP_RULES,
@@ -74,14 +75,19 @@ const MIN_WORDS_FOR_SPECIFICS = 400;
 
 /**
  * Issue prefixes. Every issue this stage files carries one, because the editor
- * treats the four classes differently: a fabricated price is cut, a missing
- * position is argued, a scan hit is rewritten at its source.
+ * treats the classes differently: a fabricated price is cut, a missing
+ * position is argued, a scan hit is rewritten at its source, a missing keyword
+ * is worked in where it belongs. Assembly issues are filed by the assemble
+ * stage when it sends an article back (pipeline/assemblyRewrite.ts), onto the
+ * same list the editor reads.
  */
 export const ISSUE_PREFIX = {
   scan: 'Voice scan - ',
   claim: 'Unsupported specific - ',
   delta: 'Competitor delta - ',
   position: 'Position - ',
+  keyword: 'Keyword - ',
+  assembly: 'Assembly - ',
 } as const;
 
 /**
@@ -124,11 +130,15 @@ export interface PositionCheck {
   notes: string;
 }
 
-/** The three graded passes finalizeReview folds in. Any of them may be absent. */
+/**
+ * The three graded passes finalizeReview folds in, and the draft the keyword
+ * check reads against its plan. Any of them may be absent.
+ */
 export interface ReviewAudits {
   competitors?: CompetitorDelta | null;
   claims?: ClaimAudit | null;
   position?: PositionCheck | null;
+  keywords?: { plan: KeywordCoveragePlan | null; draft: KeywordCoverageDraft } | null;
 }
 
 const CLAIM_KINDS = new Set(['number', 'price', 'spec', 'date', 'attribution']);
@@ -552,6 +562,7 @@ Return JSON:
     competitors,
     claims,
     position: normalisePosition(review?.position),
+    keywords: { plan, draft: { seoTitle: article.outline?.seoTitle ?? article.title, body: draft } },
   });
 }
 
@@ -632,6 +643,17 @@ export function finalizeReview(
       severity: 'high',
       issue: `${ISSUE_PREFIX.position}${problem}.`,
       fix: 'Say which option loses and what it costs the buyer, in a sentence someone could disagree with. Every pick carries a concrete cost - a real fault, a real exclusion - drawn from the dossier.',
+    });
+  }
+
+  // --- Keyword coverage. Measured, not judged, so the editor is told exactly
+  // which planned keyword is missing and where it belongs.
+  const keywords = audits.keywords ?? null;
+  for (const gap of keywords ? keywordGaps(keywords.plan, keywords.draft) : []) {
+    issues.push({
+      severity: gap.severity,
+      issue: `${ISSUE_PREFIX.keyword}${gap.kind} keyword "${gap.keyword}" is missing from ${gap.missingFrom}`,
+      fix: `Work "${gap.keyword}" into ${gap.belongsIn} where it reads naturally - ${gap.reason}. Do not add a fact to make room for it.`,
     });
   }
 
