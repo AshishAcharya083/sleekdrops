@@ -17,7 +17,8 @@ Event names live in the `EVENTS` map in [`src/lib/analytics-events.ts`](../src/l
   The SDK's own page-view tracking is off; the start sends this page view itself once it has set `app_source`, so the page view is labelled like every other event.
   The page view's `url` is the path alone (`pagePath` in [`src/lib/analytics-events.ts`](../src/lib/analytics-events.ts)): no origin, query string or fragment, and no trailing slash.
   The same reducer is the SDK's `pageUrl`, so log lines, errors and feedback reports name the page the same way.
-- The SDK also sends uncaught errors and unhandled promise rejections (`$error`) on its own.
+- Uncaught errors and unhandled promise rejections are sent as `$error` with an error log line, through the SDK's `captureError`.
+  The SDK's own error capture is off: the start listens for them itself and passes each through `scrubbedError` in [`src/lib/analytics-events.ts`](../src/lib/analytics-events.ts), which strips query strings, fragments and emails from the message and stack, and names a thrown value that is neither an Error nor a string by its type alone.
   `$pageview` and `$error` are the SDK's events, so they have no entry in `EVENTS`.
 - With `PUBLIC_DEVTEAM_FLAGS_HOST` set, the SDK's feedback control shows its feedback button to the readers the environment's feedback audience includes.
   The form shows the reader a screenshot of the page, which is sent, with anything they drew on it, only when they choose to send their feedback.
@@ -36,7 +37,8 @@ For a trend, funnel or breakdown, add a property filter `app_source = puntergang
 
 SDK limits: `@getdevteam/analytics-web` 0.13 adds global properties to neither `$identify` (never called on this site) nor feedback reports, so those carry no `app_source`.
 
-No event, property or log line carries a secret, personal data or a query string: the two events' properties are fixed values, and page paths go through `pagePath`.
+No event, property or log line carries a secret, personal data or a query string: the two events' properties are fixed values, page paths go through `pagePath`, and error messages and stacks go through `scrubbedError`.
+`stripUrlQueries` and `redactEmails` mirror SleekDrops' `pii.ts`, and both apps' tests pin them to the same examples.
 
 ## Events
 

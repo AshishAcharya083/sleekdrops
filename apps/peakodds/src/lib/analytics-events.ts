@@ -27,6 +27,38 @@ export function pagePath(href: string): string | undefined {
   return trimmed === '' ? '/' : trimmed;
 }
 
+// Mirrors apps/sleekdrops/src/lib/pii.ts (stripUrlQueries / redactEmails); analytics-events.test.ts
+// and apps/sleekdrops/src/lib/pii.test.ts pin both copies to the same examples.
+const URL_WITH_TAIL_RE = /(https?:\/\/[^\s?#'")]+)[^\s'")]*/gi;
+const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+/** Strips the query string and fragment from every URL in free text, keeping its scheme, host and path. */
+export function stripUrlQueries(value: string): string {
+  return value.replace(URL_WITH_TAIL_RE, '$1');
+}
+
+/** Replaces every email-shaped substring with a redaction marker. */
+export function redactEmails(value: string): string {
+  return value.replace(EMAIL_RE, '[redacted]');
+}
+
+const redactText = (value: string): string => redactEmails(stripUrlQueries(value));
+
+/**
+ * The error an uncaught error or rejection is reported as: its name, with its
+ * message and stack stripped of URL query strings and fragments and of emails.
+ * A thrown value that is neither an Error nor a string is named by its type
+ * alone, since its contents could be anything.
+ */
+export function scrubbedError(thrown: unknown): Error {
+  const source = thrown instanceof Error ? thrown : undefined;
+  const message = source?.message ?? (typeof thrown === 'string' ? thrown : `Non-Error value thrown (${typeof thrown})`);
+  const scrubbed = new Error(redactText(message));
+  if (source?.name) scrubbed.name = source.name;
+  scrubbed.stack = source?.stack ? redactText(source.stack) : undefined;
+  return scrubbed;
+}
+
 /** What the one page view a client start sends carries. A type, not an interface, so it is a property map the SDK accepts. */
 export type PageView = {
   readonly url: string | undefined;

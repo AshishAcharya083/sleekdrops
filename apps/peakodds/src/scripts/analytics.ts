@@ -31,11 +31,14 @@ if (config) {
             // so it is labelled like every other event.
             trackPageviews: false,
             pageUrl: pagePath,
-            autoCaptureErrors: true,
+            // The start reports uncaught errors itself, scrubbed first: the
+            // SDK's own capture sends messages and stacks verbatim.
+            autoCaptureErrors: false,
           });
       },
       pageEvents,
       () => ({ url: pagePath(window.location.href), title: document.title }),
+      window,
     ),
   );
 }

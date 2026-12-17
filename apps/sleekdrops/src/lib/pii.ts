@@ -146,6 +146,8 @@ const ERROR_NUMBER_PROPS = new Set<string>(['lineno', 'colno']);
 /** Boolean error flags kept only for CLIENT_ERROR_EVENT. */
 const ERROR_BOOL_PROPS = new Set<string>(['handled']);
 
+// Mirrors apps/peakodds/src/lib/analytics-events.ts (stripUrlQueries / redactEmails); pii.test.ts and
+// apps/peakodds/src/lib/analytics-events.test.ts pin both copies to the same examples.
 const URL_WITH_TAIL_RE = /(https?:\/\/[^\s?#'")]+)[^\s'")]*/gi;
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
