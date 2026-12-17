@@ -565,7 +565,7 @@ async function sendBackFromAssembly(article: ArticleRow, ctx: PromptContext, err
   if (!rejection) throw err;
   const maxRounds = await maxAssemblyRewriteRounds(ctx.platform.id);
   const spent = article.assembly_rewrite_round;
-  if (spent >= maxRounds) throw spent > 0 ? new AssemblyRewritesExhaustedError(spent, rejection) : rejection;
+  if (spent >= maxRounds) throw new AssemblyRewritesExhaustedError(spent, rejection);
   const round = spent + 1;
   await updateArticle(article, {
     seo_review: JSON.stringify(withAssemblyIssues(article.seo_review, rejection.problems)),

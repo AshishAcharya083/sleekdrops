@@ -266,7 +266,7 @@ test('a SleekDrops article assembly rejects goes back to the writer the same way
   assert.match(await latestSummary(article.id, 'assembler'), /^assembly failed -> sent back to writer \(round 1 of 2\): frontmatter\.category: "Darts"/);
 });
 
-test('the rewrite rounds are a per-platform setting, and with none the stage fails at once', { skip }, async () => {
+test('the rewrite rounds are a per-platform setting, and with none the stage fails at once, saying so', { skip }, async () => {
   const refused = await call<{ error: string }>(app, 'peakodds', '/api/settings', {
     method: 'PUT',
     body: { [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: 7 },
@@ -291,7 +291,7 @@ test('the rewrite rounds are a per-platform setting, and with none the stage fai
     assert.equal(failed.status, 'failed');
     assert.equal(failed.assembly_rewrite_round, 0);
     assert.ok(failed.error?.startsWith(ASSEMBLY_VALIDATION_FAILED_MESSAGE));
-    assert.doesNotMatch(failed.error ?? '', /rewrite round/);
+    assert.match(failed.error ?? '', /\nNo rewrite round with the writer ran: max_assembly_rewrite_rounds is 0\.$/);
   } finally {
     await setSetting('peakodds', MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, 2);
   }

@@ -53,8 +53,13 @@ export class AssemblyRewritesExhaustedError extends Error {
     readonly rounds: number,
     readonly failure: AssemblyRejection,
   ) {
-    super(`${failure.message}\n${plural(rounds, 'rewrite round')} with the writer did not fix it.`, { cause: failure });
+    super(`${failure.message}\n${rewriteRoundsNote(rounds)}`, { cause: failure });
   }
+}
+
+function rewriteRoundsNote(rounds: number): string {
+  if (rounds === 0) return `No rewrite round with the writer ran: ${MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING} is 0.`;
+  return `${plural(rounds, 'rewrite round')} with the writer did not fix it.`;
 }
 
 /**
