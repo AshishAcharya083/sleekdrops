@@ -249,8 +249,11 @@ export function isoToZonedInput(iso: string | null | undefined, timeZone: string
  * Mirrors apps/agent/src/distribution/queue.ts (articleUrl), pinned by the
  * same examples in platform.test.ts and queue.test.ts.
  */
-export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'>, slug: string): string | null {
+export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'> & { id?: string }, slug: string, edition?: string | null): string | null {
   // Falsy, not just null: an agent deployed before site_url existed omits it.
   if (!platform.site_url) return null;
+  if (platform.id === 'peakodds') {
+    return edition === 'au' || edition === 'global' ? `${platform.site_url}/${edition}/${slug}` : null;
+  }
   return `${platform.site_url}/blog/${slug}`;
 }

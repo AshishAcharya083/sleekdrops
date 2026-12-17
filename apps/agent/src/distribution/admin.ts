@@ -117,18 +117,20 @@ export async function queueCountsByChannel(): Promise<Map<string, QueueCounts>> 
 
 /** One queue row as the panel's table and drawer render it. */
 export interface QueueItemView extends DistributionItem {
+  editionId: string | null;
   /** The article's headline, or null when the article has since been deleted. */
   title: string | null;
   /** Where the post lives on the network, when it landed and the adapter can say. */
   remoteUrl: string | null;
 }
 
-function toQueueItemView(row: DistributionQueueRow & { title: string | null }): QueueItemView {
+function toQueueItemView(row: DistributionQueueRow & { title: string | null; edition_id: string | null }): QueueItemView {
   const item = toDistributionItem(row);
   const provider = getProvider(item.provider);
   return {
     ...item,
     title: row.title,
+    editionId: row.edition_id,
     remoteUrl:
       item.remotePostId && provider?.postUrl ? provider.postUrl(item.remotePostId) : null,
   };
@@ -143,8 +145,8 @@ export async function channelQueue(
   filter: QueueFilter,
   limit: number,
 ): Promise<QueueItemView[]> {
-  const rows = await q<DistributionQueueRow & { title: string | null }>(
-    `SELECT item.*, article.title
+  const rows = await q<DistributionQueueRow & { title: string | null; edition_id: string | null }>(
+    `SELECT item.*, article.title, article.edition_id
        FROM distribution_queue item
        LEFT JOIN articles article ON article.id = item.article_id
       WHERE item.channel_connection_id = $1 AND ${FILTER_SQL[filter]}
@@ -167,8 +169,8 @@ export interface MetricReading {
 export async function queueItemDetail(
   id: string,
 ): Promise<{ item: QueueItemView; metrics: MetricReading[] } | null> {
-  const [row] = await q<DistributionQueueRow & { title: string | null }>(
-    `SELECT item.*, article.title
+  const [row] = await q<DistributionQueueRow & { title: string | null; edition_id: string | null }>(
+    `SELECT item.*, article.title, article.edition_id
        FROM distribution_queue item
        LEFT JOIN articles article ON article.id = item.article_id
       WHERE item.id = $1`,
@@ -279,7 +281,7 @@ export async function overridePlacement(
       'the article behind this item has been deleted, so the post cannot be re-composed for another placement',
     );
   }
-  const site = await siteTargetFor(current.article.platform_id).catch((err: unknown) => {
+  const site = await siteTargetFor(current.article.platform_id, current.slug).catch((err: unknown) => {
     // The platform's site URL is not configured: the operator's to fix.
     throw err instanceof PublishTargetError ? new ChannelAdminError(409, err.message) : err;
   });

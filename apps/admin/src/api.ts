@@ -629,6 +629,7 @@ export interface DistributionOverview {
 
 /** One queue row, as the Channels queue table and drawer read it. */
 export interface QueueItem {
+  editionId: string | null;
   id: string;
   articleId: string | null;
   title: string | null;

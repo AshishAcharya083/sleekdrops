@@ -59,6 +59,7 @@ function expiring(hours: number, tier: Channel['tokenTier']): Channel {
 
 function item(overrides: Partial<QueueItem> = {}): QueueItem {
   return {
+    editionId: 'au',
     id: 'i1',
     articleId: 'a1',
     title: 'The headphones for a quiet commute',
