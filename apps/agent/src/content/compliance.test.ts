@@ -109,7 +109,7 @@ test('a bookmaker link is rejected', () => {
   const body = 'Compare the line [here](https://www.sportsbet.com.au/betting/australian-rules).';
   const problems = complianceProblems(body, peakodds('au'));
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /blocked domain on PeakOdds: sportsbet\.com\.au/);
+  assert.match(problems[0], /blocked domain on PunterGang: sportsbet\.com\.au/);
 });
 
 test('a bookmaker named by bare host or subdomain is rejected too', () => {

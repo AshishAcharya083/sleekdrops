@@ -1,0 +1,29 @@
+name: Ensure Pages custom domains
+description: Attach the apex and www and add missing proxied CNAMEs without replacing existing records.
+inputs:
+  site-url:
+    description: Canonical HTTPS origin
+    required: true
+  project-name:
+    description: Pages project
+    required: true
+  account-id:
+    description: Pages and zone account
+    required: true
+  api-token:
+    description: Pages Edit
+    required: true
+  dns-token:
+    description: Optional scoped Zone Read and DNS Edit token, defaults to api-token
+    required: false
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SITE_URL: ${{ inputs.site-url }}
+        PROJECT_NAME: ${{ inputs.project-name }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        DNS_TOKEN: ${{ inputs.dns-token }}
+      run: node "$GITHUB_ACTION_PATH/provision.mjs"

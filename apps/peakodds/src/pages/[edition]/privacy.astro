@@ -13,7 +13,7 @@ interface Props {
 }
 
 const { edition } = Astro.props;
-const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PeakOdds collects about readers, and why' });
+const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PunterGang collects about readers, and why' });
 ---
 
 <SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'privacy')} edition={edition}>
@@ -22,7 +22,7 @@ const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PeakOdds col
     page="privacy"
     eyebrow="Privacy"
     title="Privacy"
-    lede="PeakOdds has no accounts, no sign-up and no bookmaker links, so there is very little to know about you."
+    lede="PunterGang has no accounts, no sign-up and no bookmaker links, so there is very little to know about you."
   >
     <h2>What we collect</h2>
     <ul>

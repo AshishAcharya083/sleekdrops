@@ -671,7 +671,7 @@ function QueueRow({
   const action = recoveryAction(item);
   const reason = rowReason(item);
   const title = item.title ?? item.slug;
-  const url = siteArticleUrl(platform, item.slug);
+  const url = siteArticleUrl(platform, item.slug, item.editionId);
   const resolvedAway = item.payload.renderedAt && item.payload.placement !== item.placement;
   return (
     <tr>

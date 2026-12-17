@@ -216,10 +216,12 @@ test("a published slug links to its own platform's site, exactly as the agent di
     siteArticleUrl({ site_url: 'https://sleekdrops.example' }, 'quiet-commutes'),
     'https://sleekdrops.example/blog/quiet-commutes',
   );
-  assert.equal(
-    siteArticleUrl({ site_url: 'https://peakodds.example' }, 'grand-final-preview'),
-    'https://peakodds.example/blog/grand-final-preview',
-  );
+  const sports = { id: 'peakodds', site_url: 'https://puntergang.com' };
+  for (const edition of ['au', 'global']) {
+    assert.equal(siteArticleUrl(sports, 'grand-final-preview', edition),
+      `https://puntergang.com/${edition}/grand-final-preview`);
+  }
+  assert.equal(siteArticleUrl(sports, 'grand-final-preview', null), null);
 });
 
 test('a platform with no site URL shows its slugs without a link', () => {

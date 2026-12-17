@@ -69,8 +69,8 @@ test("an article's canonical URL is on its own platform's site, exactly as the a
     'https://sleekdrops.example/blog/quiet-commutes',
   );
   assert.equal(
-    articleUrl({ siteUrl: 'https://peakodds.example' }, 'grand-final-preview'),
-    'https://peakodds.example/blog/grand-final-preview',
+    articleUrl({ siteUrl: 'https://puntergang.com', edition: 'global' }, 'grand-final-preview'),
+    'https://puntergang.com/global/grand-final-preview',
   );
 });
 
@@ -91,14 +91,15 @@ test('the destination is tagged per network and per placement', () => {
 });
 
 test("a payload links to the article's own platform's site, never another's", () => {
-  const peakOdds = { siteUrl: 'https://peakodds.example' };
+  const peakOdds = { siteUrl: 'https://puntergang.com', edition: 'au' };
   const payload = renderPayload(
     article({ platform_id: 'peakodds', slug: 'grand-final-preview' }),
     peakOdds,
     'facebook',
     'in_body',
   );
-  assert.equal(new URL(payload.url).origin, 'https://peakodds.example');
+  assert.equal(new URL(payload.url).origin, 'https://puntergang.com');
+  assert.equal(new URL(payload.url).pathname, '/au/grand-final-preview');
   assert.ok(!payload.caption.includes('sleekdrops.com'));
 });
 

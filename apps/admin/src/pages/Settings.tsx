@@ -383,6 +383,22 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           <option value="draft">draft — write the post as a draft, never dispatch</option>
         </select>
 
+        <label htmlFor="daily-topic">Daily website article</label>
+        <div>
+          <select
+            id="daily-topic"
+            value={String(settings.daily_auto_topic === true)}
+            onChange={(e) => setSettings({ ...settings, daily_auto_topic: e.target.value === 'true' })}
+          >
+            <option value="false">off — editors pick topics</option>
+            <option value="true">on — pick one fresh topic every 24 hours</option>
+          </select>
+          <p className="muted">
+            Requires auto publish, scouting and the worker. Uses the usual editorial checks.
+            Scheduled articles stay off social channels.
+          </p>
+        </div>
+
         <label>Max revision rounds</label>
         <input
           type="number"

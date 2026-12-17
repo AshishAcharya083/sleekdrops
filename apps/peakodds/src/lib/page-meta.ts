@@ -8,7 +8,7 @@ export interface PageMeta {
   readonly description: string;
 }
 
-/** 'Football, Round 5 | PeakOdds Australia' and 'Football Round 5 previews, from the PeakOdds Australia edition.' */
+/** 'Football, Round 5 | PunterGang Australia' and 'Football Round 5 previews, from the PunterGang Australia edition.' */
 export function pageMeta(edition: Pick<Edition, 'name'>, page: { heading: string; summary: string }): PageMeta {
   const site = `${SITE_NAME} ${edition.name}`;
   return {

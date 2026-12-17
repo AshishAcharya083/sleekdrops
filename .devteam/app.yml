@@ -53,7 +53,7 @@ services:
       GITHUB_REPO: AshishAcharya083/sleekdrops
       SITE_URL: https://sleekdrops.com
       PEAKODDS_GITHUB_REPO: AshishAcharya083/sleekdrops
-      PEAKODDS_SITE_URL: https://peakodds.pages.dev
+      PEAKODDS_SITE_URL: https://puntergang.com
       SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
       SUPABASE_IMAGES_BUCKET: images
     # It starts and serves without these: a stage with no engine credential

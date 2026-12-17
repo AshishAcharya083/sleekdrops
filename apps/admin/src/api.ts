@@ -566,6 +566,7 @@ export interface Settings {
   /** Derived server-side, read-only — the API ignores it on save. */
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
+  daily_auto_topic?: boolean;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */
@@ -628,6 +629,7 @@ export interface DistributionOverview {
 
 /** One queue row, as the Channels queue table and drawer read it. */
 export interface QueueItem {
+  editionId: string | null;
   id: string;
   articleId: string | null;
   title: string | null;

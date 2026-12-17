@@ -145,12 +145,12 @@ Editorial rules (non-negotiable, every edition):
 export const peakoddsSeed: PlatformSeed = {
   platform: {
     id: PEAKODDS_PLATFORM_ID,
-    name: 'PeakOdds',
-    bylineName: 'PeakOdds Editorial Team',
-    brandText: `PeakOdds is an independent editorial sports-betting site: match previews, round
+    name: 'PunterGang',
+    bylineName: 'PunterGang Editorial Team',
+    brandText: `PunterGang is an independent editorial sports-betting site: match previews, round
 roundups, player and award markets, and plain-English explainers, built on the
 reasoning rather than the hype. Some links to betting apps are affiliate links
-PeakOdds may earn from, and no pick, price or opinion is chosen because of
+PunterGang may earn from, and no pick, price or opinion is chosen because of
 them.`,
     audience:
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',

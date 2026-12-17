@@ -64,7 +64,7 @@ export function retriesExhausted(attempts: number): boolean {
 }
 
 /** The site an article URL is built on: the platform's own publish target. */
-export type SiteTarget = Pick<ResolvedPublishTarget, 'siteUrl'>;
+export type SiteTarget = Pick<ResolvedPublishTarget, 'siteUrl'> & { edition?: string };
 
 /**
  * The canonical, untagged article URL on `target`'s site.
@@ -72,7 +72,7 @@ export type SiteTarget = Pick<ResolvedPublishTarget, 'siteUrl'>;
  * examples in queue.test.ts and platform.test.ts.
  */
 export function articleUrl(target: SiteTarget, slug: string): string {
-  return `${target.siteUrl}/blog/${slug}`;
+  return `${target.siteUrl}/${target.edition ?? 'blog'}/${slug}`;
 }
 
 /** The settings key of a platform's distribution gate. A missing row means off. */
@@ -293,7 +293,7 @@ export async function enqueuePublishedArticle(
   const connections = await activeConnections(platformId);
   if (connections.length === 0) return { ...none, skipped: 'no-channels' };
 
-  const target = await siteTargetFor(platformId);
+  const target = await siteTargetFor(platformId, article.slug);
   const providers = [...new Set(connections.map((connection) => connection.provider))];
   const placements = new Map(
     await Promise.all(

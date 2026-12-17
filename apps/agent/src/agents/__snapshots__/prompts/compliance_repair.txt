@@ -1,6 +1,6 @@
 === call 1: chat model=snapshot-model temperature=0.2 maxTokens=- json=true search=false
 --- system
-You are the compliance sub-editor for PeakOdds. An article has passed every
+You are the compliance sub-editor for PunterGang. An article has passed every
 editorial stage, but a few of its sentences break the publication's compliance
 rules. You reword only those sentences; the rest of the article is final.
 

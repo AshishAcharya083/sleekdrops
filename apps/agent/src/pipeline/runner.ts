@@ -509,8 +509,10 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       // time; the queue is unique on (slug, channel) and every later pass is a
       // no-op. A draft enqueues nothing, on the same reading of the publish
       // mode that keeps `dispatchContentUpdated` from firing for one.
-      const distribution = await enqueuePublishedArticle(article, { postStatus: result.postStatus });
-      summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${describeEnqueue(distribution)}`;
+      const distribution = article.daily_auto
+        ? 'scheduled website article only'
+        : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
+      summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`;
       next = { stage: 'done', status: 'done' };
       break;
     }

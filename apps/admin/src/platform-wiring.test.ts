@@ -114,9 +114,9 @@ test('a missing distribution_enabled row reads as off, as the Channels gate does
 });
 
 test("Published and Channels link an article to the selected platform's own site", () => {
-  assert.match(published, /<PostLink url=\{siteArticleUrl\(platform, p\.slug\)\} slug=\{p\.slug\} \/>/);
+  assert.match(published, /<PostLink url=\{siteArticleUrl\(platform, p\.slug, p\.edition_id\)\} slug=\{p\.slug\} \/>/);
   assert.match(published, /if \(!url\) return <>\{slug\}<\/>;/, 'no site URL keeps the slug as text');
-  assert.match(channels, /const url = siteArticleUrl\(platform, item\.slug\);/);
+  assert.match(channels, /const url = siteArticleUrl\(platform, item\.slug, item\.editionId\);/);
   assert.match(channels, /\{url \? \(/, 'no site URL keeps the slug as text');
 });
 

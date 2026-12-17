@@ -6,9 +6,9 @@ test('a page title and description name the page first, then the site and editio
   assert.deepEqual(
     pageMeta({ name: 'Australia' }, { heading: 'Football, Round 5', summary: 'Football Round 5 previews' }),
     {
-      title: 'Football, Round 5 | PeakOdds Australia',
-      description: 'Football Round 5 previews, from the PeakOdds Australia edition.',
+      title: 'Football, Round 5 | PunterGang Australia',
+      description: 'Football Round 5 previews, from the PunterGang Australia edition.',
     },
   );
-  assert.equal(pageMeta({ name: 'Global' }, { heading: 'Tennis', summary: 'x' }).title, 'Tennis | PeakOdds Global');
+  assert.equal(pageMeta({ name: 'Global' }, { heading: 'Tennis', summary: 'x' }).title, 'Tennis | PunterGang Global');
 });
