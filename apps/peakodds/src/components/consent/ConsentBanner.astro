@@ -7,14 +7,15 @@ import { editionHref, type Edition } from '@data/editions';
 
 interface Props {
   edition: Edition;
+  hasGoogle: boolean;
 }
 
-const { edition } = Astro.props;
+const { edition, hasGoogle } = Astro.props;
 ---
 
 <section class="consent" aria-labelledby="consent-title" data-consent-banner hidden>
   <h2 id="consent-title">Cookies and analytics</h2>
-  <p>Analytics only run if you accept. Essential cookies keep your edition.</p>
+  <p>{hasGoogle ? 'With your permission, Google Analytics measures page views and scrolling.' : 'Analytics only run if you accept.'} Essential cookies keep your edition.</p>
   <div class="actions">
     <Button type="button" data-consent-choice="granted">Accept analytics</Button>
     <Button type="button" data-consent-choice="denied">Essential only</Button>
