@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web';
 
 import type { AnalyticsScope } from './analytics-scope.ts';
-import { CONSENT_KEY, POLICY_VERSION, parseConsent, type ConsentStatus } from './consent.ts';
+import { CONSENT_KEY, HERA_CONSENT_VERSION, POLICY_VERSION, parseConsent, type ConsentStatus } from './consent.ts';
 import {
   analyticsIngestFake,
   type IngestedEvent,
@@ -483,23 +483,149 @@ test('two module copies in one document share one client, and so open one sessio
   assert.equal(distinct(tab.events.map((event) => event.session_id)).length, 1);
 });
 
-test('a configured preview starts analytics silently when no decision is stored', async () => {
+/**
+ * Run `body` in a browser that sends a Global Privacy Control signal. Node has a
+ * `navigator` of its own, so it is shadowed for the call and put back after.
+ */
+async function withPrivacySignal(body: () => Promise<void> | void): Promise<void> {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { globalPrivacyControl: true },
+    configurable: true,
+  });
+  try {
+    await body();
+  } finally {
+    if (real) Object.defineProperty(globalThis, 'navigator', real);
+  }
+}
+
+test('with no decision stored, GA4 starts on the default and Hera does not', async () => {
   const tab = openTab();
-  loadPage(tab, '/');
+  const { scripts, window } = loadPage(tab, '/guides/refund-rights');
   defaultConsent = 'granted';
 
   chrome.trackPageView({ referrer: '' });
   banner.boot();
-  await flush();
+  await tick();
 
-  assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW]);
   assert.equal(chrome.consentStatus(), 'granted');
+  assert.equal(ga4Tags(scripts).length, 1, 'GA4 keeps its default');
+  assert.deepEqual(gtagEventNames(window), ['page_view']);
+  assert.equal(documentScope()?.client, null, 'Hera waits for an explicit save');
+  assert.deepEqual(tab.events, []);
+  assert.deepEqual(sdkKeys(tab), [], 'and stores nothing');
   assert.equal(
     tab.local.has(CONSENT_KEY),
     false,
     'the deployment default must not be stored as if the visitor chose it',
   );
   assert.equal(linesSaying('analytics enabled').length, 1);
+});
+
+test('saving analytics on starts Hera with the page already viewed, once, in one session', async () => {
+  const tab = openTab();
+  const { window } = loadPage(tab, '/guides/refund-rights');
+  defaultConsent = 'granted';
+  chrome.boot();
+  chrome.trackPageView({ referrer: '' });
+  await tick();
+  assert.deepEqual(tab.events, []);
+
+  // Privacy preferences, opened from the footer: analytics switched on and saved.
+  banner.grantConsent();
+  banner.grantConsent();
+  chrome.boot();
+  await flush();
+
+  assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW]);
+  assert.equal(distinct(tab.events.map((event) => event.session_id)).length, 1);
+  assert.deepEqual(propOf(tab, 'path'), ['/guides/refund-rights']);
+  assert.deepEqual(gtagEventNames(window), ['page_view'], 'GA4 is not sent the page a second time');
+  assert.equal(parseConsent(tab.local.get(CONSENT_KEY) ?? null)?.v, HERA_CONSENT_VERSION);
+});
+
+test('a record saved before Hera was named starts GA4 but never Hera', async () => {
+  for (const record of [
+    { v: 1, status: 'granted', ts: 1 },
+    { v: HERA_CONSENT_VERSION - 1, grants: { analytics: 'granted', ads: 'denied' }, ts: 1 },
+  ]) {
+    const tab = openTab();
+    tab.local.set(CONSENT_KEY, JSON.stringify(record));
+    // Left behind by a build that started Hera without an explicit save.
+    tab.local.set(`${SDK_KEY_PREFIX}distinct_id`, 'anon_left_behind');
+    const { scripts } = loadPage(tab, '/');
+
+    banner.boot();
+    chrome.trackPageView({ referrer: '' });
+    await tick();
+
+    assert.equal(chrome.consentStatus(), 'granted', `v${record.v} is honoured for GA4`);
+    assert.equal(ga4Tags(scripts).length, 1);
+    assert.equal(documentScope()?.client, null, `v${record.v} does not start Hera`);
+    assert.deepEqual(tab.events, []);
+    assert.deepEqual(sdkKeys(tab), [], 'and what an earlier build stored is cleared');
+    // The category that record never mentioned takes the default, which is off.
+    assert.equal(ads.isAdsGranted(), false);
+  }
+});
+
+test('a GPC or Do Not Track signal keeps Hera off, over a saved grant and over a new save', async () => {
+  await withPrivacySignal(async () => {
+    const tab = openTab();
+    tab.local.set(CONSENT_KEY, JSON.stringify({ v: POLICY_VERSION, grants: { analytics: 'granted', ads: 'denied' }, ts: 1 }));
+    loadPage(tab, '/');
+
+    chrome.boot();
+    chrome.trackPageView({ referrer: '' });
+    await tick();
+    assert.equal(documentScope()?.client, null);
+
+    // The visitor saves analytics on anyway: GA4 follows their explicit choice,
+    // as it always has, and Hera still stays off.
+    banner.grantConsent();
+    chrome.track(HERO_CTA, { cta: 'Read the latest' });
+    await tick();
+    assert.equal(documentScope()?.client, null);
+    assert.deepEqual(tab.events, []);
+    assert.deepEqual(sdkKeys(tab), []);
+  });
+});
+
+test('[repo.analytics-app-source] every Hera event and log line carries the app source', async () => {
+  const tab = openTab();
+  loadPage(tab, '/');
+  chrome.grantConsent();
+  chrome.trackPageView({ referrer: '' });
+  chrome.track(HERO_CTA, { cta: 'Read the latest' });
+  chrome.captureError(new Error('boom'), { feature: chrome.FEATURES.clipboard });
+  chrome.serverLog('info', 'app source check');
+  await flush();
+
+  assert.equal(chrome.APP_SOURCE, 'sleekdrops');
+  assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW, HERO_CTA, '$client_error']);
+  tab.events.forEach((event) => {
+    assert.equal(event.properties?.app_source, chrome.APP_SOURCE, `${event.name} names its app`);
+  });
+  assert.ok(tab.logs.length > 0, 'expected log lines to be sent');
+  tab.logs.forEach((entry) => {
+    assert.equal(entry.attributes?.app_source, chrome.APP_SOURCE, `log "${entry.body}" names its app`);
+  });
+});
+
+test('a page view sends the normalised path alone, with no origin, query string or fragment', async () => {
+  const tab = openTab();
+  loadPage(tab, '/guides/refund-rights/');
+  Object.assign(globalThis.location, {
+    href: 'https://sleekdrops.com/guides/refund-rights/?email=someone%40example.com#faq',
+  });
+  chrome.grantConsent();
+  chrome.trackPageView({ referrer: '' });
+  await flush();
+
+  const pageView = tab.events.find((event) => event.name === PAGE_VIEW);
+  assert.equal(pageView?.properties?.path, '/guides/refund-rights');
+  assert.doesNotMatch(JSON.stringify(tab.events), /example\.com|email=|#faq|sleekdrops\.com/);
 });
 
 test('every batch the site sends names the release it was built from', async () => {
@@ -778,22 +904,6 @@ test('the ad partner is loaded only for a visitor who saved the advertising opt-
   ]);
 });
 
-test('a record written under the previous policy is honoured for what it decided', async () => {
-  // A `{ v: 1, status: 'granted' }` record, written before categories existed:
-  // the one status it carries was the analytics decision, and it stands. There
-  // is no re-prompt any more - there is nothing to prompt with.
-  const tab = openTab();
-  tab.local.set(CONSENT_KEY, JSON.stringify({ v: 1, status: 'granted', ts: 1 }));
-  loadPage(tab, '/');
-
-  banner.boot();
-  chrome.trackPageView({ referrer: '' });
-  await flush();
-  assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW]);
-  // The category that record never mentioned takes the default, which is off.
-  assert.equal(ads.isAdsGranted(), false);
-});
-
 test('withdrawing on a later page load stops analytics and holds on the one after it', async () => {
   const tab = openTab();
   loadPage(tab, '/');
@@ -847,6 +957,30 @@ test('withdrawal leaves no analytics storage behind, not even from its own log l
   // The batch queued while consent was live is delivered by the final flush
   // rather than left on disk to be re-sent on some later page load.
   assert.deepEqual(names(tab), [SESSION_START, PAGE_VIEW]);
+});
+
+test('withdrawal clears Hera storage before the final flush reaches the network', async () => {
+  const tab = openTab();
+  loadPage(tab, '/');
+  chrome.grantConsent();
+  chrome.trackPageView({ referrer: '' });
+  await tick();
+  assert.ok(sdkKeys(tab).length > 0, 'expected the SDK to have stored its device id and queue');
+
+  // Every request the stopped client makes from here on is its final flush.
+  const keysAtFlush: string[][] = [];
+  const ingest = globalThis.fetch;
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    keysAtFlush.push(sdkKeys(tab));
+    return ingest(...args);
+  }) as typeof fetch;
+
+  banner.denyConsent();
+  await until(() => withdrawalSettled(tab, 2), 'the withdrawal never settled');
+
+  assert.ok(keysAtFlush.length > 0, 'expected the final flush to deliver what was consented');
+  keysAtFlush.forEach((keys) => assert.deepEqual(keys, [], 'nothing stored while the flush is in flight'));
+  assert.deepEqual([...tab.local.keys()], [CONSENT_KEY]);
 });
 
 test('withdrawal stops the GA4 tag too, not only the DevTeam sink', async () => {

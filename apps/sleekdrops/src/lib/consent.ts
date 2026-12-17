@@ -21,16 +21,24 @@
  *    platform owns the advertising decision independently.
  *  - A Global Privacy Control / Do-Not-Track signal switches every category off,
  *    over the default and over a stored grant alike.
+ *  - Hera Analytics is the one exception to the opt-out: it starts only for a
+ *    visitor who saved analytics on under `HERA_CONSENT_VERSION` or later
+ *    (`heraConsented`). The default, and a record saved before Hera was named
+ *    in Privacy preferences, never start it.
  */
 
 /**
- * The policy version a stored record is stamped with. It is written for
- * provenance and no longer re-prompts anyone (there is nothing to prompt with):
- * a record from an older version is honoured for the categories it names, and a
- * category it does not name takes the site default below. Version 1 stored one
- * status, for analytics; version 2 stores one per category.
+ * The policy version a stored record is stamped with. Nobody is re-prompted (there
+ * is nothing to prompt with): a record from an older version is honoured for the
+ * categories it names, and a category it does not name takes the site default
+ * below. Version 1 stored one status, for analytics; version 2 stores one per
+ * category; version 3 is the first saved while Privacy preferences named Hera
+ * Analytics, so it is the first that can start Hera.
  */
-export const POLICY_VERSION = 2;
+export const POLICY_VERSION = 3;
+
+/** The oldest record version whose analytics grant also starts Hera Analytics. */
+export const HERA_CONSENT_VERSION = 3;
 
 /** localStorage key, mirroring the `sd-theme` convention in chrome.ts. */
 export const CONSENT_KEY = 'sd-consent';
@@ -178,4 +186,14 @@ export function resolveConsent(
       grants[category] === 'granted' ? 'grant' : 'deny',
     ),
   };
+}
+
+/**
+ * Whether Hera Analytics may start: only for an analytics grant the visitor saved
+ * under `HERA_CONSENT_VERSION` or later, and never under a GPC/DNT signal. No
+ * record, an older record and the site default all leave it off.
+ */
+export function heraConsented(record: ConsentRecord | null, privacySignal: boolean): boolean {
+  if (privacySignal || record === null) return false;
+  return record.v >= HERA_CONSENT_VERSION && record.grants.analytics === 'granted';
 }

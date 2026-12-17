@@ -20,6 +20,9 @@ export type EventProps = Record<string, unknown>;
  * comment, message, email, ...) without having to enumerate them.
  */
 const ALLOWED_PROPS = new Set<string>([
+  // Which app sent the event (`APP_SOURCE` in ./analytics), set as a Hera global
+  // property and allowed here so a payload that carries it keeps it.
+  'app_source',
   'path',
   'url',
   'href',

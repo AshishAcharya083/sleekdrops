@@ -1,6 +1,6 @@
 # Analytics event taxonomy
 
-This is the canonical reference for the analytics events SleekDrops emits (to DevTeam Analytics and GA4).
+This is the canonical reference for the analytics events SleekDrops emits (to Hera Analytics and GA4).
 It defines every event name, its properties, and the screen that owns it.
 
 Keep this doc and the code in sync.
@@ -41,7 +41,10 @@ DevTeam Analytics is initialised with `sendBeacon` transport so a click event st
 ### The two sinks, and how one payload reaches both
 
 Every event is scrubbed **once** at the `send()` chokepoint in [`src/lib/analytics.ts`](../src/lib/analytics.ts) and handed to every configured sink from that one payload.
-DevTeam Analytics is configured only in the develop workflow and starts there without a prompt. The production workflow supplies no key, and `analytics-env.ts` also discards any key from a build marked `PUBLIC_SITE_ENV=production`.
+The Hera sink is configured by the develop workflow, which reports to Hera's Development environment, and by the production workflow only while the production switch `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED` is exactly `true`, which reports to Hera's Production environment.
+`analytics-env.ts` also discards any key from a build marked `PUBLIC_SITE_ENV=production` unless that build has the switch on and both a key and a host; [`docs/hera-analytics-production.md`](./hera-analytics-production.md) covers the switch and the values it needs.
+In either deployment the Hera client starts only after the visitor saves analytics on under **Privacy preferences** under the current consent version (`HERA_CONSENT_VERSION` in [`src/lib/consent.ts`](../src/lib/consent.ts)); no stored record, a record saved under an older version, or a GPC/DNT signal never starts it.
+The `Page Viewed` of the page where the visitor saves is held until then and sent once, as the first event of the new client's session.
 The sinks remain independently configurable: an empty `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` disables the DevTeam sink and leaves a configured GA4 property counting, and an empty `PUBLIC_GA4_ID` does the reverse.
 
 GA4 is reached through [`src/lib/ga.ts`](../src/lib/ga.ts), the only module in the site that touches gtag.js.
@@ -61,7 +64,7 @@ Because the site dispatches its own page view (once per document per path, carry
 The tag is also configured with a path-only `page_location` and `page_referrer`, and `config` parameters apply to every later event, so raw query strings never reach Google on any hit.
 
 GA4 is requested only when the analytics decision in force is granted. Production defaults that decision to denied until it is explicitly enabled under Privacy preferences; the configured develop preview defaults it to granted. A stored opt-out or GPC/DNT signal keeps analytics off in either deployment.
-A withdrawal sets `ga-disable-<id>` and deletes the `_ga` cookies in the same page load.
+A withdrawal sets `ga-disable-<id>` and deletes the `_ga` cookies in the same page load, and cuts the Hera client's storage off and deletes its `devteam_analytics.*` keys before the client's final flush starts.
 `Affiliate Redirect Served` is sent from the `/go` Pages Function rather than the browser, and reaches the DevTeam sink on the develop site only; it never reaches GA4.
 
 ### The taxonomy is enforced, not just documented
@@ -80,7 +83,7 @@ The flag payload is treated as data, never as code: it is read over `https` only
 ## Release tags
 
 Every event and log line the DevTeam sink sends names the release it came from, so a release check can compare a deploy's errors with the one before it.
-The develop deploy names the release in [`.github/actions/release-values`](../../../.github/actions/release-values/action.yml) - `git describe --tags` of the built commit and its SHA - and forwards both to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
+The develop deploy, and the production deploy while its Hera switch is on, name the release in [`.github/actions/release-values`](../../../.github/actions/release-values/action.yml) - `git describe --tags` of the built commit and its SHA - and forwards both to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
 [`src/lib/analytics-env.ts`](../src/lib/analytics-env.ts) turns them into the SDK's `release` option through `releaseOption()` in [`src/lib/analytics-options.ts`](../src/lib/analytics-options.ts); an empty value is left out, never sent as an empty string.
 
 SDK 0.13.x carries them in these fields:
@@ -543,6 +546,19 @@ There is deliberately no new storage key, no `identify()` call and no `system` t
 
 Being merged in at the chokepoint, it inherits the analytics decision gate, the pre-decision buffer and the `scrub()` pass exactly as event properties do: nothing is stamped while analytics is disabled, and `theme` is allowlisted by name in [`src/lib/pii.ts`](../src/lib/pii.ts).
 A call site that carries its own `theme` property wins over the stamp, which is what keeps `Theme Toggled` reporting the mode it switched **to** even if a buffered event flushes later.
+
+### `app_source` (state property)
+
+`app_source` = `sleekdrops` is on **every** event and log line the Hera sink sends, `$session_start` and `$client_error` included, so SleekDrops reports can be told apart from PunterGang's (`puntergang`) and the admin panel's (`admin`) when they share a Hera environment (`[repo.analytics-app-source]`).
+The value is the one exported `APP_SOURCE` constant in [`src/lib/analytics.ts`](../src/lib/analytics.ts), set once with the SDK's `setGlobalProperties()` as the client is created and before it tracks anything; no call site writes it.
+It is allowlisted by name in [`src/lib/pii.ts`](../src/lib/pii.ts) and stored by the SDK under `devteam_analytics.global_props`, which a withdrawal deletes with the SDK's other keys.
+GA4 does not receive it: the GA4 property is per-site already.
+
+To see one app's events in Hera, open the **Events** tab and search for `sleekdrops`; the search matches property values as well as event names.
+For a trend, funnel or breakdown, add a property filter `app_source = sleekdrops`, or break the chart down by `app_source`.
+
+SDK limits: `@getdevteam/analytics-web` 0.13 does not add global properties to `$identify` (never called on this site) or to feedback-widget submissions, so those carry no `app_source`.
+The Pages Functions' `/go` telemetry is a separate sink that never runs in production and does not carry it.
 
 ### `event_id` (state property)
 

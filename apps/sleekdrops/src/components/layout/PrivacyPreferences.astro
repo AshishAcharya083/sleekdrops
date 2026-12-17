@@ -9,7 +9,13 @@
  * and the dialog appears only when the footer's
  * Privacy preferences control asks for it through `@lib/consent-preferences`.
  * Everything is hidden until then, so the static HTML never flashes a prompt.
+ *
+ * A build with the Hera sink names Hera Analytics inside the analytics row: it
+ * starts only once the visitor saves analytics on here.
  */
+import { analyticsEnv } from '@lib/analytics-env';
+
+const hasHera = analyticsEnv().key !== '';
 ---
 
 <div class="sd-consent-root" data-consent-root hidden>
@@ -44,6 +50,11 @@
       <div class="pref-row__text">
         <span class="pref-row__title">Anonymous analytics <span class="tag">On by default</span></span>
         <p class="pref-row__help">Aggregate, anonymised page views — which guides get read, nothing more. If enabled, a random session identifier groups page views from one visit. There is no advertising or cross-site tracking in this category, and personal data is stripped in your browser before anything is sent.</p>
+        {hasHera && (
+          <div class="hera-line" data-hera-line>
+            <p class="pref-row__help"><b>Hera Analytics</b>Starts only after you save this switch on. It receives anonymous events and page paths, never query strings. To stop it, switch off and save.</p>
+          </div>
+        )}
       </div>
       <label class="sd-switch">
         <input type="checkbox" data-analytics-switch aria-label="Anonymous analytics" />
@@ -198,6 +209,22 @@
     color: var(--muted);
     line-height: var(--lh-base);
     overflow-wrap: break-word;
+  }
+
+  .hera-line {
+    margin-top: var(--s-3);
+    padding-left: var(--s-3);
+    border-left: 2px solid var(--accent);
+  }
+  .hera-line .pref-row__help { margin-top: 0; }
+  .hera-line b {
+    display: block;
+    margin-bottom: 2px;
+    font-size: var(--t-eyebrow);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
   }
 
   .sd-switch { display: inline-flex; flex: none; cursor: pointer; margin-top: 2px; }

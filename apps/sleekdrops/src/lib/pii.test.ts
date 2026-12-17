@@ -343,3 +343,13 @@ test('the handled-error attributes survive alongside the diagnostic fields', () 
   };
   assert.deepEqual(scrub(props, CLIENT_ERROR_EVENT), props);
 });
+
+test('keeps the app source and reduces a page-view path to its pathname', () => {
+  assert.deepEqual(
+    scrub(
+      { app_source: 'sleekdrops', path: 'https://sleekdrops.com/guides/refund-rights?email=a%40b.co#faq' },
+      'Page Viewed',
+    ),
+    { app_source: 'sleekdrops', path: '/guides/refund-rights' },
+  );
+});

@@ -7,7 +7,9 @@ import {
   uniformGrants,
   CONSENT_CATEGORIES,
   DEFAULT_GRANTS,
+  HERA_CONSENT_VERSION,
   POLICY_VERSION,
+  heraConsented,
   type ConsentGrants,
 } from './consent.ts';
 
@@ -140,4 +142,20 @@ test('every category the site declares is resolved, none left undefined', () => 
   assert.deepEqual(Object.keys(effects).sort(), [...CONSENT_CATEGORIES].sort());
   assert.deepEqual(Object.keys(uniformGrants('denied')).sort(), [...CONSENT_CATEGORIES].sort());
   assert.deepEqual(Object.keys(DEFAULT_GRANTS).sort(), [...CONSENT_CATEGORIES].sort());
+});
+
+test('Hera starts only for an analytics grant saved under the Hera consent version', () => {
+  assert.equal(heraConsented(record(uniformGrants('granted'), HERA_CONSENT_VERSION), false), true);
+  assert.equal(heraConsented(record(uniformGrants('granted'), POLICY_VERSION), false), true);
+});
+
+test('no record, an older record and a denial never start Hera', () => {
+  assert.equal(heraConsented(null, false), false);
+  assert.equal(heraConsented(record(uniformGrants('granted'), HERA_CONSENT_VERSION - 1), false), false);
+  assert.equal(heraConsented(parseConsent(JSON.stringify({ v: 1, status: 'granted', ts: 1 })), false), false);
+  assert.equal(heraConsented(record(uniformGrants('denied')), false), false);
+});
+
+test('a GPC or Do Not Track signal keeps Hera off even with a saved grant', () => {
+  assert.equal(heraConsented(record(uniformGrants('granted')), true), false);
 });
