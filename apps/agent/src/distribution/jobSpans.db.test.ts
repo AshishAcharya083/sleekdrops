@@ -15,15 +15,17 @@ import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { withEnv } from '../lib/testEnv.js';
 import type { DistributionItem, InsightSnapshot, PostReceipt, SocialProvider } from './types.js';
 import type { ItemOutcome } from './worker.js';
 
 const scratch = scratchDatabase('agent_job_spans');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
+if (reachable) await scratch.create();
+// The pool binds its target when first imported, so it, and everything imported
+// after it, keeps the scratch database once withEnv restores DATABASE_URL.
+const { pool, q, setSetting } = await withEnv(reachable ? { DATABASE_URL: scratch.url } : {}, () =>
+  import('../db/pool.js'),
+);
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const TOKEN = 'stub-spans-token-7d42c9';
@@ -34,7 +36,6 @@ const MISSING_TOKEN_REF = 'channel-stub-spans-missing';
 
 const { recordSpans } = await import('../lib/telemetryTesting.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
-const { pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertArticle } = await import('../db/testFixtures.js');
