@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStorage } from './browser-fakes.ts';
 import { guardedStore, type KeyValueStore } from './browser-store.ts';
-import { CONSENT_KEY } from './consent.ts';
-import { EVENTS, createEventQueue, type EventQueue } from './analytics-events.ts';
+import { CONSENT_KEY, CONSENT_VERSION } from './consent.ts';
+import { APP_SOURCE, EVENTS, createEventQueue, type EventQueue, type PageView } from './analytics-events.ts';
 import {
   FEEDBACK_CONTROL_STORAGE_KEYS,
   clearAnalyticsData,
@@ -11,6 +11,13 @@ import {
   type AnalyticsClient,
   type CreateClient,
 } from './consented-analytics.ts';
+
+/** The page a start reports as viewed. */
+const PAGE: PageView = { url: '/au/cookies', title: 'Cookies - PunterGang' };
+const page = () => PAGE;
+
+/** The parts of a client these tests do not look at. */
+const quietClient = { setGlobalProperties: () => {}, page: () => {} };
 
 /** A client whose final flush never settles, as when the ingest cannot be reached, and that then re-stores its queue. */
 function unreachableIngestClient(): { createClient: CreateClient; shutdowns: number } {
@@ -20,6 +27,7 @@ function unreachableIngestClient(): { createClient: CreateClient; shutdowns: num
       storage.setItem('distinct_id', 'anon_reader');
       storage.setItem('queue', '{"events":[{"event":"$pageview"}]}');
       return {
+        ...quietClient,
         track: () => {},
         shutdown: () => {
           fake.shutdowns += 1;
@@ -35,14 +43,14 @@ function unreachableIngestClient(): { createClient: CreateClient; shutdowns: num
 function sharedStore(): KeyValueStore {
   const storage = memoryStorage();
   const store = guardedStore(() => storage);
-  store.setItem(CONSENT_KEY, '{"analytics":"granted"}');
+  store.setItem(CONSENT_KEY, JSON.stringify({ v: CONSENT_VERSION, analytics: 'granted', decidedAt: '2026-12-01T01:30:00.000Z' }));
   return store;
 }
 
 test('withdrawing consent deletes the analytics data at once, without waiting for the client to stop', async () => {
   const store = sharedStore();
   const client = unreachableIngestClient();
-  const stop = startConsentedAnalytics(store, async () => client.createClient, createEventQueue());
+  const stop = startConsentedAnalytics(store, async () => client.createClient, createEventQueue(), page);
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(store.getItem('peakodds_analytics.distinct_id'), 'anon_reader');
@@ -62,9 +70,10 @@ test('withdrawing consent before the client has loaded never starts it', async (
     store,
     async () => () => {
       created += 1;
-      return { track: () => {}, shutdown: async () => {} };
+      return { ...quietClient, track: () => {}, shutdown: async () => {} };
     },
     createEventQueue(),
+    page,
   );
 
   stop();
@@ -93,6 +102,7 @@ function recordingClient(): { sent: [string, Record<string, unknown>][]; load: (
     sent: [] as [string, Record<string, unknown>][],
     load: () =>
       resolve(() => ({
+        ...quietClient,
         track: (name, properties) => void fake.sent.push([name, properties]),
         shutdown: async () => {},
       }) satisfies AnalyticsClient),
@@ -108,7 +118,7 @@ async function settled(): Promise<void> {
 test('events tracked while the client loads are sent once it is running, then sent at once', async () => {
   const events: EventQueue = createEventQueue();
   const client = recordingClient();
-  startConsentedAnalytics(sharedStore(), client.loadClient, events);
+  startConsentedAnalytics(sharedStore(), client.loadClient, events, page);
 
   events.track(EVENTS.analyticsEnabled, { source: 'banner' });
   assert.deepEqual(client.sent, []);
@@ -125,7 +135,7 @@ test('events tracked while the client loads are sent once it is running, then se
 test('events held while the client loads are dropped when consent is withdrawn before it starts', async () => {
   const events: EventQueue = createEventQueue();
   const client = recordingClient();
-  const stop = startConsentedAnalytics(sharedStore(), client.loadClient, events);
+  const stop = startConsentedAnalytics(sharedStore(), client.loadClient, events, page);
   events.track(EVENTS.analyticsEnabled, { source: 'preferences' });
 
   stop();
@@ -139,7 +149,7 @@ test('events held while the client loads are dropped when consent is withdrawn b
 test('no event is sent once consent is withdrawn from a running client', async () => {
   const events: EventQueue = createEventQueue();
   const client = recordingClient();
-  const stop = startConsentedAnalytics(sharedStore(), client.loadClient, events);
+  const stop = startConsentedAnalytics(sharedStore(), client.loadClient, events, page);
   client.load();
   await settled();
 
@@ -152,7 +162,7 @@ test('no event is sent once consent is withdrawn from a running client', async (
 test('withdrawing consent deletes what the feedback control kept outside the analytics storage', async () => {
   const store = sharedStore();
   const client = recordingClient();
-  const stop = startConsentedAnalytics(store, client.loadClient, createEventQueue());
+  const stop = startConsentedAnalytics(store, client.loadClient, createEventQueue(), page);
   client.load();
   await settled();
   for (const key of FEEDBACK_CONTROL_STORAGE_KEYS) store.setItem(key, '1');
@@ -166,10 +176,10 @@ test('a client that fails to load after consent was withdrawn and given again do
   const events: EventQueue = createEventQueue();
   const store = sharedStore();
   let failFirstLoad: (error: Error) => void = () => {};
-  const stopFirst = startConsentedAnalytics(store, () => new Promise<CreateClient>((_, reject) => (failFirstLoad = reject)), events);
+  const stopFirst = startConsentedAnalytics(store, () => new Promise<CreateClient>((_, reject) => (failFirstLoad = reject)), events, page);
   stopFirst();
   const client = recordingClient();
-  startConsentedAnalytics(store, client.loadClient, events);
+  startConsentedAnalytics(store, client.loadClient, events, page);
   events.track(EVENTS.analyticsEnabled, { source: 'preferences' });
 
   failFirstLoad(new Error('network'));
@@ -178,4 +188,77 @@ test('a client that fails to load after consent was withdrawn and given again do
   await settled();
 
   assert.deepEqual(client.sent, [['analytics_enabled', { source: 'preferences' }]]);
+});
+
+/** A client that applies global properties the way the SDK does - to every event sent after they are set - and records what it sends. */
+function sdkLikeClient(): { sent: [string, Record<string, unknown>][]; createClient: CreateClient } {
+  const fake = {
+    sent: [] as [string, Record<string, unknown>][],
+    createClient: () => {
+      let globals: Record<string, unknown> = {};
+      const send = (name: string, properties: Record<string, unknown>) => {
+        if (fake.sent.length === 0) fake.sent.push(['$session_start', { ...globals }]);
+        fake.sent.push([name, { ...globals, ...properties }]);
+      };
+      return {
+        setGlobalProperties: (properties) => void (globals = { ...globals, ...properties }),
+        page: (properties) => send('$pageview', { ...properties }),
+        track: send,
+        shutdown: async () => {},
+      } satisfies AnalyticsClient;
+    },
+  };
+  return fake;
+}
+
+test('an accept sends one page view, of the page alone, before the events it held', async () => {
+  const events = createEventQueue();
+  const client = sdkLikeClient();
+  startConsentedAnalytics(sharedStore(), async () => client.createClient, events, page);
+  events.track(EVENTS.analyticsEnabled, { source: 'banner' });
+  await settled();
+
+  assert.deepEqual(
+    client.sent.map(([name]) => name),
+    ['$session_start', '$pageview', 'analytics_enabled'],
+  );
+  assert.deepEqual(client.sent[1], ['$pageview', { app_source: APP_SOURCE, url: '/au/cookies', title: 'Cookies - PunterGang' }]);
+});
+
+test('each start sends its own one page view, and a withdrawn start sends none', async () => {
+  const store = sharedStore();
+  const events = createEventQueue();
+  let pageViews = 0;
+  const countingClient: CreateClient = () => ({
+    ...quietClient,
+    page: () => void (pageViews += 1),
+    track: () => {},
+    shutdown: async () => {},
+  });
+
+  const stopFirst = startConsentedAnalytics(store, async () => countingClient, events, page);
+  await settled();
+  assert.equal(pageViews, 1, 'the first accept');
+  stopFirst();
+
+  startConsentedAnalytics(store, async () => countingClient, events, page)();
+  await settled();
+  assert.equal(pageViews, 1, 'a start withdrawn before its client loaded');
+
+  startConsentedAnalytics(store, async () => countingClient, events, page);
+  await settled();
+  assert.equal(pageViews, 2, 'accepting again');
+});
+
+test('[repo.analytics-app-source] the client is labelled with APP_SOURCE before it sends anything', async () => {
+  const events = createEventQueue();
+  const client = sdkLikeClient();
+  startConsentedAnalytics(sharedStore(), async () => client.createClient, events, page);
+  events.track(EVENTS.analyticsEnabled, { source: 'banner' });
+  await settled();
+  events.track(EVENTS.editionChosen, { edition: 'global' });
+
+  assert.equal(APP_SOURCE, 'puntergang');
+  assert.equal(client.sent.length, 4);
+  for (const [name, properties] of client.sent) assert.equal(properties.app_source, APP_SOURCE, `${name} names its app`);
 });

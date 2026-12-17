@@ -27,7 +27,8 @@ interface Props {
 
 const { title, description, canonicalPath, edition, noindex } = Astro.props;
 const hasGoogle = ga4Id(import.meta.env) !== null;
-const hasAnalytics = analyticsConfig(import.meta.env) !== null || hasGoogle;
+const hasHera = analyticsConfig(import.meta.env) !== null;
+const hasAnalytics = hasHera || hasGoogle;
 ---
 
 <BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale} noindex={noindex}>
@@ -37,7 +38,7 @@ const hasAnalytics = analyticsConfig(import.meta.env) !== null || hasGoogle;
   <SiteHeader slot="header" edition={edition} />
   <slot />
   <SiteFooter slot="footer" edition={edition} />
-  {hasAnalytics && <ConsentBanner slot="consent" edition={edition} hasGoogle={hasGoogle} />}
+  {hasAnalytics && <ConsentBanner slot="consent" edition={edition} hasGoogle={hasGoogle} hasHera={hasHera} />}
 </BaseLayout>
 
 <script>

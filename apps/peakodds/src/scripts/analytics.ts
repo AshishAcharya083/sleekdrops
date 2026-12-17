@@ -1,10 +1,10 @@
-// Analytics - page views, uncaught errors, the feedback control and the
+// Analytics - one page view per start, uncaught errors, the feedback control and the
 // site's events - loaded only through onConsent ([peakodds.consent]): before
 // the reader accepts, not even the analytics code is downloaded. The one
 // module that imports the SDK ([peakodds.analytics-events]).
 import { ga4Id, googleAnalytics } from '../lib/google-analytics.ts';
 import { analyticsConfig } from '../lib/analytics-config.ts';
-import { pageEvents } from '../lib/analytics-events.ts';
+import { pageEvents, pagePath } from '../lib/analytics-events.ts';
 import { clearAnalyticsData, startConsentedAnalytics } from '../lib/consented-analytics.ts';
 import { consentChoice, localStore, onConsent } from './consent.ts';
 
@@ -27,11 +27,15 @@ if (config) {
             release: config.release,
             feedbackControl: config.feedbackControl,
             storage,
-            trackPageviews: true,
+            // The start sends the page view itself, once it has set app_source,
+            // so it is labelled like every other event.
+            trackPageviews: false,
+            pageUrl: pagePath,
             autoCaptureErrors: true,
           });
       },
       pageEvents,
+      () => ({ url: pagePath(window.location.href), title: document.title }),
     ),
   );
 }

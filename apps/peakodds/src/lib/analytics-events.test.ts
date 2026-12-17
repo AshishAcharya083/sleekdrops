@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EVENTS, createEventQueue, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APP_SOURCE, EVENTS, createEventQueue, pagePath, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
 import { readSource } from './source-test.ts';
 
 function recorder(): EventClient & { sent: [string, Record<string, unknown>][] } {
@@ -102,4 +105,31 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
     'newsletter_signed_up is documented but not in EVENTS',
     'edition_chosen documents properties [edition, screen], not [edition]',
   ]);
+});
+
+test('a page view names the path alone, with no origin, query string or fragment', () => {
+  assert.equal(pagePath('https://puntergang.com/au/cookies?utm_source=mail&email=reader%40example.com#analytics'), '/au/cookies');
+  assert.equal(pagePath('https://puntergang.com/au/'), '/au');
+  assert.equal(pagePath('https://puntergang.com/'), '/');
+  assert.equal(pagePath('https://puntergang.com'), '/');
+  assert.equal(pagePath('https://puntergang.com//global///'), '//global');
+  assert.equal(pagePath('not a url'), undefined);
+});
+
+/** Every non-test source file under src/, by its path relative to src/. */
+function sourceFiles(dir: string, base = dir): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path, base);
+    return /\.(ts|astro)$/.test(entry.name) && !entry.name.endsWith('.test.ts') ? [relative(base, path)] : [];
+  });
+}
+
+test('[repo.analytics-app-source] APP_SOURCE is the one place the app source is written, and is documented', () => {
+  assert.equal(APP_SOURCE, 'puntergang');
+  assert.match(readSource('./consented-analytics.ts'), /setGlobalProperties\(\{ app_source: APP_SOURCE \}\)/);
+  assert.match(readSource('../../docs/analytics-events.md'), /^## `app_source`/m);
+  const src = fileURLToPath(new URL('..', import.meta.url));
+  const inline = sourceFiles(src).filter((file) => /app_source['"]?\s*:\s*['"`]/.test(readSource(`../${file}`)));
+  assert.deepEqual(inline, [], 'no file writes an app_source value inline');
 });

@@ -1,21 +1,28 @@
 ---
 // The first-visit analytics consent panel. It starts hidden and
 // scripts/consent.ts shows it until the reader accepts or refuses; without
-// scripts it never shows, and nothing is tracked either.
+// scripts it never shows, and nothing is tracked either. It names each
+// analytics service this build can start.
 import Button from '@components/ui/Button.astro';
 import { editionHref, type Edition } from '@data/editions';
 
 interface Props {
   edition: Edition;
   hasGoogle: boolean;
+  hasHera: boolean;
 }
 
-const { edition, hasGoogle } = Astro.props;
+const { edition, hasGoogle, hasHera } = Astro.props;
+const services = [hasHera && 'Hera Analytics', hasGoogle && 'Google Analytics'].filter(Boolean);
+const measures =
+  services.length > 0
+    ? `With your permission, ${services.join(' and ')} ${services.length > 1 ? 'measure' : 'measures'} page views and scrolling.`
+    : 'Analytics only run if you accept.';
 ---
 
 <section class="consent" aria-labelledby="consent-title" data-consent-banner hidden>
   <h2 id="consent-title">Cookies and analytics</h2>
-  <p>{hasGoogle ? 'With your permission, Google Analytics measures page views and scrolling.' : 'Analytics only run if you accept.'} Essential cookies keep your edition.</p>
+  <p>{measures} Essential cookies keep your edition.</p>
   <div class="actions">
     <Button type="button" data-consent-choice="granted">Accept analytics</Button>
     <Button type="button" data-consent-choice="denied">Essential only</Button>

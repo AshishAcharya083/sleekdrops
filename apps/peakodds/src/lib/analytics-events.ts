@@ -4,6 +4,35 @@
 // accepted analytics ([peakodds.consent]).
 import type { EditionId } from '../data/editions.ts';
 
+/**
+ * The app_source every Hera Analytics event from this site carries
+ * ([repo.analytics-app-source]): set once on the client as a global property,
+ * so automatic events carry it too, and never written at a call site.
+ */
+export const APP_SOURCE = 'puntergang';
+
+/**
+ * The page a page view, log line or feedback report names: the pathname alone,
+ * with no origin, query string or fragment, and with trailing slashes trimmed
+ * so /au/ and /au count as one page. Undefined for a value that is not a URL.
+ */
+export function pagePath(href: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return undefined;
+  }
+  const trimmed = url.pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+/** What the one page view a client start sends carries. A type, not an interface, so it is a property map the SDK accepts. */
+export type PageView = {
+  readonly url: string | undefined;
+  readonly title: string;
+};
+
 export const EVENTS = {
   editionChosen: 'edition_chosen',
   analyticsEnabled: 'analytics_enabled',
