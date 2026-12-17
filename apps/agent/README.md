@@ -887,7 +887,7 @@ refuse any database that is not on the machine running them.
 | `DEVTEAM_FLAGS_HOST`, `DEVTEAM_FEEDBACK_IDENTITY_SECRET` | optional: the admin panel's feedback audience and the secret that signs the operator's identity; without them the feedback widget stays hidden |
 | `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
-| `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (the site's pages.dev address until it has a domain) |
+| `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
 | `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |

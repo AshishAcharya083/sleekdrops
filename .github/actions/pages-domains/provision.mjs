@@ -32,10 +32,13 @@ export async function provision(env, request = fetch, loadSitemap = loadBuildSit
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token,
     PROJECT_NAME: project, DNS_TOKEN } = env;
   const origin = new URL(env.SITE_URL);
-  if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/' || origin.port) throw Error('Expected HTTPS origin');
+  if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/' || origin.port) throw Error('Expected HTTPS origin.');
   const zone = origin.hostname.replace(/^www\./, '');
-  if (zone.endsWith('.pages.dev')) return;
-  if (!account || !token || !/^[a-z0-9-]+$/.test(project ?? '')) throw Error('Expected account, token and Pages project');
+  if (zone.endsWith('.pages.dev')) {
+    console.log(origin.hostname + ' is a pages.dev address. No custom domain to attach.');
+    return;
+  }
+  if (!account || !token || !/^[a-z0-9-]+$/.test(project ?? '')) throw Error('Expected account, token and Pages project.');
   const hosts = [zone, 'www.' + zone];
   const target = project + '.pages.dev';
   const pages = '/accounts/' + account + '/pages/projects/' + project + '/domains';
@@ -78,19 +81,21 @@ export async function provision(env, request = fetch, loadSitemap = loadBuildSit
     const routes = rows.filter(r => ['CNAME', 'A', 'AAAA'].includes(r.type));
     const conflict = routes.find(r => r.type !== 'CNAME' || r.content.toLowerCase().replace(/\.$/, '') !== target || !r.proxied);
     if (conflict) {
-      throw Error('Conflicting route for ' + name + ' (' + conflict.type + '). No DNS records changed.');
+      throw Error('Conflicting route for ' + name + ': ' + conflict.type + ' ' + conflict.content +
+        (conflict.proxied ? ' (proxied)' : ' (DNS only)') + '. Expected a proxied CNAME to ' + target + '. No DNS records changed.');
     }
     const domain = domains.find(d => d.name === name);
     if (['blocked', 'deactivated'].includes(domain?.status)) throw Error('Inspect Pages validation for ' + name);
     plan.push({name, domain, needsDns: !routes.length});
   }
   for (const {name, domain, needsDns} of plan) {
-    if (!domain) await api(pages, 'Cloudflare Pages Edit', {name});
+    const attached = domain ?? await api(pages, 'Cloudflare Pages Edit', {name});
     if (needsDns) await api(dns, 'DNS Edit', {type: 'CNAME', name, content: target, proxied: true, ttl: 1});
     if (domain?.status === 'error') {
       await api(pages + '/' + name, 'Cloudflare Pages Edit', undefined, 'PATCH');
     }
-    console.log(name, domain?.status ?? 'attached', needsDns ? 'CNAME created' : 'DNS unchanged');
+    console.log(name + ': Pages status ' + (attached?.status ?? 'unknown') + (domain ? '' : ', newly attached') +
+      ', ' + (needsDns ? 'CNAME created' : 'DNS unchanged'));
   }
 }
 
@@ -98,7 +103,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await provision(process.env);
   } catch (error) {
-    console.error('::error::' + error.message + ' Check Zone Read, DNS Edit and Cloudflare Pages Edit.');
+    console.error('::error::' + error.message + ' The deploy token needs Zone > Zone > Read and Zone > DNS > Edit' +
+      " on the domain's zone, plus Cloudflare Pages > Edit.");
     process.exitCode = 1;
   }
 }
