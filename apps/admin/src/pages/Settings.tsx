@@ -135,6 +135,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         worker_enabled: next.worker_enabled,
         scout_interval_hours: next.scout_interval_hours,
         max_revision_rounds: next.max_revision_rounds,
+        max_assembly_rewrite_rounds: next.max_assembly_rewrite_rounds,
         prose_engine: next.llm?.prose_engine,
         claude_auth: next.llm?.claude_auth,
         codex_auth_mode: next.llm?.codex_auth_mode,
@@ -406,6 +407,16 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           max={5}
           value={settings.max_revision_rounds}
           onChange={(e) => setSettings({ ...settings, max_revision_rounds: Number(e.target.value) })}
+        />
+
+        <label htmlFor="max-assembly-rewrite-rounds">Max assembly rewrite rounds</label>
+        <input
+          id="max-assembly-rewrite-rounds"
+          type="number"
+          min={0}
+          max={5}
+          value={settings.max_assembly_rewrite_rounds}
+          onChange={(e) => setSettings({ ...settings, max_assembly_rewrite_rounds: Number(e.target.value) })}
         />
 
         <label>Worker enabled</label>

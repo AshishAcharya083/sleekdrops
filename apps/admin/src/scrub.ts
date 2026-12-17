@@ -75,6 +75,7 @@ const ALLOWED_PROPS = new Set<string>([
   'worker_enabled',
   'scout_interval_hours',
   'max_revision_rounds',
+  'max_assembly_rewrite_rounds',
   'models_configured',
   'gemini_key_set',
   'claude_token_set',
