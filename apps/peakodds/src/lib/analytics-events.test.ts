@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EVENTS, createEventQueue, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
+import { EVENTS, createEventQueue, pagePath, redactEmails, stripUrlQueries, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
 import { readSource } from './source-test.ts';
 
 function recorder(): EventClient & { sent: [string, Record<string, unknown>][] } {
@@ -102,4 +102,40 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
     'newsletter_signed_up is documented but not in EVENTS',
     'edition_chosen documents properties [edition, screen], not [edition]',
   ]);
+});
+
+// [repo.mirrored-code]: apps/sleekdrops/src/lib/visit.test.ts (normalizePath) and
+// apps/sleekdrops/src/lib/pii.test.ts (stripUrlQueries / redactEmails) pin the
+// SleekDrops copies to these same examples, so a change to either side fails
+// until both agree. Apps never import each other, even in tests.
+const PAGE_PATH_EXAMPLES: readonly [string, string][] = [
+  ['https://site.test/au/cookies?utm_source=mail&email=reader%40example.com#analytics', '/au/cookies'],
+  ['https://site.test/au/', '/au'],
+  ['https://site.test/au///', '/au'],
+  ['https://site.test/', '/'],
+  ['https://site.test', '/'],
+  ['https://site.test/?q=1', '/'],
+  ['https://site.test//global///', '//global'],
+  ['https://site.test/a%20b/', '/a%20b'],
+];
+
+const REDACTION_EXAMPLES: readonly [string, string][] = [
+  ['GET https://site.test/au?token=abc#top failed', 'GET https://site.test/au failed'],
+  ['at https://site.test/_astro/odds.js?v=3:1:20', 'at https://site.test/_astro/odds.js'],
+  ['"https://site.test/a?b=c" and http://other.test/x#y', '"https://site.test/a" and http://other.test/x'],
+  ['mail reader@example.com or a.b+c@mail.example.co.uk', 'mail [redacted] or [redacted]'],
+  ['no url or email here', 'no url or email here'],
+];
+
+test('a page view names the path alone, as the SleekDrops copy does', () => {
+  for (const [href, path] of PAGE_PATH_EXAMPLES) assert.equal(pagePath(href), path, href);
+  assert.equal(pagePath('not a url'), undefined);
+});
+
+test('free text loses URL query strings, fragments and emails, as the SleekDrops copy does', () => {
+  for (const [text, redacted] of REDACTION_EXAMPLES) assert.equal(redactEmails(stripUrlQueries(text)), redacted, text);
+});
+
+test('the doc describes app_source', () => {
+  assert.match(readSource('../../docs/analytics-events.md'), /^## `app_source`/m);
 });

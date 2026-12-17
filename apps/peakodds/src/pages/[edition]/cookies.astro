@@ -5,6 +5,7 @@ import ConsentPreferences from '@components/consent/ConsentPreferences.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { EDITION_COOKIE } from '@lib/edition-choice';
+import { analyticsConfig } from '@lib/analytics-config';
 import { pageMeta } from '@lib/page-meta';
 
 export const getStaticPaths = (() =>
@@ -15,6 +16,8 @@ interface Props {
 }
 
 const { edition } = Astro.props;
+// Hera Analytics is named only by a build that can start it.
+const hasHera = analyticsConfig(import.meta.env) !== null;
 const meta = pageMeta(edition, { heading: 'Cookies', summary: 'The cookies PunterGang uses, and your analytics choice' });
 ---
 
@@ -35,9 +38,9 @@ const meta = pageMeta(edition, { heading: 'Cookies', summary: 'The cookies Punte
         your device.
       </li>
       <li>
-        Analytics, only if you accept: the pages you view, the page that sent you, your device type and browser, and a
-        random ID stored on your device to count return visits. Google Analytics uses <code>_ga</code> and
-        <code>_ga_*</code> cookies to measure visits and scrolling on the live site.
+        Analytics, only if you accept: the pages you view (never their query strings), the page that sent you, your device
+        type and browser, and a random ID stored on your device to count return visits.{hasHera && ' Hera Analytics and Google Analytics both receive these.'}
+        Google Analytics uses <code>_ga</code> and <code>_ga_*</code> cookies to measure visits and scrolling on the live site.
       </li>
       <li>
         Error reports and the feedback button, under the same analytics choice. The feedback form shows you a screenshot of

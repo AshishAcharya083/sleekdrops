@@ -144,12 +144,13 @@ The names are DevTeam's canonical ones, so the platform, this repo's settings, a
 If a value is ever missing, re-run the publish from the DevTeam project's **Config** tab (**Sync to GitHub**) rather than pasting one in — a hand-entered key goes stale the next time the project re-provisions.
 
 Anonymous analytics runs by default on every deployment (see the GA4 section below); the develop workflow additionally passes the DevTeam key and host into its non-production build, so on develop the same events also reach the DevTeam sink. A stored opt-out or a GPC/DNT signal still disables everything.
-The production workflow passes literal empty values, and `src/lib/analytics-env.ts` independently discards a key from any build marked `PUBLIC_SITE_ENV=production`. The live `sleekdrops.com` build therefore cannot initialise the DevTeam SDK even if someone later wires a production secret into the workflow by mistake.
+The production workflow passes the production environment's key and host only while its Hera production switch, the `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED` variable, is exactly `true`; otherwise it passes empty values and writes one notice. `src/lib/analytics-env.ts` independently discards a key from any build marked `PUBLIC_SITE_ENV=production` unless that build also has the switch on and a host, and even then the client starts only after a visitor saves analytics on under **Privacy preferences**. The switch is set by a person, never published automatically; see [`hera-analytics-production.md`](./hera-analytics-production.md).
 
 | Repo setting                                | Kind         | What it is                                                                          |
 | ------------------------------------------- | ------------ | ------------------------------------------------------------------------------------ |
 | `DEVTEAM_ANALYTICS_INGEST_KEY`              | **secret**   | The project's ingest key (`dtp_…`). Ingest-only.                                    |
 | `DEVTEAM_ANALYTICS_HOST`                    | **variable** | The platform's ingest host, e.g. `https://ingest.analytics.internal.getdevteam.ai`. |
+| `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED`      | **variable** | Production environment only, set by a person: exactly `true` turns Hera on in both live sites. |
 
 An empty key disables the DevTeam sink. GA4 is unaffected.
 

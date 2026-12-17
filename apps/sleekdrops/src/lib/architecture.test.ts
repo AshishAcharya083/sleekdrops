@@ -6,6 +6,11 @@
 // file speaks the ingest wire format, and no Function reads analytics settings
 // from the hosting runtime's env - where a value left in production's settings
 // could switch telemetry on.
+//
+// [repo.analytics-app-source]: every Hera event the site sends carries
+// app_source from the one APP_SOURCE constant in src/lib/analytics.ts. No
+// module writes the value inline or declares a second constant; the /go
+// Function gets it through the generated config.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -103,4 +108,64 @@ test('the sink may speak the wire format but never read a runtime analytics sett
       '[web.function-telemetry] functions/_lib/analytics.mjs:2 reads DEVTEAM_ANALYTICS_INGEST_KEY from the runtime - take the settings from functions/_data/analytics-config.mjs',
     ],
   );
+});
+
+const ANALYTICS_MODULE = 'src/lib/analytics.ts';
+const INLINE_APP_SOURCE = /\bapp_source['"]?\s*:\s*['"`]/;
+const APP_SOURCE_DECLARATION = /\bconst APP_SOURCE\b/;
+
+/**
+ * The [repo.analytics-app-source] breaches in `source`, a file at `file`: an
+ * app_source value written inline, and an APP_SOURCE constant declared
+ * anywhere but the analytics module. Tests are left out: their payloads are
+ * examples, not call sites.
+ */
+function appSourceBreaches(file: string, source: string): string[] {
+  const path = appPath(file);
+  if (path.endsWith('.test.ts')) return [];
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(INLINE_APP_SOURCE.test(line)
+        ? [`[repo.analytics-app-source] ${at} writes app_source inline - take APP_SOURCE from ${ANALYTICS_MODULE}`]
+        : []),
+      ...(path !== ANALYTICS_MODULE && APP_SOURCE_DECLARATION.test(line)
+        ? [`[repo.analytics-app-source] ${at} declares APP_SOURCE - only ${ANALYTICS_MODULE} may`]
+        : []),
+    ];
+  });
+}
+
+test('every Hera event takes app_source from the one APP_SOURCE constant', async () => {
+  const files = await sourceFiles(APP_ROOT);
+  assert.ok(files.map(appPath).includes(ANALYTICS_MODULE), `found no ${ANALYTICS_MODULE} to check`);
+  assert.match(
+    await readFile(join(APP_ROOT, ANALYTICS_MODULE), 'utf8'),
+    /^export const APP_SOURCE = 'sleekdrops';$/m,
+    `[repo.analytics-app-source] ${ANALYTICS_MODULE} exports APP_SOURCE`,
+  );
+  const breaches = (await Promise.all(files.map(async (file) => appSourceBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an inline app_source or a second APP_SOURCE is caught however it is written', () => {
+  const chrome = join(APP_ROOT, 'src/scripts/chrome.ts');
+  assert.deepEqual(
+    appSourceBreaches(
+      chrome,
+      [
+        "track(EVENTS.pageView, { app_source: 'sleekdrops' });",
+        'client.setGlobalProperties({ "app_source": `sleekdrops` });',
+        "const APP_SOURCE = 'sleekdrops';",
+        'client.setGlobalProperties({ app_source: APP_SOURCE });',
+      ].join('\n'),
+    ),
+    [
+      '[repo.analytics-app-source] src/scripts/chrome.ts:1 writes app_source inline - take APP_SOURCE from src/lib/analytics.ts',
+      '[repo.analytics-app-source] src/scripts/chrome.ts:2 writes app_source inline - take APP_SOURCE from src/lib/analytics.ts',
+      '[repo.analytics-app-source] src/scripts/chrome.ts:3 declares APP_SOURCE - only src/lib/analytics.ts may',
+    ],
+  );
+  assert.deepEqual(appSourceBreaches(join(APP_ROOT, 'functions/_lib/analytics.mjs'), "return { app_source: 'sleekdrops' };").length, 1);
+  assert.deepEqual(appSourceBreaches(join(APP_ROOT, ANALYTICS_MODULE), "export const APP_SOURCE = 'sleekdrops';"), []);
 });

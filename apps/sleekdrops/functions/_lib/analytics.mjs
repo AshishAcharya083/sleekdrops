@@ -94,11 +94,21 @@ function timeoutSignal(ms) {
 }
 
 /**
+ * The `app_source` stamp from the generated config, applied after a caller's
+ * own properties so no caller can relabel where a Function's telemetry came from.
+ */
+function appSourceStamp(config) {
+  const appSource = setting(config?.appSource);
+  return appSource ? { app_source: appSource } : {};
+}
+
+/**
  * Collect events and log lines for one request, then deliver them in the
  * background.
  *
- * `config` is the generated analytics config ({ key, host, release }); an empty
- * key or host disables the sink silently. `options.serviceName` names the
+ * `config` is the generated analytics config ({ key, host, release, appSource });
+ * an empty key or host disables the sink silently. Every event and log line
+ * carries the config's `appSource` as `app_source`. `options.serviceName` names the
  * Function on the log resource, so each Function's lines filter as a group.
  * `fetch`, `now` and `mintClickId` are injection seams for tests.
  *
@@ -110,6 +120,7 @@ export function createTelemetry(config, options) {
   const key = setting(config?.key);
   const host = setting(config?.host).replace(/\/+$/, '');
   const release = releaseFields(config?.release);
+  const sourceStamp = appSourceStamp(config);
   const now = options.now ?? (() => Date.now());
   const mintId = options.mintClickId ?? mintClickId;
   const fetchImpl = options.fetch ?? globalThis.fetch;
@@ -147,7 +158,7 @@ export function createTelemetry(config, options) {
         session_id: sessionId,
         timestamp: new Date(now()).toISOString(),
         ...(Object.keys(release).length > 0 ? { context: release } : {}),
-        properties: defined(properties),
+        properties: defined({ ...properties, ...sourceStamp }),
       });
     },
 
@@ -158,7 +169,7 @@ export function createTelemetry(config, options) {
         severity,
         body,
         trace_id: traceId,
-        attributes: defined(attributes),
+        attributes: defined({ ...attributes, ...sourceStamp }),
       });
     },
 

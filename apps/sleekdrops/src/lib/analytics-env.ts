@@ -1,14 +1,28 @@
 /**
- * The build-time configuration of the DevTeam analytics sink: the ingest key and
- * the host to send to, plus the deployment policy that keeps the sink out of
- * production - and the one analytics decision that applies before a visitor has
- * made any: on.
+ * The build-time configuration of the Hera Analytics sink: the ingest key and
+ * the host to send to, the deployment policy that decides whether a build may
+ * have the sink at all - and the one analytics decision that applies before a
+ * visitor has made any.
+ *
+ * A preview build has the sink whenever it is given a key. A production build
+ * has it only when the production switch (`PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED`,
+ * set from the `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED` variable of GitHub's
+ * production environment) is exactly `true` and both the key and the host are
+ * set; otherwise a key supplied to it is discarded. Having the sink is not the
+ * same as sending to it: `./analytics` starts the client only for a visitor
+ * who saved analytics on under the current consent version.
+ *
+ * The feedback widget, A/B testing and the `/go` Function telemetry are
+ * preview-only, whatever the switch says: the widget screenshots the page,
+ * experiments would serve variants to live readers and send their exposures
+ * and `exp_*` stamps to GA4, and the Function runs on the server, where the
+ * visitor's consent cannot be read.
  *
  * It is a module of its own because it is the one part of `./analytics` that
  * cannot exist outside a Vite build - `import.meta.env` is inlined at build time
  * and does not exist under the bare `node --test` runner. Keeping it behind this
  * boundary is what lets the regression suite import the real analytics module and
- * substitute these two values, instead of re-implementing the module's behaviour
+ * substitute these values, instead of re-implementing the module's behaviour
  * in order to test it.
  *
  * Read lazily rather than captured in module constants, so a substituted value
@@ -27,13 +41,14 @@ import {
 
 export interface AnalyticsEnv {
   /**
-   * DevTeam Analytics ingest key (dtp_...). Empty disables the DevTeam sink;
-   * production always resolves this to empty even if one is supplied.
+   * Hera Analytics ingest key (dtp_...). Empty disables the Hera sink. A
+   * production build resolves it to empty unless the production switch is on
+   * and the host is set too.
    */
   key: string;
   /**
-   * Ingest host. Defaults to the local analytics platform for a configured
-   * non-production build.
+   * Ingest host. A configured preview defaults to the local analytics
+   * platform; production has no default and needs its own.
    */
   host: string;
   /**
@@ -45,17 +60,30 @@ export interface AnalyticsEnv {
    * Where the SDK reads the environment's feedback audience, which decides
    * whether this visitor sees the in-app feedback widget - a floating button
    * that screenshots the page, lets the visitor annotate it and sends the
-   * report to the analytics project. Absent, and so no widget, when the build
-   * has no flags host or no DevTeam sink.
+   * report to the analytics project. Absent, and so no widget, on production,
+   * and when the build has no flags host or no Hera sink.
    */
   feedbackControl?: FeedbackControlOption;
   /**
-   * The analytics decision in force when the visitor has recorded none.
+   * Whether the Pages Functions (the `/go` redirect) may send telemetry with
+   * this key. Preview-only: a Function cannot see the visitor's consent.
+   */
+  functionTelemetry: boolean;
+  /**
+   * Whether a visitor who opted in to Hera is bucketed into A/B experiments.
+   * Preview-only: in production it would change what live readers see and
+   * add experiment events and stamps to GA4.
+   */
+  experiments: boolean;
+  /**
+   * The GA4 decision in force when the visitor has recorded none. It never
+   * starts Hera, which waits for an explicit save (`./consent`
+   * `HERA_CONSENT_VERSION`).
    *
-   * Always `granted`, on every deployment. Anonymous, aggregate analytics runs
-   * by default - the site is Australian, where first-party analytics does not
-   * need a prior opt-in - and the footer's Privacy preferences is the opt-out. A
-   * stored opt-out and a GPC/DNT signal still win, in `./analytics`.
+   * Always `granted`, on every deployment. Anonymous, aggregate GA4 analytics
+   * runs by default - the site is Australian, where first-party analytics does
+   * not need a prior opt-in - and the footer's Privacy preferences is the
+   * opt-out. A stored opt-out and a GPC/DNT signal still win, in `./analytics`.
    *
    * It is a field rather than a constant because it once was not: between
    * 2026-09-12 and this change production resolved it to `denied`, which meant
@@ -73,30 +101,39 @@ export interface AnalyticsEnvInput {
   host?: string;
   release?: ReleaseInput;
   feedbackHost?: string;
+  /** The production switch; only exactly `true` lets a production build have the sink. */
+  productionSwitch?: string;
 }
+
+/** The production switch's one value that turns the Hera sink on. */
+export const PRODUCTION_SWITCH_ON = 'true';
 
 const LOCAL_HOST = 'http://localhost:6080';
 
 /**
- * Resolve the DevTeam sink configuration for one deployment.
- *
- * Production refuses the sink even if a key is supplied accidentally. The
- * analytics default is granted on every deployment; an explicit stored opt-out
- * and browser privacy signals are still enforced by analytics.ts.
+ * Resolve the Hera sink configuration for one deployment: a configured preview
+ * has it, and production has it only behind the switch, with a key and a host.
+ * The analytics default is granted on every deployment; it applies to GA4 only.
  */
 export function resolveAnalyticsEnv(
   deployment: SiteDeployment,
   input: AnalyticsEnvInput,
 ): AnalyticsEnv {
   const configuredKey = input.key?.trim() ?? '';
-  const enabled = deployment === 'preview' && configuredKey !== '';
+  const configuredHost = input.host?.trim() ?? '';
+  const preview = deployment === 'preview';
+  const enabled = preview
+    ? configuredKey !== ''
+    : input.productionSwitch === PRODUCTION_SWITCH_ON && configuredKey !== '' && configuredHost !== '';
   const release = releaseOption(input.release ?? {});
-  const feedbackControl = enabled ? feedbackControlOption(input.feedbackHost) : undefined;
+  const feedbackControl = enabled && preview ? feedbackControlOption(input.feedbackHost) : undefined;
   return {
     key: enabled ? configuredKey : '',
-    host: enabled ? input.host?.trim() || LOCAL_HOST : '',
+    host: enabled ? configuredHost || LOCAL_HOST : '',
     ...(release === undefined ? {} : { release }),
     ...(feedbackControl === undefined ? {} : { feedbackControl }),
+    functionTelemetry: enabled && preview,
+    experiments: enabled && preview,
     defaultConsent: 'granted',
   };
 }
@@ -110,6 +147,7 @@ export type AnalyticsBuildEnv = Pick<
   | 'PUBLIC_DEVTEAM_RELEASE_VERSION'
   | 'PUBLIC_DEVTEAM_COMMIT_SHA'
   | 'PUBLIC_DEVTEAM_FLAGS_HOST'
+  | 'PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED'
 >;
 
 /**
@@ -127,6 +165,7 @@ export function analyticsEnvFrom(env: AnalyticsBuildEnv | undefined): AnalyticsE
       commit: env?.PUBLIC_DEVTEAM_COMMIT_SHA,
     },
     feedbackHost: env?.PUBLIC_DEVTEAM_FLAGS_HOST,
+    productionSwitch: env?.PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED,
   });
 }
 

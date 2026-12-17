@@ -53,7 +53,7 @@ function textResponse(body, status) {
  *
  * @param {object} context   the Pages Function EventContext (request, params, waitUntil)
  * @param {object} links     the generated affiliate link table, slug -> row
- * @param {object} analyticsConfig the generated analytics config ({ key, host, release })
+ * @param {object} analyticsConfig the generated analytics config ({ key, host, release, appSource })
  * @param {object} [options] injection seams for tests (fetch, now, mintClickId)
  * @returns {Response} 302 to the merchant, or 404 when nothing resolves
  */

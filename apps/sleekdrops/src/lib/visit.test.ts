@@ -73,6 +73,24 @@ test('a trailing slash is not a second page', () => {
   assert.equal(normalizePath('//evil.example/x/'), '/x');
 });
 
+// [repo.mirrored-code]: apps/peakodds/src/lib/analytics-events.test.ts pins the
+// PunterGang copy (pagePath) to these same examples, so a change to either
+// side fails until both agree. Apps never import each other, even in tests.
+const PAGE_PATH_EXAMPLES: readonly [string, string][] = [
+  ['https://site.test/au/cookies?utm_source=mail&email=reader%40example.com#analytics', '/au/cookies'],
+  ['https://site.test/au/', '/au'],
+  ['https://site.test/au///', '/au'],
+  ['https://site.test/', '/'],
+  ['https://site.test', '/'],
+  ['https://site.test/?q=1', '/'],
+  ['https://site.test//global///', '//global'],
+  ['https://site.test/a%20b/', '/a%20b'],
+];
+
+test('a page URL is reduced to its path as the PunterGang copy reduces it', () => {
+  for (const [href, path] of PAGE_PATH_EXAMPLES) assert.equal(normalizePath(href), path, href);
+});
+
 test('a visit id is minted once and reused for the rest of the visit', () => {
   const store = storage();
   const first = touchVisit(store, 1_000);

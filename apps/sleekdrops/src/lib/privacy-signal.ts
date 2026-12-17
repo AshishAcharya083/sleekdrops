@@ -7,6 +7,9 @@
  * it and `./ads` resolves the advertising category with it, and neither should
  * have to import the other to ask the same question of the same browser. Keeping
  * it out of `./consent` leaves that module's decision table pure and DOM-free.
+ *
+ * Mirrors apps/peakodds/src/lib/privacy-signal.ts (hasPrivacySignal); this app's
+ * privacy-signal.test.ts and that app's pin both copies to the same examples.
  */
 
 /** True when the browser is signalling Global Privacy Control or Do-Not-Track. */

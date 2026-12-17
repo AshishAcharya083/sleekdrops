@@ -25,6 +25,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The production environment holds the Hera production switch and the
+    # Production analytics values, the same ones the SleekDrops production
+    # deploy reads.
+    environment:
+      name: production
     env:
       PEAKODDS_CLOUDFLARE_PROJECT_NAME: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
       # The shared Supabase project every site reads, the same variables the
@@ -39,9 +44,8 @@ jobs:
       # workflows (apps/agent/src/architecture.test.ts) fails if it goes missing.
       PUBLIC_SITE_ENV: production
       # Each analytics provider is optional and only runs after reader consent.
+      # Hera Analytics' values are set on the Build step, behind the switch.
       PUBLIC_GA4_ID: ${{ vars.PUNTERGANG_GA4_ID }}
-      PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}
-      PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
 
     steps:
       # GitHub reads a local action from the workspace, so fetch the shared
@@ -80,8 +84,48 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/setup
 
+      # Hera Analytics is off in production until the production environment's
+      # DEVTEAM_ANALYTICS_PRODUCTION_ENABLED variable is exactly 'true'
+      # (apps/sleekdrops/docs/hera-analytics-production.md). Off, the build gets
+      # no Hera values and the run carries one notice saying so.
+      - name: Read the Hera production switch
+        id: hera
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/analytics-production-switch
+        with:
+          switch: ${{ vars.DEVTEAM_ANALYTICS_PRODUCTION_ENABLED }}
+          site: PunterGang
+
+      # The version and commit analytics reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        if: steps.config.outputs.ready == 'true' && steps.hera.outputs.enabled == 'true'
+        uses: ./.github/actions/release-values
+        with:
+          environment: production
+
+      # With the switch on this deploy reports to the Production analytics
+      # environment, so a missing key or host fails it here rather than
+      # shipping a site that reports nothing.
+      - name: Require the analytics configuration
+        if: steps.config.outputs.ready == 'true' && steps.hera.outputs.enabled == 'true'
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          environment: production
+
       - name: Build
         if: steps.config.outputs.ready == 'true'
+        env:
+          # The Production analytics environment, only while the Hera switch is
+          # on; otherwise both are empty and the build has no Hera client. No
+          # flags host is passed, so the feedback control stays off in production.
+          PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ steps.hera.outputs.enabled == 'true' && secrets.DEVTEAM_ANALYTICS_INGEST_KEY || '' }}
+          PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ steps.hera.outputs.enabled == 'true' && vars.DEVTEAM_ANALYTICS_HOST || '' }}
+          # The release the analytics client reports, from 'Name the release'.
+          PUBLIC_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          PUBLIC_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
         run: pnpm --filter @hulaki/peakodds build
 
       # The project is created here, in the account the token belongs to, the

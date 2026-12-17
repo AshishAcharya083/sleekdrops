@@ -6,11 +6,13 @@
  * A Function cannot read the build's `PUBLIC_` values, and reading its own
  * runtime settings instead would let a key left in production's settings switch
  * telemetry on there. So the build resolves the values the browser client reads
- * through the same develop-only gate (`analyticsEnvFrom`) and bakes the result
- * into the Functions bundle: a production build, or a build with no ingest key,
- * writes an empty key and host and its Functions send nothing.
+ * through the same gate (`analyticsEnvFrom`) and bakes the result into the
+ * Functions bundle. Only a preview with an ingest key sends: a production build
+ * writes an empty key and host even with the Hera production switch on, because
+ * a Function cannot see whether the visitor consented.
  */
 
+import { APP_SOURCE } from './analytics.ts';
 import { analyticsEnvFrom, type AnalyticsBuildEnv } from './analytics-env.ts';
 import type { ReleaseOption } from './analytics-options.ts';
 
@@ -29,12 +31,19 @@ export interface FunctionAnalyticsConfig {
   readonly host: string;
   /** The version and commit this build is running. Absent when the build was given neither. */
   readonly release?: ReleaseOption;
+  /** The `app_source` every Function event and log line carries, the browser's own `APP_SOURCE`. */
+  readonly appSource: typeof APP_SOURCE;
 }
 
 /** The Functions' analytics settings for a build with these values. */
 export function functionAnalyticsConfig(env: AnalyticsBuildEnv): FunctionAnalyticsConfig {
-  const { key, host, release } = analyticsEnvFrom(env);
-  return { key, host, ...(release === undefined ? {} : { release }) };
+  const { key, host, release, functionTelemetry } = analyticsEnvFrom(env);
+  return {
+    key: functionTelemetry ? key : '',
+    host: functionTelemetry ? host : '',
+    ...(release === undefined ? {} : { release }),
+    appSource: APP_SOURCE,
+  };
 }
 
 /** The generated module's text, and whether its Functions will send anything. */

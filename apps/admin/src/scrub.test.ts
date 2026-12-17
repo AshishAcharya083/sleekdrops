@@ -195,3 +195,16 @@ test('sanitizeError keeps message and stack for an error from another realm', ()
   assert.equal(safe.message, 'out of range at https://api.example.com/x');
   assert.equal(safe.stack, 'RangeError: out of range\n    at frame.js:1:1');
 });
+
+test('keeps app_source beside platform_id, and still reduces the path beside them', () => {
+  const out = scrubProps({
+    app_source: 'admin',
+    platform_id: 'b4f1c0de-0000-4000-8000-000000000001',
+    path: 'https://admin.example.com/topics?token=super-secret&email=operator@example.com#top',
+  });
+  assert.deepEqual(out, {
+    app_source: 'admin',
+    platform_id: 'b4f1c0de-0000-4000-8000-000000000001',
+    path: '/topics',
+  });
+});

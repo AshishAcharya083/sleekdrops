@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStorage } from './browser-fakes.ts';
 import { guardedStore, type KeyValueStore } from './browser-store.ts';
-import { CONSENT_KEY, createConsent, type ConsentedStart } from './consent.ts';
+import { CONSENT_KEY, CONSENT_VERSION, createConsent, type ConsentedStart } from './consent.ts';
 
 const DECIDED_AT = new Date('2026-12-01T01:30:00Z');
 
@@ -63,10 +63,11 @@ test('a refusal is remembered, so the next page neither asks again nor starts an
   assert.equal(analytics.starts, 0);
 });
 
-test('the choice is stored with the time it was made', () => {
+test('the choice is stored with its consent version and the time it was made', () => {
   const store = freshStore();
   createConsent(store, () => DECIDED_AT).decide('denied');
   assert.deepEqual(JSON.parse(store.getItem(CONSENT_KEY) ?? ''), {
+    v: CONSENT_VERSION,
     analytics: 'denied',
     decidedAt: '2026-12-01T01:30:00.000Z',
   });
@@ -112,4 +113,42 @@ test('a choice turns analytics on only when it changes from not granted to grant
   assert.equal(createConsent(store, () => DECIDED_AT).decide('granted'), false, 'an accept saved again on a later page');
   assert.equal(consent.decide('denied'), false, 'a withdrawal');
   assert.equal(createConsent(freshStore(), () => DECIDED_AT).decide('granted'), true, 'a first accept');
+});
+
+test('a choice saved before the current consent version counts as none, so the banner asks again', () => {
+  for (const stored of [
+    '{"analytics":"granted","decidedAt":"2026-11-01T00:00:00.000Z"}',
+    '{"analytics":"denied","decidedAt":"2026-11-01T00:00:00.000Z"}',
+    `{"v":${CONSENT_VERSION - 1},"analytics":"granted","decidedAt":"2026-11-01T00:00:00.000Z"}`,
+    `{"v":"${CONSENT_VERSION}","analytics":"granted"}`,
+  ]) {
+    const store = freshStore();
+    store.setItem(CONSENT_KEY, stored);
+    const consent = createConsent(store, () => DECIDED_AT);
+    const analytics = tracked();
+    consent.onConsent(analytics.start);
+    assert.equal(consent.choice(), null, stored);
+    assert.equal(analytics.starts, 0, stored);
+  }
+});
+
+test('a GPC or Do Not Track signal keeps analytics off over a saved accept and over a new one', () => {
+  const store = freshStore();
+  createConsent(store, () => DECIDED_AT).decide('granted');
+
+  const signalled = createConsent(store, () => DECIDED_AT, true);
+  const analytics = tracked();
+  signalled.onConsent(analytics.start);
+  assert.equal(signalled.choice(), 'denied', 'the choice in force is off, so the banner stays hidden');
+  assert.equal(analytics.starts, 0, 'a saved accept starts nothing');
+
+  assert.equal(signalled.decide('granted'), false, 'an accept under the signal does not turn analytics on');
+  assert.equal(analytics.starts, 0, 'an accept under the signal starts nothing');
+  assert.equal(signalled.choice(), 'denied');
+
+  const fresh = createConsent(freshStore(), () => DECIDED_AT, true);
+  fresh.onConsent(analytics.start);
+  assert.equal(fresh.choice(), 'denied', 'with no choice stored the banner does not ask');
+  assert.equal(fresh.decide('granted'), false);
+  assert.equal(analytics.starts, 0);
 });

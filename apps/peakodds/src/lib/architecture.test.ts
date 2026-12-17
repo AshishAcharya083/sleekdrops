@@ -6,7 +6,9 @@
 // PeakOdds' own go-link code in its /go/ redirect modules while ad and
 // sponsored-link code stays out of the site altogether ([peakodds.monetisation]).
 // It also keeps the analytics SDK behind the one module that loads it after
-// consent, and every event behind trackEvent ([peakodds.analytics-events]).
+// consent, and every event behind trackEvent ([peakodds.analytics-events]),
+// and the app_source label in the one APP_SOURCE constant
+// ([repo.analytics-app-source]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -390,6 +392,59 @@ test('an SDK import or a direct track() call is caught however it is written', (
     [],
   );
   assert.deepEqual(analyticsEventBreaches(join(APP_ROOT, EVENTS_MODULE), 'state.client.track(name, properties);'), []);
+});
+
+const INLINE_APP_SOURCE = /\bapp_source['"]?\s*:\s*['"`]/;
+const APP_SOURCE_DECLARATION = /\bconst APP_SOURCE\b/;
+
+/**
+ * The [repo.analytics-app-source] breaches in `source`, a file at `file`: an
+ * app_source value written inline, and an APP_SOURCE constant declared
+ * anywhere but the analytics-events module.
+ */
+function appSourceBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(INLINE_APP_SOURCE.test(line)
+        ? [`[repo.analytics-app-source] ${at} writes app_source inline - label the client with APP_SOURCE from ${EVENTS_MODULE}`]
+        : []),
+      ...(path !== EVENTS_MODULE && APP_SOURCE_DECLARATION.test(line)
+        ? [`[repo.analytics-app-source] ${at} declares APP_SOURCE - only ${EVENTS_MODULE} may`]
+        : []),
+    ];
+  });
+}
+
+test('the app_source label is written only as APP_SOURCE in the analytics-events module', async () => {
+  // This file is left out: its examples below are the breaches it looks for.
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const checked = new Set(files.map((file) => relative(APP_ROOT, file).split(sep).join('/')));
+  assert.ok(checked.has(EVENTS_MODULE) && checked.has('src/lib/consented-analytics.ts'), 'the label\'s modules are walked');
+  const breaches = (await Promise.all(files.map(async (file) => appSourceBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an inline app_source or a second APP_SOURCE is caught however it is written', () => {
+  const script = join(APP_ROOT, 'src/scripts/edition-choice.ts');
+  assert.deepEqual(
+    appSourceBreaches(
+      script,
+      [
+        "client.setGlobalProperties({ app_source: 'puntergang' });",
+        'trackEvent(EVENTS.editionChosen, { edition, "app_source": `puntergang` });',
+        "const APP_SOURCE = 'puntergang';",
+        'client.setGlobalProperties({ app_source: APP_SOURCE });',
+      ].join('\n'),
+    ),
+    [
+      '[repo.analytics-app-source] src/scripts/edition-choice.ts:1 writes app_source inline - label the client with APP_SOURCE from src/lib/analytics-events.ts',
+      '[repo.analytics-app-source] src/scripts/edition-choice.ts:2 writes app_source inline - label the client with APP_SOURCE from src/lib/analytics-events.ts',
+      '[repo.analytics-app-source] src/scripts/edition-choice.ts:3 declares APP_SOURCE - only src/lib/analytics-events.ts may',
+    ],
+  );
+  assert.deepEqual(appSourceBreaches(join(APP_ROOT, EVENTS_MODULE), "export const APP_SOURCE = 'puntergang';"), []);
 });
 
 test('only the consented GA4 loader can name the Google script host, and ads remain forbidden there', () => {

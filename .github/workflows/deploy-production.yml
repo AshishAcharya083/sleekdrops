@@ -50,6 +50,36 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
+      # Hera Analytics is off in production until the production environment's
+      # DEVTEAM_ANALYTICS_PRODUCTION_ENABLED variable is exactly 'true'
+      # (apps/sleekdrops/docs/hera-analytics-production.md). Off, the build gets
+      # no Hera values and the run carries one notice saying so.
+      - name: Read the Hera production switch
+        id: hera
+        uses: ./.github/actions/analytics-production-switch
+        with:
+          switch: ${{ vars.DEVTEAM_ANALYTICS_PRODUCTION_ENABLED }}
+          site: SleekDrops
+
+      # The version and commit analytics reports, so a release check can
+      # compare this deploy's errors with the one before it.
+      - name: Name the release
+        if: steps.hera.outputs.enabled == 'true'
+        uses: ./.github/actions/release-values
+        with:
+          environment: production
+
+      # With the switch on this deploy reports to the Production analytics
+      # environment, so a missing key or host fails it here rather than
+      # shipping a site that reports nothing.
+      - name: Require the analytics configuration
+        if: steps.hera.outputs.enabled == 'true'
+        uses: ./.github/actions/require-analytics
+        with:
+          ingest-key: ${{ secrets.DEVTEAM_ANALYTICS_INGEST_KEY }}
+          host: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
+          environment: production
+
       - name: Type-check
         run: pnpm --filter @hulaki/sleekdrops check
 
@@ -67,20 +97,20 @@ jobs:
           # (apps/sleekdrops/src/lib/site-env.test.ts) fails CI if it goes missing.
           PUBLIC_SITE_ENV: production
           NODE_ENV: production
-          # DevTeam Analytics - public ingest key (dtp_) + ingest host. The key is
-          # ingest-only and safe to expose; PUBLIC_ hands it to the Astro build so
-          # the analytics + logging sink is active.
-          #
-          # Held in repo settings rather than inline, matching deploy-develop.yml:
-          # an inlined key is committed to git history for anyone with repo access,
-          # and it goes stale silently when the project is re-provisioned on
-          # DevTeam - the site looks healthy while the Analytics tab reads a
-          # different project and shows nothing.
-          # Disabled in production until the processor publishes verifiable
-          # privacy, jurisdiction and retention terms. GA4 remains available
-          # behind the site's explicit analytics opt-in.
-          PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ''
-          PUBLIC_DEVTEAM_ANALYTICS_HOST: ''
+          # Hera Analytics - the Production environment's ingest key (dtp_) and
+          # host, from the GitHub production environment, passed only while the
+          # Hera production switch is on; otherwise both are empty and the build
+          # has no Hera client. The key is ingest-only and ships in the bundle.
+          # src/lib/analytics-env.ts checks the switch again, and the client
+          # starts only after a visitor saves analytics on under Privacy
+          # preferences. See apps/sleekdrops/docs/hera-analytics-production.md.
+          PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED: ${{ steps.hera.outputs.enabled }}
+          PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: ${{ steps.hera.outputs.enabled == 'true' && secrets.DEVTEAM_ANALYTICS_INGEST_KEY || '' }}
+          PUBLIC_DEVTEAM_ANALYTICS_HOST: ${{ steps.hera.outputs.enabled == 'true' && vars.DEVTEAM_ANALYTICS_HOST || '' }}
+          # The release the analytics client reports, from 'Name the release';
+          # empty while the switch is off.
+          PUBLIC_DEVTEAM_RELEASE_VERSION: ${{ env.DEVTEAM_RELEASE_VERSION }}
+          PUBLIC_DEVTEAM_COMMIT_SHA: ${{ env.DEVTEAM_COMMIT_SHA }}
           # Google Analytics 4 - the measurement id of the property THIS
           # environment reports into, read from the matching GitHub Environment
           # (production) so develop and production carry different values under one
