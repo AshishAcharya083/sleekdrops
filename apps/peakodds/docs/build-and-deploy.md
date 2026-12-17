@@ -39,6 +39,9 @@ The build runs in three steps:
    It writes the posts to `.content-cache/posts.json` and the links to `functions/_data/affiliate-links.mjs`, both ignored by git.
    Each request gives up after `FETCH_TIMEOUT_MS` (30 seconds).
    The links module starts with a marker line, and the script replaces or removes a file at that path only when it carries the marker.
+   Then `prebuild` runs `scripts/generate-function-analytics.mjs`, which writes `functions/_data/analytics-config.mjs`, also ignored by git: the ingest key, host and release the Pages Functions report with.
+   Only a preview build with both `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` and `PUBLIC_DEVTEAM_ANALYTICS_HOST` gets them; a production build, or one without them, gets an empty key and host, so its Functions load and send nothing.
+   The rule is `src/lib/function-analytics-config.ts`, and the script replaces a file at that path only when it carries its marker line.
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
@@ -49,11 +52,11 @@ The build stops with a message naming the problem when:
 - Supabase refuses the posts or affiliate links query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
 - a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
-- a file not written by the script sits at `functions/_data/affiliate-links.mjs`;
+- a file not written by the scripts sits at `functions/_data/affiliate-links.mjs` or `functions/_data/analytics-config.mjs`;
 - `PEAKODDS_SITE_URL` is not set;
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
 
-`pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
+`pnpm --filter @hulaki/peakodds dev` fetches the content and generates the Functions' analytics settings the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
 
 ## What the deployed site serves
@@ -61,10 +64,12 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - `/` is answered by the Pages Function in `functions/index.js`, which wrangler bundles from the same folder as `dist/`.
   It redirects to the edition the reader picked (the `peakodds_edition` cookie), or else to `/au` for visitors in Australia and `/global` for everyone else.
   The rule is `src/lib/edition-redirect.ts`.
+  On the develop site it logs one line per redirect to Hera Analytics as `puntergang-web-edition`.
 - `/go/<slug>` is answered by `functions/go/[slug].js`, over the links the build generated.
   A GET or HEAD for a PeakOdds slug whose row has not expired and whose `default_url` is https gets a 302 to that `default_url`, with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
   Any other slug gets a plain 404, and any other method a 405.
   The rule is `src/lib/go-redirect.ts`.
+  On the develop site it logs one line per request to Hera Analytics as `puntergang-web-go`, and sends `go_link_followed` for each GET it redirects ([`analytics-events.md`](analytics-events.md)).
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
   Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
