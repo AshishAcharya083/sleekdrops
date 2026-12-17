@@ -48,6 +48,9 @@ const ALLOWED_PROPS = new Set<string>([
   'status',
   'attempt',
   'platform_id',
+  // which app sent the event ([repo.analytics-app-source]); set as an SDK
+  // global property, listed so a scrubbed payload never strips it
+  'app_source',
   'edition_id',
   'version',
   // request dimensions

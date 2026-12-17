@@ -138,6 +138,15 @@ export type ErrorAttributes = EventProps & { action?: ErrorAction };
 /** Request header carrying the client trace id to the agent API. */
 export const TRACE_HEADER = 'X-Devteam-Trace-Id';
 
+/**
+ * The app_source every event and log line from the panel carries, so its
+ * reports can be told apart from SleekDrops' and PunterGang's in one Hera
+ * environment ([repo.analytics-app-source]). platform_id names the product the
+ * operator selected, not the app that reported. Set once as a global property
+ * as the client is created; never written at a call site.
+ */
+export const APP_SOURCE = 'admin';
+
 /** Response header the agent echoes the trace id of the request back in. */
 export const SERVER_TRACE_HEADER = 'X-Trace-Id';
 
@@ -199,6 +208,9 @@ function ensureClient(): AnalyticsClient | null {
       ...(feedbackControl === undefined ? {} : { feedbackControl }),
       onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
     });
+    // Before anything is tracked, so $session_start and every later event,
+    // log line and caught error carry it.
+    client.setGlobalProperties({ app_source: APP_SOURCE });
   } catch (error) {
     // Telemetry must never be able to break the panel it observes.
     console.warn('[analytics] DevTeam analytics disabled — SDK failed to initialise:', error);

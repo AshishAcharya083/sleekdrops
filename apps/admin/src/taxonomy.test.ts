@@ -48,3 +48,17 @@ test('every surface is documented, and every documented surface has a constant',
   const documented = [...docSection('Surfaces').matchAll(/^- `([a-z-]+)`/gm)].map((match) => match[1]);
   assert.deepEqual(sorted(documented), sorted(mapValues('SURFACES')));
 });
+
+test('[repo.analytics-app-source] the client stamps APP_SOURCE on every event, and nothing writes the value inline', () => {
+  assert.match(analytics, /export const APP_SOURCE = 'admin';/, 'analytics.ts exports APP_SOURCE');
+  const created = analytics.indexOf('client = createAnalytics(');
+  const stamped = analytics.indexOf('client.setGlobalProperties({ app_source: APP_SOURCE });');
+  assert.ok(created !== -1 && stamped > created, 'the client sets APP_SOURCE as a global property as soon as it is created');
+  assert.equal(
+    analytics.slice(created, stamped).match(/\bclient\??\.(track|log|captureError|page|identify)\(/g),
+    null,
+    'nothing is sent between creating the client and labelling it',
+  );
+  assert.match(doc, /^## `app_source`$/m, 'the doc describes app_source');
+  assert.doesNotMatch(analytics, /app_source['"]?\s*:\s*['"`]/, 'no app_source value is written inline');
+});
