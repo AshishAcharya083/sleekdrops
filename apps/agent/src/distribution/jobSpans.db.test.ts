@@ -3,15 +3,27 @@
 // only when the post or reading genuinely failed. Against Postgres because the
 // outcomes are decided by the rows the worker and collector read and write.
 //
+// A database of this file's own: an article published on the shared one is
+// queued for every channel connected there, other suites' included, so their
+// enqueues, claims, reaper and cleanup would reach this file's channels, and
+// two suites deleting the queue rows they share deadlock.
+//
 // No network is involved: providers are stubs registered under names unique to
 // this file, and the page fetcher is injected.
 import '../lib/testOffline.js';
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import type { DistributionItem, InsightSnapshot, PostReceipt, SocialProvider } from './types.js';
 import type { ItemOutcome } from './worker.js';
 
+const scratch = scratchDatabase('agent_job_spans');
+if (reachable) {
+  await scratch.create();
+  // Everything imported below connects through this.
+  process.env.DATABASE_URL = scratch.url;
+}
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const TOKEN = 'stub-spans-token-7d42c9';
@@ -22,18 +34,24 @@ const MISSING_TOKEN_REF = 'channel-stub-spans-missing';
 
 const { recordSpans } = await import('../lib/telemetryTesting.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
-const { skip, reachable } = await import('../db/testDb.js');
-const { pool, q } = await import('../db/pool.js');
-const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
-const { claimNextItem, enqueuePublishedArticle } = await import('./queue.js');
+const { pool, q, setSetting } = await import('../db/pool.js');
+const { migrate } = await import('../db/migrate.js');
+const { seedPlatforms } = await import('../platform/profiles.js');
+const { insertArticle } = await import('../db/testFixtures.js');
+const { claimNextItem, DISTRIBUTION_GATE_SETTING, enqueuePublishedArticle } = await import('./queue.js');
 const { registerProvider, unregisterProvider } = await import('./providers.js');
 const { distributionTick, processItem } = await import('./worker.js');
 const { claimDueInsights, collectItemInsights, insightsTick } = await import('./insights.js');
 const { READINESS_WINDOW_SECONDS } = await import('./readiness.js');
 const { PermanentProviderError, ProviderHoldError } = await import('./types.js');
 
+if (reachable) {
+  await migrate();
+  await seedPlatforms();
+  await setSetting('sleekdrops', DISTRIBUTION_GATE_SETTING, true);
+}
+
 const recording = recordSpans();
-const connections: string[] = [];
 const registered: string[] = [];
 
 beforeEach(() => recording.reset());
@@ -41,12 +59,8 @@ beforeEach(() => recording.reset());
 after(async () => {
   await recording.stop();
   for (const name of registered) unregisterProvider(name);
-  if (reachable) {
-    // The queue rows, and the metrics keyed to them, cascade with the channel.
-    await q('DELETE FROM channel_connections WHERE id = ANY($1)', [connections]);
-    await deleteInsertedArticles();
-  }
   await pool.end();
+  if (reachable) await scratch.drop();
 });
 
 const TITLE = 'The headphones for a quiet commute';
@@ -86,14 +100,13 @@ async function connect(provider: string, tokenRef = TOKEN_REF): Promise<string> 
      VALUES ('sleekdrops', $1, $2, $3) RETURNING id`,
     [provider, `page-${randomUUID().slice(0, 8)}`, tokenRef],
   );
-  connections.push(row.id);
   return row.id;
 }
 
 /**
  * Queue one finished article for one stub channel and claim it, as a tick
- * would. A concurrent suite's enqueue can land on this channel too, so the
- * claim skips past items that are not this one.
+ * would. The channel is this test's alone, so the one item due on it is the
+ * article's own.
  */
 async function claimedItem(provider: string, tokenRef = TOKEN_REF): Promise<DistributionItem> {
   await connect(provider, tokenRef);
@@ -114,11 +127,10 @@ async function claimedItem(provider: string, tokenRef = TOKEN_REF): Promise<Dist
     },
     { postStatus: 'published' },
   );
-  for (;;) {
-    const claimed = await claimNextItem([provider]);
-    assert.ok(claimed, 'the item was queued and due');
-    if (claimed.slug === piece.slug) return claimed;
-  }
+  const claimed = await claimNextItem([provider]);
+  assert.ok(claimed, 'the item was queued and due');
+  assert.equal(claimed.slug, piece.slug, "the claim took this test's own item");
+  return claimed;
 }
 
 /** A posted queue item past its first insights checkpoint, on a channel of its own. */
