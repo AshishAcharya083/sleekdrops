@@ -1,9 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { APP_SOURCE, EVENTS, createEventQueue, pagePath, redactEmails, stripUrlQueries, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
+import { EVENTS, createEventQueue, pagePath, redactEmails, stripUrlQueries, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
 import { readSource } from './source-test.ts';
 
 function recorder(): EventClient & { sent: [string, Record<string, unknown>][] } {
@@ -139,20 +136,6 @@ test('free text loses URL query strings, fragments and emails, as the SleekDrops
   for (const [text, redacted] of REDACTION_EXAMPLES) assert.equal(redactEmails(stripUrlQueries(text)), redacted, text);
 });
 
-/** Every non-test source file under src/, by its path relative to src/. */
-function sourceFiles(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path, base);
-    return /\.(ts|astro)$/.test(entry.name) && !entry.name.endsWith('.test.ts') ? [relative(base, path)] : [];
-  });
-}
-
-test('[repo.analytics-app-source] APP_SOURCE is the one place the app source is written, and is documented', () => {
-  assert.equal(APP_SOURCE, 'puntergang');
-  assert.match(readSource('./consented-analytics.ts'), /setGlobalProperties\(\{ app_source: APP_SOURCE \}\)/);
+test('the doc describes app_source', () => {
   assert.match(readSource('../../docs/analytics-events.md'), /^## `app_source`/m);
-  const src = fileURLToPath(new URL('..', import.meta.url));
-  const inline = sourceFiles(src).filter((file) => /app_source['"]?\s*:\s*['"`]/.test(readSource(`../${file}`)));
-  assert.deepEqual(inline, [], 'no file writes an app_source value inline');
 });

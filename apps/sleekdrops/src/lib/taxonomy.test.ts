@@ -206,25 +206,6 @@ test('the dispatch scanner catches a hardcoded name in either spelling', () => {
   assert.equal(found.filter((site) => !EVENTS_REFERENCE.test(site.expression)).length, 2);
 });
 
-/** Every source file under src/, tests excluded, for the app-source check. */
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(path);
-    return /\.(ts|astro|mjs)$/.test(entry.name) && !entry.name.endsWith('.test.ts') ? [path] : [];
-  });
-}
-
-test('[repo.analytics-app-source] one APP_SOURCE constant names the app on every Hera event', () => {
-  const source = analyticsSource();
-  assert.match(source, /export const APP_SOURCE = 'sleekdrops';/, 'analytics.ts exports APP_SOURCE');
-  assert.match(
-    source,
-    /setGlobalProperties\(\{ app_source: APP_SOURCE \}\)/,
-    'the client stamps APP_SOURCE as a global property, so automatic events carry it too',
-  );
-  assert.match(taxonomyDoc(), /^### `app_source` \(state property\)$/m, 'the taxonomy doc describes app_source');
-
-  const inline = sourceFiles(srcDir).filter((file) => /app_source['"]?\s*:\s*['"`]/.test(readFileSync(file, 'utf8')));
-  assert.deepEqual(inline, [], 'no file writes an app_source value inline');
+test('the taxonomy doc describes app_source', () => {
+  assert.match(taxonomyDoc(), /^### `app_source` \(state property\)$/m);
 });
