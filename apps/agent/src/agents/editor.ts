@@ -46,13 +46,16 @@ const severityRank = (severity: string): number => {
   return at === -1 ? SEVERITY_ORDER.length : at;
 };
 
+/** Every issue class the editor's list keeps: the scan's are dropped, and the voice scan brief covers them. */
+type EditorIssuePrefix = Exclude<(typeof ISSUE_PREFIX)[keyof typeof ISSUE_PREFIX], typeof ISSUE_PREFIX.scan>;
+
 /**
  * How each class of reviewer issue is fixed. The classes exist because they
  * are not interchangeable: a fabricated price is cut, a missing position is
  * argued, and "adds nothing" is only fixed with evidence the top results lack
  * - never with a better sentence.
  */
-const ISSUE_CLASS_GUIDE: Record<string, string> = {
+const ISSUE_CLASS_GUIDE: Record<EditorIssuePrefix, string> = {
   [ISSUE_PREFIX.claim]: `- "${ISSUE_PREFIX.claim}" - the dossier does not carry that specific. Cut it, or
   restate it in words the dossier does support. Never swap in another number.`,
   [ISSUE_PREFIX.delta]: `- "${ISSUE_PREFIX.delta}" - the piece says nothing the pages already ranking do
@@ -138,10 +141,9 @@ export async function runEditor(
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
   // that are not in the list is prompt the model has to read past.
-  const classGuide = Object.values(ISSUE_PREFIX)
-    .filter((prefix) => issues.some((i) => i.issue.startsWith(prefix)))
-    .map((prefix) => ISSUE_CLASS_GUIDE[prefix])
-    .filter(Boolean);
+  const classGuide = Object.entries(ISSUE_CLASS_GUIDE)
+    .filter(([prefix]) => issues.some((i) => i.issue.startsWith(prefix)))
+    .map(([, guide]) => guide);
   const seoTitle = article.outline?.seoTitle ?? article.title;
   const titleMayChange = issues.some((i) => TITLE_ISSUE_PREFIXES.some((prefix) => i.issue.startsWith(prefix)));
 
