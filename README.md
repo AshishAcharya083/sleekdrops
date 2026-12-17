@@ -225,7 +225,9 @@ sleekdrops.com is registered with Cloudflare Registrar. Check its expiry date,
 and keep **Auto-renew** on, under **Domain Registration > Manage Domains** in
 that Cloudflare account.
 
-PunterGang uses the Cloudflare account and Pages project named `puntergang`.
+puntergang.com is registered with Cloudflare Registrar too. Keep its
+**Auto-renew** on in the account that owns it. PunterGang uses the Cloudflare
+account and Pages project named `puntergang`.
 Keep `PEAKODDS_SITE_URL=https://puntergang.com` in GitHub and Hera Test.
 The `puntergang_live` Bulk Redirect sends the production Pages hostname to
 the apex with paths and queries intact. Leave **Include subdomains** off
