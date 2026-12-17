@@ -1772,7 +1772,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       llm = parsed.data;
     }
+    if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
+      return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
+    }
     const allowed = [
+      'daily_auto_topic',
       'models',
       'publish_mode',
       'max_revision_rounds',

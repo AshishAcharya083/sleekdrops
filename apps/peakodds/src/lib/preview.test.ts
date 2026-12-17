@@ -57,7 +57,7 @@ test('the page model names the start the way the listings do and links the sport
   assert.equal(buildPreview(preview({ sport: 'Basketball' }), KICK_OFF).startLabel, 'Start');
 });
 
-test('article structured data comes from the post, with its edition language and PeakOdds as publisher', () => {
+test('article structured data comes from the post, with its edition language and PunterGang as publisher', () => {
   const url = 'https://peakodds.example/au/harbour-city-v-ridgeway-united';
   assert.deepEqual(articleStructuredData(preview({ description: '' }), { locale: 'en-AU' }, url), {
     '@context': 'https://schema.org',
@@ -69,7 +69,7 @@ test('article structured data comes from the post, with its edition language and
     dateModified: '2026-11-19',
     inLanguage: 'en-AU',
     mainEntityOfPage: url,
-    publisher: { '@type': 'Organization', name: 'PeakOdds' },
+    publisher: { '@type': 'Organization', name: 'PunterGang' },
   });
   assert.equal(
     articleStructuredData(preview({ updatedDate: '2026-11-20' }), { locale: 'en-GB' }, url).dateModified,

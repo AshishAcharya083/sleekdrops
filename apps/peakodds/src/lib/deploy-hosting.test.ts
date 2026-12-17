@@ -26,7 +26,14 @@ for (const name of ['deploy-peakodds-develop.yml', 'deploy-peakodds.yml']) {
     assert.ok(workflow.indexOf(branch) < workflow.indexOf(upload), 'the project has to exist before the upload');
   });
 
-  test(`${name} runs again when the production-branch action changes`, () => {
-    assert.match(readWorkflow(name), /^\s*- '\.github\/actions\/pages-production-branch\/\*\*'$/m);
+}
+
+for (const name of ['deploy-develop', 'deploy-production', 'deploy-peakodds-develop', 'deploy-peakodds']) {
+  test(`${name} rebuilds on every merge and only deploys its own branch`, () => {
+    const workflow = readWorkflow(name + '.yml');
+    const branch = name.endsWith('develop') ? 'develop' : 'main';
+    assert.ok(workflow.includes(`push:\n    branches: [${branch}]`));
+    assert.doesNotMatch(workflow, /^\s*paths(?:-ignore)?:/m);
+    assert.ok(workflow.includes(`if: github.ref == 'refs/heads/${branch}'`));
   });
 }

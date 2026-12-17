@@ -112,6 +112,7 @@ export class StageTimeoutError extends Error {
 }
 
 export interface ArticleRow {
+  daily_auto?: boolean;
   id: string;
   topic_id: string | null;
   /** The platform (brand) this article is written for - see platform/registry.ts. */

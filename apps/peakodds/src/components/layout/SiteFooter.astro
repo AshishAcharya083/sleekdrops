@@ -22,7 +22,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
   <div class="footer-in">
     <div class="columns">
       <div>
-        <Logo href={editionHref(edition.id)} label={`PeakOdds, ${editionName} edition home`} />
+        <Logo href={editionHref(edition.id)} label={`PunterGang, ${editionName} edition home`} />
         <nav class="trust" aria-label="Help and privacy">
           <ul>
             {
@@ -63,7 +63,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
       </section>
     </div>
     <div class="base">
-      <span>© {formatYear(new Date(), edition)} PeakOdds · {editionName} edition</span>
+      <span>© {formatYear(new Date(), edition)} PunterGang · {editionName} edition</span>
       {
         otherEditions.map((other) => (
           <a href={editionHref(other.id)} hreflang={other.locale} data-edition-choice={other.id}>

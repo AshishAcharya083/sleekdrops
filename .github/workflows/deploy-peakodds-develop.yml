@@ -8,18 +8,6 @@ name: Deploy PeakOdds (develop)
 on:
   push:
     branches: [develop]
-    paths:
-      - 'apps/peakodds/**'
-      - '.github/workflows/deploy-peakodds-develop.yml'
-      - '.github/actions/setup/**'
-      - '.github/actions/deploy-settings/**'
-      - '.github/actions/pages-production-branch/**'
-      - '.github/actions/pages-deploy/**'
-      - '.github/actions/release-values/**'
-      - '.github/actions/require-analytics/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
 # A newer develop commit replaces an older one's deploy.
@@ -33,6 +21,7 @@ permissions:
 jobs:
   deploy:
     name: Build & deploy PeakOdds (develop)
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -83,6 +72,10 @@ jobs:
             CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
           site: PeakOdds (develop)
           guide: apps/peakodds/docs/build-and-deploy.md
+
+      - name: Require deploy settings
+        if: steps.config.outputs.ready != 'true'
+        run: exit 1
 
       - name: Set up the workspace
         if: steps.config.outputs.ready == 'true'

@@ -3,16 +3,6 @@ name: Deploy to develop
 on:
   push:
     branches: [develop]
-    # Only the website deploys to Cloudflare Pages — agent-platform-only
-    # commits (apps/agent, apps/admin) don't need a site rebuild.
-    paths:
-      - 'apps/sleekdrops/**'
-      - '.github/workflows/deploy-develop.yml'
-      - '.github/actions/release-values/**'
-      - '.github/actions/require-analytics/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
 # Cancel older develop deploys when a newer commit lands.
@@ -27,6 +17,7 @@ permissions:
 jobs:
   build-and-deploy:
     name: Build & deploy (develop)
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:

@@ -1,9 +1,9 @@
 ---
-// The PeakOdds mark (a peak cut into three altitude bands with the summit dot
-// on top) and the Peak/Odds wordmark, linked to an edition's home.
+// The PunterGang mark (a peak cut into three altitude bands with the summit dot
+// on top) and the Punter/Gang wordmark, linked to an edition's home.
 interface Props {
   href: string;
-  /** The link's accessible name, such as 'PeakOdds, AU edition home'. */
+  /** The link's accessible name, such as 'PunterGang, AU edition home'. */
   label: string;
 }
 
@@ -17,7 +17,7 @@ const { href, label } = Astro.props;
     <path fill="currentColor" d="M2 28L5.61 23.1L27.43 23.1L30 28Z"></path>
     <circle class="summit" cx="19" cy="7" r="2.7" stroke-width="1.4"></circle>
   </svg>
-  <span class="wordmark">Peak<span>Odds</span></span>
+  <span class="wordmark">Punter<span>Gang</span></span>
 </a>
 
 <style>

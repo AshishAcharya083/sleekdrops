@@ -45,12 +45,6 @@ test('the develop deploy refuses to build without the analytics key, host or fla
   assert.ok(develop.indexOf(guard) < develop.indexOf(BUILD), 'the guard has to run before the build');
 });
 
-test('the develop deploy runs again when either analytics action changes', () => {
-  const develop = readWorkflow(DEVELOP);
-  assert.match(develop, /^\s*- '\.github\/actions\/release-values\/\*\*'$/m);
-  assert.match(develop, /^\s*- '\.github\/actions\/require-analytics\/\*\*'$/m);
-});
-
 test('the live deploy keeps its optional analytics, with no release values and no guard', () => {
   assert.equal(workflowEnv(LIVE, 'PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY'), '${{ vars.PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY }}');
   assert.equal(workflowEnv(LIVE, 'PUBLIC_DEVTEAM_ANALYTICS_HOST'), '${{ vars.DEVTEAM_ANALYTICS_HOST }}');
