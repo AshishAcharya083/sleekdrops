@@ -1,0 +1,27 @@
+name: Check PunterGang deploy permissions
+on:
+  push:
+    branches: [ship/puntergang]
+    paths: ['.github/workflows/check-puntergang.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Pages and DNS access (read only)
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          get_cf() {
+            curl -sS -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/$1"
+          }
+          get_cf "accounts/$ACCOUNT/pages/projects/peakodds" | jq '{success,errors,project:.result.name,domains:.result.domains}'
+          zone=$(get_cf 'zones?name=puntergang.com')
+          jq '{success,errors,zones:[.result[]? | {name,status}]}' <<< "$zone"
+          id=$(jq -r '.result[0].id // empty' <<< "$zone")
+          if [[ -z "$id" ]]; then echo "::error::Missing Zone Read on puntergang.com"; exit 1; fi
+          for host in puntergang.com www.puntergang.com; do
+            get_cf "zones/$id/dns_records?name=$host" | jq -e '{success,errors,records:[.result[]? | {name,type,proxied}]}, .success'
+          done
