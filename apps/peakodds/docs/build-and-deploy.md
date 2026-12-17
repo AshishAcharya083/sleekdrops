@@ -10,6 +10,7 @@ Real environment variables win over the file.
 | `SUPABASE_URL` | The URL of the shared Supabase project the agent publishes every site's posts into, `https://<project-ref>.supabase.co`. The same value `apps/sleekdrops` uses. The build reads only PeakOdds' published rows, with the filters in `src/lib/content-source.ts`. |
 | `SUPABASE_PUBLISHABLE_KEY` | That project's publishable key, the same one `apps/sleekdrops` uses. It can read published posts and affiliate links and nothing else, so it is not a secret. |
 | `PEAKODDS_SITE_URL` | The origin canonical URLs, the sitemap and `robots.txt` are built from. `http://localhost:4321` locally. |
+| `PUBLIC_GA4_ID` | Optional. Live Google Analytics 4 measurement ID from the GitHub variable `PUNTERGANG_GA4_ID`. |
 | `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` | Optional. The DevTeam analytics project's ingest key. It ships to browsers, so it is not a secret. |
 | `PUBLIC_DEVTEAM_ANALYTICS_HOST` | Optional. The DevTeam analytics ingest origin, such as `https://analytics.example.com`. |
 | `PUBLIC_DEVTEAM_FLAGS_HOST` | Optional. The origin the analytics feedback control reads its audience from, such as `https://flags.example.com`. Empty: no feedback control, while page views, error reports and events still run. |
@@ -21,7 +22,8 @@ Both Supabase values are in the Supabase dashboard under Project Settings, API.
 
 With both analytics values set, every edition page shows the consent banner, and only after a reader accepts does the site send page views, uncaught errors and its events, and show the feedback control.
 Withdrawing consent stops all of it and deletes what it stored on the device.
-With either one empty, the build has no analytics and shows no banner.
+GA4 works independently on puntergang.com and www after consent. It records page views and scrolls without advertising features.
+The banner is hidden when neither provider is configured.
 The events are listed in [`analytics-events.md`](analytics-events.md).
 
 ## Build

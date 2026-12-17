@@ -1,9 +1,8 @@
 # Response headers Cloudflare Pages adds to this build's static files.
 # The redirect at / (functions/index.js) sets its own.
 #
-# The site is static and first-party: its scripts, styles and fonts are all
-# files it serves itself (astro.config.mjs keeps every script out of the
-# HTML), so scripts may come from this origin only. Styles allow
+# Allow the consented Google tag and its loader alongside local scripts.
+# Astro keeps executable inline scripts out of the HTML. Styles allow
 # 'unsafe-inline' for Astro's inlined component styles and the artwork's
 # style attributes. connect-src allows any https origin because the analytics
 # and flags hosts, contacted only after a reader accepts analytics, are build
@@ -13,7 +12,7 @@
 # is drawn from data: images, which img-src already allows, and its styles sit
 # in its own <style> element, which 'unsafe-inline' already covers.
 /*
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com/gtm.js https://www.googletagmanager.com/gtag/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https:; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000

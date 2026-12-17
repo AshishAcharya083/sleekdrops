@@ -2,12 +2,16 @@
 // site's events - loaded only through onConsent ([peakodds.consent]): before
 // the reader accepts, not even the analytics code is downloaded. The one
 // module that imports the SDK ([peakodds.analytics-events]).
+import { ga4Id, googleAnalytics } from '../lib/google-analytics.ts';
 import { analyticsConfig } from '../lib/analytics-config.ts';
 import { pageEvents } from '../lib/analytics-events.ts';
 import { clearAnalyticsData, startConsentedAnalytics } from '../lib/consented-analytics.ts';
 import { consentChoice, localStore, onConsent } from './consent.ts';
 
 if (consentChoice() !== 'granted') clearAnalyticsData(localStore);
+
+const id = ga4Id(import.meta.env);
+if (id) onConsent(googleAnalytics(id, document, window));
 
 const config = analyticsConfig(import.meta.env);
 if (config) {
