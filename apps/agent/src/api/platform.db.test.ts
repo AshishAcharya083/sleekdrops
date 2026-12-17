@@ -11,7 +11,7 @@ import { poolSkip } from '../db/testProbe.js';
 
 process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
-const { pool, q } = await import('../db/pool.js');
+const { pool, q, withTransaction } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { clearPlatformCache, loadPlatform } = await import('../platform/registry.js');
 const { removeCredential, resolveCredential, storeCredential } = await import(
@@ -115,41 +115,45 @@ let otherChannelId = '';
 before(async () => {
   if (!reachable) return;
   await migrate();
-  await q(
-    `INSERT INTO platforms
-       (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
-        editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
-        agent_goals, publish_target)
-     VALUES ($1, 'PeakOdds Test', 'PeakOdds Tipping Team', $2, $3, '["AFL","NRL"]',
-             '["preview","guide"]', '[]', $4, 'betting', '["sportsbet.com.au"]', '["racing"]',
-             $5::jsonb, $6::jsonb, $7::jsonb)`,
-    [
-      OTHER,
-      OTHER_PROFILE.brand_text,
-      OTHER_PROFILE.audience,
-      OTHER_PROFILE.editorial_rules,
-      JSON.stringify(OTHER_PROFILE.scout_queries),
-      JSON.stringify(OTHER_PROFILE.agent_goals),
-      JSON.stringify({
-        githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
-        siteUrlEnv: 'PEAKODDS_SITE_URL',
-        rebuildHookEnv: null,
-        dispatchEventType: 'peakodds-content-updated',
-      }),
-    ],
-  );
-  await q(
-    `INSERT INTO editions (platform_id, id, name, time_zone, currency, locale, scout_queries, compliance_footer)
-     VALUES ($1, 'au', 'Australia', 'Australia/Sydney', 'AUD', 'en-AU', '["AFL"]', $2),
-            ($1, 'global', 'Global', 'UTC', NULL, 'en-GB', '[]', $3)`,
-    [OTHER, OTHER_PROFILE.editions[0].compliance_footer, OTHER_PROFILE.editions[1].compliance_footer],
-  );
-  const [version] = await q<{ id: number }>(
-    `INSERT INTO platform_profile_versions (platform_id, version, profile, author)
-     VALUES ($1, 1, $2::jsonb, 'seed') RETURNING id`,
-    [OTHER, JSON.stringify(OTHER_PROFILE)],
-  );
-  await q('UPDATE platforms SET profile_version = $2 WHERE id = $1', [OTHER, version.id]);
+  // One transaction: other suites list every platform, and one without a
+  // profile version fails to load.
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO platforms
+         (id, name, byline_name, brand_text, audience, categories, post_types, article_shapes,
+          editorial_rules, monetisation, blocked_link_domains, blocked_topics, scout_queries,
+          agent_goals, publish_target)
+       VALUES ($1, 'PeakOdds Test', 'PeakOdds Tipping Team', $2, $3, '["AFL","NRL"]',
+               '["preview","guide"]', '[]', $4, 'betting', '["sportsbet.com.au"]', '["racing"]',
+               $5::jsonb, $6::jsonb, $7::jsonb)`,
+      [
+        OTHER,
+        OTHER_PROFILE.brand_text,
+        OTHER_PROFILE.audience,
+        OTHER_PROFILE.editorial_rules,
+        JSON.stringify(OTHER_PROFILE.scout_queries),
+        JSON.stringify(OTHER_PROFILE.agent_goals),
+        JSON.stringify({
+          githubRepoEnv: 'PEAKODDS_GITHUB_REPO',
+          siteUrlEnv: 'PEAKODDS_SITE_URL',
+          rebuildHookEnv: null,
+          dispatchEventType: 'peakodds-content-updated',
+        }),
+      ],
+    );
+    await client.query(
+      `INSERT INTO editions (platform_id, id, name, time_zone, currency, locale, scout_queries, compliance_footer)
+       VALUES ($1, 'au', 'Australia', 'Australia/Sydney', 'AUD', 'en-AU', '["AFL"]', $2),
+              ($1, 'global', 'Global', 'UTC', NULL, 'en-GB', '[]', $3)`,
+      [OTHER, OTHER_PROFILE.editions[0].compliance_footer, OTHER_PROFILE.editions[1].compliance_footer],
+    );
+    const { rows: [version] } = await client.query<{ id: number }>(
+      `INSERT INTO platform_profile_versions (platform_id, version, profile, author)
+       VALUES ($1, 1, $2::jsonb, 'seed') RETURNING id`,
+      [OTHER, JSON.stringify(OTHER_PROFILE)],
+    );
+    await client.query('UPDATE platforms SET profile_version = $2 WHERE id = $1', [OTHER, version.id]);
+  });
 
   const [channel] = await q<{ id: string }>(
     `INSERT INTO channel_connections (platform_id, provider, external_account_id, token_ref)
@@ -184,10 +188,12 @@ after(async () => {
     ]);
     for (const ref of [OTHER_PAGE_REF, `${NETWORK}-page-token`]) await removeCredential(OTHER, ref);
     await q('DELETE FROM settings WHERE platform_id = $1', [OTHER]);
-    await q('DELETE FROM editions WHERE platform_id = $1', [OTHER]);
-    await q('UPDATE platforms SET profile_version = NULL WHERE id = $1', [OTHER]);
-    await q('DELETE FROM platform_profile_versions WHERE platform_id = $1', [OTHER]);
-    await q('DELETE FROM platforms WHERE id = $1', [OTHER]);
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM editions WHERE platform_id = $1', [OTHER]);
+      await client.query('UPDATE platforms SET profile_version = NULL WHERE id = $1', [OTHER]);
+      await client.query('DELETE FROM platform_profile_versions WHERE platform_id = $1', [OTHER]);
+      await client.query('DELETE FROM platforms WHERE id = $1', [OTHER]);
+    });
     clearPlatformCache();
   }
   unregisterProvider(NETWORK);
