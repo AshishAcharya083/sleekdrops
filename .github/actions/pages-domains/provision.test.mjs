@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { provision } from './provision.mjs';
 
+const permissions = /Zone > Zone > Read and Zone > DNS > Edit on the puntergang\.com zone, plus Cloudflare Pages > Edit/;
 const env = { SITE_URL: 'https://puntergang.com', CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'pages', PROJECT_NAME: 'puntergang', DNS_TOKEN: 'dns' };
 
 function fixture() {
@@ -10,6 +11,11 @@ function fixture() {
     const { pathname, searchParams } = new URL(url);
     const pages = pathname.includes('/domains');
     assert.equal(options.headers.Authorization, pages ? 'Bearer pages' : 'Bearer dns');
+    if (options.method === 'PATCH') {
+      const domain = domains.find(d => pathname.endsWith('/domains/' + d.name));
+      domain.status = 'pending';
+      return Response.json({success: true, result: domain});
+    }
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       const created = pages ? {...body, status: 'pending'} : body;
@@ -44,18 +50,34 @@ test('attach both hostnames before routing them, then leave correct records alon
 test('a conflicting www record stops the entire plan before any write', async () => {
   const { request, records, writes } = fixture();
   records.push({name: 'www.puntergang.com', type: 'A', content: '192.0.2.1', proxied: false});
-  await assert.rejects(provision(env, request), /Conflicting route for www\.puntergang\.com: A 192\.0\.2\.1 \(DNS only\)/);
+  await assert.rejects(provision(env, request), error =>
+    /Conflicting route for www\.puntergang\.com: A 192\.0\.2\.1 \(DNS only\)/.test(error.message) &&
+    !permissions.test(error.message));
   assert.equal(writes.length, 0);
 });
 
-test('a rejected DNS request identifies the missing permission', async () => {
+test('a rejected DNS request names the token permissions the deploy needs', async () => {
   const {request} = fixture();
   await assert.rejects(provision(env, (url, options) => url.includes('/dns_records')
-    ? Response.json({ success: false }, { status: 403 }) : request(url, options)), /DNS Edit/);
+    ? Response.json({ success: false }, { status: 403 }) : request(url, options)), permissions);
 });
 
-test('retry a failed validation after creating the missing DNS record', async () => {
+test('a zone the token cannot see names the token permissions the deploy needs', async () => {
+  const {request} = fixture();
+  await assert.rejects(provision(env, (url, options) => url.includes('/zones?')
+    ? Response.json({ success: true, result: [] }) : request(url, options)), permissions);
+});
+
+test('a Cloudflare server error is reported without blaming the token', async () => {
+  const {request} = fixture();
+  await assert.rejects(provision(env, (url, options) => url.includes('/dns_records')
+    ? Response.json({ success: false }, { status: 500 }) : request(url, options)),
+  error => /HTTP 500/.test(error.message) && !permissions.test(error.message));
+});
+
+test('retry a failed validation after creating the missing DNS record', async (t) => {
   const {request, domains, records} = fixture();
+  const log = t.mock.method(console, 'log', () => {});
   domains.push({name: 'puntergang.com', status: 'error'});
   let retried = false;
   await provision(env, (url, options) => {
@@ -67,6 +89,8 @@ test('retry a failed validation after creating the missing DNS record', async ()
     return request(url, options);
   });
   assert.ok(retried);
+  assert.equal(log.mock.calls[0].arguments[0],
+    'puntergang.com: Pages status pending, validation retried, CNAME created');
 });
 
 test('a temporary Pages URL needs no custom domain or DNS calls', async (t) => {

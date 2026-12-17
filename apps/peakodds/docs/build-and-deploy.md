@@ -124,16 +124,18 @@ A person with access to Cloudflare and the GitHub repository does this once.
    Once the hosting values are set, the develop deploy fails without them.
 3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.
 4. Check the repository secret `CLOUDFLARE_API_TOKEN` used by both sites.
-   The token needs Cloudflare Pages Edit for the account that owns puntergang.com and Zone Read for that zone.
-5. Grant Zone > Zone > Read and Zone > DNS > Edit on the `puntergang.com` zone, beside Cloudflare Pages > Edit, to the deploy token or a separate `PUNTERGANG_DNS_TOKEN`.
-   In Cloudflare that is My Profile > API Tokens, Edit on the token, with Zone Resources set to Include > Specific zone > puntergang.com.
+   It needs Cloudflare Pages > Edit on the account that owns puntergang.com.
+5. Grant Zone > Zone > Read and Zone > DNS > Edit on the `puntergang.com` zone, either to `CLOUDFLARE_API_TOKEN` or to a separate `PUNTERGANG_DNS_TOKEN` that has only those two.
+   The deploy uses `PUNTERGANG_DNS_TOKEN` for zone and DNS calls when it is set, and always uses `CLOUDFLARE_API_TOKEN` for Pages.
+   In Cloudflare that is My Profile > API Tokens, Edit on the token.
+   On `CLOUDFLARE_API_TOKEN`, add `puntergang.com` under Zone Resources beside the zones it already covers, keeping `sleekdrops.com`.
+   On `PUNTERGANG_DNS_TOKEN`, set Zone Resources to Include > Specific zone > puntergang.com.
    After each production upload, `.github/actions/pages-domains/provision.mjs` attaches the apex and www to Pages and creates missing proxied CNAMEs to `puntergang.pages.dev`.
    It adds only what the project and the zone lack, so a repeat run changes nothing, and it logs each domain's Pages status (such as `pending` or `active`) without waiting for the certificate.
    A record already on either host that is not a proxied CNAME to `puntergang.pages.dev` stops the job, naming the record, without replacing it.
-   A refused zone, DNS or Pages call fails the deploy, naming the permissions above.
    While `PEAKODDS_SITE_URL` is a pages.dev address, the step attaches nothing.
-   If the shared token cannot read DNS and no separate token is configured, the deploy can verify existing routes.
-   Both domains must already be active on the project and serve the build's exact sitemap over HTTPS without redirects.
-   Missing routes still require DNS Edit. An invalid dedicated token fails the deploy.
+   One refusal does not fail the deploy: when `CLOUDFLARE_API_TOKEN` cannot read DNS and `PUNTERGANG_DNS_TOKEN` is not set, the deploy verifies the existing routes instead.
+   Both domains must then already be active on the project and serve the build's exact sitemap over HTTPS without redirects.
+   Otherwise a refused zone, DNS or Pages call fails the deploy, naming the permissions above, as does a missing route, which still needs DNS Edit.
 6. puntergang.com is registered with Cloudflare Registrar.
    Keep **Auto-renew** on, under **Domain Registration > Manage Domains** in the account that owns it.

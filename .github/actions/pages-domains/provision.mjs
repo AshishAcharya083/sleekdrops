@@ -26,6 +26,16 @@ async function verifyLive(hosts, zone, request, sitemap, pause) {
   }));
 }
 
+// Only a refused call or an invisible zone points at the token's scopes.
+// Other failures, such as a conflicting record, carry their own remedy.
+class CloudflareRefusalError extends Error {
+  constructor(problem, zone) {
+    super(problem + ' The deploy needs Zone > Zone > Read and Zone > DNS > Edit on the ' + zone +
+      ' zone, plus Cloudflare Pages > Edit on CLOUDFLARE_API_TOKEN.');
+    this.name = 'CloudflareRefusalError';
+  }
+}
+
 const loadBuildSitemap = () => readFile('apps/peakodds/dist/sitemap-0.xml', 'utf8');
 
 export async function provision(env, request = fetch, loadSitemap = loadBuildSitemap, pause = delay) {
@@ -52,8 +62,9 @@ export async function provision(env, request = fetch, loadSitemap = loadBuildSit
     });
     const json = await response.json().catch(() => null);
     if (!response.ok || !json?.success) {
-      const error = Error('Cloudflare HTTP ' + response.status + ' (' + (json?.errors?.[0]?.code ?? 'unknown') +
-        '). Check ' + permission + ' for ' + zone);
+      const problem = 'Cloudflare HTTP ' + response.status + ' (' + (json?.errors?.[0]?.code ?? 'unknown') +
+        ') on the ' + permission + ' call for ' + zone + '.';
+      const error = [401, 403].includes(response.status) ? new CloudflareRefusalError(problem, zone) : Error(problem);
       error.status = response.status;
       throw error;
     }
@@ -63,7 +74,7 @@ export async function provision(env, request = fetch, loadSitemap = loadBuildSit
   const domains = await api(pages, 'Cloudflare Pages Edit');
   const zones = await api('/zones?name=' + zone + '&account.id=' + account, 'Zone Read');
   const active = zones.find(z => z.name === zone && z.status === 'active');
-  if (!active) throw Error('Expected an active zone for ' + zone + ' in the Pages account. Check Zone Read.');
+  if (!active) throw new CloudflareRefusalError('No active zone for ' + zone + ' is visible in the Pages account.', zone);
   const dns = '/zones/' + active.id + '/dns_records';
   const plan = [];
   for (const name of hosts) {
@@ -91,11 +102,11 @@ export async function provision(env, request = fetch, loadSitemap = loadBuildSit
   for (const {name, domain, needsDns} of plan) {
     const attached = domain ?? await api(pages, 'Cloudflare Pages Edit', {name});
     if (needsDns) await api(dns, 'DNS Edit', {type: 'CNAME', name, content: target, proxied: true, ttl: 1});
-    if (domain?.status === 'error') {
+    const retried = domain?.status === 'error' &&
       await api(pages + '/' + name, 'Cloudflare Pages Edit', undefined, 'PATCH');
-    }
-    console.log(name + ': Pages status ' + (attached?.status ?? 'unknown') + (domain ? '' : ', newly attached') +
-      ', ' + (needsDns ? 'CNAME created' : 'DNS unchanged'));
+    const status = (retried || attached)?.status ?? 'unknown';
+    console.log(name + ': Pages status ' + status + (domain ? '' : ', newly attached') +
+      (retried ? ', validation retried' : '') + ', ' + (needsDns ? 'CNAME created' : 'DNS unchanged'));
   }
 }
 
@@ -103,8 +114,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await provision(process.env);
   } catch (error) {
-    console.error('::error::' + error.message + ' The deploy token needs Zone > Zone > Read and Zone > DNS > Edit' +
-      " on the domain's zone, plus Cloudflare Pages > Edit.");
+    console.error('::error::' + error.message);
     process.exitCode = 1;
   }
 }
