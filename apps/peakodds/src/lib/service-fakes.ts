@@ -38,3 +38,30 @@ function selectRows(rows: readonly Row[], params: URLSearchParams): Row[] {
   const limit = Number(params.get('limit') ?? ordered.length);
   return ordered.slice(offset, offset + limit);
 }
+
+/** One batch the analytics ingest received. */
+export interface IngestRequest {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+  readonly signal: AbortSignal | null | undefined;
+}
+
+/**
+ * A fetch that answers like the Hera Analytics ingest: it records every batch
+ * and accepts it with a 202, or answers with `respond` for a host that refuses
+ * a batch or never answers.
+ */
+export function fakeIngest(respond: () => Promise<Response> = async () => new Response(null, { status: 202 })) {
+  const requests: IngestRequest[] = [];
+  const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    requests.push({
+      url: String(input),
+      headers: Object.fromEntries(new Headers(init?.headers)),
+      body: JSON.parse(String(init?.body)),
+      signal: init?.signal,
+    });
+    return respond();
+  };
+  return { fetch, requests };
+}

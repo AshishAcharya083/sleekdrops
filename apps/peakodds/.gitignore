@@ -1,3 +1,4 @@
-# Written by scripts/fetch-content.mjs before every build; never commit.
+# Written by scripts/fetch-content.mjs and scripts/generate-function-analytics.mjs
+# before every build; never commit.
 .content-cache/
 functions/_data/
