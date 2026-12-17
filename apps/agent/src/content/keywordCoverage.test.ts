@@ -7,7 +7,7 @@ const PLAN = {
   secondaryKeywords: ['ufc dallas odds', 'rodriguez vs garcia tips'],
 };
 
-const COVERED = `Rodriguez v Garcia is closer than the prices say, and our prediction leans Garcia.
+const COVERED = `Our Rodriguez v Garcia prediction leans Garcia: the fight is closer than the prices say.
 
 | Market | Selection |
 | --- | --- |
@@ -15,7 +15,7 @@ const COVERED = `Rodriguez v Garcia is closer than the prices say, and our predi
 
 ## Rodriguez vs Garcia predictions: where the fight is won
 
-The UFC Dallas odds have Garcia drifting, and these tips follow the wrestling.`;
+The UFC Dallas odds have Garcia drifting, and these tips for Rodriguez vs Garcia follow the wrestling.`;
 
 test('a draft carrying its planned keywords in plural, reordered or abbreviated form has no gaps', () => {
   assert.deepEqual(keywordGaps(PLAN, { seoTitle: 'Rodriguez vs Garcia Predictions: UFC Dallas, 16 Jan', body: COVERED }), []);
@@ -51,6 +51,23 @@ test('a secondary keyword absent from the body is a medium-severity gap, filed o
   assert.deepEqual(
     gaps.map((gap) => [gap.kind, gap.placement, gap.severity, gap.keyword]),
     [['secondary', 'body', 'medium', 'garcia reach advantage']],
+  );
+});
+
+test('a keyword whose words are only scattered across the draft is a gap, not a match', () => {
+  const body = `Our Rodriguez v Garcia prediction leans Garcia.
+
+## Rodriguez vs Garcia predictions: where the fight is won
+
+Garcia wins the wrestling exchanges, which is why these tips favour him over a Rodriguez who fades late in fights in Dallas.
+
+## UFC Dallas odds
+
+The odds have Garcia drifting.`;
+  const gaps = keywordGaps(PLAN, { seoTitle: 'Rodriguez vs Garcia prediction', body });
+  assert.deepEqual(
+    gaps.map((gap) => [gap.kind, gap.keyword]),
+    [['secondary', 'rodriguez vs garcia tips']],
   );
 });
 

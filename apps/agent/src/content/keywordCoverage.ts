@@ -4,9 +4,11 @@
 // Deterministic, so the reviewer's verdict on it is an answer rather than an
 // opinion, and so the editor can be told exactly which keyword is missing and
 // where it belongs. Matching is by word, in any order, with plurals folded: a
-// keyword reads as present when every word of it is in the text, so "rodriguez
-// vs garcia prediction" is found in "Rodriguez v Garcia Predictions". Exact
-// phrase matching would fail drafts that read naturally.
+// keyword reads as present when every word of it sits within a few words of
+// the others in one block of the draft, so "rodriguez vs garcia prediction" is
+// found in "Rodriguez v Garcia Predictions". Exact phrase matching would fail
+// drafts that read naturally; matching words anywhere in the text would pass
+// a long-tail keyword whose words the topic scatters through every section.
 import type { KeywordPlan } from '../pipeline/types.js';
 
 /** Where a planned keyword was looked for and not found. */
@@ -59,10 +61,16 @@ const FILLER_WORDS = new Set(['a', 'an', 'the']);
 /** Spellings that mean the same thing in a keyword and a headline. */
 const SAME_WORD: Record<string, string> = { v: 'vs', versus: 'vs' };
 
+/** How many other words may sit among a keyword's own and it still reads as that keyword. */
+const KEYWORD_WINDOW_SLACK = 3;
+
+/** A markdown line that is a block of its own even without a blank line around it. */
+const STANDALONE_LINE = /^(?:#{1,6}\s|\||[-*+]\s|\d+[.)]\s)/;
+
 /**
  * The planned keywords the draft is missing: the primary keyword from the SEO
  * title, the first paragraph or every H2 (high severity), and any secondary
- * keyword from the whole body (medium). Empty when the draft carries them all,
+ * keyword no block of the body carries (medium). Empty when the draft carries them all,
  * or when there is no plan to check against.
  */
 export function keywordGaps(
@@ -92,13 +100,14 @@ export function keywordGaps(
     }
   }
 
+  const bodyBlocks = textBlocks(draft.body);
   const seen = new Set([normalisedKey(primary)]);
   for (const keyword of plan.secondaryKeywords ?? []) {
     const wanted = keyword?.trim() ?? '';
     const key = normalisedKey(wanted);
     if (keywordWords(wanted).length === 0 || seen.has(key)) continue;
     seen.add(key);
-    if (carries(draft.body, wanted)) continue;
+    if (bodyBlocks.some((block) => carries(block, wanted))) continue;
     gaps.push({
       keyword: wanted,
       kind: 'secondary',
@@ -111,9 +120,16 @@ export function keywordGaps(
   return gaps;
 }
 
+/** Whether every word of the keyword falls inside one short run of the text's words. */
 function carries(text: string, keyword: string): boolean {
-  const words = new Set(wordsOf(text));
-  return keywordWords(keyword).every((word) => words.has(word));
+  const wanted = keywordWords(keyword);
+  const words = wordsOf(text);
+  const window = wanted.length + KEYWORD_WINDOW_SLACK;
+  for (let start = 0; start < words.length; start++) {
+    const run = new Set(words.slice(start, start + window));
+    if (wanted.every((word) => run.has(word))) return true;
+  }
+  return false;
 }
 
 function keywordWords(keyword: string): string[] {
@@ -147,6 +163,26 @@ function singular(word: string): string {
 function firstParagraph(body: string): string {
   const blocks = body.split(/\n\s*\n/).map((block) => block.trim());
   return blocks.find((block) => block !== '' && !/^(?:#|\||!\[|<!--)/.test(block)) ?? '';
+}
+
+/** The body as its paragraphs, headings, list items and table rows, each one block. */
+function textBlocks(body: string): string[] {
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  const endParagraph = (): void => {
+    if (paragraph.length > 0) blocks.push(paragraph.join(' '));
+    paragraph = [];
+  };
+  for (const line of body.split('\n').map((text) => text.trim())) {
+    if (line !== '' && !STANDALONE_LINE.test(line)) {
+      paragraph.push(line);
+      continue;
+    }
+    endParagraph();
+    if (line !== '') blocks.push(line);
+  }
+  endParagraph();
+  return blocks;
 }
 
 function h2Headings(body: string): string[] {
