@@ -656,6 +656,18 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
 }
 
 /**
+ * A stage's markdown reply as the body it should be: without the code fence or
+ * the leading H1 a model sometimes adds anyway, trimmed.
+ */
+export function cleanMarkdownReply(text: string): string {
+  return text
+    .replace(/^```(?:markdown|md)?\s*\n/i, '')
+    .replace(/\n```\s*$/i, '')
+    .replace(/^#\s+.*\n+/, '')
+    .trim();
+}
+
+/**
  * Extract a JSON value from an LLM response that may wrap it in prose or a
  * ```json fence.
  *

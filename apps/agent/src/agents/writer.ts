@@ -20,7 +20,7 @@
 // would pull in sources nobody checked and reach for the competing articles
 // sitting at the top of every result page — which is exactly the material this
 // piece has to beat, not echo.
-import { chat, UsageTracker } from '../llm/index.js';
+import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { authorById, defaultAuthorFor } from '../content/contract.js';
 import { structureBrief } from '../content/shapes.js';
 import { articleSources, numberedSourceList } from '../content/sources.js';
@@ -192,10 +192,5 @@ Reply with the markdown body only.`,
   });
   tracker.add(result);
 
-  // Strip a leading H1 or accidental fences if the model added them anyway.
-  return result.text
-    .replace(/^```(?:markdown|md)?\s*\n/i, '')
-    .replace(/\n```\s*$/i, '')
-    .replace(/^#\s+.*\n+/, '')
-    .trim();
+  return cleanMarkdownReply(result.text);
 }
