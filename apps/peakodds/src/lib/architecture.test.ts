@@ -8,7 +8,9 @@
 // It also keeps the analytics SDK behind the one module that loads it after
 // consent, and every event behind trackEvent ([peakodds.analytics-events]),
 // and the app_source label in the one APP_SOURCE constant
-// ([repo.analytics-app-source]).
+// ([repo.analytics-app-source]). And it keeps every Pages Function's telemetry
+// behind the one build-configured, never-awaited sink
+// ([peakodds.function-telemetry]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -453,4 +455,93 @@ test('only the consented GA4 loader can name the Google script host, and ads rem
   assert.equal(monetisationBreaches(adapter, loader).length, 0);
   assert.equal(monetisationBreaches(join(APP_ROOT, 'src/scripts/other.ts'), loader).length, 1);
   assert.equal(monetisationBreaches(adapter, loader + ' window.googletag.cmd.push(renderAd);').length, 1);
+});
+
+const TELEMETRY_MODULE = 'src/lib/function-telemetry.ts';
+const INGEST_WIRE = /\/v1\/ingest\/|X-DevTeam-Key/i;
+const RUNTIME_ANALYTICS_SETTING = /\b(?:PUBLIC_)?DEVTEAM_ANALYTICS_\w*/;
+const CONTEXT_ENV_ANALYTICS = /\bcontext\s*\.\s*env\b[^\n]*DEVTEAM_/;
+const AWAITED_TELEMETRY = /\bawait\b[^\n]*\b(?:deliver|telemetry)/i;
+
+/**
+ * The [peakodds.function-telemetry] breaches in `source`, a file at `file`: an
+ * ingest path or key header outside the sink, a Function naming an analytics
+ * setting (which it could only read from its runtime env), a lib module reading
+ * one from context.env, and a Function awaiting telemetry. Tests are left out
+ * of the first: they pin the sink's wire format and send nothing.
+ */
+function functionTelemetryBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const isFunction = path.startsWith('functions/');
+  if (!isFunction && !path.startsWith('src/lib/')) return [];
+  const speaksWire = path !== TELEMETRY_MODULE && !path.endsWith('.test.ts');
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    const setting = isFunction ? RUNTIME_ANALYTICS_SETTING.exec(line)?.[0] : undefined;
+    return [
+      ...(speaksWire && INGEST_WIRE.test(line)
+        ? [`[peakodds.function-telemetry] ${at} talks to the analytics ingest - send through createFunctionTelemetry in ${TELEMETRY_MODULE}`]
+        : []),
+      ...(setting
+        ? [`[peakodds.function-telemetry] ${at} reads ${setting} - a Function takes its analytics settings from functions/_data/analytics-config.mjs`]
+        : []),
+      ...(!isFunction && CONTEXT_ENV_ANALYTICS.test(line)
+        ? [`[peakodds.function-telemetry] ${at} reads an analytics setting from context.env - take it from functions/_data/analytics-config.mjs`]
+        : []),
+      ...(isFunction && AWAITED_TELEMETRY.test(line)
+        ? [`[peakodds.function-telemetry] ${at} awaits telemetry - hand deliver() to waitUntil after the Response is built`]
+        : []),
+    ];
+  });
+}
+
+test('Functions report only through the build-configured sink, and never wait for it', async () => {
+  // This file is left out: its examples below are the breaches it looks for.
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const checked = new Set(files.map((file) => relative(APP_ROOT, file).split(sep).join('/')));
+  assert.ok(
+    checked.has(TELEMETRY_MODULE) && checked.has('functions/index.js') && checked.has('functions/go/[slug].js'),
+    'the sink and both Functions are walked',
+  );
+  const breaches = (await Promise.all(files.map(async (file) => functionTelemetryBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a second ingest client, a runtime analytics setting or awaited telemetry is caught however it is written', () => {
+  const route = join(APP_ROOT, 'functions/go/[slug].js');
+  assert.deepEqual(
+    functionTelemetryBreaches(
+      route,
+      [
+        "await fetch(`${host}/v1/ingest/logs`, { headers: { 'x-devteam-key': key } });",
+        'const key = context.env.DEVTEAM_ANALYTICS_INGEST_KEY;',
+        'const { PUBLIC_DEVTEAM_ANALYTICS_HOST: host } = env;',
+        'await telemetry.deliver();',
+        'const response = serveGoLink({ waitUntil: (delivery) => context.waitUntil(delivery) });',
+        "import { analyticsConfig } from '../_data/analytics-config.mjs';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.function-telemetry] functions/go/[slug].js:1 talks to the analytics ingest - send through createFunctionTelemetry in src/lib/function-telemetry.ts',
+      '[peakodds.function-telemetry] functions/go/[slug].js:2 reads DEVTEAM_ANALYTICS_INGEST_KEY - a Function takes its analytics settings from functions/_data/analytics-config.mjs',
+      '[peakodds.function-telemetry] functions/go/[slug].js:3 reads PUBLIC_DEVTEAM_ANALYTICS_HOST - a Function takes its analytics settings from functions/_data/analytics-config.mjs',
+      '[peakodds.function-telemetry] functions/go/[slug].js:4 awaits telemetry - hand deliver() to waitUntil after the Response is built',
+    ],
+  );
+  const handler = join(APP_ROOT, 'src/lib/edition-redirect.ts');
+  assert.deepEqual(
+    functionTelemetryBreaches(
+      handler,
+      ["headers: { 'X-DevTeam-Key': key },", 'const host = context.env.PUBLIC_DEVTEAM_ANALYTICS_HOST;'].join('\n'),
+    ),
+    [
+      '[peakodds.function-telemetry] src/lib/edition-redirect.ts:1 talks to the analytics ingest - send through createFunctionTelemetry in src/lib/function-telemetry.ts',
+      '[peakodds.function-telemetry] src/lib/edition-redirect.ts:2 reads an analytics setting from context.env - take it from functions/_data/analytics-config.mjs',
+    ],
+  );
+  assert.deepEqual(functionTelemetryBreaches(join(APP_ROOT, TELEMETRY_MODULE), "const EVENTS_PATH = '/v1/ingest/events';"), []);
+  assert.deepEqual(
+    functionTelemetryBreaches(join(APP_ROOT, 'src/lib/analytics-config.ts'), 'const key = env.PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY;'),
+    [],
+  );
 });

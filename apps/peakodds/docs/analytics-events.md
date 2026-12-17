@@ -60,3 +60,62 @@ It never fires on a page load, or when a reader saves the choice they already ha
 | Property | Value |
 | --- | --- |
 | `source` | Where they turned analytics on: `banner` (the consent banner) or `preferences` (the form on the cookies page). |
+
+## Server-side events
+
+These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).
+Their names live in `SERVER_EVENTS` in [`src/lib/analytics-events.ts`](../src/lib/analytics-events.ts), apart from `EVENTS`, so `trackEvent` cannot send them.
+They are sent only from a preview build (the develop site), never from production; see [Pages Function logs](#pages-function-logs) for why.
+Every one carries the fixed `distinct_id` `pages-function` and a session id minted for the request, never a reader's own ids, so it is not joined to that reader's page views: a funnel from `$pageview` to one of these events counts them side by side, not per reader.
+
+### `go_link_followed`
+
+Fires when `functions/go/[slug].js` answers a GET of `/go/<slug>` with its 302 to the betting app's site ([`src/lib/go-redirect.ts`](../src/lib/go-redirect.ts)).
+A HEAD answered 302, a 404 (a dead link) and a 405 send no event; the Function's log line counts those.
+
+| Property | Value |
+| --- | --- |
+| `slug` | The `/go/` slug followed, such as `sportsbet-au`. |
+| `app_source` | `puntergang`, stamped by the sink. |
+
+## Pages Function logs
+
+Each Pages Function writes one log line per request it answers, under its own service name, through [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).
+The Response is built first and delivery is handed to `waitUntil`, so telemetry never delays or changes it; a batch the ingest refuses or does not answer within `INGEST_TIMEOUT_MS` (2 seconds) is lost and noted on the Function's console.
+
+The ingest key and host come from `functions/_data/analytics-config.mjs`, which `scripts/generate-function-analytics.mjs` writes on every build from the build's `PUBLIC_DEVTEAM_*` values ([`src/lib/function-analytics-config.ts`](../src/lib/function-analytics-config.ts)), never from the Function's runtime settings.
+Only a preview build (any `PUBLIC_SITE_ENV` but `production`) with both a key and a host gets them, so only the develop site reports.
+A production build writes an empty key and host even with the Hera production switch on, because a Function cannot see whether the reader accepted analytics.
+
+No line carries an IP address, user agent, cookie, query string, full URL, country code, device or visitor id, or the ingest key.
+Every line carries `app_source` = `puntergang` and the build's release, and all lines of one request share a trace id.
+
+### `puntergang-web-go`
+
+`functions/go/[slug].js`, the `/go/<slug>` betting-link redirect: one line per request.
+
+| Attribute | Value |
+| --- | --- |
+| `operation` | `go_redirect`. |
+| `outcome` | `ok` for a 302, `failed` for a 404 or a 500, `refused` for a 405. |
+| `status` | `302`, `404`, `405`, or `500` when building the redirect threw. |
+| `duration_ms` | How long the Function took to decide. |
+| `reason` | For a 404 only: `malformed_slug`, `unknown_slug`, `expired` or `not_https`. |
+| `slug` | The slug, only when it is well-formed; a malformed one is never echoed. |
+| `error_name`, `error_message`, `stack` | For a 500 only: the exception that broke the redirect. |
+
+The severity is `info` for a 302, `warn` for a 405 and `error` for a 404 or a 500.
+
+### `puntergang-web-edition`
+
+`functions/index.js`, the `/` edition redirect: one `info` line per GET or HEAD it redirects.
+Any other method falls through to the static site and writes nothing.
+
+| Attribute | Value |
+| --- | --- |
+| `operation` | `edition_redirect`. |
+| `outcome` | `ok`. |
+| `status` | `302`. |
+| `duration_ms` | How long the Function took to decide. |
+| `edition` | The edition the reader was sent to: `au` or `global`. |
+| `edition_source` | What chose it: `cookie` (the reader's saved choice), `country` (an edition for their country) or `default` (Global). |

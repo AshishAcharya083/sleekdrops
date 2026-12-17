@@ -25,6 +25,10 @@
 //     only - no cookie, no IP, no user agent, no full URL, no device or visitor
 //     identifier. `distinct_id` is a fixed label naming this surface, not a
 //     person.
+//
+// Mirrors apps/peakodds/src/lib/function-telemetry.ts (createFunctionTelemetry).
+// src/lib/function-telemetry.test.ts and that file's sibling test pin the same
+// literal wire examples.
 
 import { mintClickId } from './click.mjs';
 

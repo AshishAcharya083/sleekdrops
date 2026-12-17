@@ -84,6 +84,22 @@ export interface EventProperties {
   [EVENTS.analyticsEnabled]: { readonly source: AnalyticsEnabledSource };
 }
 
+/**
+ * Events a Pages Function sends through function-telemetry.ts. They are kept
+ * out of EVENTS, so trackEvent - and so the browser - cannot send them, and
+ * docs/analytics-events.md lists them under `## Server-side events`.
+ */
+export const SERVER_EVENTS = {
+  goLinkFollowed: 'go_link_followed',
+} as const;
+
+export type ServerEventName = (typeof SERVER_EVENTS)[keyof typeof SERVER_EVENTS];
+
+/** The properties each server-side event carries, besides the app_source the sink stamps. */
+export interface ServerEventProperties {
+  [SERVER_EVENTS.goLinkFollowed]: { readonly slug: string };
+}
+
 /** The part of the analytics client that events are sent through. */
 export interface EventClient {
   track(name: string, properties: Record<string, unknown>): void;

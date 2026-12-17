@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EVENTS, createEventQueue, pagePath, redactEmails, stripUrlQueries, type EventClient, type EventName, type EventProperties } from './analytics-events.ts';
+import {
+  EVENTS,
+  SERVER_EVENTS,
+  createEventQueue,
+  pagePath,
+  redactEmails,
+  stripUrlQueries,
+  type EventClient,
+  type EventName,
+  type EventProperties,
+  type ServerEventName,
+  type ServerEventProperties,
+} from './analytics-events.ts';
 import { readSource } from './source-test.ts';
 
 function recorder(): EventClient & { sent: [string, Record<string, unknown>][] } {
@@ -44,13 +56,14 @@ test('dropping discards held events, and a client handed over afterwards is not 
   assert.deepEqual(client.sent, []);
 });
 
-// Taxonomy parity: every EVENTS entry has a section in docs/analytics-events.md
-// naming its properties, and every documented event is in EVENTS.
+// Taxonomy parity: every EVENTS entry has a section under `## Events` in
+// docs/analytics-events.md naming its properties, every SERVER_EVENTS entry
+// one under `## Server-side events`, and every documented event is in its map.
 
-/** The `### ` event headings in the doc's `## Events` section, each with the properties its table lists. */
-function documentedEvents(doc: string): Map<string, string[]> {
-  const section = /^## Events\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(doc);
-  assert.ok(section, 'no `## Events` section in docs/analytics-events.md');
+/** The `### ` event headings in the doc's `## <heading>` section, each with the properties its table lists. */
+function documentedEvents(doc: string, heading = 'Events'): Map<string, string[]> {
+  const section = new RegExp(`^## ${heading}\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm').exec(doc);
+  assert.ok(section, `no \`## ${heading}\` section in docs/analytics-events.md`);
   const events = new Map<string, string[]>();
   for (const block of section[1].split(/^### /m).slice(1)) {
     const [heading, ...body] = block.split('\n');
@@ -61,8 +74,13 @@ function documentedEvents(doc: string): Map<string, string[]> {
 }
 
 /** Where EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
-function taxonomyDrift(events: Readonly<Record<string, string>>, properties: Readonly<Record<string, readonly string[]>>, doc: string): string[] {
-  const documented = documentedEvents(doc);
+function taxonomyDrift(
+  events: Readonly<Record<string, string>>,
+  properties: Readonly<Record<string, readonly string[]>>,
+  doc: string,
+  heading = 'Events',
+): string[] {
+  const documented = documentedEvents(doc, heading);
   const names = Object.values(events);
   return [
     ...names.filter((name) => !documented.has(name)).map((name) => `${name} is in EVENTS but has no section in the doc`),
@@ -82,6 +100,18 @@ const EVENT_PROPERTIES = {
 
 test('every event in EVENTS is documented with its properties, and every documented event is in EVENTS', () => {
   assert.deepEqual(taxonomyDrift(EVENTS, EVENT_PROPERTIES, readSource('../../docs/analytics-events.md')), []);
+});
+
+/** The properties each server-side event is sent with, app_source included, as the sink stamps it. */
+const SERVER_EVENT_PROPERTIES = {
+  [SERVER_EVENTS.goLinkFollowed]: ['slug', 'app_source'],
+} satisfies { [Name in ServerEventName]: readonly (keyof ServerEventProperties[Name] | 'app_source')[] };
+
+test('every server-side event is documented apart from the browser events, and none is in EVENTS', () => {
+  const doc = readSource('../../docs/analytics-events.md');
+  assert.deepEqual(taxonomyDrift(SERVER_EVENTS, SERVER_EVENT_PROPERTIES, doc, 'Server-side events'), []);
+  const browserEvents: readonly string[] = Object.values(EVENTS);
+  assert.deepEqual(Object.values(SERVER_EVENTS).filter((name) => browserEvents.includes(name)), []);
 });
 
 test('an undocumented event, a stale doc section or a property mismatch is caught', () => {
