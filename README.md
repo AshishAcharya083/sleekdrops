@@ -231,3 +231,7 @@ The `puntergang_live` Bulk Redirect sends the production Pages hostname to
 the apex with paths and queries intact. Leave **Include subdomains** off
 to keep `develop.puntergang.pages.dev` independent.
 See [domain provisioning](apps/peakodds/docs/build-and-deploy.md) for DNS access.
+
+The original `peakodds.pages.dev` and `develop.peakodds.pages.dev` addresses
+forward to PunterGang production and preview respectively. **Redirect legacy
+PeakOdds links** maintains only these redirects in the original account.
