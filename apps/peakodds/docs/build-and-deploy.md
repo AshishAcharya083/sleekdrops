@@ -128,3 +128,6 @@ A person with access to Cloudflare and the GitHub repository does this once.
 5. Grant Zone Read and DNS Edit for `puntergang.com` to the deploy token or a separate `PUNTERGANG_DNS_TOKEN`.
    After each production upload, `.github/actions/pages-domains/provision.mjs` attaches the apex and www to Pages
    and creates missing proxied CNAMEs to `puntergang.pages.dev`. Conflicting routes stop the job without replacing records.
+   If the shared token cannot read DNS and no separate token is configured, the deploy can verify existing routes.
+   Both domains must already be active on the project and serve the build's exact sitemap over HTTPS without redirects.
+   Missing routes still require DNS Edit. An invalid dedicated token fails the deploy.

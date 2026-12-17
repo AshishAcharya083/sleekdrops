@@ -1,0 +1,75 @@
+name: Redirect legacy PeakOdds links
+
+# Leave the old Pages project in the original account. Its only job now is
+# forwarding existing links, including the preview URLs, to their successors.
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/legacy-sports-redirect.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-sports-redirect
+  cancel-in-progress: false
+
+jobs:
+  redirect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/actions
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: package.json
+
+      - name: Check the old project has no custom domains and both new sites are up
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          LIVE: ${{ vars.PEAKODDS_SITE_URL }}
+          PROJECT: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
+          FOLDER: ${{ runner.temp }}/sports-redirect
+        run: |
+          set -euo pipefail
+          [[ "$LIVE" == https://puntergang.com && "$PROJECT" == puntergang ]]
+          curl -fsS --max-time 20 -H "Authorization: Bearer $TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/pages/projects/peakodds" |
+            jq -e '.success and .result.production_branch == "main" and
+              .result.subdomain == "peakodds.pages.dev" and
+              (.result.domains | all(. == "peakodds.pages.dev"))' >/dev/null
+          mkdir -p "$FOLDER"
+          echo '{"private":true}' > "$FOLDER/package.json"
+          for branch in develop main; do
+            target="$LIVE"
+            if [[ "$branch" == develop ]]; then target="https://develop.$PROJECT.pages.dev"; fi
+            curl -fsS --max-time 20 "$target/sitemap-index.xml" | grep -Fq "<loc>$LIVE/sitemap-0.xml</loc>"
+            mkdir -p "$FOLDER/$branch"
+            printf '/* %s/:splat 301\n' "$target" > "$FOLDER/$branch/_redirects"
+            printf '<!doctype html><meta name="robots" content="noindex"><a href="%s/">PunterGang</a>' "$target" > "$FOLDER/$branch/index.html"
+          done
+
+      - name: Forward legacy preview links
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: peakodds
+          branch: develop
+          directory: develop
+          working-directory: ${{ runner.temp }}/sports-redirect
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Forward legacy production links
+        uses: ./.github/actions/pages-deploy
+        with:
+          project-name: peakodds
+          branch: main
+          directory: main
+          working-directory: ${{ runner.temp }}/sports-redirect
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
