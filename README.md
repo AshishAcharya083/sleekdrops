@@ -225,12 +225,9 @@ sleekdrops.com is registered with Cloudflare Registrar. Check its expiry date,
 and keep **Auto-renew** on, under **Domain Registration > Manage Domains** in
 that Cloudflare account.
 
-When PeakOdds gets a domain, buy it in the same Cloudflare account, then:
-
-1. Add it as a custom domain on the `peakodds` Pages project.
-2. Set the `PEAKODDS_SITE_URL` repository variable to its origin, such as
-   `https://<the domain>`.
-3. Set `PEAKODDS_SITE_URL` to the same origin on Hera's Test environment, so
-   the agent's publish target names it (that value wins over the pages.dev
-   default in `.devteam/app.yml`).
-4. Run **Deploy PeakOdds** from Actions, so the live site is rebuilt for it.
+PunterGang uses the Cloudflare account and Pages project named `puntergang`.
+Keep `PEAKODDS_SITE_URL=https://puntergang.com` in GitHub and Hera Test.
+The `puntergang_live` Bulk Redirect sends the production Pages hostname to
+the apex with paths and queries intact. Leave **Include subdomains** off
+to keep `develop.puntergang.pages.dev` independent.
+See [domain provisioning](apps/peakodds/docs/build-and-deploy.md) for DNS access.

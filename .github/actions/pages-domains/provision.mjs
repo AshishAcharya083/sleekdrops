@@ -1,9 +1,34 @@
 // Cloudflare's Pages API attaches hostnames but does not create DNS records.
 // Never take over existing records or infer a zone from arbitrary user input.
+import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+// A Pages-only deploy can verify an existing mapping without DNS privileges.
+// Never pass Cloudflare credentials to a public host or follow a redirect.
+// The new upload may still be propagating when the Pages API returns.
+async function verifyLive(hosts, zone, request, sitemap, pause) {
+  if (!sitemap.includes('<loc>https://' + zone + '/')) throw Error('Invalid production sitemap for ' + zone);
+  await Promise.all(hosts.map(async name => {
+    for (const wait of [0, 3000, 6000, 12000, 24000]) {
+      if (wait) await pause(wait);
+      try {
+        const response = await request('https://' + name + '/sitemap-0.xml', {
+          redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+        });
+        if (response.status === 200 && await response.text() === sitemap) {
+          console.log(name, 'Pages active, published sitemap matches build. DNS unchanged.');
+          return;
+        }
+      } catch { /* Retry transient network failures during propagation. */ }
+    }
+    throw Error('Could not verify the deployed sitemap on ' + name + '. Check DNS Edit and Pages routing.');
+  }));
+}
 
-export async function provision(env, request = fetch) {
+const loadBuildSitemap = () => readFile('apps/peakodds/dist/sitemap-0.xml', 'utf8');
+
+export async function provision(env, request = fetch, loadSitemap = loadBuildSitemap, pause = delay) {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token,
     PROJECT_NAME: project, DNS_TOKEN } = env;
   const origin = new URL(env.SITE_URL);
@@ -24,8 +49,10 @@ export async function provision(env, request = fetch) {
     });
     const json = await response.json().catch(() => null);
     if (!response.ok || !json?.success) {
-      throw Error('Cloudflare HTTP ' + response.status + ' (' + (json?.errors?.[0]?.code ?? 'unknown') +
+      const error = Error('Cloudflare HTTP ' + response.status + ' (' + (json?.errors?.[0]?.code ?? 'unknown') +
         '). Check ' + permission + ' for ' + zone);
+      error.status = response.status;
+      throw error;
     }
     if (json.result_info?.total_pages > 1) throw Error('Multiple pages of records returned. Inspect Cloudflare before continuing.');
     return json.result;
@@ -37,7 +64,17 @@ export async function provision(env, request = fetch) {
   const dns = '/zones/' + active.id + '/dns_records';
   const plan = [];
   for (const name of hosts) {
-    const rows = await api(dns + '?name=' + name, 'DNS Edit');
+    let rows;
+    try {
+      rows = await api(dns + '?name=' + name, 'DNS Edit');
+    } catch (error) {
+      // Only an unavailable DNS read can use the live check. Never suppress
+      // failed writes, a broken scoped token or a known missing record.
+      if (error.status !== 403 || DNS_TOKEN || plan.some(p => p.needsDns) ||
+          !hosts.every(host => domains.some(d => d.name === host && d.status === 'active'))) throw error;
+      console.log('DNS read denied. Verifying the production build on both active Pages domains.');
+      return verifyLive(hosts, zone, request, await loadSitemap(), pause);
+    }
     const routes = rows.filter(r => ['CNAME', 'A', 'AAAA'].includes(r.type));
     const conflict = routes.find(r => r.type !== 'CNAME' || r.content.toLowerCase().replace(/\.$/, '') !== target || !r.proxied);
     if (conflict) {

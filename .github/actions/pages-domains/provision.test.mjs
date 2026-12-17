@@ -63,3 +63,48 @@ test('retry a failed validation after creating the missing DNS record', async ()
 test('a temporary Pages URL needs no custom domain or DNS calls', async () => {
   await provision({ SITE_URL: 'https://temporary.pages.dev' }, () => assert.fail('unexpected Cloudflare call'));
 });
+
+const sitemap = '<urlset><url><loc>https://puntergang.com/au</loc></url></urlset>';
+function restricted({ status = 'active', reply = () => new Response(sitemap), token = '' } = {}) {
+  const { request, domains, writes } = fixture();
+  domains.push({name: 'puntergang.com', status: 'active'}, {name: 'www.puntergang.com', status});
+  const probes = [];
+  async function fetchMock(url, options) {
+    if (url.includes('/dns_records')) return Response.json({success: false}, {status: 403});
+    if (url.includes('/zones?')) return Response.json({success: true, result: [{name: 'puntergang.com', id: 'z', status: 'active'}]});
+    if (url.startsWith('https://api.cloudflare.com/')) return request(url, options);
+    probes.push([url, options.redirect, options.headers]);
+    return reply(url, probes.length);
+  }
+  const run = () => provision({...env, DNS_TOKEN: token}, fetchMock, () => sitemap, async () => {});
+  return {run, probes, writes};
+}
+
+test('a read-restricted deploy proves both active routes with the current sitemap and no credentials', async () => {
+  const {run, probes, writes} = restricted();
+  await run();
+  assert.deepEqual(probes, [
+    ['https://puntergang.com/sitemap-0.xml', 'error', undefined],
+    ['https://www.puntergang.com/sitemap-0.xml', 'error', undefined],
+  ]);
+  assert.deepEqual(writes, []);
+});
+
+test('allow brief propagation but reject a different build or a redirect on www', async () => {
+  const transient = restricted({reply: (_, n) => new Response(n === 1 ? 'old' : sitemap)});
+  await transient.run();
+  assert.equal(transient.probes.length, 3);
+  for (const bad of [() => new Response('old'), () => Response.redirect('https://puntergang.com/')]) {
+    const {run} = restricted({reply: url => url.includes('www.') ? bad() : new Response(sitemap)});
+    await assert.rejects(run, /www.puntergang.com.*DNS Edit/);
+  }
+});
+
+test('a non-active domain or a rejected dedicated DNS token must fail without a probe', async () => {
+  for (const options of [{status: 'pending'}, {token: 'dns'}]) {
+    const {run, probes, writes} = restricted(options);
+    await assert.rejects(run, /403.*DNS Edit/);
+    assert.deepEqual(probes, []);
+    assert.deepEqual(writes, []);
+  }
+});
