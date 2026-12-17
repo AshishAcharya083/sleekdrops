@@ -320,7 +320,9 @@ test("a platform's article is only ever queued for that platform's channels", { 
   const peakoddsPage = await channel(PEAKODDS, provider);
   await setSetting(PEAKODDS, 'distribution_enabled', true);
   try {
-    const peakoddsPiece = await article(PEAKODDS);
+    const peakoddsPiece = await article(PEAKODDS, { editionId: 'global' });
+    recordCalls();
+    await runPublisher(peakoddsPiece);
     await enqueuePublishedArticle(peakoddsPiece, { postStatus: 'published' });
     const peakoddsQueue = (await queuedFor(peakoddsPiece.id)).map((row) => row.channel_connection_id);
     assert.ok(peakoddsQueue.includes(peakoddsPage.id));
@@ -338,6 +340,7 @@ test("a platform's article is only ever queued for that platform's channels", { 
       [peakoddsPiece.id],
     );
     assert.equal(new URL(row.payload.url).origin, PEAKODDS_ENV.PEAKODDS_SITE_URL);
+    assert.equal(new URL(row.payload.url).pathname, `/global/${peakoddsPiece.slug}`);
   } finally {
     await setSetting(PEAKODDS, 'distribution_enabled', false);
   }
@@ -393,6 +396,8 @@ test("the worker posts a PeakOdds item as PeakOdds' Page, checked against PeakOd
   const provider = uniqueProvider();
   const peakoddsPage = await channel(PEAKODDS, provider);
   const piece = await article(PEAKODDS);
+  recordCalls();
+  await runPublisher(piece);
   await setSetting(PEAKODDS, 'channel_credentials', { [`channel-${peakoddsPage.pageId}`]: 'peakodds-page-token' });
   const [row] = await q<DistributionQueueRow>(
     `INSERT INTO distribution_queue (article_id, slug, channel_connection_id, provider, payload, placement)
@@ -429,7 +434,7 @@ test("the worker posts a PeakOdds item as PeakOdds' Page, checked against PeakOd
   });
 
   assert.equal(outcome, 'posted');
-  assert.deepEqual(fetched, [`${PEAKODDS_ENV.PEAKODDS_SITE_URL}/blog/${piece.slug}`]);
+  assert.deepEqual(fetched, [`${PEAKODDS_ENV.PEAKODDS_SITE_URL}/au/${piece.slug}`]);
   assert.deepEqual(posted, [{ accessToken: 'peakodds-page-token', externalAccountId: peakoddsPage.pageId }]);
 });
 
