@@ -55,8 +55,10 @@ Surviving strings still have emails redacted and query strings stripped, so an i
 
 Every event, log line and caught error the panel sends carries `app_source` = `admin`, `$session_start` included, so the panel's reports can be told apart from SleekDrops' (`sleekdrops`) and PunterGang's (`puntergang`) in one Hera environment (`[repo.analytics-app-source]`).
 The value is the one exported `APP_SOURCE` constant in [`src/analytics.ts`](../src/analytics.ts), set with the SDK's `setGlobalProperties()` as soon as the client is created, before anything is sent; no call site writes it.
+The SDK's `reset()` clears every global property, so clearing the admin token resets the client through `resetKeepingSource` in [`src/app-source.ts`](../src/app-source.ts), which sets the label again before the next event.
 `platform_id` stays as it is: it names the product the operator selected, not the app that reported, so it is never used to tell apps apart.
-`app_source` is allowlisted in [`src/scrub.ts`](../src/scrub.ts), and `taxonomy.test.ts` fails if the constant, the global property or this section goes missing, or if a value is written inline.
+`app_source` is allowlisted in [`src/scrub.ts`](../src/scrub.ts).
+`architecture.test.ts` fails if the constant or the global property goes missing, a value is written inline or the client is reset any other way, and `taxonomy.test.ts` fails if this section goes missing.
 
 To see the panel's events in Hera, open the **Events** tab and search for `admin`; the search matches property values as well as event names, so a property filter is the exact way.
 For a trend, funnel or breakdown, add a property filter `app_source = admin`, or break the chart down by `app_source`.

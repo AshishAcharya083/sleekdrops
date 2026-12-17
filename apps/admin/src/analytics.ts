@@ -26,6 +26,7 @@
 import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web';
 
 import { feedbackControlOption, releaseOption } from './analytics-options';
+import { labelWithSource, resetKeepingSource } from './app-source';
 import { ErrorDeduper, errorSignature } from './error-report';
 import { identifySigned, type OperatorSigner } from './operator-identity';
 import { runtimeEnv } from './runtime-env';
@@ -142,8 +143,9 @@ export const TRACE_HEADER = 'X-Devteam-Trace-Id';
  * The app_source every event and log line from the panel carries, so its
  * reports can be told apart from SleekDrops' and PunterGang's in one Hera
  * environment ([repo.analytics-app-source]). platform_id names the product the
- * operator selected, not the app that reported. Set once as a global property
- * as the client is created; never written at a call site.
+ * operator selected, not the app that reported. Set as a global property as the
+ * client is created and again after every identity reset; never written at a
+ * call site.
  */
 export const APP_SOURCE = 'admin';
 
@@ -210,7 +212,7 @@ function ensureClient(): AnalyticsClient | null {
     });
     // Before anything is tracked, so $session_start and every later event,
     // log line and caught error carry it.
-    client.setGlobalProperties({ app_source: APP_SOURCE });
+    labelWithSource(client, APP_SOURCE);
   } catch (error) {
     // Telemetry must never be able to break the panel it observes.
     console.warn('[analytics] DevTeam analytics disabled — SDK failed to initialise:', error);
@@ -302,7 +304,8 @@ export function resetIdentity(): void {
   } catch {
     /* storage unavailable - the SDK reset below is what matters */
   }
-  ensureClient()?.reset();
+  const analytics = ensureClient();
+  if (analytics) resetKeepingSource(analytics, APP_SOURCE);
 }
 
 /** Record a product event. Safe to call when analytics is disabled. */
