@@ -39,7 +39,8 @@
  * no measurement id, reports into nothing.
  *
  * A/B testing hangs off the same gate at both ends: `./experiments` is started
- * when the Hera client starts, with that SDK's own distinct id, and stopped from the
+ * when the Hera client starts on a build that allows it (previews only, see
+ * `./analytics-env`), with that SDK's own distinct id, and stopped from the
  * withdrawal path, and the sticky `$exp_*` stamps it hands back are merged into
  * every outgoing payload at the send() / serverLog() chokepoint, where the GA4
  * payload is built too, so both sinks carry them. The `theme`, `visit_id` and
@@ -273,7 +274,7 @@ const FEEDBACK_TITLE = 'Send feedback by drawing or describing';
 function startHera(): void {
   const s = scope();
   if (s.client) return;
-  const { key, host, release, feedbackControl } = analyticsEnv();
+  const { key, host, release, feedbackControl, experiments } = analyticsEnv();
   if (!key) {
     serverLog('info', 'Hera analytics is not configured for this build');
     return;
@@ -311,7 +312,7 @@ function startHera(): void {
   const pageView = s.pageViewAwaitingHera;
   s.pageViewAwaitingHera = null;
   if (pageView) scope().client?.track(pageView.event, pageView.props);
-  startExperimentsForVisitor();
+  if (experiments) startExperimentsForVisitor();
 }
 
 /**

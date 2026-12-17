@@ -12,9 +12,11 @@
  * same as sending to it: `./analytics` starts the client only for a visitor
  * who saved analytics on under the current consent version.
  *
- * The feedback widget and the `/go` Function telemetry are preview-only,
- * whatever the switch says: the widget screenshots the page, and the Function
- * runs on the server, where the visitor's consent cannot be read.
+ * The feedback widget, A/B testing and the `/go` Function telemetry are
+ * preview-only, whatever the switch says: the widget screenshots the page,
+ * experiments would serve variants to live readers and send their exposures
+ * and `exp_*` stamps to GA4, and the Function runs on the server, where the
+ * visitor's consent cannot be read.
  *
  * It is a module of its own because it is the one part of `./analytics` that
  * cannot exist outside a Vite build - `import.meta.env` is inlined at build time
@@ -67,6 +69,12 @@ export interface AnalyticsEnv {
    * this key. Preview-only: a Function cannot see the visitor's consent.
    */
   functionTelemetry: boolean;
+  /**
+   * Whether a visitor who opted in to Hera is bucketed into A/B experiments.
+   * Preview-only: in production it would change what live readers see and
+   * add experiment events and stamps to GA4.
+   */
+  experiments: boolean;
   /**
    * The GA4 decision in force when the visitor has recorded none. It never
    * starts Hera, which waits for an explicit save (`./consent`
@@ -125,6 +133,7 @@ export function resolveAnalyticsEnv(
     ...(release === undefined ? {} : { release }),
     ...(feedbackControl === undefined ? {} : { feedbackControl }),
     functionTelemetry: enabled && preview,
+    experiments: enabled && preview,
     defaultConsent: 'granted',
   };
 }

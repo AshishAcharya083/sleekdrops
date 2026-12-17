@@ -20,6 +20,7 @@ test('a configured preview enables DevTeam analytics without a prompt', () => {
       release: { version: 'v0.24.0-3-gabc1234', commit: COMMIT },
       feedbackControl: { host: 'https://flags.test' },
       functionTelemetry: true,
+      experiments: true,
       defaultConsent: 'granted',
     },
   );
@@ -33,7 +34,13 @@ test('a configured preview without release values or a flags host leaves both op
       release: { version: '', commit: '' },
       feedbackHost: '',
     }),
-    { key: 'dtp_develop', host: 'https://ingest.test', functionTelemetry: true, defaultConsent: 'granted' },
+    {
+      key: 'dtp_develop',
+      host: 'https://ingest.test',
+      functionTelemetry: true,
+      experiments: true,
+      defaultConsent: 'granted',
+    },
   );
 });
 
@@ -42,7 +49,7 @@ test('an unconfigured preview has no DevTeam sink, and analytics still defaults 
   // key must not read as a preview without analytics.
   assert.deepEqual(
     resolveAnalyticsEnv('preview', { host: 'https://ingest.test', feedbackHost: 'https://flags.test' }),
-    { key: '', host: '', functionTelemetry: false, defaultConsent: 'granted' },
+    { key: '', host: '', functionTelemetry: false, experiments: false, defaultConsent: 'granted' },
   );
 });
 
@@ -53,7 +60,7 @@ const PRODUCTION_INPUT = {
 };
 
 test('production refuses a Hera key while the production switch is off', () => {
-  const off = { key: '', host: '', functionTelemetry: false, defaultConsent: 'granted' };
+  const off = { key: '', host: '', functionTelemetry: false, experiments: false, defaultConsent: 'granted' };
   assert.deepEqual(resolveAnalyticsEnv('production', PRODUCTION_INPUT), off);
   for (const productionSwitch of ['', 'false', 'TRUE', 'True', ' true', 'yes', '1']) {
     assert.deepEqual(resolveAnalyticsEnv('production', { ...PRODUCTION_INPUT, productionSwitch }), off, productionSwitch);
@@ -65,6 +72,7 @@ test('production keeps its Hera key and host only when the switch is exactly tru
     key: 'dtp_production',
     host: 'https://ingest.test',
     functionTelemetry: false,
+    experiments: false,
     defaultConsent: 'granted',
   });
 });
@@ -77,14 +85,16 @@ test('production with the switch on still has no Hera sink without both the key 
     key: '',
     host: '',
     functionTelemetry: false,
+    experiments: false,
     defaultConsent: 'granted',
   });
 });
 
-test('production never shows the feedback widget or sends /go telemetry, whatever the switch says', () => {
+test('production never shows the feedback widget, runs experiments or sends /go telemetry, whatever the switch says', () => {
   const resolved = resolveAnalyticsEnv('production', { ...PRODUCTION_INPUT, productionSwitch: 'true' });
   assert.equal(resolved.feedbackControl, undefined);
   assert.equal(resolved.functionTelemetry, false);
+  assert.equal(resolved.experiments, false);
 });
 
 test('a preview ignores the production switch', () => {

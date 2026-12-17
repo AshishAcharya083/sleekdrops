@@ -93,12 +93,16 @@ const FLAG_PAYLOAD = {
  */
 let clientKey = '';
 
+/** Whether the build allows experiments: a preview does, production does not. */
+let experimentsAllowed = true;
+
 mock.module(new URL('./analytics-env.ts', import.meta.url).href, {
   namedExports: {
     analyticsEnv: () => ({
       key: 'dtp_test',
       host: INGEST_HOST,
       feedback: false,
+      experiments: experimentsAllowed,
       defaultConsent: 'denied',
     }),
   },
@@ -445,4 +449,28 @@ test('opting back in on the same page buckets the visitor again', async () => {
   assert.deepEqual(Object.keys(storedStamps(tab)), [`$exp_${HERO_COPY}`]);
 
   analytics.denyConsent();
+});
+
+test('a production build with Hera on never buckets an opted-in visitor', async () => {
+  // Production builds carry a flags host and client key, so only the build's
+  // experiments gate keeps live readers out of variants and keeps
+  // `$experiment_viewed` and the `exp_*` stamps out of GA4.
+  experimentsAllowed = false;
+  try {
+    const tab = openTab();
+    loadPage(tab, '/');
+    analytics.grantConsent();
+    assert.ok(scope()?.client, 'the Hera client starts for the opted-in visitor');
+    await delay(20);
+
+    assert.equal(flagRequests.length, 0, 'nothing may reach the flag host');
+    assert.deepEqual(openStreams(), []);
+    assert.equal(getFeatureValue(HERO_COPY, HERO_DEFAULT), HERO_DEFAULT);
+    assert.deepEqual(stickyProps(), {});
+    assert.equal(tab.local.has(STICKY_KEY), false);
+
+    analytics.denyConsent();
+  } finally {
+    experimentsAllowed = true;
+  }
 });

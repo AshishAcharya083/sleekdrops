@@ -78,6 +78,7 @@ Two mechanisms hold it:
 Together with the dispatcher's runtime check they close every path an unnamed event could take to the analytics platform, so an event arriving in production that is absent from this document means a stale deployed bundle or an out-of-repo script - never a source-side omission.
 
 A/B testing follows the same chokepoint discipline: [`src/lib/experiments.ts`](../src/lib/experiments.ts) is the only module that touches the GrowthBook SDK, it is started only from the consent-grant path and stopped from the withdrawal path, and every feature read falls back to the caller's code-side default.
+It runs on preview builds only (`experiments` in [`src/lib/analytics-env.ts`](../src/lib/analytics-env.ts)): a production build with Hera switched on still buckets nobody, so live readers see the default copy and GA4 receives no `experiment_viewed` events or `exp_*` parameters.
 The flag payload is treated as data, never as code: it is read over `https` only (a plaintext host on a secure page is refused with one warning), and GrowthBook's auto-experiments — DOM mutations, JS injection and URL redirects — are disabled, so a flag can change only a value the site itself asked for.
 
 ## Release tags

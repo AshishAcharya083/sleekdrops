@@ -46,8 +46,8 @@ A Development or Test key must never be put in the production environment: the e
 
 Every event carries `app_source` (`sleekdrops`, `puntergang` or `admin`), so the sites can be told apart in one environment; see [`analytics-events.md`](./analytics-events.md#app_source-state-property).
 
-In-app feedback and the `/go` Pages Function telemetry stay off in production whatever the switch says.
-They run on the develop preview only.
+In-app feedback, A/B testing and the `/go` Pages Function telemetry stay off in production whatever the switch says.
+They run on the develop preview only, so turning Hera on changes neither what live readers see nor what GA4 receives.
 
 ## The privacy hold
 
