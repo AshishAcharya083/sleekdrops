@@ -28,6 +28,7 @@ import {
   canonicalPathFor,
   handleCanonicalRequest,
 } from '../../functions/_lib/canonical.mjs';
+import { APP_SOURCE } from './analytics.ts';
 import { functionAnalyticsConfig, type FunctionAnalyticsConfig } from './function-analytics-config.ts';
 import { analyticsIngestFake, ingestAnswer, type IngestFake } from './service-fakes.ts';
 
@@ -246,7 +247,7 @@ test('a served slash form logs one info line with its path, method and status', 
   assert.equal(ingest.logs.length, 1);
   const [line] = ingest.logs;
   assert.equal(line.severity, 'info');
-  assert.deepEqual(line.attributes, { path: '/blog/repro/', method: 'GET', status: 200 });
+  assert.deepEqual(line.attributes, { path: '/blog/repro/', method: 'GET', status: 200, app_source: APP_SOURCE });
   assert.match(line.trace_id ?? '', TRACE_ID_SHAPE);
   assert.deepEqual(ingest.events, [], 'the middleware sends log lines only');
 });
@@ -301,7 +302,7 @@ test('a failed asset lookup falls back to the platform and logs an error', async
   assert.equal(await response.text(), 'from the platform');
   assert.equal(ingest.logs.length, 1);
   assert.equal(ingest.logs[0].severity, 'error');
-  assert.deepEqual(ingest.logs[0].attributes, { path: '/blog/repro/', method: 'GET' });
+  assert.deepEqual(ingest.logs[0].attributes, { path: '/blog/repro/', method: 'GET', app_source: APP_SOURCE });
   assert.equal(JSON.stringify(ingest.logs).includes('secret'), false, 'the error message can quote the query string');
 });
 

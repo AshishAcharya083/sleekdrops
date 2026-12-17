@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { handleRedirect, REDIRECT_EVENT, REDIRECT_SERVICE_NAME } from '../../functions/_lib/redirect.mjs';
 import { INGEST_TIMEOUT_MS, SERVER_DISTINCT_ID } from '../../functions/_lib/analytics.mjs';
 import { resolve } from '../../functions/_lib/affiliates.mjs';
+import { APP_SOURCE } from './analytics.ts';
 import { functionAnalyticsConfig } from './function-analytics-config.ts';
 import {
   CLICK_ID_PARAM,
@@ -117,7 +118,22 @@ test('a resolved click is redirected and counted server-side', async () => {
     position: 2,
     click_id: CLICK_ID,
     trace_id: TRACE_ID,
+    app_source: APP_SOURCE,
   });
+});
+
+test('every event and log line the redirect sends names SleekDrops as its source', async () => {
+  const ingest = analyticsIngestFake();
+  const served = contextFor('/go/ninja-blast');
+  const unknown = contextFor('/go/no-such-slug');
+  handleRedirect(served, LINKS, DEVELOP, { fetch: ingest.fetch });
+  handleRedirect(unknown, LINKS, DEVELOP, { fetch: ingest.fetch });
+  await Promise.all([settle(served), settle(unknown)]);
+
+  assert.ok(eventsSent(ingest).length > 0);
+  assert.ok(logsSent(ingest).length > 1);
+  for (const event of eventsSent(ingest)) assert.equal(event.properties.app_source, APP_SOURCE, event.name);
+  for (const log of logsSent(ingest)) assert.equal(log.attributes?.app_source, APP_SOURCE, log.body);
 });
 
 test('the ingest call carries the generated key and hits the platform’s endpoints', async () => {

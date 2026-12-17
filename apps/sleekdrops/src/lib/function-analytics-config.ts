@@ -12,6 +12,7 @@
  * a Function cannot see whether the visitor consented.
  */
 
+import { APP_SOURCE } from './analytics.ts';
 import { analyticsEnvFrom, type AnalyticsBuildEnv } from './analytics-env.ts';
 import type { ReleaseOption } from './analytics-options.ts';
 
@@ -30,6 +31,8 @@ export interface FunctionAnalyticsConfig {
   readonly host: string;
   /** The version and commit this build is running. Absent when the build was given neither. */
   readonly release?: ReleaseOption;
+  /** The `app_source` every Function event and log line carries, the browser's own `APP_SOURCE`. */
+  readonly appSource: typeof APP_SOURCE;
 }
 
 /** The Functions' analytics settings for a build with these values. */
@@ -39,6 +42,7 @@ export function functionAnalyticsConfig(env: AnalyticsBuildEnv): FunctionAnalyti
     key: functionTelemetry ? key : '',
     host: functionTelemetry ? host : '',
     ...(release === undefined ? {} : { release }),
+    appSource: APP_SOURCE,
   };
 }
 

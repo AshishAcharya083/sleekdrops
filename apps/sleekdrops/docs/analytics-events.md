@@ -106,6 +106,7 @@ So the lines reach DevTeam Analytics on the develop site only: a production buil
 [`src/lib/architecture.test.ts`](../src/lib/architecture.test.ts) (`[web.function-telemetry]`) fails if another Function file speaks the ingest wire format or reads an analytics setting from the runtime env.
 
 Each batch names its release the way the browser client's do (see [Release tags](#release-tags)): logs carry `resource.app_version` and `resource.commit_sha`, and `Affiliate Redirect Served` carries `context.app_version` and `context.commit_sha`.
+Every line and event also carries `app_source` = `sleekdrops` (see [`app_source`](#app_source-state-property)).
 Delivery is handed to `context.waitUntil` after the Response is built, is bounded by `INGEST_TIMEOUT_MS`, and never rejects, so telemetry cannot change or delay a response.
 No line carries the full URL with its query string, an IP, a user agent, a cookie or any other visitor identifier.
 
@@ -559,7 +560,7 @@ To see one app's events in Hera, open the **Events** tab and search for `sleekdr
 For a trend, funnel or breakdown, add a property filter `app_source = sleekdrops`, or break the chart down by `app_source`.
 
 SDK limits: `@getdevteam/analytics-web` 0.13 does not add global properties to `$identify` (never called on this site) or to feedback-widget submissions, so those carry no `app_source`.
-The Pages Functions' `/go` telemetry is a separate sink that never runs in production and does not carry it.
+The Pages Functions' telemetry is a separate sink that never runs in production; on the develop site it stamps the same `APP_SOURCE`, passed to it through the generated `functions/_data/analytics-config.mjs`, on every event and log line, so `Affiliate Redirect Served` and the Functions' log lines filter with the rest.
 
 ### `event_id` (state property)
 
