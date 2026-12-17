@@ -1,0 +1,43 @@
+name: Resolve the Pages account
+description: A Pages apex must be in the account that owns the zone.
+inputs:
+  token:
+    description: Zone Read
+    required: true
+  site-url:
+    description: Canonical HTTPS origin
+    required: true
+  fallback:
+    description: Pages account when using a temporary pages.dev address
+    required: true
+outputs:
+  account:
+    description: Cloudflare account hosting the zone
+    value: ${{ steps.lookup.outputs.account }}
+runs:
+  using: composite
+  steps:
+    - id: lookup
+      shell: bash
+      env:
+        ZONE_TOKEN: ${{ inputs.token }}
+        SITE_URL: ${{ inputs.site-url }}
+        FALLBACK: ${{ inputs.fallback }}
+      run: |
+        set -euo pipefail
+        zone=$(node -e 'const u=new URL(process.env.SITE_URL); if (u.protocol!=="https:" || u.href!==u.origin+"/" || u.port) throw Error("Expected an HTTPS origin"); console.log(u.hostname.replace(/^www\./,""))')
+        if [[ "$zone" == *.pages.dev ]]; then
+          account="$FALLBACK"
+        else
+          account=$(curl --fail --silent --show-error --max-time 30 --retry 2 \
+            -H "Authorization: Bearer $ZONE_TOKEN" \
+            --get --data-urlencode "name=$zone" https://api.cloudflare.com/client/v4/zones |
+            jq -er --arg zone "$zone" '[.result[]? | select(.name == $zone and .status == "active") | .account.id]
+                     | if length == 1 then .[0] else empty end') || {
+            echo "::error::Check Zone Read and DNS Edit on $zone and Cloudflare Pages Edit for its account"
+            exit 1
+          }
+        fi
+        [[ "$account" =~ ^[a-f0-9]{32}$ ]] || exit 1
+        echo "::add-mask::$account"
+        echo "account=$account" >> "$GITHUB_OUTPUT"

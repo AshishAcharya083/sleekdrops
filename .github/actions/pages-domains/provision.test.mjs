@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { provision } from './puntergang-domains.mjs';
+import { provision } from './provision.mjs';
 
-const env = { CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'pages', PEAKODDS_CLOUDFLARE_PROJECT_NAME: 'puntergang', PUNTERGANG_DNS_TOKEN: 'dns' };
+const env = { SITE_URL: 'https://puntergang.com', CLOUDFLARE_ACCOUNT_ID: 'account', CLOUDFLARE_API_TOKEN: 'pages', PROJECT_NAME: 'puntergang', DNS_TOKEN: 'dns' };
 
 function fixture() {
   const domains = [], records = [], writes = [];
@@ -58,4 +58,8 @@ test('retry a failed validation after creating the missing DNS record', async ()
     return request(url, options);
   });
   assert.ok(retried);
+});
+
+test('a temporary Pages URL needs no custom domain or DNS calls', async () => {
+  await provision({ SITE_URL: 'https://temporary.pages.dev' }, () => assert.fail('unexpected Cloudflare call'));
 });

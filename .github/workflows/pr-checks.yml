@@ -47,7 +47,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Test PunterGang domain setup
-        run: node --test .github/scripts/puntergang-domains.test.mjs
+        run: node --test .github/actions/pages-domains/provision.test.mjs
 
       - name: Type-check website
         run: pnpm --filter @hulaki/sleekdrops check

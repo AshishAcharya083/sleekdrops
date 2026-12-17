@@ -126,5 +126,5 @@ A person with access to Cloudflare and the GitHub repository does this once.
 4. Check the repository secret `CLOUDFLARE_API_TOKEN` used by both sites.
    The token needs Cloudflare Pages Edit for the account that owns puntergang.com and Zone Read for that zone.
 5. Grant Zone Read and DNS Edit for `puntergang.com` to the deploy token or a separate `PUNTERGANG_DNS_TOKEN`.
-   After each production upload, `.github/scripts/puntergang-domains.mjs` attaches the apex and www to Pages
+   After each production upload, `.github/actions/pages-domains/provision.mjs` attaches the apex and www to Pages
    and creates missing proxied CNAMEs to `puntergang.pages.dev`. Conflicting routes stop the job without replacing records.

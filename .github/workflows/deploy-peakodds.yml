@@ -50,11 +50,13 @@ jobs:
         with:
           sparse-checkout: .github/actions
 
-      - name: Locate the account that owns puntergang.com
+      - name: Locate the Pages account for this origin
         id: zone
-        uses: ./.github/actions/puntergang-account
+        uses: ./.github/actions/pages-account
         with:
           token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          fallback: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          site-url: ${{ vars.PEAKODDS_SITE_URL }}
 
       - name: Check the deploy is configured
         id: config
@@ -77,13 +79,6 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/setup
 
-      - name: Check production origin
-        run: |
-          if [ "$PEAKODDS_SITE_URL" != https://puntergang.com ]; then
-            echo "::error::Set PEAKODDS_SITE_URL to https://puntergang.com"
-            exit 1
-          fi
-
       - name: Build
         if: steps.config.outputs.ready == 'true'
         run: pnpm --filter @hulaki/peakodds build
@@ -91,9 +86,6 @@ jobs:
       # The project is created here, in the account the token belongs to, the
       # first time a deploy runs, with main as its production branch; on every
       # later run this only makes sure main still is.
-      - name: Confirm the PunterGang project
-        run: test "$PEAKODDS_CLOUDFLARE_PROJECT_NAME" = puntergang
-
       - name: Make main the production branch
         if: steps.config.outputs.ready == 'true'
         uses: ./.github/actions/pages-production-branch
@@ -114,9 +106,12 @@ jobs:
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ steps.zone.outputs.account }}
 
-      - name: Ensure PunterGang Pages domains and DNS
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ steps.zone.outputs.account }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          PUNTERGANG_DNS_TOKEN: ${{ secrets.PUNTERGANG_DNS_TOKEN }}
-        run: node .github/scripts/puntergang-domains.mjs
+      - name: Ensure Pages domains and DNS
+        if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/pages-domains
+        with:
+          site-url: ${{ vars.PEAKODDS_SITE_URL }}
+          project-name: ${{ vars.PUNTERGANG_PAGES_PROJECT }}
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ steps.zone.outputs.account }}
+          dns-token: ${{ secrets.PUNTERGANG_DNS_TOKEN }}

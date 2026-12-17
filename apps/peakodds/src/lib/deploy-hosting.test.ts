@@ -16,7 +16,7 @@ function stepUsing(workflow: string, action: string): string {
 for (const name of ['deploy-peakodds-develop.yml', 'deploy-peakodds.yml']) {
   test(`${name} makes main the project's production branch before it uploads, once configured`, () => {
     const workflow = readWorkflow(name);
-    const zone = stepUsing(workflow, 'puntergang-account');
+    const zone = stepUsing(workflow, 'pages-account');
     const branch = stepUsing(workflow, 'pages-production-branch');
     assert.ok(workflow.indexOf(zone) < workflow.indexOf(branch));
     const upload = stepUsing(workflow, 'pages-deploy');
@@ -39,3 +39,15 @@ for (const name of ['deploy-develop', 'deploy-production', 'deploy-peakodds-deve
     assert.ok(workflow.includes(`if: github.ref == 'refs/heads/${branch}'`));
   });
 }
+
+test('only production binds domains, with the same project, origin and account as the build', () => {
+  const workflow = readWorkflow('deploy-peakodds.yml');
+  const domains = stepUsing(workflow, 'pages-domains');
+  assert.ok(domains.includes(READY));
+  assert.ok(workflow.indexOf(domains) > workflow.indexOf(stepUsing(workflow, 'pages-deploy')));
+  assert.equal(envAssignment(domains, 'site-url'), '${{ vars.PEAKODDS_SITE_URL }}');
+  assert.equal(envAssignment(domains, 'project-name'), '${{ vars.PUNTERGANG_PAGES_PROJECT }}');
+  assert.equal(envAssignment(domains, 'account-id'), '${{ steps.zone.outputs.account }}');
+  assert.equal(envAssignment(domains, 'api-token'), '${{ secrets.CLOUDFLARE_API_TOKEN }}');
+  assert.doesNotMatch(readWorkflow('deploy-peakodds-develop.yml'), /actions\/pages-domains/);
+});
