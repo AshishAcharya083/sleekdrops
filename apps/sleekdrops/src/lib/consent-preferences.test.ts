@@ -112,3 +112,12 @@ test('the promise of a footer control names a control the footer actually ships'
   assert.match(source(PRIVACY), promise);
   assert.match(source(FOOTER), new RegExp(`data-consent-preferences[^>]*>${label}</button>`));
 });
+
+test('with the Hera sink, the analytics row names Google Analytics beside Hera Analytics', () => {
+  // The switch controls both services, and only Hera waits for a save, so a
+  // visitor told about Hera alone did not learn the same switch stops Google
+  // Analytics, which is on by default.
+  const heraBlock = /\{hasHera && \(([\s\S]*?)\n {8}\)\}/.exec(source(BANNER))?.[1] ?? '';
+  assert.match(heraBlock, /\{hasGa && \([\s\S]*?<b>Google Analytics<\/b>On by default\./);
+  assert.match(heraBlock, /<b>Hera Analytics<\/b>Starts only after you save this switch on\./);
+});
