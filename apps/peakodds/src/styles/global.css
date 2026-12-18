@@ -1,4 +1,4 @@
-/* Resets and base element styles for every PeakOdds page. SiteLayout imports
+/* Resets and base element styles for every PunterGang page. SiteLayout imports
    this file once; components keep their own styles scoped. */
 @import './tokens.css';
 
@@ -15,11 +15,11 @@ html {
 
 body {
   margin: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
+  background: var(--color-cream);
+  color: var(--color-ink);
   font-family: var(--font-body);
-  font-size: var(--text-base);
-  line-height: 1.55;
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
   -webkit-font-smoothing: antialiased;
   /* Numbers the PickCards on a page: Pick 1, Pick 2, ... */
   counter-reset: po-pick;
@@ -52,8 +52,8 @@ svg {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .visually-hidden {
@@ -66,61 +66,84 @@ svg {
   white-space: nowrap;
 }
 
-/* Contour artwork from lib/artwork.ts. Its SVG arrives as a string, so these
-   rules are global; nothing outside this file styles the art-* classes. */
+/* Ball-glyph artwork from lib/artwork.ts. Its SVG arrives as a string, so
+   these rules are global; nothing outside this file styles the art-* classes.
+   The SVG names no colour: these classes paint it from the tokens. */
 .art-svg {
   display: block;
   fill: none;
-  stroke: var(--color-contour);
-  stroke-width: 1.2;
   stroke-linejoin: round;
   stroke-linecap: round;
-  animation: po-draw var(--motion-draw-duration) var(--motion-ease) both;
 }
 
-.art-ln {
-  vector-effect: non-scaling-stroke;
+.art-shadow {
+  fill: var(--color-ink);
 }
 
-.art-ix {
-  stroke: var(--color-contour-index);
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
+.art-disc {
+  fill: var(--color-paper);
+  stroke: var(--color-ink);
 }
 
-.art-tick {
-  stroke: var(--color-text-faint);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
+/* The masthead's ring takes the sport fill its <svg> sets. */
+.art-ring {
+  fill: var(--sport-fill, var(--sport-other));
+  stroke: var(--color-ink);
 }
 
-.art-pip {
-  fill: var(--color-accent);
-  stroke: var(--art-halo, var(--color-surface));
-  stroke-width: 2;
+.art-f-ink {
+  fill: var(--color-ink);
 }
 
-.art-l {
-  fill: var(--color-text);
-  stroke: var(--art-halo, var(--color-surface));
-  stroke-width: 7px;
-  stroke-linejoin: round;
-  paint-order: stroke;
-  font: 500 var(--text-art-label) var(--font-mono);
-  letter-spacing: 0.06em;
+.art-f-faint {
+  fill: var(--color-ink-faint);
 }
 
-@keyframes po-draw {
-  from {
-    opacity: 0;
-    clip-path: inset(0 0 100% 0);
-  }
-  to {
-    opacity: 1;
-    clip-path: inset(0);
-  }
+.art-f-paper {
+  fill: var(--color-paper);
 }
 
+.art-f-lime {
+  fill: var(--color-lime);
+}
+
+.art-f-yolk {
+  fill: var(--color-yolk);
+}
+
+.art-f-red {
+  fill: var(--color-ball-red);
+}
+
+.art-f-orange {
+  fill: var(--color-ball-orange);
+}
+
+.art-f-afl {
+  fill: var(--color-ball-afl);
+}
+
+.art-f-optic {
+  fill: var(--color-ball-optic);
+}
+
+.art-f-leather {
+  fill: var(--color-ball-leather);
+}
+
+.art-s-ink {
+  stroke: var(--color-ink);
+}
+
+.art-s-paper {
+  stroke: var(--color-paper);
+}
+
+.art-s-grape {
+  stroke: var(--color-grape);
+}
+
+/* The match preview's range rail still draws its peaks rising. */
 @keyframes po-rise {
   from {
     transform: translateY(100%);

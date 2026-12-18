@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SPORT_FILLS } from '../lib/listing.ts';
 
 const STYLES = dirname(fileURLToPath(import.meta.url));
 const SOURCE_ROOT = dirname(STYLES);
@@ -98,21 +99,33 @@ test('a colour literal is caught however it is written', () => {
   );
 });
 
-test('tokens.css defines every token the site contract names, in light and dark', async () => {
+test('tokens.css defines every token the site contract names', async () => {
   const tokens = await readFile(TOKENS, 'utf8');
-  const [light, dark] = tokens.split('@media (prefers-color-scheme: dark)');
-  const declared = (css: string) => new Set([...css.matchAll(PROPERTY_DECLARATION)].map((match) => match[1]));
+  const declared = new Set([...tokens.matchAll(PROPERTY_DECLARATION)].map((match) => match[1]));
   const contract = [
-    '--font-body', '--font-display', '--text-sm', '--text-base', '--text-lg', '--text-xl', '--text-2xl',
-    '--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6',
-    '--radius-sm', '--radius-md', '--border-width', '--motion-duration', '--motion-ease',
+    '--font-body', '--font-display', '--font-mono', '--tracking-display', '--leading-display', '--tracking-label',
+    '--text-label', '--text-sm', '--text-base', '--text-lg', '--text-xl', '--text-2xl',
+    '--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6', '--space-section',
+    '--radius-sm', '--radius-md', '--radius-card', '--radius-ticket', '--border-width', '--rule-thin', '--rule-thick',
+    '--shadow-hard-sm', '--shadow-hard-md', '--shadow-hard-lg', '--shadow-offset-sm', '--shadow-offset-md', '--shadow-offset-lg',
+    '--ticket-notch', '--perforation', '--texture-halftone', '--texture-sunburst',
+    '--tilt-sticker-xs', '--tilt-sticker-sm', '--tilt-sticker-md', '--tilt-sticker-lg',
+    '--max-content', '--gutter', '--tap-target', '--motion-duration', '--motion-ease',
   ];
-  const colours = [
+  const palette = [
+    '--color-cream', '--color-paper', '--color-ink', '--color-flare', '--color-lime', '--color-sky', '--color-grape',
+    '--color-grey', '--color-yolk', '--sport-other', ...Object.values(SPORT_FILLS),
+  ];
+  const legacy = [
     '--color-bg', '--color-surface', '--color-surface-2', '--color-text', '--color-text-muted', '--color-border',
-    '--color-accent', '--color-contour',
+    '--color-accent', '--color-contour', '--color-expired', '--color-focus',
   ];
-  const missing = [...contract, ...colours, '--color-expired', '--color-focus'].filter((name) => !declared(light).has(name));
-  const missingDark = colours.filter((name) => !declared(dark).has(name));
-  assert.deepEqual({ missing, missingDark }, { missing: [], missingDark: [] });
+  assert.deepEqual([...contract, ...palette, ...legacy].filter((name) => !declared.has(name)), []);
   assert.match(tokens, /prefers-reduced-motion: reduce\)\s*\{\s*:root\s*\{[^}]*--motion-duration: 0ms;[^}]*--motion-ease: linear;/);
+});
+
+test('the site is light only, so a dark-mode browser changes no page', async () => {
+  const tokens = await readFile(TOKENS, 'utf8');
+  assert.match(tokens, /:root\s*\{\s*color-scheme: light;/);
+  assert.doesNotMatch(tokens, /prefers-color-scheme|color-scheme:[^;]*dark/);
 });
