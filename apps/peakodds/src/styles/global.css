@@ -25,13 +25,6 @@ body {
   counter-reset: po-pick;
 }
 
-main {
-  display: block;
-  max-width: var(--max-content);
-  margin-inline: auto;
-  padding: var(--space-10) var(--gutter) var(--space-16);
-}
-
 h1,
 h2,
 h3 {
