@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { withEnv } from '../lib/testEnv.js';
 
 const { pool } = await withEnv(
-  { DEVTEAM_DB_POOL_MAX: undefined, DOTENV_CONFIG_PATH: '/nonexistent/.env', DOTENV_CONFIG_QUIET: 'true' },
+  { DATABASE_POOL_MAX: undefined, DEVTEAM_DB_POOL_MAX: undefined, DOTENV_CONFIG_PATH: '/nonexistent/.env', DOTENV_CONFIG_QUIET: 'true' },
   () => import('./pool.js'),
 );
 
@@ -14,6 +14,6 @@ after(async () => {
   await pool.end();
 });
 
-test('an unset DEVTEAM_DB_POOL_MAX leaves the pool at 10 connections', () => {
-  assert.equal(pool.options.max, 10);
+test('with neither pool size set the pool opens at most 4 connections', () => {
+  assert.equal(pool.options.max, 4);
 });

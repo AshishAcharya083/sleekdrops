@@ -4,6 +4,18 @@ import { createLogger } from '../lib/log.js';
 
 const log = createLogger('db');
 
+// The Session pooler holds a slot for as long as a client stays open, idle or
+// not, so an idle client hands its slot back, and a caller finding the pool
+// full queues for a free client rather than failing at once.
+const POOL_IDLE_TIMEOUT_MS = 10_000;
+const POOL_CONNECT_TIMEOUT_MS = 10_000;
+
+const POOL_LIMITS: pg.PoolConfig = {
+  max: config.databasePoolMax,
+  idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
+  connectionTimeoutMillis: POOL_CONNECT_TIMEOUT_MS,
+};
+
 /**
  * With no DATABASE_URL the pool is built with no connection details at all, so
  * `pg` resolves them itself from PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE and
@@ -13,9 +25,7 @@ const log = createLogger('db');
  * docker-compose host mapping :5544 in environments that never ran compose.
  */
 export const pool = new pg.Pool(
-  config.databaseUrl
-    ? { connectionString: config.databaseUrl, max: config.databasePoolMax }
-    : { max: config.databasePoolMax },
+  config.databaseUrl ? { connectionString: config.databaseUrl, ...POOL_LIMITS } : POOL_LIMITS,
 );
 
 // An idle pooled client whose connection drops (database restart, network
