@@ -6,6 +6,9 @@ import { z } from 'zod';
 import { describeIssue } from '../lib/inputIssue.js';
 import { q } from './pool.js';
 
+// Mirrors apps/peakodds/src/lib/offers.ts (OPEN_SPACES_MODES / NO_ADVERTISING /
+// ADVERTISING_COLUMNS): the site's build reads the same row with the same
+// default. Both sides' tests pin the same literals.
 /** What an open offer space shows. */
 export const OPEN_SPACES_MODES = ['house', 'hide'] as const;
 

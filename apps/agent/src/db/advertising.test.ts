@@ -2,7 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './noDatabase.js';
-import { ADVERTISING_HOUSE_NEEDS_EMAIL_ERROR, AdvertisingError, parseAdvertisingUpdate } from './advertising.js';
+import {
+  ADVERTISING_COLUMNS,
+  ADVERTISING_HOUSE_NEEDS_EMAIL_ERROR,
+  AdvertisingError,
+  DEFAULT_ADVERTISING,
+  isOpenSpacesMode,
+  OPEN_SPACES_MODES,
+  parseAdvertisingUpdate,
+} from './advertising.js';
 
 function refusal(body: unknown): string {
   try {
@@ -13,6 +21,15 @@ function refusal(body: unknown): string {
   }
   assert.fail(`${JSON.stringify(body)} was accepted`);
 }
+
+test('the open-space modes, the default settings and the columns match the PunterGang copy', () => {
+  // The same literals as apps/peakodds/src/lib/offers.test.ts.
+  assert.deepEqual([...OPEN_SPACES_MODES], ['house', 'hide']);
+  assert.deepEqual(DEFAULT_ADVERTISING, { contact_email: null, open_spaces: 'hide' });
+  assert.deepEqual(ADVERTISING_COLUMNS.split(', '), ['contact_email', 'open_spaces']);
+  assert.equal(isOpenSpacesMode('hide'), true);
+  assert.equal(isOpenSpacesMode('banner'), false);
+});
 
 test('a contact email is trimmed, and open spaces may show the house card or nothing', () => {
   assert.deepEqual(parseAdvertisingUpdate({ contact_email: ' ads@puntergang.example ', open_spaces: 'house' }), {

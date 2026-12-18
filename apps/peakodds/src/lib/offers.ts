@@ -47,7 +47,17 @@ export interface OfferLinkRow extends GoLinkRow {
   readonly placements: readonly OfferPlacement[];
 }
 
-export type OpenSpacesMode = 'house' | 'hide';
+// Mirrors apps/agent/src/db/advertising.ts (OPEN_SPACES_MODES /
+// DEFAULT_ADVERTISING / ADVERTISING_COLUMNS): the admin saves the row this
+// build reads. Both sides' tests pin the same literals.
+/** What an open offer space shows: a 'Your brand here' card (house) or nothing (hide). */
+export const OPEN_SPACES_MODES = ['house', 'hide'] as const;
+
+export type OpenSpacesMode = (typeof OPEN_SPACES_MODES)[number];
+
+export function isOpenSpacesMode(value: unknown): value is OpenSpacesMode {
+  return typeof value === 'string' && (OPEN_SPACES_MODES as readonly string[]).includes(value);
+}
 
 /** The site's Advertising settings, as its site_advertising row holds them. */
 export interface Advertising {
@@ -271,8 +281,8 @@ export function parseAdvertising(rows: readonly unknown[]): Advertising {
   if (contact_email !== null && typeof contact_email !== 'string') {
     throw new Error('PeakOdds site_advertising has an invalid contact_email: expected text or null');
   }
-  if (open_spaces !== 'house' && open_spaces !== 'hide') {
-    throw new Error('PeakOdds site_advertising has an invalid open_spaces: expected house or hide');
+  if (!isOpenSpacesMode(open_spaces)) {
+    throw new Error(`PeakOdds site_advertising has an invalid open_spaces: expected ${OPEN_SPACES_MODES.join(' or ')}`);
   }
   return { contact_email, open_spaces };
 }

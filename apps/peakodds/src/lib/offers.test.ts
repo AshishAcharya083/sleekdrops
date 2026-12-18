@@ -4,10 +4,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ADVERTISING_COLUMNS,
   isOfferPlacement,
+  isOpenSpacesMode,
   NO_ADVERTISING,
   OFFER_PLACEMENT_CAPACITY,
   OFFER_PLACEMENTS,
+  OPEN_SPACES_MODES,
   offersFor,
   selectOffers,
   type Advertising,
@@ -53,6 +56,15 @@ test('the offer spaces and their capacities match the agent copy', () => {
   assert.equal(isOfferPlacement('sidebar'), false);
 });
 
+test('the open-space modes, the default settings and the columns match the agent copy', () => {
+  // The same literals as apps/agent/src/db/advertising.test.ts.
+  assert.deepEqual([...OPEN_SPACES_MODES], ['house', 'hide']);
+  assert.deepEqual(NO_ADVERTISING, { contact_email: null, open_spaces: 'hide' });
+  assert.deepEqual(ADVERTISING_COLUMNS.split(','), ['contact_email', 'open_spaces']);
+  assert.equal(isOpenSpacesMode('hide'), true);
+  assert.equal(isOpenSpacesMode('banner'), false);
+});
+
 test('an offer carries its partner, lines, code, end and paid /go/ link', () => {
   const space = selectOffers(
     query([link('sportsbet-au', 'Sportsbet', { promo_code: 'PGANG26', expires_at: '2027-03-01' })]),
@@ -73,13 +85,15 @@ test('an offer carries its partner, lines, code, end and paid /go/ link', () => 
 });
 
 test('a space shows its live offers by partner name, then slug, up to its capacity', () => {
+  // The same links as apps/agent/src/db/adSlots.test.ts, which names the partners bet365, Ladbrokes, Sportsbet.
   const links = [
     link('tab-au', 'TAB'),
     link('bet365-au', 'bet365'),
     link('sportsbet-au-2', 'Sportsbet'),
     link('sportsbet-au', 'Sportsbet'),
+    link('ladbrokes-au', 'Ladbrokes'),
   ];
-  assert.deepEqual(slugsOf(query(links)), ['bet365-au', 'sportsbet-au', 'sportsbet-au-2']);
+  assert.deepEqual(slugsOf(query(links)), ['bet365-au', 'ladbrokes-au', 'sportsbet-au']);
   assert.deepEqual(slugsOf(query(links, { placement: 'preview_rail' })), []);
   assert.deepEqual(
     slugsOf(query(links.map((l) => ({ ...l, placements: ['preview_rail'] })), { placement: 'preview_rail' })),

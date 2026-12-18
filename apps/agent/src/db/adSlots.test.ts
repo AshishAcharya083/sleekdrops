@@ -39,6 +39,8 @@ test('every edition gets one entry per offer space, with its capacity', () => {
 });
 
 test('a space fills in partner-name order, then slug, up to its capacity, and counts the rest as waiting', () => {
+  // The same links as apps/peakodds/src/lib/offers.test.ts, which shows the
+  // slug tie-break: of the two Sportsbet links, sportsbet-au takes the place.
   const links = [
     link('tab-au', 'TAB'),
     link('bet365-au', 'bet365'),
