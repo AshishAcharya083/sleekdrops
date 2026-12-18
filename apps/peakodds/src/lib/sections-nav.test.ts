@@ -4,7 +4,8 @@ import { EDITIONS, type EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 import { editionListing, sportSlug } from './listing.ts';
 import type { PeakOddsPost } from './posts.ts';
-import { sectionsNav } from './sections-nav.ts';
+import { GAMES_ANCHOR, GUIDES_ANCHOR, sectionsNav } from './sections-nav.ts';
+import { readSource } from './source-test.ts';
 
 const NOW = new Date('2026-11-18T00:00:00Z');
 
@@ -85,4 +86,12 @@ test('the edition home, a trust page, the 404 page and the other edition mark no
   for (const path of ['/au', '/au.html', '/au/cookies', '/404.html', '/global/afl', '/global/swans-v-lions-preview']) {
     assert.deepEqual(currentChips('au', path), [], path);
   }
+});
+
+test('the edition home holds one games anchor and one guides anchor whether or not it has guides', () => {
+  const home = readSource('../components/listing/EditionHome.astro');
+  assert.equal(home.match(new RegExp(`id="${GAMES_ANCHOR}"`, 'g'))?.length, 1);
+  assert.match(home, new RegExp(`reading\\.length > 0 && \\([^)]*title="Guides and articles"[^>]*id="${GUIDES_ANCHOR}"`));
+  assert.match(home, new RegExp(`reading\\.length === 0 && <span id="${GUIDES_ANCHOR}" />`));
+  assert.equal(home.match(new RegExp(`id="${GUIDES_ANCHOR}"`, 'g'))?.length, 2);
 });

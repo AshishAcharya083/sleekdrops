@@ -72,6 +72,7 @@ const emptyActions = [
         </>
       )
     }
+    {reading.length === 0 && <span id="guides" />}
     {listing.sports.length > 0 && <SportsIndex published={published} unpublished={unpublished} edition={edition} />}
   </div>
 </ListingPage>
