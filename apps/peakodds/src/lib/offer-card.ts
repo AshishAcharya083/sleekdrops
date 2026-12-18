@@ -30,12 +30,17 @@ export interface FineprintParts {
   readonly ends: string | null;
 }
 
-const SEPARATOR = ' · ';
+/** What joins the parts of the fine print. */
+export const FINEPRINT_SEPARATOR = ' · ';
+
+/** The age limit an offer carries in the edition: '18+'. */
+export function offerAgeNotice(edition: Edition): string {
+  return OFFER_AGE_NOTICES[edition.id].map((part) => part.text).join('');
+}
 
 export function fineprintParts(offer: OfferTerms, edition: Edition): FineprintParts {
-  const age = OFFER_AGE_NOTICES[edition.id].map((part) => part.text).join('');
   return {
-    lead: `${age}${SEPARATOR}${offer.terms}`,
+    lead: `${offerAgeNotice(edition)}${FINEPRINT_SEPARATOR}${offer.terms}`,
     ends: offer.endsOn === null ? null : `Ends ${formatPubDate(offer.endsOn, edition)}`,
   };
 }
@@ -43,7 +48,7 @@ export function fineprintParts(offer: OfferTerms, edition: Edition): FineprintPa
 /** '18+ · <terms>', then ' · Ends <day>' when the offer has a last day. */
 export function fineprint(offer: OfferTerms, edition: Edition): string {
   const { lead, ends } = fineprintParts(offer, edition);
-  return ends === null ? lead : `${lead}${SEPARATOR}${ends}`;
+  return ends === null ? lead : `${lead}${FINEPRINT_SEPARATOR}${ends}`;
 }
 
 /** The partner link's accessible name: 'Go to Sportsbet, paid link, opens in a new tab'. */

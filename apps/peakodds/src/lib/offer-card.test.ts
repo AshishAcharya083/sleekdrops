@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEdition } from '../data/editions.ts';
-import { fineprint, fineprintParts, partnerLinkLabel, promoCopyLabel, spanFor } from './offer-card.ts';
+import { fineprint, fineprintParts, offerAgeNotice, partnerLinkLabel, promoCopyLabel, spanFor } from './offer-card.ts';
 
 const AU = getEdition('au');
 const GLOBAL = getEdition('global');
@@ -30,6 +30,11 @@ test('the T&Cs line keeps its own case and wording', () => {
 
 test('an end date that is not a calendar day is refused, not shown as a wrong day', () => {
   assert.throws(() => fineprint({ terms: 'T&Cs apply', endsOn: '2027-02-30' }, AU), RangeError);
+});
+
+test('the age limit beside an Offers heading is the edition\'s offer notice', () => {
+  assert.equal(offerAgeNotice(AU), '18+');
+  assert.equal(offerAgeNotice(GLOBAL), '18+');
 });
 
 test('the partner link says where it goes, that it is paid and that it opens a new tab', () => {

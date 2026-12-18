@@ -1,0 +1,179 @@
+---
+// An open offer space ([peakodds.offer-cards]): the 'Your brand here'
+// invitation on the yolk sunburst, with the advertising contact the offers
+// module gives and a link to the edition's Advertise page. Inside a
+// [data-span="full"] slot that fills a two-column row it splits into text on
+// the left and the address and link on the right.
+import type { Edition } from '@data/editions';
+import { editionHref } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import AdSticker from '@components/offers/AdSticker.astro';
+
+interface Props {
+  /** The advertising contact address, from the offers module. */
+  email: string;
+  edition: Edition;
+  /** The heading's id, unique on the page, which names the space. */
+  headingId: string;
+}
+
+const { email, edition, headingId } = Astro.props;
+---
+
+<aside class="ad-space" aria-labelledby={headingId}>
+  <div class="text">
+    <AdSticker label="Ad space" />
+    <h3 id={headingId}>Your brand here</h3>
+    <p>Put your offer in front of {SITE_NAME} readers on match day.</p>
+  </div>
+  <div class="actions">
+    <span class="mail">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="2.5" y="5" width="19" height="14" rx="2"></rect>
+        <path d="m3 6.5 9 6.5 9-6.5"></path>
+      </svg>
+      {email}
+    </span>
+    <a class="advertise" href={editionHref(edition.id, 'advertise')}>Advertise with us</a>
+  </div>
+</aside>
+
+<style>
+  .ad-space {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-3-5);
+    min-width: 0;
+    padding: var(--space-4-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--texture-sunburst);
+    background-position: 12% 92%;
+    background-size: 200% 200%;
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .text,
+  .actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3-5);
+    min-width: 0;
+  }
+
+  /* Any height a row adds falls in the sunburst above the address and link. */
+  .actions {
+    margin-top: auto;
+  }
+
+  h3 {
+    margin: 0;
+    font: 900 clamp(1.625rem, 2.8vw, 2.125rem) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    text-wrap: balance;
+  }
+
+  p {
+    margin: 0;
+    font: 600 var(--text-body) / 1.5 var(--font-body);
+  }
+
+  .mail {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: var(--space-2);
+    max-width: 100%;
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-md);
+    background: var(--color-paper);
+    font: 800 var(--text-md) / 1.3 var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .icon {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .advertise {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--space-12);
+    padding: var(--space-2-5) var(--space-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 900 var(--text-base) / 1.15 var(--font-body);
+    text-align: center;
+    text-decoration: none;
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  /* Pressed positions are states, so they hold under reduced motion too. */
+  .advertise:hover {
+    background: var(--color-cream-2);
+    transform: translate(var(--press-hover), var(--press-hover));
+    box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
+  }
+
+  .advertise:active {
+    transform: translate(var(--press-depth), var(--press-depth));
+    box-shadow: none;
+  }
+
+  /* Filling a two-column row: the home board's two columns at 641-1020px,
+     and the end of a guide from 641px. */
+  @media (min-width: 641px) and (max-width: 1020px) {
+    :global([data-span='full']) > .ad-space {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      align-items: end;
+      gap: var(--space-4) var(--space-8);
+      padding: var(--space-5) var(--space-6);
+    }
+  }
+
+  @media (min-width: 1021px) {
+    :global([data-layout='guide_end'] > [data-span='full']) > .ad-space {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+      align-items: end;
+      gap: var(--space-4) var(--space-8);
+      padding: var(--space-5) var(--space-6);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ad-space {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .ad-space:hover {
+      transform: translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1.5));
+      box-shadow: var(--shadow-hard-lg);
+    }
+
+    .advertise {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+  }
+</style>
