@@ -105,7 +105,6 @@ const SPONSORED_CODE = /\bsponsor/i;
 // rel="sponsored" and reads the offer's href as the offers module built it.
 // A /go/ literal or a go-link helper is still go-link code there.
 const OFFER_CARD = 'src/components/offers/OfferCard.astro';
-const OFFER_HREF_READ = /\.goHref\b/g;
 
 /**
  * The [peakodds.monetisation] breaches in `source`, a file at `file`: go-link
@@ -123,9 +122,8 @@ function monetisationBreaches(file: string, source: string): string[] {
     const checkAds = path.split(sep).join('/') === 'src/lib/google-analytics.ts'
       ? line.replace("https://www.googletagmanager.com/gtm.js?id=", '')
       : line;
-    const checkGoLinks = isOfferCard ? line.replace(OFFER_HREF_READ, '') : line;
     return [
-      ...(!holdsGoLinks && GO_LINK_CODE.test(checkGoLinks)
+      ...(!holdsGoLinks && GO_LINK_CODE.test(line)
         ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts`]
         : []),
       ...(AD_CODE.test(checkAds) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
@@ -568,7 +566,7 @@ test('only the offer card\'s partner link is a paid link, and it still holds no 
     monetisationBreaches(
       card,
       [
-        '<a href={offer.goHref} target="_blank" rel="sponsored nofollow noopener" data-offer-link>',
+        '<a href={offer.href} target="_blank" rel="sponsored nofollow noopener" data-offer-link>',
         '<a href="/go/sportsbet-au" rel="sponsored nofollow noopener">',
         "import { goRedirect } from '@lib/go-redirect';",
         'const href = goHref(offer.slug);',
@@ -581,9 +579,8 @@ test('only the offer card\'s partner link is a paid link, and it still holds no 
     ],
   );
   assert.deepEqual(
-    monetisationBreaches(join(APP_ROOT, 'src/components/offers/AdSpace.astro'), '<a href={offer.goHref} rel="sponsored">Advertise</a>'),
+    monetisationBreaches(join(APP_ROOT, 'src/components/offers/AdSpace.astro'), '<a href={offer.href} rel="sponsored">Advertise</a>'),
     [
-      '[peakodds.monetisation] src/components/offers/AdSpace.astro:1 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
       '[peakodds.monetisation] src/components/offers/AdSpace.astro:1 has sponsored-link code - only the partner link in src/components/offers/OfferCard.astro is a paid link',
     ],
   );
