@@ -8,9 +8,11 @@ import {
   groupEvidence,
   mergeDossier,
   planStrata,
+  researchSweep,
   resweepPlan,
   sweepUntilSufficient,
 } from './researcher.js';
+import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
 import { editionMarket } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
@@ -374,4 +376,67 @@ test('a re-sweep’s figure for the second product survives the merge', () => {
     merged.claims?.map((c) => c.subject),
     ['Dyson V15 Detect', 'Shark Detect Pro'],
   );
+});
+
+/** Search results for `query`: one hit per url, its snippet named after it. */
+function serp(query: string, urls: string[]): SerpRead {
+  return { query, results: urls.map((url) => ({ title: url, url, content: `snippet of ${url}` })) };
+}
+
+test('a sweep reads the top two pages of every search and files an excerpt beside each snippet', async () => {
+  const read: string[] = [];
+  const searches = await researchSweep(['specs', 'owners'], {
+    search: async (queries) => [
+      serp(queries[0], ['https://maker.example/spec', 'https://shared.example/review', 'https://third.example']),
+      serp(queries[1], ['https://shared.example/review', 'https://broken.example', 'https://forum.example']),
+    ],
+    readPage: async (url) => {
+      read.push(url);
+      if (url === 'https://broken.example') throw new Error('HTTP 403 fetching broken.example');
+      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}` };
+    },
+  });
+
+  // The shared page is read once, and only the top two of each search are read.
+  assert.deepEqual(read.sort(), ['https://broken.example', 'https://maker.example/spec', 'https://shared.example/review']);
+  const pageText = (query: number, hit: number) => searches[query].results[hit].pageText;
+  assert.match(pageText(0, 0) ?? '', /^Full text of https:\/\/maker\.example\/spec\. x+…$/);
+  assert.equal(pageText(0, 0)?.length, 1_500);
+  assert.equal(pageText(0, 1), pageText(1, 0));
+  assert.equal(pageText(0, 2), undefined);
+  // A page that failed to load keeps its snippet only.
+  assert.deepEqual(searches[1].results[1], { title: 'https://broken.example', url: 'https://broken.example', content: 'snippet of https://broken.example' });
+  assert.equal(pageText(1, 2), undefined);
+});
+
+test('a sweep reads at most four pages at a time', async () => {
+  const urls = Array.from({ length: 10 }, (_, i) => `https://page-${i}.example`);
+  const pending: Array<() => void> = [];
+  let inFlight = 0;
+  let mostInFlight = 0;
+  const sweeping = researchSweep(['a', 'b', 'c', 'd', 'e'], {
+    search: async (queries) => queries.map((query, i) => serp(query, urls.slice(i * 2, i * 2 + 2))),
+    readPage: (url) => {
+      inFlight += 1;
+      mostInFlight = Math.max(mostInFlight, inFlight);
+      return new Promise((resolve) => {
+        pending.push(() => {
+          inFlight -= 1;
+          resolve({ text: url });
+        });
+      });
+    },
+  });
+
+  let released = 0;
+  while (released < urls.length) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const batch = pending.splice(0);
+    assert.ok(batch.length > 0, 'the sweep stalled with pages left to read');
+    for (const release of batch) release();
+    released += batch.length;
+  }
+  const searches = await sweeping;
+  assert.equal(mostInFlight, 4);
+  assert.deepEqual(searches.flatMap((s) => s.results.map((hit) => hit.pageText)), urls);
 });

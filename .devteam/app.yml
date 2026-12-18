@@ -1,5 +1,6 @@
 # Hera Cloud hosting for this repository: the agent's admin API, pipeline
-# worker and scheduler, with the built admin panel, as one container.
+# worker and scheduler, with the built admin panel, as one container, and the
+# private SearXNG search service only the agent calls.
 # Hera sets DEVTEAM_RELEASE_VERSION, DEVTEAM_COMMIT_SHA, DEVTEAM_ENVIRONMENT
 # and PORT itself, so none of them is declared here.
 #
@@ -40,7 +41,7 @@ services:
       - SUPABASE_URL
       - SUPABASE_SERVICE_ROLE_KEY
       - SUPABASE_IMAGES_BUCKET
-      - TAVILY_API_KEY
+      - SEARXNG_URL
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL
@@ -51,8 +52,8 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
-    # Public publish targets and the shared project's address. A value set in
-    # Hera's config wins over these.
+    # Public publish targets, the shared project's address and the search
+    # service's private address. A value set in Hera's config wins over these.
     envDefaults:
       GITHUB_REPO: AshishAcharya083/sleekdrops
       SITE_URL: https://sleekdrops.com
@@ -60,18 +61,20 @@ services:
       PEAKODDS_SITE_URL: https://puntergang.com
       SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
       SUPABASE_IMAGES_BUCKET: images
+      SEARXNG_URL: http://searxng:8080
     # It starts and serves without these: a stage with no engine credential
     # fails naming it, the image stage skips itself without the Supabase key,
-    # and research tools fail closed without Tavily. Engine credentials can
-    # also be saved in admin Settings instead. The admin panel's feedback
-    # widget stays hidden without the flags host and the identity secret.
+    # and every web and image search fails closed without SEARXNG_URL. Engine
+    # credentials can also be saved in admin Settings instead. The admin
+    # panel's feedback widget stays hidden without the flags host and the
+    # identity secret.
     # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
     # it x 2 copies well under the Session pooler's pool_size of 15.
     optionalEnv:
       - DEVTEAM_FLAGS_HOST
       - DEVTEAM_FEEDBACK_IDENTITY_SECRET
       - SUPABASE_SERVICE_ROLE_KEY
-      - TAVILY_API_KEY
+      - SEARXNG_URL
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL
@@ -82,4 +85,19 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
+    buildEnv: []
+  # The agent's private web and image search: upstream SearXNG with
+  # apps/searxng/settings.yml. Only the agent reaches it, at SEARXNG_URL, and
+  # /healthz answers without calling a search engine. SEARXNG_SECRET is
+  # SearXNG's own key; it refuses to start without one.
+  searxng:
+    kind: api
+    public: false
+    path: apps/searxng
+    dockerfile: apps/searxng/Dockerfile
+    port: 8080
+    health: /healthz
+    resources: { cpu: 0.25, memory: 1Gi }
+    env:
+      - SEARXNG_SECRET
     buildEnv: []

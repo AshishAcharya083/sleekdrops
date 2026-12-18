@@ -443,9 +443,6 @@ export function keywordPlanBrief(plan: KeywordPlan | null): string {
     plan.snippetTarget.question
       ? `Snippet/citation target - "${plan.snippetTarget.question}" as a ${plan.snippetTarget.format}. Draft answer to beat:\n  ${plan.snippetTarget.answer}`
       : '',
-    plan.currentAiAnswer
-      ? `What a generative engine says about this query TODAY (beat it, and be the better-sourced version):\n  ${plan.currentAiAnswer}`
-      : '',
   ]
     .filter(Boolean)
     .join('\n');

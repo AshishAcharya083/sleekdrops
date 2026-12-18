@@ -1,6 +1,6 @@
 // Image agent — gives every article a real hero image instead of the empty
 // cover fill. Strategy, in order:
-//   1. FIND: Tavily image search for the topic/products, download candidates,
+//   1. FIND: web image search for the topic/products, download candidates,
 //      and vision-check each one (related to the piece? free of watermarks /
 //      stock-site overlays / promo text?).
 //   2. GENERATE: if nothing usable is found, generate a clean 16:9 editorial
@@ -17,7 +17,7 @@ import type { ImageModel } from '../llm/index.js';
 import { errorText } from '../lib/errorText.js';
 import { isHeroImageMime, pipelineHeroObjectName } from '../tools/heroImages.js';
 import { storageConfigured, uploadPublicImage } from '../tools/storage.js';
-import { tavilyImageSearch } from '../tools/tavily.js';
+import { imageSearch } from '../tools/webSearch.js';
 import { agentGoalBlock, type PromptContext } from './context.js';
 import type { HeroImageSource } from '../distribution/types.js';
 import type { ArticleRow } from '../pipeline/types.js';
@@ -55,7 +55,7 @@ interface ImageBytes {
 export interface ImageAgentDeps {
   storageConfigured?: () => boolean;
   uploadImage?: typeof uploadPublicImage;
-  searchImages?: typeof tavilyImageSearch;
+  searchImages?: typeof imageSearch;
   downloadImage?: (url: string) => Promise<ImageBytes | null>;
   vetImage?: (model: string, image: ImageBytes, prompt: string) => Promise<VisionVerdict>;
   generateImage?: ImageGenerator;
@@ -89,7 +89,7 @@ export async function runImageAgent(
   deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
   const uploadImage = deps.uploadImage ?? uploadPublicImage;
-  const searchImages = deps.searchImages ?? tavilyImageSearch;
+  const searchImages = deps.searchImages ?? imageSearch;
   const downloadImage = deps.downloadImage ?? download;
   const vetImage = deps.vetImage ?? visionJson<VisionVerdict>;
 

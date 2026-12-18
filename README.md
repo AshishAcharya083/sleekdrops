@@ -81,7 +81,8 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 ```
 
 First run creates `apps/agent/.env` from the example — add `GEMINI_API_KEY`
-(aistudio.google.com) and `TAVILY_API_KEY`, plus `CLAUDE_CODE_OAUTH_TOKEN`
+(aistudio.google.com) and `SEARXNG_URL` (a local SearXNG; see
+[apps/searxng/README.md](apps/searxng/README.md)), plus `CLAUDE_CODE_OAUTH_TOKEN`
 (from `claude setup-token`), which every article stage needs unless you sign
 Claude in with `ANTHROPIC_API_KEY` or switch the engine in admin Settings to
 OpenAI Codex (`CODEX_AUTH_JSON` from `codex login`, or `OPENAI_API_KEY`) or
@@ -111,6 +112,7 @@ image bucket.
 | Hero images                                       | Supabase Storage, public bucket `images`                      | the image stage and the admin hero-image drops   |
 | Pipeline state                                    | the same Supabase database (topics, articles, sessions, ...)  | the agent's migrations, applied on boot          |
 | Agent platform (API + worker + scheduler + admin) | Hera Cloud's **Test** environment, against Supabase           | a deploy of the `agent` service in Hera          |
+| Web and image search for the agent                | Hera Cloud's **Test** environment, private SearXNG            | a deploy of the `searxng` service in Hera        |
 | Old admin addresses                               | sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirecting to the admin portal | **Admin portal redirect**, from the `ADMIN_PORTAL_URL` variable |
 | Website (develop)                                 | develop.sleekdrops.pages.dev                                  | every push to `develop`     |
 | Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |

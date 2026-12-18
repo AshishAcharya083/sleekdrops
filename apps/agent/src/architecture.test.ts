@@ -795,6 +795,9 @@ test('a pnpm build of the admin panel or a Pages upload of apps/admin is caught,
 const HOSTING_SPEC = '.devteam/app.yml';
 const DATABASE_URL_NAME = 'DATABASE_URL';
 const HOSTED_DOCKERFILE = 'Dockerfile';
+/** The one other Dockerfile: the agent's private SearXNG service, built from upstream's image. */
+const SEARCH_DOCKERFILE = 'apps/searxng/Dockerfile';
+const SEARCH_SERVICE = 'searxng';
 const HOSTING_SPEC_FILE = /(?:^|\/)\.devteam\/app\.ya?ml$/;
 const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
 /** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
@@ -812,8 +815,10 @@ function hostingFileProblems(paths: string[]): string[] {
     if (HOSTING_SPEC_FILE.test(path) && path !== HOSTING_SPEC) {
       return [`[repo.hosting-spec] ${path} is a second hosting manifest - declare every hosted service in ${HOSTING_SPEC}`];
     }
-    if (DOCKERFILE.test(path) && path !== HOSTED_DOCKERFILE) {
-      return [`[repo.hosting-spec] ${path} is a second Dockerfile - build every hosted service from the root ${HOSTED_DOCKERFILE}`];
+    if (DOCKERFILE.test(path) && path !== HOSTED_DOCKERFILE && path !== SEARCH_DOCKERFILE) {
+      return [
+        `[repo.hosting-spec] ${path} is another Dockerfile - build every hosted service from the root ${HOSTED_DOCKERFILE}, and only the search service from ${SEARCH_DOCKERFILE}`,
+      ];
     }
     return [];
   });
@@ -867,10 +872,25 @@ function hostingSpecProblems(source: string): string[] {
             : []),
       ];
   const analytics = !agent ? [] : analyticsNameProblems(namesAt(agent, 'env'), namesAt(agent, 'optionalEnv'));
+  const search = searchServiceProblems(services.find(([name]) => name === SEARCH_SERVICE)?.[1]);
   const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
     : [];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...sourcemapKey];
+  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...sourcemapKey];
+}
+
+/** The search service is private, built from its own Dockerfile, and compiles nothing into its image. */
+function searchServiceProblems(service: YamlMap | undefined): string[] {
+  if (!service) return [`[repo.hosting-spec] ${HOSTING_SPEC} declares no ${SEARCH_SERVICE} service - the agent's web search has nowhere to go`];
+  return [
+    ...(stringAt(service, 'dockerfile') === SEARCH_DOCKERFILE
+      ? []
+      : [`[repo.hosting-spec] the ${SEARCH_SERVICE} service is not built from ${SEARCH_DOCKERFILE}`]),
+    ...(service.public === false ? [] : [`[repo.hosting-spec] the ${SEARCH_SERVICE} service is not declared public: false - only the agent may reach it`]),
+    ...(Array.isArray(service.buildEnv) && service.buildEnv.length === 0
+      ? []
+      : [`[repo.hosting-spec] the ${SEARCH_SERVICE} service does not declare buildEnv: [] - nothing is compiled into its image`]),
+  ];
 }
 
 function analyticsNameProblems(env: string[], optionalEnv: string[]): string[] {
@@ -920,15 +940,18 @@ function dockerfileProblems(source: string): string[] {
     .split('\n')
     .filter((line) => /^\s*(?:COPY|ADD)\s/i.test(line) && !/--from=/i.test(line) && /(?:^|[\s"'./])apps\/admin\/dist\b/.test(line))
     .map((line) => `[repo.hosting-spec] ${HOSTED_DOCKERFILE} copies the admin dist from the build context ("${line.trim()}") - build it in a stage and copy it --from that stage`);
+  return [...copiesPrebuiltAdmin, ...finalUserProblems(HOSTED_DOCKERFILE, source)];
+}
+
+/** The final stage of `dockerfile` runs as a numeric uid other than 0, as Hera Cloud requires. */
+function finalUserProblems(dockerfile: string, source: string): string[] {
   const stages = dockerStages(source);
   const finalStage = stages.at(-1);
   const user = finalStage ? stageUser(stages, finalStage) : undefined;
   const uid = /^(\d+)(?::\d+)?$/.exec(user ?? '')?.[1];
-  const runsAsRoot =
-    uid !== undefined && Number(uid) !== 0
-      ? []
-      : [`[repo.hosting-spec] ${HOSTED_DOCKERFILE}'s final stage runs as ${user ?? 'no USER'} - set a numeric non-root USER such as USER 1000`];
-  return [...copiesPrebuiltAdmin, ...runsAsRoot];
+  return uid !== undefined && Number(uid) !== 0
+    ? []
+    : [`[repo.hosting-spec] ${dockerfile}'s final stage runs as ${user ?? 'no USER'} - set a numeric non-root USER such as USER 1000`];
 }
 
 /**
@@ -954,10 +977,11 @@ function caCertificateProblems(source: string): string[] {
     : [`[repo.hosting-spec] ${HOSTED_DOCKERFILE}'s final stage installs no ca-certificates - the Codex CLI needs the system CA bundle for HTTPS`];
 }
 
-test('the one hosting spec and its one Dockerfile keep secrets and the release identity out of the image and run as non-root', () => {
+test('the one hosting spec and its two Dockerfiles keep secrets and the release identity out of the image and run as non-root', () => {
   const paths = repoFilePaths();
   assert.ok(paths.includes(HOSTING_SPEC), `[repo.hosting-spec] found no ${HOSTING_SPEC} to check`);
   assert.ok(paths.includes(HOSTED_DOCKERFILE), `[repo.hosting-spec] found no ${HOSTED_DOCKERFILE} to check`);
+  assert.ok(paths.includes(SEARCH_DOCKERFILE), `[repo.hosting-spec] found no ${SEARCH_DOCKERFILE} to check`);
 
   assert.deepEqual(
     [
@@ -965,16 +989,19 @@ test('the one hosting spec and its one Dockerfile keep secrets and the release i
       ...hostingSpecProblems(readRepoFile(HOSTING_SPEC)),
       ...dockerfileProblems(readRepoFile(HOSTED_DOCKERFILE)),
       ...caCertificateProblems(readRepoFile(HOSTED_DOCKERFILE)),
+      ...finalUserProblems(SEARCH_DOCKERFILE, readRepoFile(SEARCH_DOCKERFILE)),
     ],
     [],
   );
 });
 
-test('a second hosting manifest or Dockerfile is caught wherever it sits', () => {
+test('a second hosting manifest, or a Dockerfile other than the root and search ones, is caught wherever it sits', () => {
   assert.deepEqual(
     hostingFileProblems([
       '.devteam/app.yml',
       'Dockerfile',
+      'apps/searxng/Dockerfile',
+      'apps/searxng/Dockerfile.dev',
       '.devteam/app.yaml',
       'apps/agent/.devteam/app.yml',
       'apps/agent/Dockerfile',
@@ -983,11 +1010,12 @@ test('a second hosting manifest or Dockerfile is caught wherever it sits', () =>
       'apps/agent/src/dockerfile.ts',
     ]),
     [
+      '[repo.hosting-spec] apps/searxng/Dockerfile.dev is another Dockerfile - build every hosted service from the root Dockerfile, and only the search service from apps/searxng/Dockerfile',
       '[repo.hosting-spec] .devteam/app.yaml is a second hosting manifest - declare every hosted service in .devteam/app.yml',
       '[repo.hosting-spec] apps/agent/.devteam/app.yml is a second hosting manifest - declare every hosted service in .devteam/app.yml',
-      '[repo.hosting-spec] apps/agent/Dockerfile is a second Dockerfile - build every hosted service from the root Dockerfile',
-      '[repo.hosting-spec] Dockerfile.production is a second Dockerfile - build every hosted service from the root Dockerfile',
-      '[repo.hosting-spec] deploy/agent.dockerfile is a second Dockerfile - build every hosted service from the root Dockerfile',
+      '[repo.hosting-spec] apps/agent/Dockerfile is another Dockerfile - build every hosted service from the root Dockerfile, and only the search service from apps/searxng/Dockerfile',
+      '[repo.hosting-spec] Dockerfile.production is another Dockerfile - build every hosted service from the root Dockerfile, and only the search service from apps/searxng/Dockerfile',
+      '[repo.hosting-spec] deploy/agent.dockerfile is another Dockerfile - build every hosted service from the root Dockerfile, and only the search service from apps/searxng/Dockerfile',
     ],
   );
 });
@@ -1001,6 +1029,12 @@ const GOOD_SPEC = [
   '    env:',
   '      [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
   '    optionalEnv: [DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
+  '    buildEnv: []',
+  '  searxng:',
+  '    kind: api',
+  '    public: false',
+  '    dockerfile: apps/searxng/Dockerfile',
+  '    env: [SEARXNG_SECRET]',
   '    buildEnv: []',
 ];
 
@@ -1075,6 +1109,39 @@ test('an agent without the analytics server key required, or with the source map
   ]);
 });
 
+test('a search service that is missing, public, built elsewhere or compiling names into its image is caught', () => {
+  const spec = GOOD_SPEC.join('\n');
+  const searchService = spec.slice(spec.indexOf('  searxng:'));
+  const withSearch = (service: string) => spec.replace(searchService, service);
+
+  assert.deepEqual(hostingSpecProblems(withSearch('')), [
+    "[repo.hosting-spec] .devteam/app.yml declares no searxng service - the agent's web search has nowhere to go",
+  ]);
+  const notPrivate = ['[repo.hosting-spec] the searxng service is not declared public: false - only the agent may reach it'];
+  assert.deepEqual(hostingSpecProblems(withSearch(searchService.replace('public: false', 'public: true'))), notPrivate);
+  assert.deepEqual(hostingSpecProblems(withSearch(searchService.replace('    public: false\n', ''))), notPrivate);
+  assert.deepEqual(hostingSpecProblems(withSearch(searchService.replace('apps/searxng/Dockerfile', 'Dockerfile'))), [
+    '[repo.hosting-spec] the searxng service is not built from apps/searxng/Dockerfile',
+  ]);
+  const noEmptyBuildEnv = '[repo.hosting-spec] the searxng service does not declare buildEnv: [] - nothing is compiled into its image';
+  assert.deepEqual(hostingSpecProblems(withSearch(searchService.replace('buildEnv: []', 'buildEnv: [SEARXNG_SECRET]'))), [
+    '[repo.hosting-spec] service searxng compiles SEARXNG_SECRET into its image - keep buildEnv empty',
+    noEmptyBuildEnv,
+  ]);
+  assert.deepEqual(hostingSpecProblems(withSearch(searchService.replace('    buildEnv: []', ''))), [noEmptyBuildEnv]);
+});
+
+test("the search Dockerfile's final stage must run as a numeric non-root user", () => {
+  const upstream = 'FROM docker.io/searxng/searxng:2026.12.12@sha256:0000';
+  const message = (user: string) =>
+    `[repo.hosting-spec] apps/searxng/Dockerfile's final stage runs as ${user} - set a numeric non-root USER such as USER 1000`;
+
+  assert.deepEqual(finalUserProblems(SEARCH_DOCKERFILE, [upstream, 'USER 977:977'].join('\n')), []);
+  assert.deepEqual(finalUserProblems(SEARCH_DOCKERFILE, upstream), [message('no USER')]);
+  assert.deepEqual(finalUserProblems(SEARCH_DOCKERFILE, [upstream, 'USER searxng'].join('\n')), [message('searxng')]);
+  assert.deepEqual(finalUserProblems(SEARCH_DOCKERFILE, [upstream, 'USER 0:0'].join('\n')), [message('0:0')]);
+});
+
 const GOOD_DOCKERFILE = [
   'FROM node:22-slim AS workspace',
   'FROM workspace AS admin',
@@ -1117,4 +1184,50 @@ test('a final stage with no USER, a named user or root is caught, and a USER inh
   assert.deepEqual(withUser([...GOOD_DOCKERFILE.slice(0, -1), 'USER 0']), [message('0')]);
   assert.deepEqual(withUser(['FROM node:22-slim', 'USER 1000', 'FROM node:22-slim AS runtime']), [message('no USER')]);
   assert.deepEqual(withUser(['FROM node:22-slim AS base', 'USER 1000:1000', 'FROM base AS runtime']), []);
+});
+
+// [agent.web-search] ----------------------------------------------------------
+
+const WEB_SEARCH_MODULE = 'tools/webSearch.ts';
+/**
+ * The search service's address appears in two more places, neither a search:
+ * config.ts, where every variable is read ([agent.config]), and the offline
+ * test guard that clears it.
+ */
+const SEARCH_ADDRESS_FILES = new Set([WEB_SEARCH_MODULE, 'config.ts', 'lib/testOffline.ts']);
+const SEARCH_ADDRESS = /\bSEARXNG_URL\b|\bconfig\s*\.\s*searxngUrl\b/;
+
+function searchAddressLines({ path, source }: RepoFile): string[] {
+  if (SEARCH_ADDRESS_FILES.has(path)) return [];
+  return source
+    .split('\n')
+    .flatMap((line, index) =>
+      SEARCH_ADDRESS.test(line)
+        ? [`[agent.web-search] ${path}:${index + 1} reads the search service's address - search only through ${WEB_SEARCH_MODULE}`]
+        : [],
+    );
+}
+
+test('only the web search module reads the search service address', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === WEB_SEARCH_MODULE), `[agent.web-search] found no ${WEB_SEARCH_MODULE} to check`);
+
+  assert.deepEqual(sources.flatMap(searchAddressLines), []);
+});
+
+test('the search service address is caught however another module reaches it', () => {
+  assert.deepEqual(
+    [
+      { path: 'agents/researcher.ts', source: 'const res = await fetch(`${config.searxngUrl}/search?q=${query}`);' },
+      { path: 'tools/searx.ts', source: "import 'x';\nconst base = process.env.SEARXNG_URL ?? '';" },
+      { path: 'llm/searchTools.ts', source: 'const base = config .searxngUrl;' },
+      { path: WEB_SEARCH_MODULE, source: "const base = config.searxngUrl;\nthrow new MissingConfigError('SEARXNG_URL', '');" },
+      { path: 'config.ts', source: "searxngUrl: baseUrl(env('SEARXNG_URL'))," },
+    ].flatMap(searchAddressLines),
+    [
+      "[agent.web-search] agents/researcher.ts:1 reads the search service's address - search only through tools/webSearch.ts",
+      "[agent.web-search] tools/searx.ts:2 reads the search service's address - search only through tools/webSearch.ts",
+      "[agent.web-search] llm/searchTools.ts:1 reads the search service's address - search only through tools/webSearch.ts",
+    ],
+  );
 });

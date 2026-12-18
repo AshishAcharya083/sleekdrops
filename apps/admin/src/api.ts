@@ -197,7 +197,6 @@ export interface KeywordPlan {
   competitors: Array<{ url: string; format: string; angle: string; strength: string }>;
   contentGaps: string[];
   snippetTarget: { question: string; format: string; answer: string };
-  currentAiAnswer: string;
   titleOptions: string[];
   metaDescription: string;
   rejected: Array<{ keyword: string; reason: string }>;

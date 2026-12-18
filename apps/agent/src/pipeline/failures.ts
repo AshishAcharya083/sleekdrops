@@ -17,6 +17,7 @@
 // hiccup for a content problem only costs what it costs today.
 import { EvidenceGateError } from '../content/evidence.js';
 import type { UnusableJsonError } from '../llm/index.js';
+import { MissingConfigError } from '../lib/missingConfigError.js';
 
 export type FailureClass = 'transient' | 'genuine';
 
@@ -147,6 +148,11 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // Checked by name for the same reason as the gate above.
   if (err instanceof Error && err.name === 'UnusableJsonError') {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
+  }
+
+  // A setting the agent needs and does not have: no retry supplies it.
+  if (err instanceof MissingConfigError || (err instanceof Error && err.name === 'MissingConfigError')) {
+    return { failureClass: 'genuine', signal: null };
   }
 
   const text = describe(err);

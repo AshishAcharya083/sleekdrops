@@ -59,7 +59,6 @@ const SECRET_SHAPES: Array<{ pattern: RegExp; as: string }> = [
   },
   { pattern: /AIza[A-Za-z0-9_-]{20,}/g, as: '[redacted Google API key]' },
   { pattern: /gh[pousr]_[A-Za-z0-9]{20,}/g, as: '[redacted GitHub token]' },
-  { pattern: /\btvly-[A-Za-z0-9_-]{8,}/g, as: '[redacted Tavily key]' },
   { pattern: /(Bearer|Authorization:)\s+[A-Za-z0-9._~+/-]{16,}=*/g, as: '$1 [redacted]' },
 ];
 

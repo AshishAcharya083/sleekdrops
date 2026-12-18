@@ -143,12 +143,12 @@ test('a Codex login in the environment is redacted by its name', () => {
 
 test('every secret-shaped env value is redacted, whatever the provider', () => {
   const env = {
-    TAVILY_API_KEY: 'tvly-0123456789abcdef',
+    GEMINI_API_KEY: 'gemini-0123456789abcdef',
     DATABASE_URL: 'postgres://sleekdrops:hunter2hunter2@db:5432/agent',
     GITHUB_TOKEN: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz',
   };
   const scrubbed = scrubSecrets(
-    `search failed for ${env.TAVILY_API_KEY}, pool ${env.DATABASE_URL}, dispatch ${env.GITHUB_TOKEN}`,
+    `search failed for ${env.GEMINI_API_KEY}, pool ${env.DATABASE_URL}, dispatch ${env.GITHUB_TOKEN}`,
     env,
   );
   for (const value of Object.values(env)) assert.equal(scrubbed.includes(value), false);

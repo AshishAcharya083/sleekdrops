@@ -1,9 +1,9 @@
 // The Claude engine's verification toolbelt — live web search and a page read,
 // exposed to the model as MCP tools that run in this process.
 //
-// Why the pipeline's own Tavily key rather than a hosted search tool: the
+// Why the pipeline's own search service rather than a hosted search tool: the
 // researcher and the keyword strategist already gather their evidence through
-// Tavily, so a fact the model checks here comes back from the same index that
+// it, so a fact the model checks here comes back from the same index that
 // produced the dossier. Two different search providers would let a stage
 // "verify" a claim against a source the rest of the pipeline cannot see.
 //
@@ -12,11 +12,16 @@
 // list of things an agent can do besides answer.
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { errorText } from '../lib/errorText.js';
+import { excerpt } from '../lib/excerpt.js';
 import { fetchPageText } from '../tools/webpage.js';
-import { tavilySearch } from '../tools/tavily.js';
+import { webSearch as searchWeb } from '../tools/webSearch.js';
 
 /** MCP server name — the `mcp__<server>__<tool>` prefix the CLI allows on. */
 const SERVER = 'verify';
+
+/** How much of each result's snippet the model is shown. */
+const RESULT_SNIPPET_CHARS = 600;
 
 export const WEB_SEARCH_TOOL = `mcp__${SERVER}__web_search`;
 export const READ_PAGE_TOOL = `mcp__${SERVER}__read_page`;
@@ -54,18 +59,18 @@ const webSearch = tool(
   },
   async ({ query, maxResults }) => {
     try {
-      const hits = await tavilySearch(query, maxResults ?? 6);
+      const hits = await searchWeb(query, maxResults ?? 6);
       if (hits.length === 0) {
         return text(`No results for "${query}". Treat the claim as unverified.`);
       }
       return text(
         `Results for "${query}":\n\n` +
           hits
-            .map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}\n   ${hit.content.slice(0, 600)}`)
+            .map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}\n   ${excerpt(hit.content, RESULT_SNIPPET_CHARS)}`)
             .join('\n\n'),
       );
     } catch (err) {
-      return failure(`web_search failed for "${query}": ${message(err)}`);
+      return failure(`web_search failed for "${query}": ${errorText(err)}`);
     }
   },
 );
@@ -82,7 +87,7 @@ const readPage = tool(
       const page = await fetchPageText(url);
       return text(`${page.title || page.url}\n${page.url}\n\n${page.text}`);
     } catch (err) {
-      return failure(`read_page failed for ${url}: ${message(err)}`);
+      return failure(`read_page failed for ${url}: ${errorText(err)}`);
     }
   },
 );
@@ -115,8 +120,4 @@ function text(body: string) {
  */
 function failure(body: string) {
   return { content: [{ type: 'text' as const, text: body }], isError: true };
-}
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

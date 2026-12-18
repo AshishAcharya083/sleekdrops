@@ -357,14 +357,6 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
                 </p>
               </>
             )}
-            {plan.currentAiAnswer && (
-              <>
-                <h4 style={{ marginBottom: 4 }}>What AI answers today</h4>
-                <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-                  {plan.currentAiAnswer}
-                </p>
-              </>
-            )}
             <PlanList
               label="Top results to beat"
               items={(plan.competitors ?? []).map((c) => `${c.url} — ${c.format}: ${c.angle}`)}

@@ -38,7 +38,8 @@ command -v node >/dev/null || die "node >= 22.12 is required"
 if [ ! -f apps/agent/.env ]; then
   step "Creating apps/agent/.env from example"
   cp apps/agent/.env.example apps/agent/.env
-  echo "  → fill in GEMINI_API_KEY / CLAUDE_CODE_OAUTH_TOKEN / TAVILY_API_KEY (or paste them in admin Settings)"
+  echo "  → fill in GEMINI_API_KEY / CLAUDE_CODE_OAUTH_TOKEN (or paste them in admin Settings)"
+  echo "  → for web research: run SearXNG locally and set SEARXNG_URL (see apps/searxng/README.md)"
   echo "  → optional: ANTHROPIC_API_KEY, or CODEX_AUTH_JSON / OPENAI_API_KEY for OpenAI Codex (also pasteable in Settings)"
 fi
 

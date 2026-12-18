@@ -124,7 +124,7 @@ test('a stage that throws leaves the card failed, explained and unclaimed', { sk
   // runStage has no second failure path, so what an operator sees on a thin
   // dossier is whatever the thrown message says. Driving it with a stage that
   // refuses to start (a Claude model with no credential) proves that route
-  // against a real row without a live model or a live Tavily.
+  // against a real row without a live model or a live web search.
   await setSetting(SLEEKDROPS_PLATFORM_ID, 'models', { researcher: 'claude-opus-4-6' });
   const article = await insertArticle({
     stage: 'research', status: 'running', claimed_by: 'test-worker', claimed_at: new Date(),

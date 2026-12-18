@@ -549,8 +549,6 @@ export interface KeywordPlan {
   contentGaps: string[];
   /** The extractable answer block we're trying to win the snippet with. */
   snippetTarget: { question: string; format: 'paragraph' | 'list' | 'table'; answer: string };
-  /** What a generative engine says about this query today, if we saw one. */
-  currentAiAnswer: string;
   titleOptions: string[];
   metaDescription: string;
   /** Candidates that lost, and why — shown in the admin panel. */
