@@ -1,10 +1,11 @@
 ---
-// The one Copy control ([peakodds.copy-button]): a pill button and its polite
-// live status, placed inside a [data-copy-scope] that also holds the copied
-// text marked [data-copy-source]. scripts/copy-text.ts reveals the button,
+// The one Copy control ([peakodds.copy-button]): a compact Button and its
+// polite live status, placed inside a [data-copy-scope] that also holds the
+// copied text marked [data-copy-source]. scripts/copy-text.ts reveals the button,
 // copies on a click and selects the text when the clipboard is unavailable.
 // Without scripts the button stays hidden and the text stays selectable.
 // The status sits on its own full-width line in a wrapping flex parent.
+import Button from '@components/ui/Button.astro';
 import type { OfferPlacement } from '@lib/offers';
 
 interface Base {
@@ -21,30 +22,32 @@ const props = Astro.props;
 const offer = props.kind === 'promo' ? props.offer : undefined;
 ---
 
-<button
-  type="button"
-  class="copy"
-  data-copy-text={props.text}
-  data-copy-kind={props.kind}
-  data-offer-slug={offer?.slug}
-  data-offer-placement={offer?.placement}
-  aria-label={props.label}
-  hidden
->
-  <span class="label" data-when="idle">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <rect x="9" y="9" width="12" height="12" rx="2"></rect>
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-    </svg>
-    Copy
-  </span>
-  <span class="label" data-when="copied">
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M20 6 9 17l-5-5"></path>
-    </svg>
-    Copied
-  </span>
-</button>
+<span class="copy">
+  <Button
+    type="button"
+    compact
+    data-copy-text={props.text}
+    data-copy-kind={props.kind}
+    data-offer-slug={offer?.slug}
+    data-offer-placement={offer?.placement}
+    aria-label={props.label}
+    hidden
+  >
+    <span class="label" data-when="idle">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+      </svg>
+      Copy
+    </span>
+    <span class="label" data-when="copied">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M20 6 9 17l-5-5"></path>
+      </svg>
+      Copied
+    </span>
+  </Button>
+</span>
 <p class="status" data-copy-status role="status" aria-live="polite"></p>
 
 <script>
@@ -54,38 +57,15 @@ const offer = props.kind === 'promo' ? props.offer : undefined;
 </script>
 
 <style>
+  /* Layout-free, so the button and status stay items of the host's flex row. */
   .copy {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 96px;
-    min-height: var(--tap-target);
-    padding: 0 var(--space-4);
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-full);
-    background: var(--color-paper);
-    color: var(--color-ink);
-    font: 800 var(--text-sm) / 1 var(--font-body);
-    cursor: pointer;
-    box-shadow: var(--shadow-hard-xs);
+    display: contents;
+    --button-min-width: 96px;
   }
 
-  .copy[hidden] {
-    display: none;
-  }
-
-  .copy:hover {
-    background: var(--color-cream-2);
-  }
-
-  /* Pressed and copied are states, so they hold under reduced motion too. */
-  .copy:active {
-    transform: translate(var(--shadow-offset-xs), var(--shadow-offset-xs));
-    box-shadow: none;
-  }
-
-  .copy[data-copy-state='copied'] {
-    background: var(--color-lime);
+  .copy:has([data-copy-state='copied']) {
+    --button-fill: var(--color-lime);
+    --button-hover-fill: var(--color-lime);
   }
 
   .label {
@@ -94,9 +74,13 @@ const offer = props.kind === 'promo' ? props.offer : undefined;
     gap: var(--space-2);
   }
 
-  .copy:not([data-copy-state='copied']) .label[data-when='copied'],
-  .copy[data-copy-state='copied'] .label[data-when='idle'] {
+  .label[data-when='copied'],
+  .copy:has([data-copy-state='copied']) .label[data-when='idle'] {
     display: none;
+  }
+
+  .copy:has([data-copy-state='copied']) .label[data-when='copied'] {
+    display: inline-flex;
   }
 
   .icon {
@@ -125,14 +109,5 @@ const offer = props.kind === 'promo' ? props.offer : undefined;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .copy {
-      transition:
-        transform var(--motion-press) var(--ease-out),
-        box-shadow var(--motion-press) var(--ease-out),
-        background-color var(--motion-press) var(--ease-out);
-    }
   }
 </style>
