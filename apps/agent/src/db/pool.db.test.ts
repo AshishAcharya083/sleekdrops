@@ -1,5 +1,6 @@
-// withTransaction against a database of this file's own, so the tables its
-// tests create and roll back are never seen by another suite.
+// withTransaction and the pool's client cap against a database of this file's
+// own, so the tables its tests create and roll back are never seen by another
+// suite.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';

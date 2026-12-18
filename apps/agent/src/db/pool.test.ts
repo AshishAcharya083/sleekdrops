@@ -79,6 +79,23 @@ test('a multi-address connect failure is judged by every attempt it bundles', ()
   assert.ok(!isTransientConnectionError(credentials));
 });
 
+// connectionTimeoutMillis turns a host that never finishes the handshake into
+// pg-pool's own codeless error rather than the kernel's ETIMEDOUT, so it must
+// still be waited for and explained. A caller that only queued too long behind
+// a busy pool is a plain query failure.
+test('a stalled handshake is an unreachable target, a full pool is not', () => {
+  const stalled = new Error('Connection terminated due to connection timeout', {
+    cause: new Error('Connection terminated unexpectedly'),
+  });
+  assert.ok(isTransientConnectionError(stalled));
+  assert.ok(isDatabaseConnectionError(stalled));
+  assert.match(databaseConnectionHint(stalled), /no Postgres answering at 127\.0\.0\.1:1/);
+
+  const queued = new Error('timeout exceeded when trying to connect');
+  assert.ok(!isTransientConnectionError(queued));
+  assert.ok(!isDatabaseConnectionError(queued));
+});
+
 // Being turned away by a Postgres that answered is a connection failure too,
 // and the one an unset DATABASE_URL produces: `pg` then builds the startup
 // packet from PG* and the server rejects it. None of those errors mentions

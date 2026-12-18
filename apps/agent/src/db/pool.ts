@@ -121,8 +121,18 @@ function errorMessages(err: unknown): string[] {
   return messages;
 }
 
+/**
+ * pg-pool's own error when a new connection does not finish its handshake
+ * within POOL_CONNECT_TIMEOUT_MS - a blackholed host or a pooler that accepts
+ * TCP and then stalls. It carries no code, so it is matched by message. A
+ * caller that merely waited too long for a busy pool gets "timeout exceeded
+ * when trying to connect" instead, which is not this.
+ */
+const CONNECT_TIMEOUT_MESSAGE = /^Connection terminated due to connection timeout$/;
+
 export function isDatabaseUnreachableError(err: unknown): boolean {
-  return errorCodes(err).some((code) => UNREACHABLE_CODES.has(code));
+  if (errorCodes(err).some((code) => UNREACHABLE_CODES.has(code))) return true;
+  return errorMessages(err).some((message) => CONNECT_TIMEOUT_MESSAGE.test(message));
 }
 
 /**
