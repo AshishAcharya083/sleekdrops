@@ -877,6 +877,12 @@ scheduler would scout twice.
 Development never gets it - it builds and tests branches, and the agent's tests
 refuse any database that is not on the machine running them.
 
+The Session pooler allows 15 clients in total, shared with both websites' builds
+and operator tools, and the agent can run 2 copies.
+`databaseConnections` (5) x the most copies (2) must stay under 15; Hera passes
+it to each copy as `DEVTEAM_DB_POOL_MAX`, which sets the pool's maximum size
+(10 when unset, as on a laptop).
+
 | Setting | Why |
 | --- | --- |
 | `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |

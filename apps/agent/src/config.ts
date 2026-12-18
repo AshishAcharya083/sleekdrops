@@ -62,6 +62,10 @@ export const config = {
   // resolve PGHOST/PGPORT/... itself" - see db/pool.ts.
   databaseUrl: env('DATABASE_URL'),
 
+  // Hera sets this from `databaseConnections` in .devteam/app.yml, sized to the
+  // shared Supabase Session pooler's 15 clients across every copy.
+  databasePoolMax: positiveNumber('DEVTEAM_DB_POOL_MAX', 10),
+
   // Google AI Studio key — bills the Google project it belongs to. Vertex ADC
   // (below) replaces the key entirely where a GCP service account is available.
   geminiApiKey: env('GEMINI_API_KEY'),

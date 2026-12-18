@@ -13,7 +13,9 @@ const log = createLogger('db');
  * docker-compose host mapping :5544 in environments that never ran compose.
  */
 export const pool = new pg.Pool(
-  config.databaseUrl ? { connectionString: config.databaseUrl, max: 10 } : { max: 10 },
+  config.databaseUrl
+    ? { connectionString: config.databaseUrl, max: config.databasePoolMax }
+    : { max: config.databasePoolMax },
 );
 
 // An idle pooled client whose connection drops (database restart, network
