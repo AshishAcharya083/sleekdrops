@@ -10,6 +10,7 @@
 // offer's promo code and reports promo_copy either way; data-copy-kind="text"
 // reports nothing.
 import { EVENTS, trackEvent, type EventQueue } from '../lib/analytics-events.ts';
+import { isOfferPlacement } from '../lib/offer-placements.ts';
 import { COPY_STATUS_TEXT, createCopyControl, type CopyState, type CopyTimers } from '../lib/copy-state.ts';
 
 type ClipboardWriter = Pick<Clipboard, 'writeText'>;
@@ -86,6 +87,6 @@ function render(state: CopyState, button: HTMLElement, status: HTMLElement): voi
 
 function trackPromoCopy(button: HTMLElement, send: WiringDeps['trackEvent']): void {
   const { copyKind, offerSlug, offerPlacement } = button.dataset;
-  if (copyKind !== 'promo' || !offerSlug || !offerPlacement) return;
+  if (copyKind !== 'promo' || !offerSlug || !isOfferPlacement(offerPlacement)) return;
   send(EVENTS.promoCopy, { slug: offerSlug, placement: offerPlacement });
 }

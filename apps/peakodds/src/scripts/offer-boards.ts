@@ -8,6 +8,7 @@
 import { isEditionId } from '../data/editions.ts';
 import { EVENTS, trackEvent, type EventQueue } from '../lib/analytics-events.ts';
 import { isOfferLayout, spanFor } from '../lib/offer-card.ts';
+import { isOfferPlacement } from '../lib/offer-placements.ts';
 
 export interface OfferBoardsDeps {
   readonly trackEvent?: EventQueue['track'];
@@ -42,7 +43,7 @@ export function wireOfferClicks(root: ParentNode, deps: OfferBoardsDeps = {}): v
 function wireOfferLink(link: HTMLElement, send: EventQueue['track']): void {
   const { offerSlug: slug, offerPlacement: placement, offerEdition: edition } = link.dataset;
   const alreadyWired = link.dataset.offerLinkWired !== undefined;
-  if (!slug || !placement || !edition || !isEditionId(edition) || alreadyWired) return;
+  if (!slug || !isOfferPlacement(placement) || !edition || !isEditionId(edition) || alreadyWired) return;
 
   const report = () => send(EVENTS.offerClick, { slug, placement, edition });
   link.addEventListener('click', report);

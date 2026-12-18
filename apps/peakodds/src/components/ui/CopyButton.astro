@@ -5,6 +5,7 @@
 // copies on a click and selects the text when the clipboard is unavailable.
 // Without scripts the button stays hidden and the text stays selectable.
 // The status sits on its own full-width line in a wrapping flex parent.
+import type { OfferPlacement } from '@lib/offers';
 
 interface Base {
   /** The exact text to copy. */
@@ -14,7 +15,7 @@ interface Base {
 }
 
 /** A promo code reports promo_copy for its offer; any other text reports nothing. */
-type Props = Base & ({ kind: 'promo'; offer: { slug: string; placement: string } } | { kind: 'text' });
+type Props = Base & ({ kind: 'promo'; offer: { slug: string; placement: OfferPlacement } } | { kind: 'text' });
 
 const props = Astro.props;
 const offer = props.kind === 'promo' ? props.offer : undefined;

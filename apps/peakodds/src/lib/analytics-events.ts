@@ -3,6 +3,7 @@
 // and sent through trackEvent - which sends nothing until the reader has
 // accepted analytics ([peakodds.consent]).
 import type { EditionId } from '../data/editions.ts';
+import type { OfferPlacement } from './offers.ts';
 
 /**
  * The app_source every Hera Analytics event from this site carries
@@ -85,9 +86,9 @@ export interface EventProperties {
   [EVENTS.editionChosen]: { readonly edition: EditionId };
   [EVENTS.analyticsEnabled]: { readonly source: AnalyticsEnabledSource };
   /** `placement` is the offer space the code was copied in, such as `home`. */
-  [EVENTS.promoCopy]: { readonly slug: string; readonly placement: string };
+  [EVENTS.promoCopy]: { readonly slug: string; readonly placement: OfferPlacement };
   /** `placement` is the offer space the link was followed from, such as `home`. */
-  [EVENTS.offerClick]: { readonly slug: string; readonly placement: string; readonly edition: EditionId };
+  [EVENTS.offerClick]: { readonly slug: string; readonly placement: OfferPlacement; readonly edition: EditionId };
 }
 
 /**
