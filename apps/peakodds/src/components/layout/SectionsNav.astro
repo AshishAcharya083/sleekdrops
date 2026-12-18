@@ -4,6 +4,7 @@
 // link stays in the tab order at every width; on phones the row scrolls
 // sideways, and the browser scrolls a focused chip into view.
 import type { Edition } from '@data/editions';
+import { buildNow } from '@lib/build-clock';
 import { editionListing } from '@lib/listing';
 import { getEditionPosts } from '@lib/posts';
 import { sectionsNav } from '@lib/sections-nav';
@@ -13,7 +14,7 @@ interface Props {
 }
 
 const { edition } = Astro.props;
-const listing = editionListing(await getEditionPosts(edition.id), new Date());
+const listing = editionListing(await getEditionPosts(edition.id), buildNow());
 const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.sports);
 ---
 

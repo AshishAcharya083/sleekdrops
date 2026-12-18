@@ -9,6 +9,7 @@ import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { FOOTER_NOTICES } from '@data/footers';
 import { SITE_NAME } from '@data/site';
 import { TRUST_PAGES } from '@data/trust-pages';
+import { buildNow } from '@lib/build-clock';
 import { formatYear } from '@lib/format';
 import { pagePath } from '@lib/sections-nav';
 
@@ -72,7 +73,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
       </section>
     </div>
     <div class="base">
-      <span>© {formatYear(new Date(), edition)} {SITE_NAME} · {editionLabel(edition.id)}</span>
+      <span>© {formatYear(buildNow(), edition)} {SITE_NAME} · {editionLabel(edition.id)}</span>
       {
         otherEditions.map((other) => (
           <a href={editionHref(other.id)} hreflang={other.locale} data-edition-choice={other.id}>
