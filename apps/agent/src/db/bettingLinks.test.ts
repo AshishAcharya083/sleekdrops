@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import './noDatabase.js';
 import {
   BETTING_LINK_ENDS_ON_FORMAT_ERROR,
+  BETTING_LINK_ENDS_ON_TOO_LATE_ERROR,
   BETTING_LINK_PROMO_CODE_FORMAT_ERROR,
   BETTING_LINK_REPEATED_PLACEMENT_ERROR,
   BettingLinkError,
@@ -112,6 +113,8 @@ test('offer fields outside their limits are refused with 400 naming the field', 
     [{ ends_on: '28/02/2027' }, `ends_on: ${BETTING_LINK_ENDS_ON_FORMAT_ERROR}`],
     [{ ends_on: '2027-02-29' }, `ends_on: ${BETTING_LINK_ENDS_ON_FORMAT_ERROR}`],
     [{ ends_on: '2027-13-01' }, `ends_on: ${BETTING_LINK_ENDS_ON_FORMAT_ERROR}`],
+    // Stored as expires_at 10000-01-01, which the site's build cannot read.
+    [{ ends_on: '9999-12-31' }, `ends_on: ${BETTING_LINK_ENDS_ON_TOO_LATE_ERROR}`],
   ];
   for (const [offer, expected] of cases) {
     const message = refusal(offerBody(offer));
@@ -119,6 +122,7 @@ test('offer fields outside their limits are refused with 400 naming the field', 
     else assert.match(message, expected, JSON.stringify(offer));
   }
   assert.equal(parseBettingLinkCreate(offerBody({ promo_code: 'P'.repeat(24), ends_on: '2028-02-29' }), peakoddsSeed).ends_on, '2028-02-29');
+  assert.equal(parseBettingLinkCreate(offerBody({ ends_on: '9999-12-30' }), peakoddsSeed).ends_on, '9999-12-30');
 });
 
 test("an offer's earliest last day is today in the link's edition, and the strictest edition's for an all-editions link", () => {

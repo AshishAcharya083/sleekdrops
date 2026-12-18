@@ -76,6 +76,7 @@ export const BETTING_LINK_TAGGED_DESTINATION_ERROR = 'must not carry an Amazon A
 export const BETTING_LINK_PROMO_CODE_FORMAT_ERROR = 'must be 1-24 letters, digits and hyphens';
 export const BETTING_LINK_REPEATED_PLACEMENT_ERROR = 'must not list an offer space twice';
 export const BETTING_LINK_ENDS_ON_FORMAT_ERROR = 'must be a calendar date as YYYY-MM-DD';
+export const BETTING_LINK_ENDS_ON_TOO_LATE_ERROR = 'must be on or before 9999-12-30; leave it empty for an offer that never ends';
 export const BETTING_LINK_ENDS_ON_PAST_ERROR = "must not be before today in the link's edition";
 export const BETTING_LINK_PROMO_CODE_NEEDS_OFFER_ERROR = 'a promo code needs an offer line and a T&Cs line';
 export const BETTING_LINK_PLACEMENTS_NEED_OFFER_ERROR = 'offer spaces need an offer line and a T&Cs line';
@@ -137,6 +138,9 @@ function linkFieldsSchema(platform: Pick<Platform, 'editions'>) {
 
 const PROMO_CODE = /^[A-Z0-9-]{1,24}$/;
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+// expires_at is ends_on + 1 day and must keep a four-digit year: Postgres
+// would store 10000-01-01, which PunterGang's build cannot read.
+const LATEST_ENDS_ON = '9999-12-30';
 
 /** True for 'YYYY-MM-DD' naming a day the calendar has: not '2027-02-30'. */
 function isCalendarDay(text: string): boolean {
@@ -160,7 +164,12 @@ const offerFieldsSchema = z.object({
     .refine((placements) => new Set(placements).size === placements.length, BETTING_LINK_REPEATED_PLACEMENT_ERROR)
     .nullable()
     .optional(),
-  ends_on: z.string().refine(isCalendarDay, BETTING_LINK_ENDS_ON_FORMAT_ERROR).nullable().optional(),
+  ends_on: z
+    .string()
+    .refine(isCalendarDay, BETTING_LINK_ENDS_ON_FORMAT_ERROR)
+    .refine((day) => !isCalendarDay(day) || day <= LATEST_ENDS_ON, BETTING_LINK_ENDS_ON_TOO_LATE_ERROR)
+    .nullable()
+    .optional(),
 });
 
 /** The offer fields a request sent; an absent key leaves that field as it is. */

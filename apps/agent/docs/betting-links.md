@@ -32,6 +32,7 @@ Each of those refusals is a 400 with its own message.
 `ends_on` is the last day in the link's edition.
 It is stored as `expires_at = ends_on + 1 day`, so the `/go/` redirect keeps the link working through that day, and replies derive `ends_on` back from `expires_at` (null when the link never expires).
 A new or changed `ends_on` must not be before today in the link's edition.
+`ends_on` is at most `9999-12-30`, so `expires_at` keeps the four-digit year PunterGang's build reads; an offer that never ends leaves `ends_on` null.
 A link for every edition (`edition_id` null) is held to the latest of its editions' todays, so its offer never starts out already over somewhere.
 An `ends_on` an edit sends unchanged is not checked again, so an offer that has ended can still be edited.
 
