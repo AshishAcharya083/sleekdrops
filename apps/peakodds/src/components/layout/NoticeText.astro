@@ -3,6 +3,7 @@
 // and contacts such as phone numbers linked for a tap to call. The band it
 // sits on sets the custom properties below; nothing here moves, tilts or fades.
 import type { NoticeInline } from '@data/footers';
+import { isHelplineNumber } from '@lib/notice-links';
 
 interface Props {
   content: readonly NoticeInline[];
@@ -17,10 +18,9 @@ const { content } = Astro.props;
       case 'strong':
         return <b>{part.text}</b>;
       case 'link':
-        return <a href={part.href}>{part.text}</a>;
       case 'contact':
         return (
-          <a href={part.href} class:list={{ phone: part.href.startsWith('tel:') }}>
+          <a href={part.href} class:list={{ phone: isHelplineNumber(part) }}>
             {part.text}
           </a>
         );
