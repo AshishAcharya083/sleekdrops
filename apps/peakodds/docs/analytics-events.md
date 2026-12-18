@@ -37,7 +37,7 @@ For a trend, funnel or breakdown, add a property filter `app_source = puntergang
 
 SDK limits: `@getdevteam/analytics-web` 0.13 adds global properties to neither `$identify` (never called on this site) nor feedback reports, so those carry no `app_source`.
 
-No event, property or log line carries a secret, personal data or a query string: the two events' properties are fixed values, page paths go through `pagePath`, and error messages and stacks go through `scrubbedError`.
+No event, property or log line carries a secret, personal data or a query string: the events' properties are fixed values or offer slugs, page paths go through `pagePath`, and error messages and stacks go through `scrubbedError`.
 `pagePath`, `stripUrlQueries` and `redactEmails` mirror SleekDrops' `normalizePath` and `pii.ts`, and both apps' tests pin them to the same examples.
 
 ## Events
@@ -60,6 +60,29 @@ It never fires on a page load, or when a reader saves the choice they already ha
 | Property | Value |
 | --- | --- |
 | `source` | Where they turned analytics on: `banner` (the consent banner) or `preferences` (the form on the cookies page). |
+
+### `promo_copy`
+
+Fires when a reader presses the Copy control beside an offer's promo code ([`src/scripts/copy-text.ts`](../src/scripts/copy-text.ts)), whether the clipboard took the code or the code was selected for them to copy by hand.
+Only a control marked `data-copy-kind="promo"`, with the offer's `data-offer-slug` and `data-offer-placement`, sends it, so copying any other text (`data-copy-kind="text"`), such as an email address, sends nothing.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `slug` | The slug of the offer whose code was copied, such as `sportsbet-au`. |
+| `placement` | The offer space the code was copied in: `home`, `preview_rail` or `guide_end`. |
+
+### `offer_click`
+
+Fires when a reader follows an offer's 'Go to <partner>' link (`[data-offer-link]`, in [`src/scripts/offer-boards.ts`](../src/scripts/offer-boards.ts)), with a click or a middle-click.
+The link opens the partner's `/go/` address in a new tab, so the page that sends the event stays open.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `slug` | The slug of the offer whose link was followed, such as `sportsbet-au`. |
+| `placement` | The offer space the link was followed from: `home`, `preview_rail` or `guide_end`. |
+| `edition` | The id of the edition the offer was shown in: `au` or `global`. |
 
 ## Server-side events
 

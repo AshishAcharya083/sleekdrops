@@ -1,0 +1,365 @@
+---
+// One partner offer as a ticket stub ([peakodds.offer-cards]): the partner's
+// tile and name with the Ad sticker, the offer line, an optional promo code to
+// copy, the partner link and the fine print. The partner link is the site's one
+// paid link, so it is marked rel="sponsored" ([peakodds.monetisation]); its
+// href is the offer's own, as the offers module built it.
+//
+// A host colours the stub with --offer-stub-fill (cream-2 unless set) and sizes
+// the offer line with --offer-line-size. Inside a [data-span="full"] slot that
+// fills a two-column row the card lies on its side: stub left, body right.
+import CopyButton from '@components/ui/CopyButton.astro';
+import PartnerTile from '@components/ui/PartnerTile.astro';
+import type { Edition } from '@data/editions';
+import { FINEPRINT_SEPARATOR, fineprintParts, partnerLinkLabel, promoCopyLabel } from '@lib/offer-card';
+import type { Offer, OfferPlacement } from '@lib/offers';
+import AdSticker from '@components/offers/AdSticker.astro';
+import MonoLabel from '@components/offers/MonoLabel.astro';
+
+interface Props {
+  offer: Offer;
+  placement: OfferPlacement;
+  edition: Edition;
+  /** The offer line's id, unique on the page, which names the card. */
+  headingId: string;
+}
+
+const { offer, placement, edition, headingId } = Astro.props;
+const fine = fineprintParts(offer, edition);
+---
+
+<article class="offer" aria-labelledby={headingId} data-offer-ends-at={offer.endsAt?.toISOString()}>
+  <div class="stub">
+    <PartnerTile name={offer.partner} />
+    <p class="partner">{offer.partner}</p>
+    <AdSticker label="Ad" />
+  </div>
+  <div class="body">
+    <h3 class="line" id={headingId}>{offer.offerTitle}</h3>
+    {
+      offer.promoCode !== null && (
+        <div class="coupon" data-copy-scope>
+          <span class="code-text">
+            <span class="code-label">
+              <MonoLabel parts={['Promo code']} small />
+            </span>
+            <code data-copy-source>{offer.promoCode}</code>
+          </span>
+          <CopyButton
+            kind="promo"
+            text={offer.promoCode}
+            label={promoCopyLabel(offer.promoCode)}
+            offer={{ slug: offer.slug, placement }}
+          />
+        </div>
+      )
+    }
+    <a
+      class="go"
+      href={offer.href}
+      target="_blank"
+      rel="sponsored nofollow noopener"
+      aria-label={partnerLinkLabel(offer.partner)}
+      data-offer-link
+      data-offer-slug={offer.slug}
+      data-offer-placement={placement}
+      data-offer-edition={edition.id}
+    >
+      Go to {offer.partner}
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+      </svg>
+    </a>
+    <p class="fine">
+      {fine.lead}{fine.ends !== null && <>{FINEPRINT_SEPARATOR}<span class="ends">{fine.ends}</span></>}
+    </p>
+  </div>
+</article>
+
+<style>
+  .offer {
+    --notch-edge: calc(var(--ticket-notch) / -2 - var(--border-ink));
+    --notch-centre: calc(var(--ticket-notch) / -2 - var(--border-ink) / 2);
+    --inner-radius: calc(var(--radius-card) - var(--border-ink));
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .stub {
+    --sticker-align: center;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-4) var(--space-4-5);
+    border-bottom: var(--perforation);
+    border-radius: var(--inner-radius) var(--inner-radius) 0 0;
+    background: var(--offer-stub-fill, var(--color-cream-2));
+  }
+
+  /* A notch cut into each card edge at the ends of the perforation. */
+  .stub::before,
+  .stub::after {
+    content: '';
+    position: absolute;
+    bottom: var(--notch-centre);
+    width: var(--ticket-notch);
+    height: var(--ticket-notch);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--notch-bg);
+  }
+
+  .stub::before {
+    left: var(--notch-edge);
+    clip-path: inset(0 0 0 50%);
+  }
+
+  .stub::after {
+    right: var(--notch-edge);
+    clip-path: inset(0 50% 0 0);
+  }
+
+  .partner {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font: 800 var(--text-lg) / 1.2 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    padding: var(--space-5) var(--space-4-5) var(--space-4);
+  }
+
+  .line {
+    margin: 0;
+    font: 900 var(--offer-line-size, clamp(1.25rem, 2vw, 1.5rem)) / 1.02 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+
+  .coupon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3-5);
+    border: var(--perforation);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+  }
+
+  .code-text {
+    min-width: 0;
+  }
+
+  .code-label {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+
+  code {
+    display: block;
+    font: 800 var(--text-xl) / 1.15 var(--font-mono);
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
+  code::selection {
+    background: var(--color-lime);
+    color: var(--color-ink);
+  }
+
+  .go {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--space-12);
+    margin-top: auto;
+    padding: var(--space-2-5) var(--space-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-flare);
+    color: var(--color-ink);
+    font: 900 var(--text-base) / 1.15 var(--font-body);
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  /* Pressed positions are states, so they hold under reduced motion too. */
+  .go:hover {
+    transform: translate(var(--press-hover), var(--press-hover));
+    box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
+  }
+
+  .go:active {
+    transform: translate(var(--press-depth), var(--press-depth));
+    box-shadow: none;
+  }
+
+  .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Calm and full-contrast: never tilted, moved or animated. */
+  .fine {
+    margin: 0;
+    padding-top: var(--space-2-5);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink);
+    font: 600 var(--text-label) / 1.5 var(--font-mono);
+    overflow-wrap: anywhere;
+    transform: none;
+    transition: none;
+    animation: none;
+  }
+
+  .ends {
+    white-space: nowrap;
+  }
+
+  /* A lone card filling a two-column row lies on its side: the home board's
+     two columns at 641-1020px, and the end of a guide from 641px. */
+  @media (min-width: 641px) and (max-width: 1020px) {
+    :global([data-span='full']) > .offer {
+      flex-direction: row;
+    }
+
+    :global([data-span='full']) > .offer > .stub {
+      flex: 0 0 max(170px, 30%);
+      flex-direction: column;
+      align-items: flex-start;
+      --sticker-align: flex-start;
+      padding: var(--space-5);
+      border-right: var(--perforation);
+      border-bottom: 0;
+      border-radius: var(--inner-radius) 0 0 var(--inner-radius);
+    }
+
+    :global([data-span='full']) > .offer > .stub::before,
+    :global([data-span='full']) > .offer > .stub::after {
+      right: var(--notch-centre);
+      left: auto;
+    }
+
+    :global([data-span='full']) > .offer > .stub::before {
+      top: var(--notch-edge);
+      bottom: auto;
+      clip-path: inset(50% 0 0 0);
+    }
+
+    :global([data-span='full']) > .offer > .stub::after {
+      bottom: var(--notch-edge);
+      clip-path: inset(0 0 50% 0);
+    }
+
+    :global([data-span='full']) > .offer .partner {
+      flex: none;
+    }
+
+    :global([data-span='full']) > .offer > .body {
+      padding: var(--space-5) var(--space-6) var(--space-4-5);
+    }
+
+    :global([data-span='full']) > .offer .go {
+      align-self: flex-start;
+      min-width: 260px;
+    }
+  }
+
+  @media (min-width: 1021px) {
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer {
+      flex-direction: row;
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .stub {
+      flex: 0 0 max(170px, 30%);
+      flex-direction: column;
+      align-items: flex-start;
+      --sticker-align: flex-start;
+      padding: var(--space-5);
+      border-right: var(--perforation);
+      border-bottom: 0;
+      border-radius: var(--inner-radius) 0 0 var(--inner-radius);
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .stub::before,
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .stub::after {
+      right: var(--notch-centre);
+      left: auto;
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .stub::before {
+      top: var(--notch-edge);
+      bottom: auto;
+      clip-path: inset(50% 0 0 0);
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .stub::after {
+      bottom: var(--notch-edge);
+      clip-path: inset(0 0 50% 0);
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer .partner {
+      flex: none;
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer > .body {
+      padding: var(--space-5) var(--space-6) var(--space-4-5);
+    }
+
+    :global([data-layout='guide_end'] > [data-span='full']) > .offer .go {
+      align-self: flex-start;
+      min-width: 260px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .offer {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .offer:hover {
+      transform: translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1.5));
+      box-shadow: var(--shadow-hard-lg);
+    }
+
+    .go {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out);
+    }
+  }
+</style>

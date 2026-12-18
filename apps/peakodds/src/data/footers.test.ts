@@ -5,6 +5,7 @@ import {
   FOOTER_NOTICES,
   GLOBAL_FOOTER,
   NOTICE_STRIPS,
+  OFFER_AGE_NOTICES,
   RESPONSIBLE_GAMBLING_HELP,
   type NoticeBlock,
   type NoticeInline,
@@ -67,4 +68,8 @@ test('every helpline number the site links dials the number it shows', () => {
     const national = dialledDigits(part.text).replace(/^0/, '');
     assert.ok(part.href.replace(/\D/g, '').endsWith(national), `${part.href} does not dial ${part.text}`);
   }
+});
+
+test('every offer in either edition opens its fine print with 18+, and nothing else', () => {
+  assert.deepEqual(OFFER_AGE_NOTICES, { au: [{ kind: 'text', text: '18+' }], global: [{ kind: 'text', text: '18+' }] });
 });

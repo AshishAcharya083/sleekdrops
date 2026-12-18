@@ -1,37 +1,61 @@
 ---
 // A pill button with a hard ink shadow it presses into: paper, or flare for
 // the one primary action in a group. Any other attribute (type, disabled,
-// data-*) passes through to the <button>.
+// hidden, data-*) passes through to the <button>.
+//
+// A host may set --button-fill and --button-hover-fill (paper and cream-2
+// unless set) to show a state, and --button-min-width to keep the width steady
+// while the label changes.
 import type { HTMLAttributes } from 'astro/types';
 
 type Props = HTMLAttributes<'button'> & {
   /** Filled with flare, for the one primary action in a group. */
   solid?: boolean;
+  /** Smaller type, padding and shadow, for a control set inside another element. */
+  compact?: boolean;
 };
 
-const { solid = false, class: className, ...attributes } = Astro.props;
+const { solid = false, compact = false, class: className, ...attributes } = Astro.props;
 ---
 
-<button class:list={['button', className]} data-solid={solid ? '' : undefined} {...attributes}>
+<button
+  class:list={['button', className]}
+  data-solid={solid ? '' : undefined}
+  data-compact={compact ? '' : undefined}
+  {...attributes}
+>
   <slot />
 </button>
 
 <style>
   .button {
+    --button-shadow-offset: var(--shadow-offset-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
+    min-width: var(--button-min-width, auto);
     min-height: var(--tap-target);
     padding: 0 var(--space-5);
     border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-full);
-    background: var(--color-paper);
+    background: var(--button-fill, var(--color-paper));
     color: var(--color-ink);
     font: 800 var(--text-body) / 1.1 var(--font-body);
     text-decoration: none;
     cursor: pointer;
-    box-shadow: var(--shadow-hard-sm);
+    box-shadow: var(--button-shadow-offset) var(--button-shadow-offset) 0 var(--color-ink);
+  }
+
+  .button[hidden] {
+    display: none;
+  }
+
+  .button[data-compact] {
+    --button-shadow-offset: var(--shadow-offset-xs);
+    padding: 0 var(--space-4);
+    font-size: var(--text-sm);
+    line-height: 1;
   }
 
   .button[data-solid] {
@@ -41,7 +65,7 @@ const { solid = false, class: className, ...attributes } = Astro.props;
   /* Pressed positions are states, so they hold under reduced motion too.
      Only an enabled button presses, so a disabled one never turns flare. */
   .button:enabled:hover {
-    background: var(--color-cream-2);
+    background: var(--button-hover-fill, var(--color-cream-2));
     transform: translate(var(--press-hover), var(--press-hover));
     box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
   }
@@ -51,7 +75,7 @@ const { solid = false, class: className, ...attributes } = Astro.props;
   }
 
   .button:enabled:active {
-    transform: translate(var(--press-depth), var(--press-depth));
+    transform: translate(var(--button-shadow-offset), var(--button-shadow-offset));
     box-shadow: none;
   }
 

@@ -3,8 +3,11 @@
 // reach it. Apps share no code by import ([repo.app-boundaries]); this test
 // holds apps/peakodds to that, holds every read of a shared content table to
 // the filters in content-source.ts ([peakodds.content-source]), and keeps
-// PeakOdds' own go-link code in its /go/ redirect modules while ad and
-// sponsored-link code stays out of the site altogether ([peakodds.monetisation]).
+// PeakOdds' own go-link code in its /go/ redirect modules while ad code stays
+// out of the site and the offer card's partner link is its one paid link
+// ([peakodds.monetisation]). Offers, the open ad space and paid links are drawn
+// only in components/offers ([peakodds.offer-cards]), and only the Copy script
+// reaches the clipboard ([peakodds.copy-button]).
 // It also keeps the analytics SDK behind the one module that loads it after
 // consent, and every event behind trackEvent ([peakodds.analytics-events]),
 // and the app_source label in the one APP_SOURCE constant
@@ -98,14 +101,20 @@ const GO_LINK_CODE =
   /\/go\/|\b(?:find|is|unresolved)?go(?:Href|Links?|LinkRow|Path|Redirect|Slugs?)\b|\bGO_(?:LINKS?|SLUGS?)\b|\bgo-redirect\b|\bunresolved-go-links\b|\baffiliate[-_]links\b/i;
 const AD_CODE = /adsense|adsbygoogle|googletag|doubleclick|mediavine|\bAdUnit\b|\bdata-ad-|\bads\.txt\b/i;
 const SPONSORED_CODE = /\bsponsor/i;
+// The offer card is the one paid link on the site: it marks its partner link
+// rel="sponsored" and reads the offer's href as the offers module built it.
+// A /go/ literal or a go-link helper is still go-link code there.
+const OFFER_CARD = 'src/components/offers/OfferCard.astro';
 
 /**
  * The [peakodds.monetisation] breaches in `source`, a file at `file`: go-link
- * code outside GO_LINK_FILES, and ad or sponsored-link code anywhere.
+ * code outside GO_LINK_FILES, and ad or sponsored-link code anywhere but the
+ * offer card's partner link.
  */
 function monetisationBreaches(file: string, source: string): string[] {
   const path = relative(APP_ROOT, file);
   const holdsGoLinks = GO_LINK_FILES.has(path.split(sep).join('/'));
+  const isOfferCard = path.split(sep).join('/') === OFFER_CARD;
   return source.split('\n').flatMap((line, index) => {
     const at = `${path}:${index + 1}`;
     // Allow only the Google Analytics loader URL in the consented adapter.
@@ -118,8 +127,8 @@ function monetisationBreaches(file: string, source: string): string[] {
         ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts`]
         : []),
       ...(AD_CODE.test(checkAds) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
-      ...(SPONSORED_CODE.test(line)
-        ? [`[peakodds.monetisation] ${at} has sponsored-link code - PeakOdds earns only through its /go/ links`]
+      ...(!isOfferCard && SPONSORED_CODE.test(line)
+        ? [`[peakodds.monetisation] ${at} has sponsored-link code - only the partner link in ${OFFER_CARD} is a paid link`]
         : []),
     ];
   });
@@ -330,7 +339,7 @@ test('ad or sponsored-link code is caught even inside the go-link modules', () =
       '[peakodds.monetisation] src/lib/go-redirect.ts:1 has ad code - PeakOdds carries no ads',
       '[peakodds.monetisation] src/lib/go-redirect.ts:2 has ad code - PeakOdds carries no ads',
       '[peakodds.monetisation] src/lib/go-redirect.ts:3 has ad code - PeakOdds carries no ads',
-      '[peakodds.monetisation] src/lib/go-redirect.ts:4 has sponsored-link code - PeakOdds earns only through its /go/ links',
+      '[peakodds.monetisation] src/lib/go-redirect.ts:4 has sponsored-link code - only the partner link in src/components/offers/OfferCard.astro is a paid link',
     ],
   );
 });
@@ -549,4 +558,132 @@ test('a second ingest client, a runtime analytics setting or awaited telemetry i
     functionTelemetryBreaches(join(APP_ROOT, 'src/lib/analytics-config.ts'), 'const key = env.PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY;'),
     [],
   );
+});
+
+test('only the offer card\'s partner link is a paid link, and it still holds no go-link code of its own', () => {
+  const card = join(APP_ROOT, OFFER_CARD);
+  assert.deepEqual(
+    monetisationBreaches(
+      card,
+      [
+        '<a href={offer.href} target="_blank" rel="sponsored nofollow noopener" data-offer-link>',
+        '<a href="/go/sportsbet-au" rel="sponsored nofollow noopener">',
+        "import { goRedirect } from '@lib/go-redirect';",
+        'const href = goHref(offer.slug);',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.monetisation] src/components/offers/OfferCard.astro:2 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/offers/OfferCard.astro:3 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/offers/OfferCard.astro:4 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+    ],
+  );
+  assert.deepEqual(
+    monetisationBreaches(join(APP_ROOT, 'src/components/offers/AdSpace.astro'), '<a href={offer.href} rel="sponsored">Advertise</a>'),
+    [
+      '[peakodds.monetisation] src/components/offers/AdSpace.astro:1 has sponsored-link code - only the partner link in src/components/offers/OfferCard.astro is a paid link',
+    ],
+  );
+});
+
+const COPY_SCRIPT = 'src/scripts/copy-text.ts';
+// navigator.clipboard however it is reached: navigator.clipboard,
+// navigator?.clipboard, navigator['clipboard'] or const { clipboard } = navigator.
+const CLIPBOARD_ACCESS = /\bnavigator\s*\??\.\s*clipboard\b|\bnavigator\s*\[\s*(['"`])clipboard\1|\{[^}]*\bclipboard\b[^}]*\}\s*=\s*(?:window\.)?navigator\b/;
+
+/** The [peakodds.copy-button] breaches in `source`, a file at `file`: the clipboard reached outside scripts/copy-text.ts. */
+function copyButtonBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (path === COPY_SCRIPT) return [];
+  return source.split('\n').flatMap((line, index) =>
+    CLIPBOARD_ACCESS.test(line)
+      ? [`[peakodds.copy-button] ${path}:${index + 1} reaches navigator.clipboard - copy with CopyButton and ${COPY_SCRIPT}`]
+      : [],
+  );
+}
+
+test('only the Copy script reaches the clipboard', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  assert.ok(files.some((file) => relative(APP_ROOT, file).split(sep).join('/') === COPY_SCRIPT), 'the Copy script is walked');
+  const breaches = (await Promise.all(files.map(async (file) => copyButtonBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a clipboard call outside the Copy script is caught however it is written', () => {
+  const page = join(APP_ROOT, 'src/pages/[edition]/advertise.astro');
+  assert.deepEqual(
+    copyButtonBreaches(
+      page,
+      [
+        'await navigator.clipboard.writeText(email);',
+        'navigator?.clipboard?.writeText(email);',
+        "navigator['clipboard'].writeText(email);",
+        'const { clipboard } = navigator;',
+        "import { wireCopyButtons } from '~/scripts/copy-text.ts';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.copy-button] src/pages/[edition]/advertise.astro:1 reaches navigator.clipboard - copy with CopyButton and src/scripts/copy-text.ts',
+      '[peakodds.copy-button] src/pages/[edition]/advertise.astro:2 reaches navigator.clipboard - copy with CopyButton and src/scripts/copy-text.ts',
+      '[peakodds.copy-button] src/pages/[edition]/advertise.astro:3 reaches navigator.clipboard - copy with CopyButton and src/scripts/copy-text.ts',
+      '[peakodds.copy-button] src/pages/[edition]/advertise.astro:4 reaches navigator.clipboard - copy with CopyButton and src/scripts/copy-text.ts',
+    ],
+  );
+  assert.deepEqual(copyButtonBreaches(join(APP_ROOT, COPY_SCRIPT), 'clipboard: navigator.clipboard ?? null,'), []);
+});
+
+const OFFER_COMPONENTS = 'src/components/offers/';
+// The offers module defines offersFor and its sibling test exercises it.
+const OFFERS_MODULE_FILES = new Set(['src/lib/offers.ts', 'src/lib/offers.test.ts']);
+const OFFERS_FOR = /\boffersFor\b/;
+const OPEN_SPACE_COPY = /your brand here/i;
+const SPONSORED_REL = /\brel\s*=\s*\{?\s*(['"`])[^'"`]*\bsponsored\b/i;
+
+/**
+ * The [peakodds.offer-cards] breaches in `source`, a file at `file`: offersFor,
+ * the 'Your brand here' space or a rel="sponsored" link outside components/offers.
+ */
+function offerCardBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (path.startsWith(OFFER_COMPONENTS) || OFFERS_MODULE_FILES.has(path)) return [];
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(OFFERS_FOR.test(line) ? [`[peakodds.offer-cards] ${at} reads offersFor - place an OfferBoard from ${OFFER_COMPONENTS}`] : []),
+      ...(OPEN_SPACE_COPY.test(line) ? [`[peakodds.offer-cards] ${at} draws the 'Your brand here' space - render AdSpace through ${OFFER_COMPONENTS}`] : []),
+      ...(SPONSORED_REL.test(line) ? [`[peakodds.offer-cards] ${at} writes a rel="sponsored" link - render offers with OfferCard from ${OFFER_COMPONENTS}`] : []),
+    ];
+  });
+}
+
+test('offers, the open ad space and paid links are drawn only by the components in components/offers', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const breaches = (await Promise.all(files.map(async (file) => offerCardBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('offer markup outside components/offers is caught however it is written', () => {
+  const home = join(APP_ROOT, 'src/components/listing/EditionHome.astro');
+  assert.deepEqual(
+    offerCardBreaches(
+      home,
+      [
+        "import { offersFor } from '@lib/offers';",
+        'const { offers } = offersFor(edition.id, "home");',
+        '<h3>Your brand here</h3>',
+        "<a href={href} rel='nofollow sponsored'>Go</a>",
+        '<a href={href} rel={"sponsored nofollow noopener"}>Go</a>',
+        "import OfferBoard from '@components/offers/OfferBoard.astro';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.offer-cards] src/components/listing/EditionHome.astro:1 reads offersFor - place an OfferBoard from src/components/offers/',
+      '[peakodds.offer-cards] src/components/listing/EditionHome.astro:2 reads offersFor - place an OfferBoard from src/components/offers/',
+      "[peakodds.offer-cards] src/components/listing/EditionHome.astro:3 draws the 'Your brand here' space - render AdSpace through src/components/offers/",
+      '[peakodds.offer-cards] src/components/listing/EditionHome.astro:4 writes a rel="sponsored" link - render offers with OfferCard from src/components/offers/',
+      '[peakodds.offer-cards] src/components/listing/EditionHome.astro:5 writes a rel="sponsored" link - render offers with OfferCard from src/components/offers/',
+    ],
+  );
+  assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/components/offers/OfferBoard.astro'), "import { offersFor } from '@lib/offers';"), []);
+  assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/lib/offers.ts'), 'export function offersFor() {}'), []);
 });
