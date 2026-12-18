@@ -21,22 +21,10 @@ if (reachable) {
 const { pool, q } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { insertPost, sqlState } = await import('./testFixtures.js');
+const { asAnon, ensureDataApiRoles, insertPost, sqlState } = await import('./testFixtures.js');
 
 const LEGACY_POST = 'best-anc-headphones';
 const LEGACY_LINK = 'sony-wh-1000xm6';
-
-async function ensureDataApiRoles(): Promise<void> {
-  for (const role of ['anon', 'authenticated']) {
-    await q(
-      `DO $$
-       BEGIN
-         CREATE ROLE ${role} NOLOGIN;
-       EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
-       END $$`,
-    );
-  }
-}
 
 /** SleekDrops' content as 019 held it, before anything said whose it was. */
 async function seedSlugKeyedContent(): Promise<void> {
@@ -219,18 +207,6 @@ test('an insert keeps the timestamps it names, and an update still stamps update
 });
 
 /** Rows as the Data API reads them with the site's publishable key. */
-async function asAnon<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE anon');
-    return (await client.query<T>(sql)).rows;
-  } finally {
-    await client.query('ROLLBACK');
-    client.release();
-  }
-}
-
 test("the site's publishable key still reads only published posts, and can filter them by platform", { skip }, async () => {
   const sleekdrops = await asAnon<{ slug: string }>(
     "SELECT slug FROM posts WHERE platform_id = 'sleekdrops' ORDER BY slug",

@@ -1,9 +1,11 @@
 // Migration 030 against a database of this file's own: built up to 029 with
 // PunterGang's platform row and a betting, a pipeline-authored and an Amazon
-// link already in affiliate_links, then migrated.
+// link already in affiliate_links, then migrated. The Data API roles exist
+// first, so the publishable key's grant and read policy run as on Supabase.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import pg from 'pg';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 
@@ -15,7 +17,9 @@ if (reachable) await scratch.create();
 // database once withEnv restores DATABASE_URL.
 const { pool, q } = await withEnv(reachable ? { DATABASE_URL: scratch.url } : {}, () => import('./pool.js'));
 const { migrate } = await import('./migrate.js');
-const { checkConstraintValues, insertPeakOddsBeforeBetting, sqlState } = await import('./testFixtures.js');
+const { asAnon, checkConstraintValues, ensureDataApiRoles, insertPeakOddsBeforeBetting, sqlState } = await import(
+  './testFixtures.js'
+);
 const { OFFER_PLACEMENTS } = await import('./bettingLinks.js');
 const { OPEN_SPACES_MODES } = await import('./advertising.js');
 
@@ -27,6 +31,7 @@ let linksBefore: unknown[] = [];
 
 before(async () => {
   if (!reachable) return;
+  await ensureDataApiRoles();
   await migrate({ before: BETTING_LINK_OFFERS_MIGRATION });
   await insertPeakOddsBeforeBetting();
   await q(
@@ -98,6 +103,25 @@ test("PunterGang's Advertising settings start with its contact email and 'Your b
   assert.deepEqual(await q('SELECT platform_id, contact_email, open_spaces FROM site_advertising ORDER BY platform_id'), [
     { platform_id: 'peakodds', contact_email: 'imashish083@gmail.com', open_spaces: 'house' },
   ]);
+});
+
+const INSUFFICIENT_PRIVILEGE = '42501';
+const isInsufficientPrivilege = (err: unknown): boolean =>
+  err instanceof pg.DatabaseError && err.code === INSUFFICIENT_PRIVILEGE;
+
+test("the site's publishable key reads the Advertising settings and cannot change them", { skip }, async () => {
+  assert.deepEqual(
+    await asAnon("SELECT contact_email, open_spaces FROM site_advertising WHERE platform_id = 'peakodds'"),
+    [{ contact_email: 'imashish083@gmail.com', open_spaces: 'house' }],
+  );
+  await assert.rejects(
+    asAnon("UPDATE site_advertising SET open_spaces = 'hide' WHERE platform_id = 'peakodds'"),
+    isInsufficientPrivilege,
+  );
+  await assert.rejects(
+    asAnon("INSERT INTO site_advertising (platform_id, open_spaces) VALUES ('sleekdrops', 'hide')"),
+    isInsufficientPrivilege,
+  );
 });
 
 test('every column the migration adds is described', { skip }, async () => {
