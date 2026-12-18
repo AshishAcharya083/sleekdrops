@@ -3,8 +3,9 @@
 // can check a placement too; offers.ts re-exports all three.
 //
 // Mirrors apps/agent/src/db/bettingLinks.ts (OFFER_PLACEMENTS): the admin's
-// ad-slot summary counts the same spaces in the same order. offers.test.ts
-// and the agent's bettingLinks.test.ts pin the same literals.
+// ad-slot summary counts the same spaces in the same order.
+// offer-placements.test.ts and the agent's bettingLinks.test.ts pin the same
+// literals.
 
 /** The offer spaces: Home offers board, Match preview rail, End of guides. */
 export const OFFER_PLACEMENTS = ['home', 'preview_rail', 'guide_end'] as const;
