@@ -167,14 +167,23 @@ function isTableRow(line: string): boolean {
   return line.trim().startsWith('|');
 }
 
-/** A table row's cells, trimmed, with escaped pipes kept as text. */
+/** Consume escaped pipes and backslashes in pairs, as in apps/agent/src/content/compliance.ts. */
 function cells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/(?<!\\)\|$/, '')
-    .split(/(?<!\\)\|/)
-    .map((cell) => cell.replace(/\\\|/g, '|').trim());
+  const row = line.trim().replace(/^\|/, '');
+  const result: string[] = [];
+  let cell = '';
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] === '\\' && (row[i + 1] === '|' || row[i + 1] === '\\')) {
+      cell += row[++i];
+    } else if (row[i] === '|') {
+      result.push(cell.trim());
+      cell = '';
+    } else {
+      cell += row[i];
+    }
+  }
+  if (cell) result.push(cell.trim());
+  return result;
 }
 
 /** Each h1 or h2 section: its heading line up to the next h1 or h2, or the appended footer. */

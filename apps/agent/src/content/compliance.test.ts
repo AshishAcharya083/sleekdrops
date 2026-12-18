@@ -386,6 +386,22 @@ test('a well-formed preview passes', () => {
   assert.deepEqual(complianceProblems(preview(GOOD_TABLE), peakodds('au'), { postType: 'preview', now: NOW }), []);
 });
 
+test('an escaped pipe in a market keeps the odds and As at time in their columns', () => {
+  const table = `| Market | Selection | Indicative odds (decimal) | As at |
+| --- | --- | --- | --- |
+| BBL\\|16 outright winner | Melbourne Stars | 7.00 | 2026-12-13 11:32 AEDT |`;
+  const options = { postType: 'preview', now: new Date('2026-12-13T01:00:00Z') };
+  assert.deepEqual(complianceProblems(table, peakodds('au'), options), []);
+  assert.equal(previewOddsAsAt(table), '2026-12-13T00:32:00.000Z');
+
+  // A bare pipe, or one following an escaped backslash, really adds a cell.
+  for (const separator of ['|', '\\\\|']) {
+    assert.deepEqual(complianceProblems(table.replace('\\|', separator), peakodds('au'), options), [
+      'picks table row 1 has 5 cells, not 4',
+    ]);
+  }
+});
+
 test('a preview without a picks table is rejected', () => {
   const problems = complianceProblems(preview('No table here.'), peakodds('au'), { postType: 'preview', now: NOW });
   assert.deepEqual(problems, [
