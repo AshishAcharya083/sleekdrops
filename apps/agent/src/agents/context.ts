@@ -42,8 +42,8 @@ export function promptContextFromSeed(seed: PlatformSeed, editionId: string): Pr
 }
 
 /** Today as the edition's audience reckons it, e.g. "2026-07-13". */
-export function editionToday(edition: Edition): string {
-  return todayIn(edition.timeZone);
+export function editionToday(edition: Pick<Edition, 'timeZone'>, now: Date = new Date()): string {
+  return todayIn(edition.timeZone, now);
 }
 
 // A function, not a const: the current date must be evaluated per run, and

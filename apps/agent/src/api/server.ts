@@ -20,6 +20,8 @@ import {
   requireBettingLinks,
   updateBettingLink,
 } from '../db/bettingLinks.js';
+import { listAdSlots } from '../db/adSlots.js';
+import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
 import {
@@ -298,7 +300,12 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
 
 /** Map an operator-correctable refusal to its status; anything else is a 500. */
 function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
-  if (err instanceof ChannelAdminError || err instanceof BettingLinkError || err instanceof OperatorSignatureError) {
+  if (
+    err instanceof ChannelAdminError ||
+    err instanceof BettingLinkError ||
+    err instanceof AdvertisingError ||
+    err instanceof OperatorSignatureError
+  ) {
     return c.json({ error: err.message }, err.status);
   }
   throw err;
@@ -523,6 +530,12 @@ async function requestRebuild(platformId: string): Promise<{
       logged: { dispatched: false },
     };
   }
+}
+
+/** The site rebuild a betting-link or Advertising write asked for, as its reply reports it. */
+async function rebuildReply(platformId: string): Promise<{ dispatched: boolean; dispatch_error: string | null }> {
+  const { body } = await requestRebuild(platformId);
+  return { dispatched: body.dispatched, dispatch_error: body.dispatchError };
 }
 
 /**
@@ -1520,15 +1533,31 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
   });
 
+  app.get('/api/betting-links/ad-slots', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireBettingLinks(platform);
+      return c.json({ ad_slots: await listAdSlots(platform) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
   app.post('/api/betting-links', async (c) => {
     const platform = c.get('platform');
     const body = await c.req.json().catch(() => null);
     try {
       requireBettingLinks(platform);
       const input = parseBettingLinkCreate(body, platform);
-      const link = await createBettingLink(platform.id, input);
-      log.info('betting link added', { platform_id: platform.id, slug: link.slug, edition_id: link.edition_id });
-      return c.json({ betting_link: link }, 201);
+      const link = await createBettingLink(platform, input);
+      const rebuild = await rebuildReply(platform.id);
+      log.info('betting link added', {
+        platform_id: platform.id,
+        slug: link.slug,
+        edition_id: link.edition_id,
+        dispatched: rebuild.dispatched,
+      });
+      return c.json({ betting_link: link, rebuild }, 201);
     } catch (err) {
       return domainRefusal(c, err);
     }
@@ -1541,10 +1570,16 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     try {
       requireBettingLinks(platform);
       const fields = parseBettingLinkUpdate(body, platform);
-      const link = await updateBettingLink(platform.id, slug, fields);
+      const link = await updateBettingLink(platform, slug, fields);
       if (!link) return notFound(c, 'betting link', 'slug');
-      log.info('betting link updated', { platform_id: platform.id, slug, edition_id: link.edition_id });
-      return c.json({ betting_link: link });
+      const rebuild = await rebuildReply(platform.id);
+      log.info('betting link updated', {
+        platform_id: platform.id,
+        slug,
+        edition_id: link.edition_id,
+        dispatched: rebuild.dispatched,
+      });
+      return c.json({ betting_link: link, rebuild });
     } catch (err) {
       return domainRefusal(c, err);
     }
@@ -1555,9 +1590,33 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const slug = c.req.param('slug');
     try {
       requireBettingLinks(platform);
-      if (!(await removeBettingLink(platform.id, slug))) return notFound(c, 'betting link', 'slug');
-      log.info('betting link removed', { platform_id: platform.id, slug });
-      return c.body(null, 204);
+      const removed = await removeBettingLink(platform.id, slug);
+      if (!removed) return notFound(c, 'betting link', 'slug');
+      const rebuild = await rebuildReply(platform.id);
+      log.info('betting link removed', { platform_id: platform.id, slug, dispatched: rebuild.dispatched });
+      return c.json({ betting_link: removed, rebuild });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // ── Advertising (each site's contact email and open offer spaces) ────────
+  app.get('/api/advertising', async (c) => {
+    return c.json({ advertising: await getAdvertising(c.get('platform').id) });
+  });
+
+  app.put('/api/advertising', async (c) => {
+    const platformId = c.get('platform').id;
+    const body = await c.req.json().catch(() => null);
+    try {
+      const advertising = await saveAdvertising(platformId, parseAdvertisingUpdate(body));
+      const rebuild = await rebuildReply(platformId);
+      log.info('advertising settings saved', {
+        platform_id: platformId,
+        open_spaces: advertising.open_spaces,
+        dispatched: rebuild.dispatched,
+      });
+      return c.json({ advertising, rebuild });
     } catch (err) {
       return domainRefusal(c, err);
     }
