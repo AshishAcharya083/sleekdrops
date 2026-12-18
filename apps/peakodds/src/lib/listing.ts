@@ -100,6 +100,36 @@ export function sportSlug(sport: string): string {
 }
 
 /**
+ * The fill token each of SITE_SPORTS is coloured with, by sport slug
+ * ([peakodds.sport-fills]). tokens.css defines every one, and ink is the only
+ * text colour on any of them.
+ */
+export const SPORT_FILLS: Readonly<Record<string, `--sport-${string}`>> = {
+  afl: '--sport-afl',
+  nrl: '--sport-nrl',
+  cricket: '--sport-cricket',
+  football: '--sport-football',
+  'rugby-union': '--sport-rugby-union',
+  basketball: '--sport-basketball',
+  tennis: '--sport-tennis',
+  golf: '--sport-golf',
+  nfl: '--sport-nfl',
+  'combat-sports': '--sport-combat-sports',
+};
+
+/** The slug of one of SITE_SPORTS, such as 'rugby-union'; null for a sport the site does not list. */
+export function siteSportSlug(sport: string): string | null {
+  const slug = slugify(sport);
+  return Object.hasOwn(SPORT_FILLS, slug) ? slug : null;
+}
+
+/** The fill a sport is coloured with, as a CSS value: 'var(--sport-afl)', or 'var(--sport-other)' for a sport with none. */
+export function sportFill(sport: string): string {
+  const slug = siteSportSlug(sport);
+  return `var(${slug === null ? '--sport-other' : SPORT_FILLS[slug]})`;
+}
+
+/**
  * The round a post names, from its tags first, then its title: 'Round 5',
  * 'Matchday 12', 'Week 3', 'Game 18', 'First Test', 'Grand Final',
  * 'Semi-final', or a tag that is just 'Final'. Null when it names none.

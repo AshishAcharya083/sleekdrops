@@ -8,12 +8,15 @@ import {
   postRound,
   sportCounts,
   sportInSentence,
+  SPORT_FILLS,
+  sportFill,
   sportSlug,
   startWords,
   type EditionListing,
   type SportListing,
 } from './listing.ts';
 import type { PeakOddsPost } from './posts.ts';
+import { SITE_SPORTS } from '../data/site.ts';
 
 const SYDNEY = { locale: 'en-AU', timeZone: 'Australia/Sydney' };
 const NOW = new Date('2026-11-18T00:00:00Z');
@@ -272,4 +275,17 @@ test('football codes kick off and every other sport starts', () => {
 test('a sport reads in lower case mid-sentence, except an abbreviation', () => {
   assert.equal(sportInSentence('Rugby Union'), 'rugby union');
   assert.equal(sportInSentence('AFL'), 'AFL');
+});
+
+test('every site sport has its own fill, and any other sport is coloured paper', () => {
+  assert.deepEqual(
+    SITE_SPORTS.filter((name) => !Object.hasOwn(SPORT_FILLS, sportSlug(name))),
+    [],
+  );
+  assert.equal(new Set(Object.values(SPORT_FILLS)).size, SITE_SPORTS.length);
+  assert.equal(sportFill('Cricket'), 'var(--sport-cricket)');
+  assert.equal(sportFill(' Rugby  Union '), 'var(--sport-rugby-union)');
+  assert.equal(sportFill('Darts'), 'var(--sport-other)');
+  assert.equal(sportFill('constructor'), 'var(--sport-other)');
+  assert.equal(sportFill(''), 'var(--sport-other)');
 });
