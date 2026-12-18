@@ -1,0 +1,143 @@
+/**
+ * Hera Analytics product events from the agent: what the pipeline achieved,
+ * as opposed to the traces and log lines telemetry.ts exports. The one module
+ * that posts to the events ingest ([agent.analytics-events]); every event name
+ * is in AGENT_EVENTS and documented in apps/agent/docs/analytics-events.md.
+ *
+ * Sent with the same host and write-only server key as the OpenTelemetry
+ * export, so it is on exactly where that is - a hosted agent with both set -
+ * and does nothing at all otherwise. Delivery is fire-and-forget: one request
+ * per event, bounded by EVENTS_INGEST_TIMEOUT_MS, and a failure is one warn
+ * line and the event is dropped. trackAgentEvent never rejects, so a caller
+ * starts it with `void` and a stage's outcome never waits on it.
+ *
+ * Properties are ids, counts and enums only - never draft text, titles,
+ * keywords or a validator's message.
+ */
+import { randomUUID } from 'node:crypto';
+import { config } from '../config.js';
+import { excerpt } from './excerpt.js';
+import { createLogger, type Logger } from './log.js';
+import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
+
+export const AGENT_EVENTS = {
+  assemblySentBack: 'assembly_sent_back',
+  articleAssembledAfterSendBack: 'article_assembled_after_send_back',
+} as const;
+
+export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
+
+/** The `app_source` every agent event carries, telling it apart from the sites' and the panel's. */
+export const APP_SOURCE = 'agent';
+
+/** One event request, from sending it to the ingest's answer. */
+export const EVENTS_INGEST_TIMEOUT_MS = 2_000;
+
+const EVENTS_PATH = '/v1/ingest/events';
+const KEY_HEADER = 'X-DevTeam-Key';
+/** How much of a refusal's body a warn line quotes. */
+const REFUSAL_BODY_CHARS = 300;
+
+/** What each event is sent with, besides the `app_source` stamp. */
+export interface AgentEventProperties {
+  [AGENT_EVENTS.assemblySentBack]: {
+    article_id: string;
+    platform_id: string;
+    /** The send-back round this one used, from 1. */
+    round: number;
+    /** The platform's max_assembly_rewrite_rounds when it was sent back. */
+    max_rounds: number;
+    problem_count: number;
+    /** The names of the assembly rules that failed, each once, sorted. */
+    failed_rules: string[];
+  };
+  [AGENT_EVENTS.articleAssembledAfterSendBack]: {
+    article_id: string;
+    platform_id: string;
+    /** How many send-back rounds it took before assembly passed. */
+    send_back_rounds: number;
+  };
+}
+
+/** One event: its name, the distinct id it counts under, and its properties. */
+export type AgentEvent = {
+  [Name in AgentEventName]: { name: Name; distinctId: string; properties: AgentEventProperties[Name] };
+}[AgentEventName];
+
+export interface ProductEventDeps {
+  settings?: Pick<TelemetrySettings, 'analyticsHost' | 'serverKey' | 'releaseVersion' | 'commitSha'>;
+  fetch?: typeof fetch;
+  log?: Logger;
+  now?: () => Date;
+  mintEventId?: () => string;
+}
+
+const defaultLog = createLogger('analytics');
+
+/**
+ * Send one event. Resolves once it has been delivered or dropped, and never
+ * rejects; with no analytics host or server key it makes no request.
+ */
+export async function trackAgentEvent(event: AgentEvent, deps: ProductEventDeps = {}): Promise<void> {
+  const settings = deps.settings ?? config.telemetry;
+  if (!settings.analyticsHost || !settings.serverKey) return;
+  const log = deps.log ?? defaultLog;
+  const fetchImpl = deps.fetch ?? fetch;
+  const now = deps.now ?? (() => new Date());
+  const timestamp = now().toISOString();
+  const body = {
+    sent_at: timestamp,
+    events: [
+      {
+        event_id: (deps.mintEventId ?? randomUUID)(),
+        name: event.name,
+        distinct_id: event.distinctId,
+        timestamp,
+        context: releaseContext(settings),
+        properties: { ...event.properties, app_source: APP_SOURCE },
+      },
+    ],
+  };
+  const startedAt = now().getTime();
+  const dropped = (fields: Record<string, unknown>): void =>
+    log.warn('analytics event dropped', {
+      operation: 'track_event',
+      event: event.name,
+      article_id: event.properties.article_id,
+      duration_ms: now().getTime() - startedAt,
+      ...fields,
+    });
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${settings.analyticsHost}${EVENTS_PATH}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [KEY_HEADER]: settings.serverKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(EVENTS_INGEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'TimeoutError') {
+      dropped({ outcome: 'timeout', timeout_ms: EVENTS_INGEST_TIMEOUT_MS });
+    } else {
+      dropped({ outcome: 'failed', error: err });
+    }
+    return;
+  }
+  if (response.ok) return;
+  const detail = await response.text().catch(() => '');
+  dropped({
+    outcome: 'refused',
+    status_code: response.status,
+    response_body: excerpt(detail, REFUSAL_BODY_CHARS) || undefined,
+  });
+}
+
+/** The release the agent's spans and log records carry, as the events wire names it. */
+function releaseContext(settings: Pick<TelemetrySettings, 'releaseVersion' | 'commitSha'>): Record<string, string> {
+  const version = serviceVersionOf(settings);
+  return {
+    ...(version ? { app_version: version } : {}),
+    ...(settings.commitSha ? { commit_sha: settings.commitSha } : {}),
+  };
+}

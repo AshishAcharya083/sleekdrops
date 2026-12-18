@@ -154,6 +154,52 @@ test('an @opentelemetry import is caught however it is written, outside the tele
   );
 });
 
+// [agent.analytics-events] ----------------------------------------------------
+
+const EVENTS_MODULE = 'lib/productEvents.ts';
+
+/**
+ * What only the events module may write: the events ingest path, an event's
+ * wire `distinct_id` field, and an import of a Hera Analytics SDK, which would
+ * open a second way to post events.
+ */
+const EVENT_REQUEST_MARKERS: ReadonlyArray<[pattern: RegExp, what: string]> = [
+  [/ingest\/events/, 'refers to the events ingest path'],
+  [/['"`]?\bdistinct_id['"`]?\s*:/, 'builds an analytics event request'],
+  [/['"`]@getdevteam\/analytics[^'"`]*['"`]/, 'imports a Hera Analytics SDK'],
+];
+
+function eventRequestsOutsideEventsModule({ path, source }: RepoFile): string[] {
+  if (path === EVENTS_MODULE) return [];
+  return EVENT_REQUEST_MARKERS.filter(([pattern]) => pattern.test(source)).map(
+    ([, what]) =>
+      `[agent.analytics-events] ${path} ${what} - send product events only through trackAgentEvent in ${EVENTS_MODULE}`,
+  );
+}
+
+test('only the events module posts product events to Hera Analytics', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === EVENTS_MODULE), 'found no events module to exempt');
+
+  assert.deepEqual(sources.flatMap(eventRequestsOutsideEventsModule), []);
+});
+
+test('an events ingest path, an event body or an analytics SDK import outside the events module is caught', () => {
+  const offender = (source: string) => eventRequestsOutsideEventsModule({ path: 'pipeline/runner.ts', source });
+
+  assert.deepEqual(offender("await fetch(`${host}/v1/ingest/events`, { method: 'POST' });"), [
+    `[agent.analytics-events] pipeline/runner.ts refers to the events ingest path - send product events only through trackAgentEvent in ${EVENTS_MODULE}`,
+  ]);
+  assert.equal(offender("const EVENTS = '/v1/ingest/events';").length, 1);
+  assert.equal(offender("const body = { events: [{ name: 'x', distinct_id: article.id }] };").length, 1);
+  assert.equal(offender("const body = { 'distinct_id': id };").length, 1);
+  assert.equal(offender("import { createAnalytics } from '@getdevteam/analytics-web';").length, 1);
+
+  assert.deepEqual(offender(`import { trackAgentEvent } from '../lib/productEvents.js';`), []);
+  assert.deepEqual(offender("const path = '/v1/ingest/otlp/v1/logs';"), []);
+  assert.deepEqual(eventRequestsOutsideEventsModule({ path: EVENTS_MODULE, source: "'/v1/ingest/events'" }), []);
+});
+
 // [naming.workspace-packages] ------------------------------------------------
 
 const ROOT_PACKAGE = 'package.json';

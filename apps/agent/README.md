@@ -814,6 +814,10 @@ On Hera Cloud the last three are set by Hera when the container runs (see
 [Hosting on Hera Cloud](#hosting-on-hera-cloud)); nothing about a release is
 baked into the image.
 
+The same host and server key carry the agent's product events, such as an
+assembly send-back, through `src/lib/productEvents.ts` to `<host>/v1/ingest/events`;
+[docs/analytics-events.md](docs/analytics-events.md) lists them.
+
 Every span and record carries `service.name = hulaki-agent`.
 A request whose `X-Devteam-Trace-Id` header is exactly 32 hex characters - the
 admin panel's analytics session - has it recorded as `session_id` on its span
