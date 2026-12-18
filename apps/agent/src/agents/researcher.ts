@@ -10,11 +10,13 @@
 // none of it was ever gathered, so none of it could ever be written. That is
 // an evidence deficiency, and it is fixed here or not at all.
 //
-// The Tavily sweep still runs first and unconditionally. It is the evidence
+// The web sweep still runs first and unconditionally. It is the evidence
 // floor — breadth the model does not have to think to ask for — and the search
 // tool is what the model uses on top of it to check the specifics that matter.
 import { chatJson, requireKeys, type ShapeCheck, UsageTracker } from '../llm/index.js';
-import { formatSearches, type SearchHit, tavilySearchMany } from '../tools/tavily.js';
+import { excerpt } from '../lib/excerpt.js';
+import { fetchPageText } from '../tools/webpage.js';
+import { formatSearches, type SerpRead, webSearchMany } from '../tools/webSearch.js';
 import {
   assertEvidenceSufficient,
   checkEvidence,
@@ -209,15 +211,66 @@ export function planStrata(
   });
 }
 
+/** Results each research search returns. */
+const RESULTS_PER_SEARCH = 5;
+/**
+ * Results per search whose page is read in full. A search snippet is a sentence
+ * or two; the page is where the spec, the complaint or the price actually sits.
+ */
+const PAGES_READ_PER_SEARCH = 2;
+/** Pages read at once, so a sweep does not open twenty connections in one go. */
+const PAGE_READS_AT_ONCE = 4;
+/** How much of each page's text reaches the evidence prompt. */
+const PAGE_EXCERPT_CHARS = 1_500;
+
+/** What a research sweep reaches, each defaulting to the real call. */
+export interface SweepDeps {
+  search?: (queries: string[], maxResults: number) => Promise<SerpRead[]>;
+  readPage?: (url: string) => Promise<{ text: string }>;
+}
+
+/**
+ * One research sweep: the searches, then the full text of the top results of
+ * each, filed beside their snippets. A page that fails to load keeps its
+ * snippet only, and a page two searches share is read once.
+ */
+export async function researchSweep(queries: string[], deps: SweepDeps = {}): Promise<SerpRead[]> {
+  const search = deps.search ?? webSearchMany;
+  const readPage = deps.readPage ?? fetchPageText;
+  const searches = await search(queries, RESULTS_PER_SEARCH);
+  const urls = [...new Set(searches.flatMap((s) => s.results.slice(0, PAGES_READ_PER_SEARCH).map((hit) => hit.url)))];
+  const texts = new Map<string, string>();
+  await forEachAtMost(urls, PAGE_READS_AT_ONCE, async (url) => {
+    const text = await readPage(url).then(
+      (page) => excerpt(page.text, PAGE_EXCERPT_CHARS),
+      () => '',
+    );
+    if (text) texts.set(url, text);
+  });
+  return searches.map((s) => ({
+    ...s,
+    results: s.results.map((hit, i) => {
+      const pageText = i < PAGES_READ_PER_SEARCH ? texts.get(hit.url) : undefined;
+      return pageText ? { ...hit, pageText } : hit;
+    }),
+  }));
+}
+
+/** Run `work` over every item with no more than `limit` in flight at once. */
+async function forEachAtMost<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < items.length) await work(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+}
+
 /**
  * The evidence blob the synthesis pass reads, grouped under its stratum
  * headings. The grouping is load-bearing: "fill each field from its own group"
  * only means something if the groups are visible in the prompt.
  */
-export function groupEvidence(
-  planned: PlannedStratum[],
-  searches: Array<{ query: string; results: SearchHit[] }>,
-): string {
+export function groupEvidence(planned: PlannedStratum[], searches: SerpRead[]): string {
   const byQuery = new Map(searches.map((s) => [s.query, s]));
   return planned
     .map(
@@ -415,6 +468,7 @@ export async function runResearcher(
   topic: TopicRow | null,
   model: string,
   tracker: UsageTracker,
+  deps: SweepDeps = {},
 ): Promise<ResearchDossier> {
   const keywords = topic?.keywords?.length ? topic.keywords.join(', ') : article.title;
   const brief = operatorBrief(topic);
@@ -453,8 +507,8 @@ Example shape: {${STRATA.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
   const planned = planStrata(plan, article.title, market);
 
   // De-duped: two strata can land on the same phrasing, and a repeated query
-  // is a paid search that returns what we already have.
-  const searches = await tavilySearchMany([...new Set(planned.flatMap((s) => s.queries))], 5);
+  // is a search that returns what we already have.
+  const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], deps);
   const evidence = groupEvidence(planned, searches);
 
   // Pass 2: synthesize the dossier, each stratum filled from its own evidence.
@@ -623,7 +677,7 @@ Return JSON:
   // second failure path to keep.
   const normalised = normaliseDossier(dossier);
   return sweepUntilSufficient(normalised, article, async (shortfalls) => {
-    const addition = await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker);
+    const addition = await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, deps);
     // The first pass was held to the event rules by its shape check; a second
     // sweep's prices are held to them here, before the gate counts them.
     return eventStartsAt ? withCitedPricesOnly(addition) : addition;
@@ -760,11 +814,12 @@ export async function runTargetedResweep(
   shortfalls: readonly EvidenceShortfall[],
   model: string,
   tracker: UsageTracker,
+  deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
   const planned = resweepPlan(shortfalls, article.title, editionMarket(ctx.edition));
   if (planned.length === 0) return {};
 
-  const searches = await tavilySearchMany([...new Set(planned.flatMap((s) => s.queries))], 5);
+  const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], deps);
   const evidence = groupEvidence(planned, searches);
   const brief = operatorBrief(topic);
   const gaps = shortfalls
@@ -896,13 +951,14 @@ export async function runProductDiscovery(
   keyword: string,
   model: string,
   tracker: UsageTracker,
+  deps: SweepDeps = {},
 ): Promise<ResearchDossier['products']> {
   const brief = operatorBrief(topic);
   const eventBound = eventStartOf(article) !== null;
   const market = editionMarket(ctx.edition);
   const where = marketQuery(market);
   const queries = [...new Set([`best ${keyword}${where}`, `${keyword} price${where}`])];
-  const searches = await tavilySearchMany(queries, 5);
+  const searches = await researchSweep(queries, deps);
 
   const { products } = await chatJson<{ products: ResearchDossier['products'] }>(
     {

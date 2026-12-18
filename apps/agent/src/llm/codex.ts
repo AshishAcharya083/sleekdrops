@@ -25,7 +25,7 @@
 // reach of a run.
 //
 // `search: true` turns on Codex's own web search, the way Gemini uses Google
-// Search grounding. The pipeline's Tavily tools (./searchTools.ts) are
+// Search grounding. The pipeline's own search tools (./searchTools.ts) are
 // in-process MCP tools the Codex CLI cannot be handed.
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

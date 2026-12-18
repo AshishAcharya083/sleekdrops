@@ -11,7 +11,7 @@ import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-delete process.env.TAVILY_API_KEY;
+delete process.env.SEARXNG_URL;
 // The image stage stands down without somewhere to upload to; nothing is ever
 // uploaded here, because the model stub answers before any image exists.
 process.env.SUPABASE_URL = 'https://platform-prompts.supabase.co';
@@ -134,7 +134,6 @@ const plan = {
   competitors: [],
   contentGaps: [],
   snippetTarget: { question: '', format: 'paragraph', answer: '' },
-  currentAiAnswer: '',
   titleOptions: [],
   metaDescription: '',
   rejected: [],

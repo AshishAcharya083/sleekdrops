@@ -18,7 +18,8 @@ const PROVIDER_CREDENTIAL_KEYS = [
   'OPENAI_API_KEY',
   // Not a credential, but the routing tests expect the default Codex model id.
   'CODEX_MODEL',
-  'TAVILY_API_KEY',
+  // The search service: a test never searches the live web.
+  'SEARXNG_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
   'GITHUB_TOKEN',
   'FACEBOOK_APP_ID',

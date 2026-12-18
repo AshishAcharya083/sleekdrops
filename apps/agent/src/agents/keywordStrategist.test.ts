@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { normalizePlan } from './keywordStrategist.js';
 import type { KeywordPlan } from '../pipeline/types.js';
 
-const opts = { fallbackKeyword: 'budget air fryer', aiAnswer: '', postType: 'guide' };
+const opts = { fallbackKeyword: 'budget air fryer', postType: 'guide' };
 
 /** A well-formed plan, for the fields a test isn't exercising. */
 function plan(overrides: Partial<KeywordPlan> = {}): KeywordPlan {
@@ -25,7 +25,6 @@ function plan(overrides: Partial<KeywordPlan> = {}): KeywordPlan {
     competitors: [],
     contentGaps: ['No AUD pricing'],
     snippetTarget: { question: 'Which air fryer is best?', format: 'table', answer: 'The Ninja.' },
-    currentAiAnswer: '',
     titleOptions: ['Best air fryers in Australia (2026)'],
     metaDescription: 'The three worth buying.',
     rejected: [],
@@ -85,12 +84,4 @@ test('missing arrays come back empty, never undefined', () => {
   assert.equal(out.primaryKeyword, 'budget air fryer');
   assert.equal(out.snippetTarget.format, 'paragraph');
   assert.equal(out.winningFormat, 'guide');
-});
-
-test('the live generated answer comes from the SERP read, not the model', () => {
-  const out = normalizePlan(plan({ currentAiAnswer: 'hallucinated' }), {
-    ...opts,
-    aiAnswer: 'What Tavily actually returned.',
-  });
-  assert.equal(out.currentAiAnswer, 'What Tavily actually returned.');
 });

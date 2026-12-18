@@ -1,5 +1,5 @@
 // Topic Scout — finds trending topics we have NOT covered yet. Sweeps the
-// live web via Tavily, cross-checks against published posts and every
+// live web through the agent's own search, cross-checks against published posts and every
 // previous suggestion, and writes new suggestions for the admin to approve.
 //
 // One run scouts one edition of one platform: the platform's own queries
@@ -7,7 +7,7 @@
 import { q } from '../db/pool.js';
 import { chatJson, type ChatOptions, requireKeys, UsageTracker } from '../llm/index.js';
 import { fetchPublishedPosts } from '../tools/contentStore.js';
-import { formatSearches, tavilySearchMany } from '../tools/tavily.js';
+import { formatSearches, webSearchMany } from '../tools/webSearch.js';
 import { parseOffsetTimestamp, slugify } from '../content/contract.js';
 import { getPostTypes } from '../content/catalogue.js';
 import {
@@ -100,7 +100,7 @@ export async function runTopicScout(
     ...previous.map((t) => t.title),
   ];
 
-  const searches = await tavilySearchMany(scoutQueries(ctx), 6);
+  const searches = await webSearchMany(scoutQueries(ctx), 6);
   const evidence = formatSearches(searches);
 
   const suggestions = await chatJson<{ topics: TopicSuggestion[] }>(

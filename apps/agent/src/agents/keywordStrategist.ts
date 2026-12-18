@@ -5,7 +5,7 @@
 // This is the superseo `keyword-deep-dive` method as a pipeline stage:
 //   1. propose candidates from the topic + dossier
 //   2. actually read the SERP for each one (ranked results, who holds them,
-//      what format wins, and the generated answer the query currently gets)
+//      what format wins)
 //   3. pick the winner on intent match and winnability, then spell out what
 //      it takes to rank: format, length, gaps, entities, snippet target
 //
@@ -13,7 +13,7 @@
 // before the outliner instead of leaving keyword choice as a side effect of
 // writing a brief.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
-import { formatSerps, tavilySerpMany } from '../tools/tavily.js';
+import { formatSerps, webSearchMany } from '../tools/webSearch.js';
 import {
   editionMarket,
   GEO_RULES,
@@ -24,7 +24,7 @@ import {
 } from './context.js';
 import type { ArticleRow, KeywordPlan, TopicRow } from '../pipeline/types.js';
 
-/** How many candidates get a live SERP read. Each one is a Tavily call. */
+/** How many candidates get a live SERP read. Each one is a search. */
 const CANDIDATES_TO_CHECK = 4;
 
 const DIFFICULTY = new Set(['Easy', 'Moderate', 'Hard']);
@@ -93,10 +93,8 @@ Return JSON {"candidates": string[]} — ${CANDIDATES_TO_CHECK + 3} to ${CANDIDA
     .slice(0, CANDIDATES_TO_CHECK);
   if (shortlist.length === 0) shortlist.push(article.title);
 
-  // Pass 2 — read the SERP for each candidate. The generated answer comes back
-  // for the lead candidate only: it is what a generative engine says about the
-  // query today, and it costs an extra round trip.
-  const serps = await tavilySerpMany(shortlist, 8, true);
+  // Pass 2 — read the SERP for each candidate.
+  const serps = await webSearchMany(shortlist, 8);
   const evidence = formatSerps(serps);
 
   const plan = await chatJson<KeywordPlan>(
@@ -168,7 +166,6 @@ Return JSON:
 
   return normalizePlan(plan, {
     fallbackKeyword: dossier?.keywords?.primary || article.title,
-    aiAnswer: serps.find((s) => s.answer)?.answer ?? '',
     postType: article.post_type,
   });
 }
@@ -183,7 +180,7 @@ const WORD_FLOOR: Record<string, number> = { guide: 1500, roundup: 1200, article
  */
 export function normalizePlan(
   plan: KeywordPlan,
-  opts: { fallbackKeyword: string; aiAnswer: string; postType: string },
+  opts: { fallbackKeyword: string; postType: string },
 ): KeywordPlan {
   const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
   const floor = WORD_FLOOR[opts.postType] ?? WORD_FLOOR.article;
@@ -211,7 +208,6 @@ export function normalizePlan(
         : 'paragraph',
       answer: plan?.snippetTarget?.answer ?? '',
     },
-    currentAiAnswer: opts.aiAnswer,
     titleOptions: list<string>(plan?.titleOptions),
     metaDescription: plan?.metaDescription ?? '',
     rejected: list<KeywordPlan['rejected'][number]>(plan?.rejected),

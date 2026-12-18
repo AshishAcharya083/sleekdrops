@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EvidenceGateError } from '../content/evidence.js';
+import { MissingConfigError } from '../lib/missingConfigError.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import { dossierCheck } from '../agents/researcher.js';
 import { extractJson, repromptJson, requireKeys, type ShapeCheck } from '../llm/index.js';
@@ -80,7 +81,7 @@ test('a parse failure out of repromptJson is tagged as one', async () => {
 
 test('timeouts, socket faults and throttled providers are transient', () => {
   for (const message of [
-    'Tavily HTTP 429: rate limit exceeded',
+    'SearXNG general search failed (HTTP 429): Too Many Requests',
     'Supabase Storage upload of heroes/quiet.png failed (HTTP 503): {"statusCode":"503"}',
     'Connection terminated unexpectedly',
     'HTTP 502 fetching www.choice.com.au',
@@ -146,13 +147,17 @@ test('content and contract failures are genuine, and so is anything unrecognised
     'the dossier has no products and a discovery pass for "best stick vacuum" found none either',
     'the post\'s frontmatter is not valid JSON — refusing to overwrite it',
     'researcher is set to run on claude-opus-5. No Claude credential is configured',
-    'TAVILY_API_KEY is not set — add it to apps/agent/.env',
     'publish target for sleekdrops: DATABASE_URL is not set',
     'relation "posts" does not exist',
     'something nobody has seen before',
   ]) {
     assert.equal(classOf(new Error(message)), 'genuine', message);
   }
+});
+
+test('missing configuration is genuine - no retry supplies the setting', () => {
+  const missing = new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
+  assert.deepEqual(classifyFailure(missing), { failureClass: 'genuine', signal: null });
 });
 
 test('a thrown non-Error is genuine rather than a crash', () => {

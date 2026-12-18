@@ -1,0 +1,45 @@
+# SearXNG settings for the agent's private search service. Everything not set
+# here is upstream's default. server.secret_key is deliberately absent: it is
+# read from SEARXNG_SECRET, and upstream refuses to start on its placeholder.
+use_default_settings:
+  engines:
+    keep_only:
+      - google
+      - bing
+      - duckduckgo
+      - brave
+      - google images
+      - bing images
+      - duckduckgo images
+
+general:
+  instance_name: SleekDrops search
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  # The agent reads JSON only; nobody browses this instance.
+  formats:
+    - json
+
+server:
+  # Private to the agent: no bot limiter, no public-instance features.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  # Seconds per engine request. The agent gives a whole search 15 seconds.
+  request_timeout: 6.0
+  max_request_timeout: 10.0
+
+engines:
+  # Upstream ships these switched off; the agent's index needs them on.
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: google images
+    disabled: false

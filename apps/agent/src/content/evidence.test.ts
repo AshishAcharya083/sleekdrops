@@ -1,4 +1,4 @@
-// The deterministic half of the research stage. No model, no Tavily: the
+// The deterministic half of the research stage. No model, no web search: the
 // point of moving normalisation and the sufficiency bar out of the prompt is
 // that both are now checkable the same way twice.
 import { test } from 'node:test';
