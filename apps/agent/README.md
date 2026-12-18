@@ -883,9 +883,14 @@ refuse any database that is not on the machine running them.
 
 The Session pooler allows 15 clients in total, shared with both websites' builds
 and operator tools, and the agent can run 2 copies.
-`databaseConnections` (5) x the most copies (2) must stay under 15; Hera passes
-it to each copy as `DEVTEAM_DB_POOL_MAX`, which sets the pool's maximum size
-(10 when unset, as on a laptop).
+`databaseConnections` (4) x the most copies (2) must stay well under 15; Hera
+passes it to each copy as `DEVTEAM_DB_POOL_MAX`, which sets the pool's maximum
+size.
+`DATABASE_POOL_MAX` overrides it without a code change, and the pool holds 4
+connections when neither is set, as on a laptop.
+A connection idle for 10 seconds is closed so it hands its pooler slot back, and
+a query finding every connection busy waits up to 10 seconds for one before it
+fails.
 
 | Setting | Why |
 | --- | --- |
@@ -899,6 +904,7 @@ it to each copy as `DEVTEAM_DB_POOL_MAX`, which sets the pool's maximum size
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
 | `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { withEnv } from '../lib/testEnv.js';
 
 const { pool } = await withEnv(
-  { DEVTEAM_DB_POOL_MAX: '5', DOTENV_CONFIG_QUIET: 'true' },
+  { DATABASE_POOL_MAX: '5', DEVTEAM_DB_POOL_MAX: '7', DOTENV_CONFIG_QUIET: 'true' },
   () => import('./pool.js'),
 );
 
@@ -14,6 +14,6 @@ after(async () => {
   await pool.end();
 });
 
-test('DEVTEAM_DB_POOL_MAX sets the largest number of connections the pool opens', () => {
+test('DATABASE_POOL_MAX sets the largest number of connections the pool opens, over the figure Hera budgets', () => {
   assert.equal(pool.options.max, 5);
 });

@@ -22,8 +22,8 @@ services:
     # check's 120s bound (TELEMETRY_CHECK_TIMEOUT_MS in apps/agent/src/lib/telemetryCheck.ts).
     startupSeconds: 300
     # Set by the shared Supabase Session pooler's 15-client limit, not by Hera's
-    # own database: up to 2 copies x 5 leaves 5 clients for the site builds.
-    databaseConnections: 5
+    # own database: 2 copies x 4 leaves 7 clients for the site builds and tools.
+    databaseConnections: 4
     env:
       - ADMIN_TOKEN
       - DATABASE_URL
@@ -50,6 +50,7 @@ services:
       - GEMINI_API_KEY
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
+      - DATABASE_POOL_MAX
     # Public publish targets and the shared project's address. A value set in
     # Hera's config wins over these.
     envDefaults:
@@ -64,6 +65,8 @@ services:
     # and research tools fail closed without Tavily. Engine credentials can
     # also be saved in admin Settings instead. The admin panel's feedback
     # widget stays hidden without the flags host and the identity secret.
+    # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
+    # it x 2 copies well under the Session pooler's pool_size of 15.
     optionalEnv:
       - DEVTEAM_FLAGS_HOST
       - DEVTEAM_FEEDBACK_IDENTITY_SECRET
@@ -78,4 +81,5 @@ services:
       - GEMINI_API_KEY
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
+      - DATABASE_POOL_MAX
     buildEnv: []
