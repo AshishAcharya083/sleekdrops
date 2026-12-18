@@ -144,6 +144,11 @@ export function sendBackSummary(round: number, maxRounds: number, problems: read
   return `assembly failed -> sent back to writer (round ${round} of ${maxRounds}): ${first?.message ?? 'no reason given'}${more}`;
 }
 
+/** The names of the rules a send-back's problems break, each once and sorted: fixed names, never the draft's text. */
+export function failedAssemblyRules(problems: readonly AssemblyProblem[]): string[] {
+  return [...new Set(problems.map((problem) => problem.rule))].sort();
+}
+
 /**
  * The first reason of a send-back the article is still working through, for
  * the board; NULL when it has none pending. `alias` is the `articles` alias in

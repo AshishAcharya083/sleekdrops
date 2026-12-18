@@ -22,6 +22,7 @@ import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.
 import { withDeadline } from '../lib/deadline.js';
 import { createLogger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
+import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
@@ -51,6 +52,7 @@ import {
   AssemblyRewritesExhaustedError,
   assemblyRejection,
   carryPendingAssemblyIssues,
+  failedAssemblyRules,
   maxAssemblyRewriteRounds,
   pendingAssemblyIssues,
   sendBackSummary,
@@ -257,17 +259,19 @@ export async function updateArticle(
 }
 
 /**
- * The write that ends this run. Same guard, but a drop is only logged: the
- * routing decision of a run nobody is waiting for must not land on top of the
- * state that replaced it, and by this point there is no stage left to stop.
+ * The write that ends this run, and whether it landed. Same guard, but a drop
+ * is only logged: the routing decision of a run nobody is waiting for must not
+ * land on top of the state that replaced it, and by this point there is no
+ * stage left to stop.
  */
-async function finishArticle(article: ArticleRow, fields: Record<string, unknown>): Promise<void> {
-  if (await updateClaimed(article, fields)) return;
+async function finishArticle(article: ArticleRow, fields: Record<string, unknown>): Promise<boolean> {
+  if (await updateClaimed(article, fields)) return true;
   log.warn('stage result dropped: the article moved on while the stage ran', {
     article_id: article.id,
     stage: article.stage,
     claimed_by: article.claimed_by,
   });
+  return false;
 }
 
 /** Ensure the brief's slug doesn't collide with another article. */
@@ -287,6 +291,12 @@ async function uniqueSlug(articleId: string, want: string): Promise<string> {
 export interface StageOutcome {
   next: { stage: Stage; status: string };
   summary: string;
+  /**
+   * What the stage reports once its move to `next` has been committed: its
+   * outcome log line and product event. Never called when the result is
+   * dropped, so nothing is reported for a move that did not happen.
+   */
+  onCommitted?: (trackEvent: (event: AgentEvent) => void) => void;
 }
 
 /**
@@ -523,6 +533,7 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
     return sendBackFromAssembly(article, ctx, err);
   }
   const { assembled, article: repaired, rounds } = result;
+  const passedAfterSendBack = pendingAssemblyIssues(article).length > 0;
   await updateArticle(article, {
     draft_md: assembled.body,
     frontmatter: JSON.stringify(assembled.frontmatter),
@@ -535,7 +546,7 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
       : {}),
     ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
     // What a send-back asked for has now passed the check it came from.
-    ...(article.seo_review && pendingAssemblyIssues(article).length > 0
+    ...(article.seo_review && passedAfterSendBack
       ? { seo_review: JSON.stringify(withoutAssemblyIssues(article.seo_review)) }
       : {}),
   });
@@ -550,7 +561,24 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
       ? ` (${assembled.healedSlugs.length} healed from the draft: ${assembled.healedSlugs.join(', ')})`
       : ''
   }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}`;
-  return { next: { stage: 'image', status: 'queued' }, summary };
+  return {
+    next: { stage: 'image', status: 'queued' },
+    summary,
+    // Once per send-back: the pending issues are cleared above, so assembling
+    // the same article again reports nothing.
+    onCommitted: passedAfterSendBack
+      ? (trackEvent) =>
+          trackEvent({
+            name: AGENT_EVENTS.articleAssembledAfterSendBack,
+            distinctId: article.id,
+            properties: {
+              article_id: article.id,
+              platform_id: article.platform_id,
+              send_back_rounds: article.assembly_rewrite_round,
+            },
+          })
+      : undefined,
+  };
 }
 
 /**
@@ -571,15 +599,31 @@ async function sendBackFromAssembly(article: ArticleRow, ctx: PromptContext, err
     seo_review: JSON.stringify(withAssemblyIssues(article.seo_review, rejection.problems)),
     assembly_rewrite_round: round,
   });
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    round,
+    max_rounds: maxRounds,
+    problem_count: rejection.problems.length,
+  };
   return {
     next: { stage: 'edit', status: 'queued' },
     summary: sendBackSummary(round, maxRounds, rejection.problems),
+    onCommitted: (trackEvent) => {
+      log.info('assembly sent back', reported);
+      trackEvent({
+        name: AGENT_EVENTS.assemblySentBack,
+        distinctId: article.id,
+        properties: { ...reported, failed_rules: failedAssemblyRules(rejection.problems) },
+      });
+    },
   };
 }
 
-/** Overridable seams. Only the clock, and only so a test can skip the backoff. */
+/** Overridable seams: the clock, so a test can skip the backoff, and where product events go. */
 export interface StageDeps {
   sleep?: (ms: number) => Promise<void>;
+  trackEvent?: (event: AgentEvent) => void;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -611,6 +655,7 @@ async function runStageAttempts(
   span: JobSpan,
 ): Promise<void> {
   const sleep = deps.sleep ?? wait;
+  const trackEvent = deps.trackEvent ?? ((event: AgentEvent) => void trackAgentEvent(event));
   const agent = STAGE_AGENT[stage];
   const budgetSeconds = stageBudgetSeconds(stage);
 
@@ -735,7 +780,7 @@ async function runStageAttempts(
         // rather than after it has paid for another stage.
         if (holder && !(await renewLease(article.id, holder))) throw new LeaseLostError();
 
-        const { next, summary } = await withDeadline(
+        const { next, summary, onCommitted } = await withDeadline(
           budgetSeconds * 1000,
           () =>
             Promise.race([
@@ -753,7 +798,7 @@ async function runStageAttempts(
             }),
         );
         await finishSession('done', summary);
-        await finishArticle(current, {
+        const committed = await finishArticle(current, {
           stage: next.stage,
           status: next.status,
           error: null,
@@ -761,6 +806,7 @@ async function runStageAttempts(
           stage_attempts: attempt,
           ...LEASE_RELEASED,
         });
+        if (committed) onCommitted?.(trackEvent);
         console.log(
           `[pipeline] ${article.id} ${stage} done → ${next.stage}/${next.status}: ${summary}` +
             (attempt > 1 ? ` (recovered on attempt ${attempt})` : ''),
