@@ -12,6 +12,7 @@ import {
   sportFill,
   sportSlug,
   startWords,
+  ticketStubTime,
   type EditionListing,
   type SportListing,
 } from './listing.ts';
@@ -270,6 +271,16 @@ test('football codes kick off and every other sport starts', () => {
   for (const sport of ['Tennis', 'Cricket', 'Golf', 'Combat Sports', 'Basketball', 'Horse Racing']) {
     assert.deepEqual(startWords(sport), { upcoming: 'Start', started: 'Started' }, sport);
   }
+});
+
+test('a ticket stub prints the start time and day in the edition zone, as the when line does', () => {
+  const start = new Date('2026-12-19T08:15:00Z');
+  assert.deepEqual(ticketStubTime(start, { locale: 'en-AU', timeZone: 'Australia/Sydney' }), { time: '19:15', day: 'Sat 19' });
+  assert.deepEqual(ticketStubTime(start, { locale: 'en-GB', timeZone: 'UTC' }), { time: '08:15', day: 'Sat 19' });
+  // 23:30 UTC is already the next morning in Sydney.
+  const late = new Date('2026-12-19T23:30:00Z');
+  assert.deepEqual(ticketStubTime(late, { locale: 'en-AU', timeZone: 'Australia/Sydney' }), { time: '10:30', day: 'Sun 20' });
+  assert.deepEqual(ticketStubTime(late, { locale: 'en-GB', timeZone: 'UTC' }), { time: '23:30', day: 'Sat 19' });
 });
 
 test('a sport reads in lower case mid-sentence, except an abbreviation', () => {
