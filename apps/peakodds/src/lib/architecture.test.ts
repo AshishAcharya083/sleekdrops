@@ -72,8 +72,9 @@ function contentSourceBreaches(file: string, source: string): string[] {
 }
 
 // The only files that may hold go-link code: the /go/<slug> redirect and its
-// rule, and the build's affiliate_links read (with the filter content-source.ts
-// owns), its missing-slug check and the generator of the redirect's links.
+// rule, the build's affiliate_links read (with the filter content-source.ts
+// owns), its missing-slug check, the generator of the redirect's links, and
+// the offers module that turns betting links into Ad-labelled partner offers.
 const GO_LINK_FILES = new Set([
   'functions/go/[slug].js',
   'src/lib/go-redirect.ts',
@@ -86,13 +87,15 @@ const GO_LINK_FILES = new Set([
   'src/lib/unresolved-go-links.test.ts',
   'src/lib/affiliate-links-module.ts',
   'src/lib/affiliate-links-module.test.ts',
+  'src/lib/offers.ts',
+  'src/lib/offers.test.ts',
 ]);
-// A /go/ path, a go-link helper or type (goRedirect, isGoSlug, findGoLink,
+// A /go/ path, a go-link helper or type (goRedirect, goPath, isGoSlug, findGoLink,
 // GoLinkRow, unresolvedGoLinks, GO_LINKS), or the redirect modules and the
 // affiliate_links table they are named for (go-redirect, unresolved-go-links,
 // affiliate-links-module, fetch-affiliate-links).
 const GO_LINK_CODE =
-  /\/go\/|\b(?:find|is|unresolved)?go(?:Href|Links?|LinkRow|Redirect|Slugs?)\b|\bGO_(?:LINKS?|SLUGS?)\b|\bgo-redirect\b|\bunresolved-go-links\b|\baffiliate[-_]links\b/i;
+  /\/go\/|\b(?:find|is|unresolved)?go(?:Href|Links?|LinkRow|Path|Redirect|Slugs?)\b|\bGO_(?:LINKS?|SLUGS?)\b|\bgo-redirect\b|\bunresolved-go-links\b|\baffiliate[-_]links\b/i;
 const AD_CODE = /adsense|adsbygoogle|googletag|doubleclick|mediavine|\bAdUnit\b|\bdata-ad-|\bads\.txt\b/i;
 const SPONSORED_CODE = /\bsponsor/i;
 
@@ -112,7 +115,7 @@ function monetisationBreaches(file: string, source: string): string[] {
       : line;
     return [
       ...(!holdsGoLinks && GO_LINK_CODE.test(line)
-        ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read`]
+        ? [`[peakodds.monetisation] ${at} has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts`]
         : []),
       ...(AD_CODE.test(checkAds) ? [`[peakodds.monetisation] ${at} has ad code - PeakOdds carries no ads`] : []),
       ...(SPONSORED_CODE.test(line)
@@ -284,25 +287,27 @@ test('go-link code outside the redirect modules is caught however it is written'
         "const goLinks = await import('../../lib/unresolved-go-links.ts');",
         "import { affiliateLinksModuleSource } from '../../lib/affiliate-links-module.ts';",
         "import { fetchAffiliateLinks } from '../../lib/fetch-affiliate-links.ts';",
+        'const href = goPath(offer.slug);',
         '<a href={editionHref(edition)}>Back to the edition</a>',
         'const going = goingOdds(market);',
       ].join('\n'),
     ),
     [
-      '[peakodds.monetisation] src/components/article/BetButton.astro:1 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:2 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:3 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:4 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:5 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:6 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:7 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:8 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:9 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:10 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:11 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:12 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:13 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
-      '[peakodds.monetisation] src/components/article/BetButton.astro:14 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts and the affiliate_links build read',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:1 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:2 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:3 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:4 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:5 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:6 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:7 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:8 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:9 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:10 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:11 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:12 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:13 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:14 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
+      '[peakodds.monetisation] src/components/article/BetButton.astro:15 has go-link code - keep it in functions/go/[slug].js, src/lib/go-redirect.ts, the affiliate_links build read and src/lib/offers.ts',
     ],
   );
   assert.deepEqual(monetisationBreaches(join(APP_ROOT, 'functions/go/[slug].js'), "import { GO_LINKS } from '../_data/affiliate-links.mjs';"), []);

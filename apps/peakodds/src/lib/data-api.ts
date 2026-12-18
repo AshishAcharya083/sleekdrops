@@ -29,6 +29,8 @@ export interface RowQuery {
   readonly columns: string;
   /** Data API filters in query-string form, from content-source.ts. */
   readonly filter: string;
+  /** The unique column the pages are ordered by, so paging is stable; slug unless given. */
+  readonly orderBy?: string;
 }
 
 /**
@@ -54,7 +56,7 @@ export function contentSourceFromEnv(env: Readonly<Record<string, string | undef
   return { supabaseUrl, publishableKey };
 }
 
-/** Every row of `query.table` the filter keeps and the publishable key can read, ordered by slug. */
+/** Every row of `query.table` the filter keeps and the publishable key can read, ordered by `query.orderBy`. */
 export async function selectAllRows(
   source: ContentSource,
   query: RowQuery,
@@ -72,14 +74,14 @@ export async function selectAllRows(
 
 async function readPage(
   source: ContentSource,
-  { table, columns, filter }: RowQuery,
+  { table, columns, filter, orderBy = 'slug' }: RowQuery,
   fetchPage: typeof fetch,
   pageSize: number,
   offset: number,
 ): Promise<unknown[]> {
   const params = new URLSearchParams(filter);
   params.set('select', columns);
-  params.set('order', 'slug.asc');
+  params.set('order', `${orderBy}.asc`);
   params.set('limit', String(pageSize));
   params.set('offset', String(offset));
   const reach = <T>(step: () => Promise<T>) => reachSupabase(table, step);

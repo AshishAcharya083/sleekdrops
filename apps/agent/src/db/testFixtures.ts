@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
-import { q } from './pool.js';
+import { pool, q } from './pool.js';
 
 const insertedArticleIds: string[] = [];
 
@@ -70,6 +70,36 @@ export async function checkConstraintValues(table: string, constraint: string): 
   const values = [...row.def.matchAll(/'([^']*)'::text/g)].map(([, value]) => value);
   if (values.length === 0) throw new Error(`${constraint} lists no quoted values: ${row.def}`);
   return values;
+}
+
+/**
+ * Create the Supabase Data API roles (anon, authenticated) when missing, so a
+ * migration's publishable-key grants and policies run here as on Supabase.
+ * The roles are cluster-wide and left in place.
+ */
+export async function ensureDataApiRoles(): Promise<void> {
+  for (const role of ['anon', 'authenticated']) {
+    await q(
+      `DO $$
+       BEGIN
+         CREATE ROLE ${role} NOLOGIN;
+       EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+       END $$`,
+    );
+  }
+}
+
+/** Run `sql` as the publishable key (role anon) in a transaction that is rolled back. */
+export async function asAnon<T extends QueryResultRow>(sql: string): Promise<T[]> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE anon');
+    return (await client.query<T>(sql)).rows;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 }
 
 /** Runs one statement and returns its rows: `q`, or a scratch database's own equivalent. */

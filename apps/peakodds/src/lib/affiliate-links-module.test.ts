@@ -24,7 +24,16 @@ test('the generated module starts with the marker and exports the rows as GO_LIN
 });
 
 test('the generated module carries only the columns the redirect reads', async () => {
-  const withExtra = LINKS.map((link) => ({ ...link, platform_id: PEAKODDS_PLATFORM_ID, partner_name: 'Sportsbet', edition_id: 'au' }));
+  const withExtra = LINKS.map((link) => ({
+    ...link,
+    platform_id: PEAKODDS_PLATFORM_ID,
+    partner_name: 'Sportsbet',
+    edition_id: 'au',
+    offer_title: 'Bonus bets on your first AFL multi',
+    promo_code: 'PGANG26',
+    terms: '18+. T&Cs apply.',
+    placements: ['home'],
+  }));
 
   assert.deepEqual((await importModule(affiliateLinksModuleSource(withExtra))).GO_LINKS, LINKS);
 });

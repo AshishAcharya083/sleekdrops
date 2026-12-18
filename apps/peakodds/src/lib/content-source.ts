@@ -1,8 +1,8 @@
 /**
- * Which rows of the shared content tables belong to PeakOdds. The `posts` and
- * `affiliate_links` tables in the shared Supabase project hold every site's
- * rows, keyed by (platform_id, slug), so every Data API read the PeakOdds
- * build makes of them carries these filters.
+ * Which rows of the shared content tables belong to PeakOdds. The `posts`,
+ * `affiliate_links` and `site_advertising` tables in the shared Supabase
+ * project hold every site's rows, keyed by platform_id, so every Data API read
+ * the PeakOdds build makes of them carries these filters.
  *
  * Mirrors the role of apps/sleekdrops/src/lib/content-source.mjs, with
  * PeakOdds' platform id, and imports nothing from that app.
@@ -20,5 +20,10 @@ export function postsFilter(): string {
 
 /** Data API filters for PeakOdds' affiliate links. */
 export function affiliateLinksFilter(): string {
+  return PLATFORM_FILTER;
+}
+
+/** Data API filters for PeakOdds' Advertising settings, its one site_advertising row. */
+export function advertisingFilter(): string {
   return PLATFORM_FILTER;
 }

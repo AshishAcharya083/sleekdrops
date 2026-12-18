@@ -1,6 +1,7 @@
 // The shape of a platform (one brand the pipeline writes for) and its editions
 // (the audiences it writes each piece for). The rows live in the `platforms`
 // and `editions` tables; src/platform/<id>/ holds each brand's seed.
+import type { Advertising } from '../db/advertising.js';
 
 /**
  * How a platform earns from its /go/ links:
@@ -103,4 +104,6 @@ export interface Platform {
 export interface PlatformSeed {
   platform: Omit<Platform, 'profileVersion' | 'editions'>;
   editions: readonly Omit<Edition, 'platformId'>[];
+  /** The Advertising settings a new platform starts with; without them it reads the default. */
+  advertising?: Readonly<Advertising>;
 }

@@ -45,13 +45,13 @@ export const HOME_CURRENCY = 'AUD';
  * person states - a pubDate, a review stamp, the day an editor saw a price.
  * For those ten hours a UTC day would date them to yesterday.
  */
-export function todayIn(timeZone: string): string {
+export function todayIn(timeZone: string, now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
+  }).format(now);
 }
 
 /** Today in Australia/Sydney: SleekDrops' day, for the callers that are not yet platform-aware. */

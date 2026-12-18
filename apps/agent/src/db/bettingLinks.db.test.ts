@@ -1,7 +1,9 @@
 // The betting-links admin API against a database of this file's own, with
 // both sites seeded as the boot step seeds them: PeakOdds earns through
 // betting links and SleekDrops through Amazon, and the two share
-// affiliate_links keyed by (platform_id, slug).
+// affiliate_links keyed by (platform_id, slug). No GitHub token is set, so
+// every write's rebuild request fails and is reported in its reply.
+import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
@@ -22,6 +24,10 @@ const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertPost } = await import('./testFixtures.js');
 const { createApp } = await import('../api/server.js');
 const {
+  BETTING_LINK_ENDS_ON_PAST_ERROR,
+  BETTING_LINK_OFFER_NEEDS_TERMS_ERROR,
+  BETTING_LINK_PLACEMENTS_NEED_OFFER_ERROR,
+  BETTING_LINK_PROMO_CODE_NEEDS_OFFER_ERROR,
   BETTING_LINK_GO_DESTINATION_ERROR,
   BETTING_LINK_HTTPS_ERROR,
   BETTING_LINK_IN_USE_ERROR,
@@ -51,8 +57,17 @@ interface BettingLinkReply {
   partner_name: string;
   default_url: string;
   edition_id: string | null;
+  offer_title: string | null;
+  promo_code: string | null;
+  terms: string | null;
+  placements: string[];
+  ends_on: string | null;
   created_at: string;
   updated_at: string;
+}
+interface RebuildReply {
+  dispatched: boolean;
+  dispatch_error: string | null;
 }
 interface ErrorReply {
   error: string;
@@ -98,6 +113,11 @@ test('PeakOdds staff add, list, edit and remove a betting link on their own site
       partner_name: 'Sportsbet',
       default_url: 'https://www.sportsbet.com.au/join?btag=sportsbet-au',
       edition_id: 'au',
+      offer_title: null,
+      promo_code: null,
+      terms: null,
+      placements: [],
+      ends_on: null,
       created_at: undefined,
       updated_at: undefined,
     },
@@ -124,8 +144,16 @@ test('PeakOdds staff add, list, edit and remove a betting link on their own site
     edition_id: 'global',
   });
 
-  const removed = await call(app, PEAKODDS, '/api/betting-links/sportsbet-au', { method: 'DELETE' });
-  assert.deepEqual(removed, { status: 204, body: null });
+  const removed = await call<{ betting_link: BettingLinkReply; rebuild: RebuildReply }>(
+    app,
+    PEAKODDS,
+    '/api/betting-links/sportsbet-au',
+    { method: 'DELETE' },
+  );
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.betting_link.slug, 'sportsbet-au');
+  assert.equal(removed.body.betting_link.partner_name, 'Sportsbet AU');
+  assert.equal(removed.body.rebuild.dispatched, false);
   assert.equal(await storedRow(PEAKODDS, 'sportsbet-au'), null);
   assert.ok(!(await listedSlugs()).includes('sportsbet-au'));
 });
@@ -204,7 +232,7 @@ test('a link a published post still uses cannot be removed, and the refusal name
 
   // Only a published post holds a link in place, and /go/unibet-au is not /go/unibet.
   const removed = await call(app, PEAKODDS, '/api/betting-links/unibet', { method: 'DELETE' });
-  assert.equal(removed.status, 204);
+  assert.equal(removed.status, 200);
 });
 
 test("another site's row answers like a missing one and is never changed", { skip }, async () => {
@@ -235,6 +263,7 @@ test("another site's row answers like a missing one and is never changed", { ski
 test('a site that does not earn through betting links gets 409 from every betting-links route', { skip }, async () => {
   const requests: Array<[string, { method: string; body?: unknown }]> = [
     ['/api/betting-links', { method: 'GET' }],
+    ['/api/betting-links/ad-slots', { method: 'GET' }],
     ['/api/betting-links', { method: 'POST', body: linkBody('sleek-link') }],
     ['/api/betting-links/shared-slug', { method: 'PUT', body: linkBody('shared-slug') }],
     ['/api/betting-links/shared-slug', { method: 'DELETE' }],
@@ -290,4 +319,179 @@ test('a betting link the site cannot serve is refused with 400 naming the field'
   });
   assert.deepEqual(renamed, { status: 400, body: { error: 'slug not editable' } });
   assert.equal((await storedRow(PEAKODDS, 'ladbrokes-global'))?.edition_id, 'global');
+});
+
+// Far enough ahead that no edition's today reaches it while the suite runs.
+const LAST_DAY = '2099-06-30';
+
+const OFFER = {
+  offer_title: 'Bonus bets on your first AFL multi',
+  promo_code: 'pgang26',
+  terms: '18+. New customers only. T&Cs apply.',
+  placements: ['home', 'preview_rail'],
+  ends_on: LAST_DAY,
+};
+
+async function storedOffer(slug: string) {
+  const [row] = await q(
+    `SELECT offer_title, promo_code, terms, placements, expires_at::text
+       FROM affiliate_links WHERE platform_id = $1 AND slug = $2`,
+    [PEAKODDS, slug],
+  );
+  return row ?? null;
+}
+
+test('a betting link carries an offer, stored to expire the day after its last day', { skip }, async () => {
+  const res = await call<{ betting_link: BettingLinkReply; rebuild: RebuildReply }>(app, PEAKODDS, '/api/betting-links', {
+    method: 'POST',
+    body: linkBody('offer-sportsbet', OFFER),
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const { offer_title, promo_code, terms, placements, ends_on } = res.body.betting_link;
+  assert.deepEqual(
+    { offer_title, promo_code, terms, placements, ends_on },
+    { ...OFFER, promo_code: 'PGANG26' },
+  );
+  assert.deepEqual(await storedOffer('offer-sportsbet'), {
+    offer_title: OFFER.offer_title,
+    promo_code: 'PGANG26',
+    terms: OFFER.terms,
+    placements: ['home', 'preview_rail'],
+    expires_at: '2099-07-01',
+  });
+
+  const listed = await call<{ betting_links: BettingLinkReply[] }>(app, PEAKODDS, '/api/betting-links');
+  assert.equal(listed.body.betting_links.find((link) => link.slug === 'offer-sportsbet')?.ends_on, LAST_DAY);
+});
+
+test("the admin's edit form, which sends no offer fields, leaves the offer as it was", { skip }, async () => {
+  await addLink('offer-tab', { partner_name: 'TAB', ...OFFER });
+  const before = await storedOffer('offer-tab');
+
+  const res = await call<{ betting_link: BettingLinkReply }>(app, PEAKODDS, '/api/betting-links/offer-tab', {
+    method: 'PUT',
+    body: { partner_name: 'TAB', default_url: 'https://www.tab.com.au/promo', edition_id: 'global' },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.betting_link.ends_on, LAST_DAY);
+  assert.deepEqual(await storedOffer('offer-tab'), before);
+});
+
+test('an edit clears an offer field sent as null and checks the offer as it will be stored', { skip }, async () => {
+  await addLink('offer-ladbrokes', { partner_name: 'Ladbrokes', ...OFFER });
+  const edit = (offer: Record<string, unknown>) =>
+    call<{ betting_link: BettingLinkReply } & ErrorReply>(app, PEAKODDS, '/api/betting-links/offer-ladbrokes', {
+      method: 'PUT',
+      body: { partner_name: 'Ladbrokes', default_url: 'https://www.ladbrokes.com.au/', edition_id: 'au', ...offer },
+    });
+
+  // The stored promo code and offer spaces still need the T&Cs line.
+  assert.deepEqual(await edit({ terms: null }), {
+    status: 400,
+    body: { error: `promo_code: ${BETTING_LINK_PROMO_CODE_NEEDS_OFFER_ERROR}` },
+  });
+  assert.equal((await storedOffer('offer-ladbrokes'))?.terms, OFFER.terms);
+
+  const cleared = await edit({ promo_code: null, placements: null, ends_on: null });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.deepEqual(await storedOffer('offer-ladbrokes'), {
+    offer_title: OFFER.offer_title,
+    promo_code: null,
+    terms: OFFER.terms,
+    placements: [],
+    expires_at: null,
+  });
+
+  const noOffer = await edit({ offer_title: null, terms: null });
+  assert.equal(noOffer.status, 200, JSON.stringify(noOffer.body));
+  assert.equal(noOffer.body.betting_link.offer_title, null);
+});
+
+test('an offer missing the lines it depends on is refused with its own message', { skip }, async () => {
+  const refusals: Array<[Record<string, unknown>, string]> = [
+    [{ promo_code: 'PGANG26' }, `promo_code: ${BETTING_LINK_PROMO_CODE_NEEDS_OFFER_ERROR}`],
+    [{ offer_title: 'Bonus bets', promo_code: 'PGANG26' }, `promo_code: ${BETTING_LINK_PROMO_CODE_NEEDS_OFFER_ERROR}`],
+    [{ placements: ['home'], terms: '18+. T&Cs apply.' }, `placements: ${BETTING_LINK_PLACEMENTS_NEED_OFFER_ERROR}`],
+    [{ offer_title: 'Bonus bets' }, `terms: ${BETTING_LINK_OFFER_NEEDS_TERMS_ERROR}`],
+    [{ ...OFFER, ends_on: '2020-01-01' }, `ends_on: ${BETTING_LINK_ENDS_ON_PAST_ERROR}`],
+  ];
+  for (const [offer, error] of refusals) {
+    const res = await call<ErrorReply>(app, PEAKODDS, '/api/betting-links', {
+      method: 'POST',
+      body: linkBody('refused-offer', offer),
+    });
+    assert.deepEqual(res, { status: 400, body: { error } }, JSON.stringify(offer));
+  }
+  assert.equal(await storedRow(PEAKODDS, 'refused-offer'), null);
+
+  // A T&Cs line or a last day alone is not an offer, and needs nothing else.
+  await addLink('terms-only', { terms: '18+. T&Cs apply.', ends_on: LAST_DAY });
+});
+
+test('an offer whose last day has passed can still be edited, but not given a new past day', { skip }, async () => {
+  await addLink('offer-ended', { partner_name: 'Neds', ...OFFER });
+  await q(`UPDATE affiliate_links SET expires_at = '2020-01-02' WHERE platform_id = $1 AND slug = 'offer-ended'`, [PEAKODDS]);
+  const body = { partner_name: 'Neds', default_url: 'https://www.neds.com.au/', edition_id: 'au' };
+
+  const kept = await call<{ betting_link: BettingLinkReply }>(app, PEAKODDS, '/api/betting-links/offer-ended', {
+    method: 'PUT',
+    body: { ...body, ends_on: '2020-01-01' },
+  });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  assert.equal(kept.body.betting_link.ends_on, '2020-01-01');
+
+  const moved = await call<ErrorReply>(app, PEAKODDS, '/api/betting-links/offer-ended', {
+    method: 'PUT',
+    body: { ...body, ends_on: '2020-01-05' },
+  });
+  assert.deepEqual(moved, { status: 400, body: { error: `ends_on: ${BETTING_LINK_ENDS_ON_PAST_ERROR}` } });
+});
+
+test('every betting-link write asks for a rebuild and still saves when the request fails', { skip }, async () => {
+  const added = await call<{ betting_link: BettingLinkReply; rebuild: RebuildReply }>(app, PEAKODDS, '/api/betting-links', {
+    method: 'POST',
+    body: linkBody('rebuild-link'),
+  });
+  assert.equal(added.status, 201);
+  assert.equal(added.body.rebuild.dispatched, false);
+  assert.ok(added.body.rebuild.dispatch_error, 'the failed request says why');
+  assert.ok(await storedRow(PEAKODDS, 'rebuild-link'));
+
+  const edited = await call<{ rebuild: RebuildReply }>(app, PEAKODDS, '/api/betting-links/rebuild-link', {
+    method: 'PUT',
+    body: { partner_name: 'TAB', default_url: 'https://www.tab.com.au/', edition_id: 'au' },
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(Object.keys(edited.body.rebuild).sort(), ['dispatch_error', 'dispatched']);
+});
+
+test('the ad-slot summary counts each edition and offer space of the site', { skip }, async () => {
+  await addLink('slots-bet365', {
+    partner_name: 'bet365',
+    edition_id: 'global',
+    offer_title: 'Bet builder boost',
+    terms: '18+. T&Cs apply.',
+    placements: ['guide_end'],
+  });
+  await addLink('slots-ended', {
+    partner_name: 'Betfair',
+    edition_id: 'global',
+    offer_title: 'Ended offer',
+    terms: '18+. T&Cs apply.',
+    placements: ['guide_end'],
+  });
+  await q(`UPDATE affiliate_links SET expires_at = '2020-01-02' WHERE platform_id = $1 AND slug = 'slots-ended'`, [
+    PEAKODDS,
+  ]);
+
+  const res = await call<{ ad_slots: Array<Record<string, unknown>> }>(app, PEAKODDS, '/api/betting-links/ad-slots');
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    res.body.ad_slots.map((slot) => `${slot.edition_id}/${slot.placement}`),
+    ['au/home', 'au/preview_rail', 'au/guide_end', 'global/home', 'global/preview_rail', 'global/guide_end'],
+  );
+  assert.deepEqual(
+    res.body.ad_slots.find((slot) => slot.edition_id === 'global' && slot.placement === 'guide_end'),
+    { placement: 'guide_end', edition_id: 'global', capacity: 2, filled: 1, waiting: 0, partners: ['bet365'] },
+  );
 });
