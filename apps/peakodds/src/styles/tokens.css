@@ -134,7 +134,7 @@
   --space-3-5: 14px;
   --space-4-5: 18px;
   --space-5-5: 22px;
-  --space-section: clamp(var(--space-10), 5vw, var(--space-16)); /* 40-64 section rhythm */
+  --space-section: var(--space-16); /* section rhythm: 48 at 1020, 40 at 640 */
   /* Off-scale insets the stickers and the header's pills are drawn to */
   --space-badge-block: 7px; /* the pick badge */
   --space-badge-inline: 10px;
@@ -142,8 +142,9 @@
   --space-sticker-inline: 0.16em;
   --space-sticker-gap: 0.05em; /* Punter to its Gang box */
   --space-strip-block: 9px; /* the 18+ strip owns this, so gutters cannot reset it */
-  --space-strip-link: 3px; /* clears a strip link's focus ring from the words beside it */
+  --space-strip-link: 6px; /* clears a strip link's focus ring from the words beside it */
   --space-age-badge: 7px;
+  --size-age-badge: 60px; /* the 18+ badge */
   --space-segment-inset: 3px; /* edition switcher track around its segments */
   --space-segment-gap: 7px; /* current-edition dot to its label */
 
@@ -199,20 +200,22 @@
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
   --focus-offset: 3px;
+  --focus-halo: 0 0 0 2px var(--color-cream); /* parts a ring from a fill it sits on */
 
   /* Layout */
   --max-content: 1240px;
   --max-prose: 720px; /* trust pages' text column */
   --gutter: 40px;
-  --header-height: 72px;
+  --header-height: 78px;
   --tap-target: 44px;
   --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
   --width-trust-nav: 240px; /* trust pages' side navigation */
+  --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
 
   /* Controls */
-  --switch-width: 48px;
-  --switch-height: 28px;
+  --switch-width: 58px;
+  --switch-height: 32px;
   --switch-inset: 3px; /* track around the thumb */
   --chance-bar-height: 16px;
   --chance-bar-min-width: 64px;
@@ -259,6 +262,7 @@
 @media (max-width: 1020px) {
   :root {
     --gutter: 28px;
+    --space-section: var(--space-12);
   }
 }
 
@@ -266,6 +270,8 @@
   :root {
     --gutter: var(--space-4);
     --header-height: 64px;
+    --space-section: var(--space-10);
+    --size-age-badge: 48px;
     --text-odds: 2.25rem; /* 36 */
   }
 }
