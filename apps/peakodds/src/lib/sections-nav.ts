@@ -4,8 +4,8 @@ import { editionHref, type EditionId } from '../data/editions.ts';
 import { sportFill, type SportListing } from './listing.ts';
 
 /** The edition home's anchor ids the Previews and Guides links land on. */
-export const GAMES_ANCHOR = 'games';
-export const GUIDES_ANCHOR = 'guides';
+const GAMES_ANCHOR = 'games';
+const GUIDES_ANCHOR = 'guides';
 
 /** 'page' on the sport's own page, 'true' on a page within it, such as a round or a preview. */
 export type SectionCurrent = 'page' | 'true';
