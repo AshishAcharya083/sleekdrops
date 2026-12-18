@@ -2,7 +2,9 @@
 // boot seeds it: a PunterGang preview whose picks table assembly rejects goes
 // back to the edit stage with the reason, runs edit -> seo_review -> assemble
 // again and moves on; once the rewrite rounds are spent the stage fails for a
-// person, saying how many ran. A SleekDrops article takes the same route. A
+// person, saying how many ran. A SleekDrops article takes the same route. Each
+// send-back the runner commits, and each pass after one, is a product event; a
+// first-time pass, spent rounds and a dropped result send none. A
 // database of its own, where the editor and the reviewer run on a Gemini
 // model: that needs no credential, so the stub answers every call wherever the
 // suite runs.
@@ -12,6 +14,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
+import { captureConsole } from '../lib/captureConsole.js';
 import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
 import { DAY_MS, HOUR_MS } from '../lib/timeUnits.js';
 
@@ -24,7 +27,7 @@ const { pool, q, setSetting } = await withEnv(
 
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { runStage } = await import('./runner.js');
+const { executeStage, runStage } = await import('./runner.js');
 const { claimNext } = await import('./worker.js');
 const { withModelStub } = await import('../llm/modelStub.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
@@ -32,8 +35,12 @@ const { ISSUE_PREFIX } = await import('../agents/seoReviewer.js');
 const { ASSEMBLY_VALIDATION_FAILED_MESSAGE } = await import('../agents/assembler.js');
 const { MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING } = await import('./assemblyRewrite.js');
 const { createApp } = await import('../api/server.js');
+const { AGENT_EVENTS } = await import('../lib/productEvents.js');
+const { cancelArticle, retryFromStage } = await import('./retry.js');
 
+import type { AgentEvent } from '../lib/productEvents.js';
 import type { StubbedCall } from '../llm/modelStub.js';
+import type { StageExecutor } from './runner.js';
 import type { ArticleRow, ContentBrief, SeoReview } from './types.js';
 
 const GEMINI = 'gemini-2.5-flash';
@@ -48,8 +55,12 @@ if (reachable) {
 
 const app = createApp();
 
+/** The product events the runner reported, in order. */
+const events: AgentEvent[] = [];
+
 // Each test claims whatever its platform has queued, so none may leave work behind.
 afterEach(async () => {
+  events.length = 0;
   if (reachable) await deleteInsertedArticles();
 });
 
@@ -137,11 +148,29 @@ async function reload(id: string): Promise<ArticleRow> {
   return (await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [id]))[0];
 }
 
-/** Claim the queued article the way the worker does, and run its stage. */
-async function runNext(platformId: string, stub: (call: StubbedCall) => Promise<string> = unexpectedCall): Promise<void> {
+/** Claim the queued article the way the worker does, and run its stage, keeping the events it reports. */
+async function runNext(
+  platformId: string,
+  stub: (call: StubbedCall) => Promise<string> = unexpectedCall,
+  execute: StageExecutor = executeStage,
+): Promise<void> {
   const claimed = await claimNext([platformId]);
   assert.ok(claimed, 'a queued article to claim');
-  await withModelStub(stub, () => runStage(claimed));
+  await withModelStub(stub, () => runStage(claimed, execute, { trackEvent: (event) => events.push(event) }));
+}
+
+/** The structured lines the pipeline logged with this message while `run` ran. */
+async function loggedLines(message: string, run: () => Promise<void>): Promise<Array<Record<string, unknown>>> {
+  const captured = captureConsole(['log']);
+  try {
+    await run();
+  } finally {
+    captured.restore();
+  }
+  return captured.lines
+    .filter((line) => line.startsWith('{'))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => line.message === message);
 }
 
 async function unexpectedCall(call: StubbedCall): Promise<string> {
@@ -172,7 +201,21 @@ async function boardRow(platformId: string, id: string): Promise<{ row: BoardRow
 test('a picks table assembly rejects goes back to the writer, and passes after the rewrite', { skip }, async () => {
   const article = await insertPreview();
 
-  await runNext('peakodds');
+  const sendBackLines = await loggedLines('assembly sent back', () => runNext('peakodds'));
+  const reported = { article_id: article.id, platform_id: 'peakodds', round: 1, max_rounds: 2, problem_count: 1 };
+  assert.deepEqual(
+    sendBackLines.map(({ level, scope, article_id, platform_id, round, max_rounds, problem_count }) => ({
+      level, scope, article_id, platform_id, round, max_rounds, problem_count,
+    })),
+    [{ level: 'info', scope: 'pipeline', ...reported }],
+  );
+  assert.deepEqual(events, [
+    {
+      name: AGENT_EVENTS.assemblySentBack,
+      distinctId: article.id,
+      properties: { ...reported, failed_rules: ['picks table'] },
+    },
+  ]);
   const sentBack = await reload(article.id);
   assert.equal(sentBack.stage, 'edit');
   assert.equal(sentBack.status, 'queued', sentBack.error ?? '');
@@ -226,6 +269,8 @@ test('a picks table assembly rejects goes back to the writer, and passes after t
     'the reason stays on the card until assembly has checked the rewrite',
   );
 
+  assert.equal(events.length, 1, 'the edit and the review in between report nothing');
+
   await runNext('peakodds');
   const assembled = await reload(article.id);
   assert.equal(assembled.stage, 'image', assembled.error ?? '');
@@ -233,6 +278,45 @@ test('a picks table assembly rejects goes back to the writer, and passes after t
   assert.equal(assembled.assembly_rewrite_round, 1);
   assert.ok(!assembled.seo_review?.issues.some((issue) => issue.issue.startsWith(ISSUE_PREFIX.assembly)));
   assert.equal((await boardRow('peakodds', article.id)).row.assembly_send_back_reason, null);
+  assert.deepEqual(events.slice(1), [
+    {
+      name: AGENT_EVENTS.articleAssembledAfterSendBack,
+      distinctId: article.id,
+      properties: { article_id: article.id, platform_id: 'peakodds', send_back_rounds: 1 },
+    },
+  ]);
+
+  // An operator cancelling it and retrying assemble keeps the send-back count.
+  assert.equal((await cancelArticle(article.id)).ok, true);
+  assert.equal((await retryFromStage(article.id, 'assemble')).ok, true);
+  await runNext('peakodds');
+  const reassembled = await reload(article.id);
+  assert.equal(reassembled.stage, 'image', reassembled.error ?? '');
+  assert.equal(reassembled.assembly_rewrite_round, 1);
+  assert.equal(events.length, 2, 'assembling the same article again reports nothing more');
+});
+
+test('an article that assembles first time reports no send-back event', { skip }, async () => {
+  const article = await insertPreview({ draft_md: preview(FIXED_ROW) });
+
+  await runNext('peakodds');
+  const assembled = await reload(article.id);
+  assert.equal(assembled.stage, 'image', assembled.error ?? '');
+  assert.deepEqual(events, []);
+});
+
+test('a send-back whose result is dropped because the article moved on reports nothing', { skip }, async () => {
+  const article = await insertPreview();
+  const takenOver: StageExecutor = async (...args) => {
+    const outcome = await executeStage(...args);
+    await q(`UPDATE articles SET claimed_by = 'another-worker' WHERE id = $1`, [article.id]);
+    return outcome;
+  };
+
+  const sendBackLines = await loggedLines('assembly sent back', () => runNext('peakodds', unexpectedCall, takenOver));
+  assert.equal((await reload(article.id)).stage, 'assemble', 'the move to edit did not land');
+  assert.deepEqual(events, []);
+  assert.deepEqual(sendBackLines, []);
 });
 
 test('once the rewrite rounds are spent the stage fails for a person, saying how many ran', { skip }, async () => {
@@ -246,6 +330,7 @@ test('once the rewrite rounds are spent the stage fails for a person, saying how
   assert.ok(failed.error?.startsWith(`${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:\n- picks table row 1 has 5 cells, not 4`), failed.error ?? '');
   assert.match(failed.error ?? '', /\n2 rewrite rounds with the writer did not fix it\.$/);
   assert.equal(failed.assembly_rewrite_round, 2);
+  assert.deepEqual(events, [], 'spent rounds are no send-back');
 });
 
 test('a SleekDrops article assembly rejects goes back to the writer the same way', { skip }, async () => {
