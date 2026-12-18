@@ -69,18 +69,19 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .art :global(.art-glyph) {
+    /* Wiggles the inner group: on .art-glyph, fill-box would move its rotate(tilt cx cy) attribute. */
+    .art :global(.art-wiggle) {
       transform-box: fill-box;
       transform-origin: center;
     }
 
     /* The glyph wiggles once when its card, or the art itself, is hovered. */
-    :global(:is(article, a):hover) > .art :global(.art-glyph),
-    .art:hover :global(.art-glyph) {
+    :global(:is(article, a):hover) > .art :global(.art-wiggle),
+    .art:hover :global(.art-wiggle) {
       animation: art-wiggle var(--motion-wiggle) ease;
     }
 
-    :global([data-expired]) .art :global(.art-glyph) {
+    :global([data-expired]) .art :global(.art-wiggle) {
       animation: none;
     }
 

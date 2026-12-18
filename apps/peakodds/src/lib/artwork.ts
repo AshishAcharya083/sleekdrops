@@ -161,8 +161,8 @@ function glyphMarkup(frame: Frame, markup: string, tilt: number): string {
   const top = frame.y - frame.glyph / 2;
   const scale = frame.glyph / GLYPH_SIDE;
   return (
-    `<g class="art-glyph" transform="rotate(${tilt} ${frame.x} ${frame.y})">` +
-    `<g transform="translate(${left} ${top}) scale(${scale})">${markup}</g></g>`
+    `<g class="art-glyph" transform="rotate(${tilt} ${frame.x} ${frame.y})"><g class="art-wiggle">` +
+    `<g transform="translate(${left} ${top}) scale(${scale})">${markup}</g></g></g>`
   );
 }
 

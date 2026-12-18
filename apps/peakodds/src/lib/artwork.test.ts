@@ -35,6 +35,12 @@ test('the same post always gets the same artwork, and the slug picks its sticker
   assert.equal(tilt(postArtwork(POST)), tilt(postArtwork(POST, 'wide')));
 });
 
+test('the hover wiggle turns a group inside the tilted one, so it cannot move the resting tilt', () => {
+  for (const svg of [postArtwork(POST), postArtwork(POST, 'wide'), sportMastheadArtwork('Cricket')]) {
+    assert.match(svg, /<g class="art-glyph" transform="rotate\([^"]+\)"><g class="art-wiggle">/);
+  }
+});
+
 test('post artwork comes at card 5:3 and wide 21:8 proportions', () => {
   assert.equal(viewBox(postArtwork(POST)), '0 0 400 240');
   assert.equal(viewBox(postArtwork(POST, 'wide')), '0 0 840 320');
