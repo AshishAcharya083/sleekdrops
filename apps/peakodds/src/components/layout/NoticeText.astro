@@ -43,7 +43,7 @@ const { content } = Astro.props;
 
   a {
     position: relative;
-    margin-inline-start: var(--notice-link-gap, 0);
+    margin-inline: var(--notice-link-gap, 0);
     border-radius: var(--radius-xs);
     color: var(--notice-link-color, inherit);
     font-weight: var(--notice-link-weight, inherit);
@@ -61,7 +61,6 @@ const { content } = Astro.props;
   }
 
   a.phone {
-    margin-inline-end: var(--notice-link-gap, 0);
     font-family: var(--font-mono);
     font-weight: 700;
     white-space: nowrap;
