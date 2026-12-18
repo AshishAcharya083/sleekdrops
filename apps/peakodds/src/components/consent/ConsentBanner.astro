@@ -24,8 +24,8 @@ const measures =
   <h2 id="consent-title">Cookies and analytics</h2>
   <p>{measures} Essential cookies keep your edition.</p>
   <div class="actions">
-    <Button type="button" data-consent-choice="granted">Accept analytics</Button>
-    <Button type="button" data-consent-choice="denied">Essential only</Button>
+    <Button type="button" class="choice" data-consent-choice="granted">Accept analytics</Button>
+    <Button type="button" class="choice" data-consent-choice="denied">Essential only</Button>
     <a href={editionHref(edition.id, 'cookies')}>Manage</a>
   </div>
 </section>
@@ -41,12 +41,13 @@ const measures =
     bottom: var(--space-6);
     left: 50%;
     z-index: 10;
-    width: min(var(--width-consent), calc(100% - 2 * var(--space-4)));
-    padding: var(--space-5-5) var(--space-6);
-    border: 1.5px solid var(--color-text);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-lg);
+    width: min(var(--width-consent), calc(100% - 2 * var(--gutter)));
+    padding: var(--space-5) var(--space-6) var(--space-6);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-lg);
     transform: translateX(-50%);
   }
 
@@ -56,24 +57,27 @@ const measures =
 
   h2 {
     margin: 0 0 var(--space-1-5);
-    font-size: var(--text-xl);
+    font: 900 var(--text-xl) / 1.1 var(--font-display);
     letter-spacing: -0.01em;
+    text-transform: uppercase;
   }
 
   p {
     margin: 0 0 var(--space-4);
-    color: var(--color-text-2);
-    font-size: var(--text-sm);
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.6;
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-3) var(--space-4);
   }
 
-  .actions > :global(.button) {
+  /* Accepting and refusing weigh the same: both buttons in one style and width. */
+  .choice {
     flex: 1;
     min-width: max-content;
   }
@@ -82,16 +86,18 @@ const measures =
     display: inline-flex;
     align-items: center;
     min-height: var(--tap-target);
-    color: var(--color-accent-text);
-    font-size: var(--text-sm);
-    font-weight: 700;
-    text-underline-offset: 3px;
+    color: var(--color-grape);
+    font: 800 var(--text-md) / 1 var(--font-body);
+    text-decoration: underline;
+    text-decoration-thickness: var(--space-0-5);
+    text-underline-offset: var(--space-1);
   }
 
   @media (max-width: 640px) {
     .consent {
       bottom: var(--space-3);
       padding: var(--space-4-5);
+      box-shadow: var(--shadow-hard-md);
     }
   }
 </style>

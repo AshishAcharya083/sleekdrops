@@ -45,3 +45,15 @@ const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
     <slot name="consent" />
   </body>
 </html>
+
+<style>
+  /* One column with the header and footer: the same width and gutter.
+     :where() keeps it as weak as an element rule, so a page frame such as
+     ListingPage can still take over <main>. */
+  :where(main) {
+    display: block;
+    max-width: var(--max-content);
+    margin-inline: auto;
+    padding: var(--space-10) var(--gutter) var(--space-section);
+  }
+</style>
