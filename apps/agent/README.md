@@ -686,12 +686,23 @@ Amazon rows have no partner name and are not listed or editable there.
 - `GET /api/betting-links` - the platform's betting links, by edition, partner
   name and slug: `{ betting_links }`
 - `POST /api/betting-links` - add one from `{ slug, partner_name, default_url,
-  edition_id }`: `{ betting_link }`. 409 when the platform already has a `/go/`
-  link with that slug, a pipeline-authored one included
+  edition_id }` and, optionally, its offer: `{ betting_link, rebuild }`. 409
+  when the platform already has a `/go/` link with that slug, a
+  pipeline-authored one included
 - `PUT /api/betting-links/:slug` - change its partner name, destination and
-  edition (the slug never changes): `{ betting_link }`
-- `DELETE /api/betting-links/:slug` - 204. 409, naming the posts, while any
-  published post of the platform still links `/go/<slug>`
+  edition (the slug never changes), and any offer field it sends:
+  `{ betting_link, rebuild }`
+- `DELETE /api/betting-links/:slug` - the removed link as
+  `{ betting_link, rebuild }`. 409, naming the posts, while any published post
+  of the platform still links `/go/<slug>`
+- `GET /api/betting-links/ad-slots` - how full each offer space of each
+  edition is: `{ ad_slots }`
+
+A betting link can carry an offer for the site's offer spaces, and each site
+has Advertising settings (`GET`/`PUT /api/advertising`); see
+[docs/betting-links.md](docs/betting-links.md). Every write asks for the site's
+rebuild and reports it as `rebuild: { dispatched, dispatch_error }`; a failed
+request never undoes the write.
 
 The destination must be an https address with no Associates `tag=` that is not
 itself a `/go/` link, and the edition one of the platform's own. Invalid input
