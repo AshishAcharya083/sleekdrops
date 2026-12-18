@@ -11,11 +11,18 @@
 // inline or declares its own constant, and no module resets the analytics
 // client except through resetKeepingSource, since the SDK's reset() drops the
 // label with every other global property.
+//
+// [admin.styling]: every colour in an admin stylesheet reads from a custom
+// property, so a colour literal is written only as a token's value. Every
+// @media width the shell's own rules use comes from the named set in
+// breakpoints.ts (the older ad-hoc widths elsewhere move onto it later).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BREAKPOINTS } from './breakpoints.ts';
+import { mediaBlocks } from './source-test.ts';
 
 const SRC_ROOT = fileURLToPath(new URL('.', import.meta.url));
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx']);
@@ -27,15 +34,22 @@ const APP_SOURCE_MODULE = 'app-source.ts';
 const INLINE_APP_SOURCE = /\bapp_source['"]?\s*:\s*['"`]/;
 const APP_SOURCE_DECLARATION = /\bconst APP_SOURCE\b/;
 const BARE_RESET = /\.reset\(\s*\)/;
+const STYLESHEET_EXTENSIONS = new Set(['.css']);
+const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(?:white|black)(?![\w-])/i;
+const DECLARATION = /([-\w]+)\s*:\s*([^;{}]*)/g;
+const SHELL_SELECTOR = /\.(?:shell|wrap|main|topbar|topbar-row|brand|brand-mark|site-pill|site-switch|swatch|token-field|tab-bar)(?![\w-])/;
 
-/** The panel's source modules under `directory`, tests left out: they name what they check for. */
-async function sourceFiles(directory: string = SRC_ROOT): Promise<string[]> {
+/** The panel's files under `directory` with one of `extensions`, tests left out: they name what they check for. */
+async function sourceFiles(
+  directory: string = SRC_ROOT,
+  extensions: ReadonlySet<string> = SOURCE_EXTENSIONS,
+): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
     entries.map(async (entry) => {
       const path = join(directory, entry.name);
-      if (entry.isDirectory()) return sourceFiles(path);
-      const isSource = SOURCE_EXTENSIONS.has(extname(entry.name)) && !entry.name.endsWith('.test.ts');
+      if (entry.isDirectory()) return sourceFiles(path, extensions);
+      const isSource = extensions.has(extname(entry.name)) && !entry.name.endsWith('.test.ts');
       return isSource ? [path] : [];
     }),
   );
@@ -142,4 +156,88 @@ test('an inline app_source, a second APP_SOURCE or a bare client reset is caught
   assert.deepEqual(appSourceBreaches(ANALYTICS_MODULE, "export const APP_SOURCE = 'admin';"), []);
   assert.deepEqual(appSourceBreaches(APP_SOURCE_MODULE, 'client.reset();'), []);
   assert.deepEqual(appSourceBreaches(ANALYTICS_MODULE, 'labelWithSource(client, APP_SOURCE);'), []);
+});
+
+/** `css` with each comment blanked out, newlines kept so line numbers still hold. */
+const withoutComments = (css: string): string =>
+  css.replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
+
+const lineAt = (text: string, index: number): number => text.slice(0, index).split('\n').length;
+
+/** The [admin.styling] colour literals in `css`, a stylesheet at `path` relative to src. */
+function colourLiteralBreaches(path: string, css: string): string[] {
+  const source = withoutComments(css);
+  return [...source.matchAll(DECLARATION)].flatMap((declaration) => {
+    const [, property, value] = declaration;
+    if (property.startsWith('--') || !COLOUR_LITERAL.test(value)) return [];
+    return [
+      `[admin.styling] ${path}:${lineAt(source, declaration.index)} writes a colour literal in ${property} - read it from a token in styles.css :root`,
+    ];
+  });
+}
+
+/** The [admin.styling] shell @media widths in `css` that are not in the named breakpoint set. */
+function shellBreakpointBreaches(path: string, css: string): string[] {
+  const named = Object.values(BREAKPOINTS);
+  const allowed = new Set<number>([...named, ...named.map((width) => width + 1)]);
+  return mediaBlocks(withoutComments(css))
+    .filter((block) => SHELL_SELECTOR.test(block.body))
+    .flatMap((block) =>
+      block.widths
+        .filter((width) => !allowed.has(width))
+        .map(
+          (width) =>
+            `[admin.styling] ${path}:${block.line} sizes the shell at ${width}px - use a width from BREAKPOINTS in breakpoints.ts`,
+        ),
+    );
+}
+
+async function stylesheetBreaches(check: (path: string, css: string) => string[]): Promise<string[]> {
+  const files = await sourceFiles(SRC_ROOT, STYLESHEET_EXTENSIONS);
+  assert.ok(files.some((file) => file.endsWith('styles.css')), 'found no styles.css to check');
+  const breaches = await Promise.all(
+    files.map(async (file) => check(relative(SRC_ROOT, file).split('\\').join('/'), await readFile(file, 'utf8'))),
+  );
+  return breaches.flat();
+}
+
+test('every admin colour reads from a token', async () => {
+  assert.deepEqual(await stylesheetBreaches(colourLiteralBreaches), []);
+});
+
+test('a colour literal outside a token is caught however it is written', () => {
+  const bad = [
+    '.badge.red { background: rgba(244, 100, 125, 0.14); }',
+    '.x {\n  color: #b9c6ff;\n}',
+    '.x { border: 1px solid #FFF; }',
+    '.x { box-shadow: 0 0 0 3px hsl(220 80% 50%); }',
+    '.x { color: white; }',
+  ];
+  for (const css of bad) {
+    assert.match(colourLiteralBreaches('offers.css', css).join('\n'), /^\[admin\.styling\] offers\.css:\d+ writes a colour literal/, css);
+  }
+  assert.match(colourLiteralBreaches('styles.css', bad[1]).join('\n'), /styles\.css:2 /, 'the breach names its line');
+  // Tokens hold the literals; everything else names them.
+  assert.deepEqual(colourLiteralBreaches('styles.css', ':root { --red: #b3261e; --border: rgba(21, 20, 18, 0.14); }'), []);
+  assert.deepEqual(colourLiteralBreaches('styles.css', '.x { white-space: nowrap; color: var(--red); }'), []);
+  assert.deepEqual(colourLiteralBreaches('styles.css', '/* was #f4647d */ .x { color: var(--red); }'), []);
+});
+
+test("the shell's media queries use the named breakpoints", async () => {
+  assert.deepEqual(await stylesheetBreaches(shellBreakpointBreaches), []);
+});
+
+test('a shell media query at an unnamed width is caught', () => {
+  const bad = [
+    '@media (max-width: 880px) { .token-field { order: 3; } }',
+    '@media (min-width: 1000px) { .tab-bar { gap: 0 32px; } }',
+    '@media (max-width: 480px) { .shell { --gutter: 14px; } }',
+  ];
+  for (const css of bad) {
+    assert.match(shellBreakpointBreaches('styles.css', css).join('\n'), /^\[admin\.styling\] styles\.css:1 sizes the shell at \d+px/, css);
+  }
+  assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (max-width: 900px) { .token-field { order: 3; } }'), []);
+  assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (min-width: 521px) { .topbar { position: sticky; } }'), []);
+  // Older widths outside the shell are left to the rules compliance task.
+  assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (max-width: 760px) { .stage-row { row-gap: 6px; } }'), []);
 });
