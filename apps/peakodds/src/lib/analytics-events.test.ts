@@ -96,6 +96,8 @@ function taxonomyDrift(
 const EVENT_PROPERTIES = {
   [EVENTS.editionChosen]: ['edition'],
   [EVENTS.analyticsEnabled]: ['source'],
+  [EVENTS.promoCopy]: ['slug', 'placement'],
+  [EVENTS.offerClick]: ['slug', 'placement', 'edition'],
 } satisfies { [Name in EventName]: readonly (keyof EventProperties[Name])[] };
 
 test('every event in EVENTS is documented with its properties, and every documented event is in EVENTS', () => {
@@ -129,6 +131,8 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
   ].join('\n');
   assert.deepEqual(taxonomyDrift(EVENTS, EVENT_PROPERTIES, doc), [
     'analytics_enabled is in EVENTS but has no section in the doc',
+    'promo_copy is in EVENTS but has no section in the doc',
+    'offer_click is in EVENTS but has no section in the doc',
     'newsletter_signed_up is documented but not in EVENTS',
     'edition_chosen documents properties [edition, screen], not [edition]',
   ]);

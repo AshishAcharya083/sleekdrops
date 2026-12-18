@@ -71,6 +71,8 @@ export type PageView = {
 export const EVENTS = {
   editionChosen: 'edition_chosen',
   analyticsEnabled: 'analytics_enabled',
+  promoCopy: 'promo_copy',
+  offerClick: 'offer_click',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -82,6 +84,10 @@ export type AnalyticsEnabledSource = 'banner' | 'preferences';
 export interface EventProperties {
   [EVENTS.editionChosen]: { readonly edition: EditionId };
   [EVENTS.analyticsEnabled]: { readonly source: AnalyticsEnabledSource };
+  /** `placement` is the offer space the code was copied in, such as `home`. */
+  [EVENTS.promoCopy]: { readonly slug: string; readonly placement: string };
+  /** `placement` is the offer space the link was followed from, such as `home`. */
+  [EVENTS.offerClick]: { readonly slug: string; readonly placement: string; readonly edition: EditionId };
 }
 
 /**
