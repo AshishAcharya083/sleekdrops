@@ -94,9 +94,9 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
      tilts or fades. The strip owns its block padding, so the gutter never
      collapses it. */
   .strip {
-    --notice-link-gap: var(--space-1-5);
+    --notice-link-gap: var(--space-strip-link);
     --notice-underline-width: calc(var(--space-0-5) * 0.75);
-    --notice-focus-halo: 0 0 0 var(--space-0-5) var(--color-cream);
+    --notice-focus-halo: var(--focus-halo);
 
     padding: var(--space-strip-block) 0;
     background: var(--color-strip-bg);
