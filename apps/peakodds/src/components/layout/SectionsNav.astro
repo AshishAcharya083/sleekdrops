@@ -1,0 +1,197 @@
+---
+// The header's Sections row: the edition home's games board and guides, then
+// one chip per sport the edition lists, filled with its sport colour. Every
+// link stays in the tab order at every width; on phones the row scrolls
+// sideways, and the browser scrolls a focused chip into view.
+import type { Edition } from '@data/editions';
+import { editionListing } from '@lib/listing';
+import { getEditionPosts } from '@lib/posts';
+import { sectionsNav } from '@lib/sections-nav';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const listing = editionListing(await getEditionPosts(edition.id), new Date());
+const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.sports);
+---
+
+<nav class="sections" aria-label="Sections">
+  <div class="sections-in">
+    <ul class="sec-main">
+      {
+        main.map((link) => (
+          <li>
+            <a class="sec-link" href={link.href}>
+              {link.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <span class="sec-div" aria-hidden="true"></span>
+    <ul class="sec-sports">
+      {
+        sports.map((sport) => (
+          <li>
+            <a class="chip" href={sport.href} aria-current={sport.current} style={{ '--chip-fill': sport.fill }}>
+              {sport.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</nav>
+
+<style>
+  .sections {
+    border-top: var(--space-0-5) dashed var(--color-rule);
+  }
+
+  .sections-in {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) 0 var(--space-3-5);
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sec-main {
+    flex: none;
+  }
+
+  .sec-sports {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .sec-div {
+    flex: none;
+    align-self: stretch;
+    width: var(--space-0-5);
+    min-height: var(--tap-target);
+    border-radius: var(--radius-full);
+    background: var(--color-ink-faint);
+  }
+
+  .sec-link,
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    border: var(--rule-thin) solid var(--color-ink);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    font-weight: 800;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .sec-link {
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+    font-size: var(--text-md);
+    box-shadow: var(--rule-thick) var(--rule-thick) 0 var(--color-ink);
+  }
+
+  .sec-link:hover {
+    background: var(--color-cream-2);
+  }
+
+  .chip {
+    gap: var(--space-1-5);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--chip-fill, var(--sport-other));
+    font-size: var(--text-sm);
+    text-underline-offset: var(--space-1);
+  }
+
+  .chip:hover {
+    text-decoration: underline;
+    text-decoration-thickness: var(--space-0-5);
+  }
+
+  /* The current sport never relies on its colour: a dot, a thick underline and a hard shadow. */
+  .chip[aria-current] {
+    box-shadow: var(--shadow-hard-sm);
+    text-decoration: underline;
+    text-decoration-thickness: var(--rule-thin);
+  }
+
+  .chip[aria-current]::before {
+    content: '';
+    flex: none;
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sec-link,
+    .chip {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+
+    .chip:hover {
+      transform: translate(calc(-1 * var(--space-0-5)), calc(-1 * var(--space-0-5)));
+      box-shadow: var(--shadow-hard-sm);
+    }
+
+    .chip[aria-current]:hover {
+      transform: none;
+    }
+
+    .sec-link:hover {
+      transform: translate(calc(var(--space-0-5) / 2), calc(var(--space-0-5) / 2));
+      box-shadow: var(--space-0-5) var(--space-0-5) 0 var(--color-ink);
+    }
+
+    .chip:active,
+    .sec-link:active {
+      transform: translate(var(--space-0-5), var(--space-0-5));
+      box-shadow: 0 0 0 var(--color-ink);
+    }
+  }
+
+  /* Phones: one rail that runs to the screen edges and scrolls sideways; the
+     chip cut off at the edge is the cue that more follow. */
+  @media (max-width: 640px) {
+    .sections-in {
+      gap: var(--space-2);
+      margin-inline: calc(-1 * var(--gutter));
+      padding: var(--space-2-5) var(--gutter) var(--space-3);
+      overflow-x: auto;
+      scroll-padding-inline: var(--gutter);
+      scrollbar-width: none;
+    }
+
+    ul {
+      flex-wrap: nowrap;
+    }
+
+    .sec-sports {
+      flex: none;
+    }
+
+    .sec-sports li:last-child {
+      padding-right: var(--gutter);
+    }
+  }
+</style>

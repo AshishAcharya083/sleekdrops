@@ -1,39 +1,48 @@
 ---
-// The edition's 18+ notice and helplines, in the words the agent appends to
-// every post (data/footers.ts), and the way to the other edition.
+// The sky footer: the logo, the trust pages, the edition's 18+ notice and
+// helplines in the words the agent appends to every post (data/footers.ts),
+// and the way to the other edition.
 import Logo from '@components/ui/Logo.astro';
-import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import NoticeText from '@components/layout/NoticeText.astro';
+import { EDITION_SHORT_NAMES, editionHomeLabel, editionLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { FOOTER_NOTICES } from '@data/footers';
+import { SITE_NAME } from '@data/site';
 import { TRUST_PAGES } from '@data/trust-pages';
 import { formatYear } from '@lib/format';
-import NoticeText from '@components/layout/NoticeText.astro';
+import { pagePath } from '@lib/sections-nav';
 
 interface Props {
   edition: Edition;
 }
 
 const { edition } = Astro.props;
-const editionName = EDITION_SHORT_NAMES[edition.id];
+const path = pagePath(Astro.url.pathname);
 const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
 ---
 
 <footer class="footer">
-  <div class="footer-in">
+  <div class="wrap">
     <div class="columns">
       <div>
-        <Logo href={editionHref(edition.id)} label={`PunterGang, ${editionName} edition home`} />
+        <Logo href={editionHref(edition.id)} label={`${SITE_NAME}, ${editionHomeLabel(edition.id)}`} />
         <nav class="trust" aria-label="Help and privacy">
           <ul>
             {
-              TRUST_PAGES.map((page) => (
-                <li>
-                  <a href={editionHref(edition.id, page.id)}>{page.title}</a>
-                </li>
-              ))
+              TRUST_PAGES.map((page) => {
+                const href = editionHref(edition.id, page.id);
+                return (
+                  <li>
+                    <a href={href} aria-current={path === href ? 'page' : undefined}>
+                      {page.title}
+                    </a>
+                  </li>
+                );
+              })
             }
           </ul>
         </nav>
+        <div class="footer-slot" data-footer-slot="advertise"></div>
       </div>
       <section class="notice" aria-label="Gambling help">
         <span class="age" aria-hidden="true">18+</span>
@@ -63,7 +72,7 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
       </section>
     </div>
     <div class="base">
-      <span>© {formatYear(new Date(), edition)} PunterGang · {editionName} edition</span>
+      <span>© {formatYear(new Date(), edition)} {SITE_NAME} · {editionLabel(edition.id)}</span>
       {
         otherEditions.map((other) => (
           <a href={editionHref(other.id)} hreflang={other.locale} data-edition-choice={other.id}>
@@ -80,13 +89,15 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
 </script>
 
 <style>
+  /* <main>'s own bottom padding is the gap above this band. */
   .footer {
     padding: var(--space-12) 0 var(--space-6);
-    border-top: var(--border-width) solid var(--color-border);
-    background: var(--color-surface-2);
+    border-top: var(--rule-thick) solid var(--color-ink);
+    background: var(--color-sky);
+    color: var(--color-ink);
   }
 
-  .footer-in {
+  .wrap {
     max-width: var(--max-content);
     margin-inline: auto;
     padding-inline: var(--gutter);
@@ -94,70 +105,85 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
 
   .columns {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: calc(var(--space-12) * 5) minmax(0, 1fr);
     gap: var(--space-12);
     align-items: start;
   }
 
   .trust ul {
     display: grid;
-    gap: var(--space-2-5);
-    margin: var(--space-6) 0 0;
+    margin: var(--space-4) 0 0;
     padding: 0;
     list-style: none;
-    font-size: var(--text-sm);
-    font-weight: 600;
   }
 
   .trust a {
     display: inline-flex;
     align-items: center;
-    min-height: var(--tap-target-inline);
-    color: var(--color-text-2);
-    text-decoration: none;
-    transition: color var(--motion-duration) var(--motion-ease);
-  }
-
-  .trust a:hover {
-    color: var(--color-text);
+    min-height: var(--tap-target);
+    color: var(--color-ink);
+    font: 800 var(--text-base) / 1.2 var(--font-body);
     text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-underline-offset: 3px;
+    text-decoration-color: var(--color-ink-faint);
+    text-decoration-thickness: var(--space-0-5);
+    text-underline-offset: 5px;
   }
 
+  .trust a:hover,
+  .trust a[aria-current] {
+    text-decoration-color: var(--color-ink);
+  }
+
+  .trust a[aria-current] {
+    text-decoration-thickness: var(--rule-thick);
+  }
+
+  /* Reserved for the Advertise link; takes no space while it is empty. */
+  .footer-slot:empty {
+    display: none;
+  }
+
+  /* Harm-minimisation copy: full contrast, never moved, tilted or faded. */
   .notice {
+    --notice-strong-color: var(--color-ink);
+    --notice-link-color: var(--color-ink);
+    --notice-link-weight: 700;
+    --notice-underline-color: var(--color-flare);
+
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-5);
-    max-width: 880px;
+    max-width: calc(var(--space-10) * 22);
     padding: var(--space-5-5) var(--space-6);
-    border: 1.5px solid var(--color-text);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
   }
 
   .age {
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
-    border: 2px solid var(--color-text);
+    width: calc(var(--space-12) + var(--space-3));
+    height: calc(var(--space-12) + var(--space-3));
+    border: var(--rule-thick) solid var(--color-ink);
     border-radius: 50%;
-    color: var(--color-text);
-    font: 800 var(--text-base) / 1 var(--font-body);
+    background: var(--color-lime);
+    color: var(--color-ink);
+    font: 900 var(--text-lg) / 1 var(--font-display);
   }
 
   .notice-text p,
   .notice-text li {
     margin: 0 0 var(--space-2-5);
-    color: var(--color-text-2);
-    font-size: var(--text-sm);
-    line-height: 1.6;
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.65;
   }
 
   .notice-text ul {
     margin: 0 0 var(--space-2-5);
-    padding-left: var(--space-4-5);
+    padding-left: var(--space-5);
   }
 
   .notice-text li {
@@ -165,57 +191,35 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
   }
 
   .notice-text .odds-note {
-    margin: var(--space-3-5) 0 0;
+    margin: var(--space-3) 0 0;
     padding-top: var(--space-3);
-    border-top: var(--border-width) solid var(--color-border);
-    color: var(--color-text-muted);
+    border-top: var(--space-0-5) dashed var(--color-rule);
+    color: var(--color-muted);
     font-size: var(--text-caption);
-  }
-
-  .notice-text :global(b) {
-    color: var(--color-text);
-    font-weight: 800;
-  }
-
-  .notice-text :global(a) {
-    color: var(--color-text);
-    text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 3px;
-    transition: color var(--motion-duration) var(--motion-ease);
-  }
-
-  .notice-text :global(a:hover) {
-    color: var(--color-accent-text);
-  }
-
-  .notice-text :global(a.phone) {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: 500;
-    white-space: nowrap;
   }
 
   .base {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-1-5) var(--space-5);
     margin-top: var(--space-8);
-    padding-top: var(--space-4-5);
-    border-top: var(--border-width) solid var(--color-border-strong);
-    color: var(--color-text-muted);
-    font-size: var(--text-caption);
+    padding-top: var(--space-3-5);
+    border-top: var(--rule-thin) solid var(--color-ink);
+    color: var(--color-ink-2);
+    font: 600 var(--text-caption) / 1.4 var(--font-mono);
   }
 
   .base a {
     display: inline-flex;
     align-items: center;
-    min-height: var(--tap-target-inline);
-    color: var(--color-accent-text);
-    font-weight: 700;
-    text-underline-offset: 3px;
+    min-height: var(--tap-target);
+    color: var(--color-ink);
+    font-weight: 800;
+    text-decoration: underline;
+    text-decoration-thickness: var(--space-0-5);
+    text-underline-offset: var(--space-1);
   }
 
   @media (max-width: 1020px) {
@@ -227,22 +231,26 @@ const otherEditions = EDITIONS.filter((option) => option.id !== edition.id);
     .trust ul {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-2) var(--space-5);
-      margin-top: var(--space-4);
+      gap: 0 var(--space-6);
+      margin-top: var(--space-3);
     }
   }
 
   @media (max-width: 640px) {
+    .footer {
+      padding-top: var(--space-10);
+    }
+
     .notice {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-3);
-      padding: var(--space-5);
+      padding: var(--space-4-5);
     }
 
     .age {
-      width: 44px;
-      height: 44px;
-      font-size: var(--text-sm);
+      width: var(--space-12);
+      height: var(--space-12);
+      font-size: var(--text-md);
     }
   }
 </style>
