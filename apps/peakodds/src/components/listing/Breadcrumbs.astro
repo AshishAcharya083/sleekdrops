@@ -1,5 +1,7 @@
 ---
-// The way back up from a round to its sport.
+// The way back up from a round to its sport, set in the masthead above its
+// eyebrow. Its 44px links reach up into the masthead's top padding, so the
+// hit area never pushes the band taller.
 interface Props {
   parent: { label: string; href: string };
   current: string;
@@ -18,19 +20,25 @@ const { parent, current } = Astro.props;
   .crumbs {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-bottom: var(--space-5);
-    font-size: var(--text-caption);
-    color: var(--color-text-muted);
+    align-items: center;
+    gap: 0 var(--space-2-5);
+    margin: calc(var(--space-2-5) * -1) 0 var(--space-1-5);
+    font: 700 var(--text-caption) / 1.3 var(--font-mono);
+    color: var(--color-ink);
   }
 
   a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    color: var(--color-ink);
+    font-weight: 800;
     text-decoration: underline;
-    text-decoration-color: var(--color-border-strong);
+    text-decoration-thickness: var(--border-tag);
     text-underline-offset: 3px;
   }
 
-  [aria-current] {
-    color: var(--color-text-2);
+  a:hover {
+    text-decoration-thickness: var(--border-heavy);
   }
 </style>
