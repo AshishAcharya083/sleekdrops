@@ -21,6 +21,9 @@ services:
     # Boot (a 30s database wait, migrations, seeding) plus the boot telemetry
     # check's 120s bound (TELEMETRY_CHECK_TIMEOUT_MS in apps/agent/src/lib/telemetryCheck.ts).
     startupSeconds: 300
+    # Set by the shared Supabase Session pooler's 15-client limit, not by Hera's
+    # own database: up to 2 copies x 5 leaves 5 clients for the site builds.
+    databaseConnections: 5
     env:
       - ADMIN_TOKEN
       - DATABASE_URL
