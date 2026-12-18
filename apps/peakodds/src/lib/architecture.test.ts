@@ -13,7 +13,9 @@
 // and the app_source label in the one APP_SOURCE constant
 // ([repo.analytics-app-source]). And it keeps every Pages Function's telemetry
 // behind the one build-configured, never-awaited sink
-// ([peakodds.function-telemetry]).
+// ([peakodds.function-telemetry]). And it keeps the inner-page masthead and
+// the ticket-stub post card in their one component each
+// ([peakodds.listing-blocks]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -686,4 +688,71 @@ test('offer markup outside components/offers is caught however it is written', (
   );
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/components/offers/OfferBoard.astro'), "import { offersFor } from '@lib/offers';"), []);
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/lib/offers.ts'), 'export function offersFor() {}'), []);
+});
+
+const LISTING_BLOCK_OWNERS: Readonly<Record<string, string>> = {
+  masthead: 'src/components/listing/Masthead.astro',
+  'post-card': 'src/components/listing/PostCard.astro',
+};
+const LISTING_BLOCK_EXTENSIONS = new Set(['.astro', '.css', '.ts']);
+const LISTING_BLOCK_CLASS = '(masthead|post-card)(?:-[\\w-]+)?(?![\\w-])';
+// A selector naming the class (.post-card-stub), or a class attribute or class:list entry carrying it.
+const LISTING_BLOCK_SELECTOR = new RegExp(`(?<![\\w-])\\.${LISTING_BLOCK_CLASS}`, 'g');
+const LISTING_BLOCK_ATTRIBUTE = new RegExp(`\\bclass(?::list)?\\s*=\\s*\\{?[^>\\n]*?(?<![\\w-])${LISTING_BLOCK_CLASS}`, 'g');
+
+/**
+ * The [peakodds.listing-blocks] breaches in `source`, a file at `file`: a class
+ * of the masthead or post-card family defined or used outside its one component.
+ */
+function listingBlockBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  return source.split('\n').flatMap((line, index) => {
+    const families = [...line.matchAll(LISTING_BLOCK_SELECTOR), ...line.matchAll(LISTING_BLOCK_ATTRIBUTE)].map((match) => match[1]);
+    return [...new Set(families)]
+      .filter((family) => LISTING_BLOCK_OWNERS[family] !== path)
+      .map(
+        (family) =>
+          `[peakodds.listing-blocks] ${path}:${index + 1} names a ${family} class - render it with ${LISTING_BLOCK_OWNERS[family]}`,
+      );
+  });
+}
+
+test('masthead and post-card classes are defined and used only in Masthead.astro and PostCard.astro', async () => {
+  const files = (await sourceFiles(join(APP_ROOT, 'src'), LISTING_BLOCK_EXTENSIONS)).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok(Object.values(LISTING_BLOCK_OWNERS).every((owner) => paths.includes(owner)), 'the owning components are walked');
+  const breaches = (await Promise.all(files.map(async (file) => listingBlockBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a masthead or post-card class outside its component is caught however it is written', () => {
+  const home = join(APP_ROOT, 'src/components/listing/EditionHome.astro');
+  assert.deepEqual(
+    listingBlockBreaches(
+      home,
+      [
+        '<section class="masthead">',
+        "<article class:list={['post-card', { expired }]}>",
+        '  .post-card-stub { background: var(--sport-fill); }',
+        '<div class={`wrap masthead-grid`}>',
+        ':global(.masthead-title) { font-size: 2rem; }',
+        "import Masthead from '@components/listing/Masthead.astro';",
+        '// The masthead sits above the post cards.',
+        '<div class="mastheads post-cards">',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:1 names a masthead class - render it with src/components/listing/Masthead.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:2 names a post-card class - render it with src/components/listing/PostCard.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:3 names a post-card class - render it with src/components/listing/PostCard.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:4 names a masthead class - render it with src/components/listing/Masthead.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:5 names a masthead class - render it with src/components/listing/Masthead.astro',
+    ],
+  );
+  assert.deepEqual(
+    listingBlockBreaches(join(APP_ROOT, 'src/styles/global.css'), '.post-card[data-expired] { opacity: 0.5; }'),
+    ['[peakodds.listing-blocks] src/styles/global.css:1 names a post-card class - render it with src/components/listing/PostCard.astro'],
+  );
+  assert.deepEqual(listingBlockBreaches(join(APP_ROOT, LISTING_BLOCK_OWNERS['post-card']), '<article class="post-card">'), []);
+  assert.deepEqual(listingBlockBreaches(join(APP_ROOT, LISTING_BLOCK_OWNERS.masthead), '.masthead-disc { width: 196px; }'), []);
 });
