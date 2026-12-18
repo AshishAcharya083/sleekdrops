@@ -23,7 +23,7 @@ import {
   type PlatformList,
 } from './api';
 import { toApiError, type ApiError } from './api-error';
-import { ApiErrorBanner } from './components';
+import { ApiErrorBanner, EmptyState } from './components';
 import { PlatformContext } from './hooks';
 import { siteAccent } from './site-accent';
 import { Overview } from './pages/Overview';
@@ -224,12 +224,12 @@ export function App() {
         ) : platformsError ? (
           <ApiErrorBanner error={platformsError} onRetry={loadPlatforms} />
         ) : platforms ? (
-          <div className="card empty-hint">
+          <EmptyState status="empty">
             <p>
               The agent lists no sites yet. Sites are seeded when the agent boots - restart it once
               its database migrations have run, then reload this page.
             </p>
-          </div>
+          </EmptyState>
         ) : (
           <p className="loading-line" role="status">
             Loading sites…

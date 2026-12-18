@@ -27,8 +27,6 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
   render(): ReactNode {
     if (this.state.message === null) return this.props.children;
-    // .shell carries no top padding of its own - the topbar normally provides
-    // it, and this fallback replaces the topbar.
     return (
       <div className="shell">
         <main className="wrap main">

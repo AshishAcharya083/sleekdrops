@@ -1,10 +1,8 @@
 /* ── Named breakpoints ────────────────────────────────────────────────────
-   Every @media width the shell writes comes from this one set, declared in
-   breakpoints.ts beside this sheet and checked by architecture.test.ts:
-     phone   520px
-     tablet  900px
-     wide   1040px
-   A min-width query is the max-width value plus one pixel. */
+   Every @media width the shell writes comes from the one named set in
+   breakpoints.ts beside this sheet (phone, tablet, wide), checked by
+   architecture.test.ts. A min-width query is the max-width value plus one
+   pixel. */
 
 /* ── Control-desk tokens ──────────────────────────────────────────────────
    Light only: bone page, paper surfaces, ink text and rules. Every colour in
@@ -142,7 +140,6 @@ body {
 }
 
 .loading-line { color: var(--muted); font-size: 14.5px; margin: 0; }
-.card.empty-hint p { margin: 0; color: var(--text-2); font-size: 14.5px; max-width: 68ch; }
 
 /* tablet */
 @media (max-width: 900px) {
