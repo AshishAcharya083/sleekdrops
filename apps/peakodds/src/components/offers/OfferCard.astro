@@ -9,12 +9,12 @@
 // the offer line with --offer-line-size. Inside a [data-span="full"] slot that
 // fills a two-column row the card lies on its side: stub left, body right.
 import CopyButton from '@components/ui/CopyButton.astro';
-import Eyebrow from '@components/listing/Eyebrow.astro';
 import PartnerTile from '@components/ui/PartnerTile.astro';
 import type { Edition } from '@data/editions';
 import { FINEPRINT_SEPARATOR, fineprintParts, partnerLinkLabel, promoCopyLabel } from '@lib/offer-card';
 import type { Offer, OfferPlacement } from '@lib/offers';
 import AdSticker from '@components/offers/AdSticker.astro';
+import MonoLabel from '@components/offers/MonoLabel.astro';
 
 interface Props {
   offer: Offer;
@@ -41,7 +41,7 @@ const fine = fineprintParts(offer, edition);
         <div class="coupon" data-copy-scope>
           <span class="code-text">
             <span class="code-label">
-              <Eyebrow parts={['Promo code']} />
+              <MonoLabel parts={['Promo code']} small />
             </span>
             <code data-copy-source>{offer.promoCode}</code>
           </span>

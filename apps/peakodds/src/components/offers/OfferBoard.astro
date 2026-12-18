@@ -7,13 +7,13 @@
 //
 // In the browser, offers that end after the build are hidden, the lone-card
 // span is worked out again and a board left empty is hidden (scripts/offer-boards.ts).
-import Eyebrow from '@components/listing/Eyebrow.astro';
 import type { Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { sportFill } from '@lib/listing';
 import { offerAgeNotice, spanFor, type OfferLayout } from '@lib/offer-card';
 import { offersFor, type Offer, type OfferPlacement } from '@lib/offers';
 import AdSpace from '@components/offers/AdSpace.astro';
+import MonoLabel from '@components/offers/MonoLabel.astro';
 import OfferCard from '@components/offers/OfferCard.astro';
 
 interface Props {
@@ -42,7 +42,7 @@ const Board = titled ? 'section' : 'div';
       {titled && (
         <div class="heading">
           <h2 id={headingId}>Offers</h2>
-          <Eyebrow parts={['Paid partners', offerAgeNotice(edition)]} />
+          <MonoLabel parts={['Paid partners', offerAgeNotice(edition)]} />
         </div>
       )}
       <ul class="slots" role="list" data-layout={layout} style={sport ? `--offer-stub-fill: ${sportFill(sport)}` : undefined}>
