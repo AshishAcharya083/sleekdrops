@@ -30,13 +30,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     // .shell carries no top padding of its own - the topbar normally provides
     // it, and this fallback replaces the topbar.
     return (
-      <div className="shell" style={{ paddingTop: 24 }}>
-        <div className="error-banner">The admin panel hit an unexpected error: {this.state.message}</div>
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn" onClick={() => location.reload()}>
-            Reload the panel
-          </button>
-        </div>
+      <div className="shell">
+        <main className="wrap main">
+          <div className="error-banner">The admin panel hit an unexpected error: {this.state.message}</div>
+          <div className="row">
+            <button className="btn" onClick={() => location.reload()}>
+              Reload the panel
+            </button>
+          </div>
+        </main>
       </div>
     );
   }

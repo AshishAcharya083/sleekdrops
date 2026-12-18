@@ -25,6 +25,7 @@ import {
 import { toApiError, type ApiError } from './api-error';
 import { ApiErrorBanner } from './components';
 import { PlatformContext } from './hooks';
+import { siteAccent } from './site-accent';
 import { Overview } from './pages/Overview';
 import { Topics } from './pages/Topics';
 import { Pipeline } from './pages/Pipeline';
@@ -146,72 +147,95 @@ export function App() {
   };
 
   return (
-    <div className="shell">
-      <div className="topbar">
-        <h1>
-          {PLATFORM_NAME} {platform && <span>{platform.name}</span>}
-        </h1>
-        {platforms && platforms.length > 1 && (
-          <div className="tabs platform-switch" role="group" aria-label="Site">
-            {platforms.map((p) => (
+    <div className="shell" data-site-accent={siteAccent(platform?.id)}>
+      <header className="topbar">
+        <div className="wrap">
+          <div className="topbar-row">
+            <h1 className="brand">
+              <span className="brand-mark" aria-hidden="true">
+                {PLATFORM_NAME.charAt(0)}
+              </span>
+              {PLATFORM_NAME}
+              {platform && <span className="site-pill">{platform.name}</span>}
+            </h1>
+            {platforms && platforms.length > 1 && (
+              <div className="site-switch" role="group" aria-label="Site">
+                {platforms.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={p.id === platformId}
+                    onClick={() => switchPlatform(p)}
+                  >
+                    <span className="swatch" data-site-accent={siteAccent(p.id)} aria-hidden="true" />
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* The panel always calls the agent that serves it, so the token is the
+                only connection setting. */}
+            <label className="token-field">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="8" cy="15" r="4.5" />
+                <path d="M11.5 12 20 3.5M16.5 7l3 3M14 9.5l2 2" />
+              </svg>
+              <input
+                type="password"
+                aria-label="Admin token"
+                placeholder="admin token (if set)"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => onTokenChange(e.target.value)}
+              />
+            </label>
+          </div>
+          <nav className="tab-bar" aria-label="Sections">
+            {tabs.map((t) => (
               <button
-                key={p.id}
-                className={p.id === platformId ? 'active' : ''}
-                aria-pressed={p.id === platformId}
-                onClick={() => switchPlatform(p)}
+                key={t}
+                type="button"
+                aria-current={t === shownTab ? 'page' : undefined}
+                onClick={() => openTab(t)}
               >
-                {p.name}
+                {t}
               </button>
             ))}
-          </div>
-        )}
-        <nav className="tabs">
-          {tabs.map((t) => (
-            <button key={t} className={t === shownTab ? 'active' : ''} onClick={() => openTab(t)}>
-              {t}
-            </button>
-          ))}
-        </nav>
-        {/* The panel always calls the agent that serves it, so the token is the
-            only connection setting. */}
-        <div className="conn">
-          <input
-            type="password"
-            aria-label="Admin token"
-            placeholder="admin token (if set)"
-            value={token}
-            onChange={(e) => onTokenChange(e.target.value)}
-          />
+          </nav>
         </div>
-      </div>
+      </header>
 
-      {platform ? (
-        <PlatformContext.Provider value={platform}>
-          <Fragment key={platform.id}>
-            {shownTab === 'Overview' && <Overview onOpenRun={openRun} />}
-            {shownTab === 'Topics' && <Topics />}
-            {shownTab === 'Pipeline' && (
-              <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />
-            )}
-            {shownTab === 'Published' && <Published />}
-            {shownTab === 'Betting links' && <BettingLinks />}
-            {shownTab === 'Channels' && <Channels />}
-            {shownTab === 'Sessions' && <Sessions />}
-            {shownTab === 'Settings' && <SettingsPage onSaved={loadPlatforms} />}
-          </Fragment>
-        </PlatformContext.Provider>
-      ) : platformsError ? (
-        <ApiErrorBanner error={platformsError} onRetry={loadPlatforms} />
-      ) : platforms ? (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>
-            The agent lists no platforms yet. Platforms are seeded when the agent boots - restart it
-            once its database migrations have run, then reload this page.
+      <main className="wrap main">
+        {platform ? (
+          <PlatformContext.Provider value={platform}>
+            <Fragment key={platform.id}>
+              {shownTab === 'Overview' && <Overview onOpenRun={openRun} />}
+              {shownTab === 'Topics' && <Topics />}
+              {shownTab === 'Pipeline' && (
+                <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />
+              )}
+              {shownTab === 'Published' && <Published />}
+              {shownTab === 'Betting links' && <BettingLinks />}
+              {shownTab === 'Channels' && <Channels />}
+              {shownTab === 'Sessions' && <Sessions />}
+              {shownTab === 'Settings' && <SettingsPage onSaved={loadPlatforms} />}
+            </Fragment>
+          </PlatformContext.Provider>
+        ) : platformsError ? (
+          <ApiErrorBanner error={platformsError} onRetry={loadPlatforms} />
+        ) : platforms ? (
+          <div className="card empty-hint">
+            <p>
+              The agent lists no sites yet. Sites are seeded when the agent boots - restart it once
+              its database migrations have run, then reload this page.
+            </p>
+          </div>
+        ) : (
+          <p className="loading-line" role="status">
+            Loading sites…
           </p>
-        </div>
-      ) : (
-        <p className="muted">Loading platforms…</p>
-      )}
+        )}
+      </main>
     </div>
   );
 }

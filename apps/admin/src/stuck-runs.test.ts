@@ -195,8 +195,9 @@ test('a timed-out run is never dressed as a failure', () => {
   assert.doesNotMatch(components, /timed_out: 'red'/);
   assert.match(components, /timed_out: '⏱'/, 'and a glyph of its own');
   const timeout = rule('.badge.timeout');
-  assert.match(timeout, /border:\s*1px dashed/, 'outlined, where a failure is filled');
-  assert.match(rule('.badge.red'), /background:\s*rgba\(244, 100, 125, 0\.14\)/, 'failed is unchanged');
+  assert.match(timeout, /border:\s*1\.5px dashed/, 'outlined, where a failure is filled');
+  assert.match(timeout, /background:\s*var\(--panel\)/, 'on paper, not the red fill');
+  assert.match(rule('.badge.red'), /background:\s*var\(--red-soft\)/, 'failed keeps the filled red');
 });
 
 test('a stopped run explains itself in one sentence, with the budget as text', () => {
@@ -384,24 +385,16 @@ test('row controls are touch targets from tablet width down', () => {
   assert.match(rule('button.btn'), /min-height:\s*44px/, 'a full-size control is already one');
   const tablet = mediaBlock(900, 'button.btn.small');
   assert.match(tablet, /min-height:\s*44px/, '834px is a touch width, not just 520px');
-  assert.match(rule('button.btn.small'), /min-height:\s*32px/, 'the desktop size is unchanged');
+  assert.match(rule('button.btn.small'), /min-height:\s*36px/, 'the desktop face stays compact');
   assert.match(mediaBlock(520, 'button.btn.small'), /font-size:\s*13px/, 'phones still get the larger type');
   assert.match(rule('details.attempt > summary'), /min-height:\s*44px/);
 });
 
-test('the connection fields take the row at tablet width', () => {
-  const tablet = mediaBlock(900, '.topbar .conn');
-  assert.match(tablet, /flex-basis:\s*100%/);
-  assert.match(tablet, /justify-content:\s*flex-start/);
-  assert.match(tablet, /max-width:\s*none/, 'the inputs grow instead of sitting pinned and small');
-});
-
 test('a disabled danger control stays readable instead of fading out', () => {
   const disabled = rule("button.btn.danger:disabled,\nbutton.btn.danger[aria-disabled='true']");
-  assert.match(disabled, /opacity:\s*1/, 'the generic opacity dim is overridden');
-  assert.match(disabled, /background:\s*rgba\(244, 100, 125, 0\.22\)/, 'a solid fill, not a translucent one');
-  assert.match(disabled, /color:\s*#ffd7dd/, 'light text on it');
-  assert.match(rule('button.btn:disabled'), /opacity:\s*0\.45/, 'which is what it is overriding');
+  assert.match(disabled, /background:\s*var\(--red-soft\)/, 'a solid soft-red fill');
+  assert.match(disabled, /color:\s*var\(--red\)/, 'red text on it, still reading as a stop');
+  assert.doesNotMatch(rule('button.btn:disabled'), /opacity/, 'no control is dimmed into the page');
 });
 
 test('the detail panel layers above a viewport-fixed backdrop', () => {
