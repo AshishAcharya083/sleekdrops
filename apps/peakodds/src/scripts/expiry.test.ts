@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markExpired } from './expiry.ts';
+import { markEndedOffers, markExpired } from './expiry.ts';
 
-/** The few DOM members markExpired touches, enough to run it without a browser. */
+/** The few DOM members markExpired and markEndedOffers touch, enough to run them without a browser. */
 class FakeElement {
   readonly attributes = new Map<string, string>();
   readonly dataset: Record<string, string> = {};
@@ -62,4 +62,28 @@ test('a scope with an unreadable start time keeps its built state', () => {
 
   assert.equal(unreadable.scope.hasAttribute('data-expired'), false);
   assert.equal(unreadable.notice.hidden, true);
+});
+
+const offer = (endsAt: string) => new FakeElement({ 'data-offer-ends-at': endsAt });
+
+test('an offer whose end has passed is marked ended and hidden, and one still running is left alone', () => {
+  // Sportsbet's last day was 28 Feb in Sydney, so it ended at 13:00 UTC that day.
+  const ended = offer('2027-02-28T13:00:00.000Z');
+  const running = offer('2027-03-01T00:00:00.000Z');
+  const board = new FakeElement({}, [new FakeElement({}, [ended]), running]);
+
+  markEndedOffers(asRoot(board), new Date('2027-02-28T13:00:00Z'));
+
+  assert.equal(ended.hasAttribute('data-offer-ended'), true);
+  assert.equal(ended.hidden, true);
+  assert.equal(running.hasAttribute('data-offer-ended'), false);
+  assert.equal(running.hidden, false);
+});
+
+test('an offer with an unreadable end stays as it was built', () => {
+  const unreadable = offer('end of the month');
+  markEndedOffers(asRoot(new FakeElement({}, [unreadable])), new Date('2027-02-28T13:00:00Z'));
+
+  assert.equal(unreadable.hasAttribute('data-offer-ended'), false);
+  assert.equal(unreadable.hidden, false);
 });

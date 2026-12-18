@@ -17,6 +17,7 @@ export interface GoLinkRow {
   /**
    * When the link stops resolving, as ISO 8601 text; null when it never does.
    * The column is a DATE, so a 'YYYY-MM-DD' expiry ends at 00:00 UTC that day.
+   * On a betting link with an offer, the offer's last day is the day before.
    */
   readonly expires_at: string | null;
 }
@@ -30,6 +31,11 @@ const GO_SLUG_MAX_LENGTH = 80;
 /** True when `slug` is lowercase kebab-case and 2-80 characters long. */
 export function isGoSlug(slug: string): boolean {
   return slug.length >= GO_SLUG_MIN_LENGTH && slug.length <= GO_SLUG_MAX_LENGTH && GO_SLUG.test(slug);
+}
+
+/** The site path that redirects to the link with `slug`. */
+export function goPath(slug: string): string {
+  return `/go/${slug}`;
 }
 
 /** The row for `slug`. The build reads only PeakOdds rows, so another site's link never matches. */
