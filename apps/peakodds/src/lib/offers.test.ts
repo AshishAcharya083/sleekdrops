@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import {
   isOfferPlacement,
   NO_ADVERTISING,
-  OFFER_LINK_REL,
   OFFER_PLACEMENT_CAPACITY,
   OFFER_PLACEMENTS,
   offersFor,
@@ -71,7 +70,6 @@ test('an offer carries its partner, lines, code, end and paid /go/ link', () => 
       href: '/go/sportsbet-au',
     },
   ]);
-  assert.equal(OFFER_LINK_REL, 'sponsored noopener');
 });
 
 test('a space shows its live offers by partner name, then slug, up to its capacity', () => {

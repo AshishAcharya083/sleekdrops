@@ -32,9 +32,6 @@ export const OFFER_PLACEMENT_CAPACITY: Readonly<Record<OfferPlacement, number>> 
   guide_end: 2,
 };
 
-/** The rel an offer's link carries: a paid link that opens in a new tab. */
-export const OFFER_LINK_REL = 'sponsored noopener';
-
 /** The `affiliate_links` columns an offer link is built from, in Supabase Data API `select` form. */
 export const OFFER_LINK_COLUMNS = 'slug,default_url,expires_at,partner_name,edition_id,offer_title,promo_code,terms,placements';
 
