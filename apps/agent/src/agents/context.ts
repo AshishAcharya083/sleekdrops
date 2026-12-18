@@ -8,8 +8,9 @@
 // here in code: they are the contract every platform's pieces are held to.
 import { AUTHORS, type AuthorProfile, bylineFor, todayIn } from '../content/contract.js';
 import { getPostTypes, shapeById } from '../content/catalogue.js';
+import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
 import { getEdition, loadPlatform } from '../platform/registry.js';
-import type { AgentId, Edition, Platform, PlatformSeed } from '../platform/types.js';
+import type { AgentId, Edition, MonetisationMode, Platform, PlatformSeed } from '../platform/types.js';
 import type { EditorialAngle, KeywordPlan, TopicRow } from '../pipeline/types.js';
 
 /** What every agent prompt is built from: who publishes the piece, and for which edition. */
@@ -223,35 +224,87 @@ Sources — non-negotiable:
   dossier, not to the draft — and never write a source URL in the body.
 `.trim();
 
+/** Unlike shopping roundups, a news report can be the source for a published price. */
+export const BETTING_SOURCE_DISCIPLINE = `
+Source rules for sports coverage
+- Trace the fixture and start time to a dated official source. Verify team
+  news, form and statistics against the organiser, team or original reporter.
+- Use only an odds-comparison or news source for decimal odds. Record the
+  source and the actual observation time with its zone. Never use a bookmaker
+  as a source or estimate a missing price.
+- Competing previews supply no picks, wording, structure or reasoning.
+- Attribute each claim to its source. Use the dossier's numbered markers after
+  the sentence when available. Keep their numbering and never put raw source
+  URLs in the body.
+`.trim();
+
+export const SOURCE_DISCIPLINE_BY_MODE: Readonly<Record<MonetisationMode, string>> = {
+  amazon: SOURCE_DISCIPLINE,
+  none: SOURCE_DISCIPLINE,
+  betting: BETTING_SOURCE_DISCIPLINE,
+};
+
 /**
  * How the search-enabled stages use the tool. Only the fact-checking agents
  * get this — the writer and the editor work from the dossier, so nothing can
  * enter a draft that the research and review stages never saw.
  */
-export function verificationRules(edition: Edition): string {
+export function verificationRules(edition: Edition, platform?: Platform): string {
   const market = editionMarket(edition);
+  const sports = platform?.monetisation === 'betting';
   return `
 You have live web access: \`web_search\` for ranked results, \`read_page\` to read
 one page's text. Use it to check, not to browse.
 
-- Verify the specifics the piece rests on: prices, model numbers, spec figures,
+${sports ? `- Verify the event, date, start time and time zone against the official fixture.
+  For every price, check the exact market and selection on an odds-comparison
+  or news page. A current price cannot verify an earlier observation.` : `- Verify the specifics the piece rests on: prices, model numbers, spec figures,
   release dates, and whether a product is still sold${market ? ` in ${market.place}` : ''}. Your
   training data is stale by a year or more; a search result is not.
 - Check what is most likely to be wrong first — anything priced, anything
-  called "latest" or "new", anything carrying a year, anything discontinued.
+  called "latest" or "new", anything carrying a year, anything discontinued.`}
 - Open the source when the number matters. A snippet proves somebody said it;
   read_page shows whether the source says it.
-- Prefer the primary source: the maker's spec page or the retailer's listing
+${sports ? '' : `- Prefer the primary source: the maker's spec page or the retailer's listing
   over any article about them. If search only turns up other people's
   roundups, treat the claim as unverified — see the source rules above.
-- Budget: at most 8 searches and 5 page reads. Spend them on the claims that
+`}- Budget: at most 8 searches and 5 page reads. Spend them on the claims that
   would embarrass us if wrong, not on things you already have evidence for.
 - State the outcome, never the process. Correct what the search contradicts,
   drop or hedge what it cannot confirm, and never write "I searched for".
 `.trim();
 }
 
-export function linkPlacementRules(edition: Edition): string {
+/** The writer, editor and reviewer must agree on what assembly permits. */
+export function priceAndLinkRules({ platform, edition }: PromptContext, postType: string): string {
+  const rules: string[] = [];
+  if (edition.currency === null) {
+    rules.push('This edition quotes no currency amounts anywhere, including ticket prices, fees and prize money.');
+  }
+  if (postType === 'preview') {
+    rules.push(`This preview needs at least one sourced pick. Use exactly four columns in this order:
+| ${PICKS_TABLE_COLUMNS.join(' | ')} |
+Each row must match a single priceObservation in the dossier for this fixture
+and market. Use its bare decimal odds and its actual observedAt time, written
+YYYY-MM-DD HH:MM with an explicit time zone (UTC, AEST or AEDT). Attribute the
+odds-comparison or news source in the prose outside the table. Drop any row
+missing that evidence. Never use placeholders like "Not open" or "No published price",
+odds from a different fixture, a date alone or an invented time.`);
+  }
+  switch (platform.monetisation) {
+    case 'betting':
+      rules.push('Preserve only /go/ links attached by editors. Never add a link, call to action or extra table column.');
+      break;
+    case 'none':
+      rules.push('Do not add affiliate links or calls to action.');
+      break;
+    case 'amazon':
+      rules.push(linkPlacementRules(edition));
+  }
+  return rules.join('\n\n');
+}
+
+function linkPlacementRules(edition: Edition): string {
   const market = editionMarket(edition);
   return `
 Affiliate link placement (the article earns nothing without these — but never
@@ -272,7 +325,8 @@ link a product that has no /go/ slug in the provided list):
 `.trim();
 }
 
-export const SEO_RULES = `
+function seoRules(sports: boolean): string {
+  return `
 SEO requirements:
 - One clear primary keyword per piece, used naturally in: title (front-loaded),
   dek, first 100 words, at least one H2, and the conclusion. Around 2% body
@@ -284,12 +338,16 @@ SEO requirements:
 - Descriptive H2/H3 hierarchy that answers real search intents. Turn the
   People Also Ask questions from the keyword plan into H2/H3 headings and
   answer each one directly underneath.
-- Front-load value. The first screen is the highest-value real estate: define
+${sports ? `- Answer the query near the top. Follow the commissioned shape and keep its
+  table columns even when competing pages use a different format.` : `- Front-load value. The first screen is the highest-value real estate: define
   the buyer and answer the query there, then earn the depth.
 - Match the format the SERP rewards. If the winning pages are comparison
-  tables, ship a comparison table.
+  tables, ship a comparison table.`}
 - Internal coherence and people-first content that satisfies E-E-A-T.
 `.trim();
+}
+
+export const SEO_RULES = seoRules(false);
 
 /**
  * Generative Engine Optimization — being cited by ChatGPT, Claude, Perplexity
@@ -308,7 +366,8 @@ SEO requirements:
  * Method from the superseo `write-content` GEO reference, itself built on
  * Aggarwal et al., "GEO: Generative Engine Optimization" (KDD 2024).
  */
-export const GEO_RULES = `
+function geoRules(sports: boolean): string {
+  return `
 Generative-engine rules (how the piece earns a citation in ChatGPT, Claude,
 Perplexity and AI Overviews — not only a Google ranking):
 - EXTRACTABLE ANSWERS, on a budget. What a generative engine retrieves is a
@@ -320,12 +379,13 @@ Perplexity and AI Overviews — not only a Google ranking):
   40-60 words. What it is not is a fixed block under every heading. That reads
   as a template to a human reviewer, and a page of interchangeable blocks gives
   an engine nothing to prefer between them.
-- CLAIM + EVIDENCE, always paired. "Battery life runs to 30 hours with ANC on
+${sports ? `- CLAIM + EVIDENCE, always paired. Attribute statistics to a dated source.
+- NAME ENTITIES. Name the fixture, competition, teams, players and markets.` : `- CLAIM + EVIDENCE, always paired. "Battery life runs to 30 hours with ANC on
   (Sony, 2026 spec sheet)" is citable. "Battery life is excellent" is not.
   Attribute by name and year — "according to research" is worthless.
 - NAME ENTITIES. Specific products, brands, chipsets, standards, RRPs,
   retailers. "Coolblue, Bol.com and Zalando" beats "many retailers". Generative
-  engines build knowledge graphs out of named entities; unnamed ones vanish.
+  engines build knowledge graphs out of named entities; unnamed ones vanish.`}
 - QUESTION-SHAPED HEADINGS where natural, each answered immediately underneath
   rather than after a run-up - and the ones inside the passage budget answered
   in an extractable block. Cover the who/what/when/where/why/how variants that
@@ -340,14 +400,22 @@ Perplexity and AI Overviews — not only a Google ranking):
   whose every heading is already a question), do not bolt one on to restate the
   article. (Google stopped showing FAQ rich results in May 2026; the section
   earns citations, not a rich result.)
-- RECENCY. State when a spec or availability claim was checked, and the year of
+- RECENCY. ${sports ? 'State when team news was checked and when each price was observed.' : `State when a spec or availability claim was checked, and the year of
   any RRP. Engines weight freshness heavily, and a dated claim is more citable
-  than a vague one.
+  than a vague one.`}
 - Never invent a number, source, or date to satisfy any of the above. An
   invented specific is worse than a general sentence: it is the one failure
   mode that destroys citability permanently. If the dossier does not have it,
   write around it.
 `.trim();
+}
+
+export const GEO_RULES = geoRules(false);
+
+export function searchOptimisationRules(platform: Platform): string {
+  const sports = platform.monetisation === 'betting';
+  return `${seoRules(sports)}\n\n${geoRules(sports)}`;
+}
 
 /**
  * Anti-slop. The deterministic scanner in content/slop.ts is what actually
@@ -357,7 +425,8 @@ Perplexity and AI Overviews — not only a Google ranking):
  *
  * Rules from the `stop-slop` skill and the superseo anti-slop ruleset.
  */
-export const ANTI_SLOP_RULES = `
+export function antiSlopRules(edition?: Edition): string {
+  return `
 Voice rules — the draft is scanned against these automatically and sent back
 if it fails, so write to them the first time:
 
@@ -393,8 +462,8 @@ WRITE LIKE THIS INSTEAD:
   Four consecutive sentences of similar length reads as a machine.
 - Active voice with a real subject. "We picked the Ninja" not "the Ninja was
   picked".
-- Take a position and own it. "The Bose is not worth $120 more" beats "both
-  have merits".
+- Take a position and own it.${edition?.currency === null ? '' : ` "The Bose is not worth $120 more" beats "both
+  have merits".`}
 - Specifics over adjectives: a price, a measurement, a model number, a date.
 - Contractions are fine. Starting a sentence with "And" or "But" is fine.
 - Cut hedge adverbs: really, actually, simply, genuinely, honestly, basically,
@@ -415,6 +484,9 @@ the silhouette of the first under the second:
   verdict each appear where the shape carries them, under that shape's own
   heading, and are left out where it does not.
 `.trim();
+}
+
+export const ANTI_SLOP_RULES = antiSlopRules();
 
 /**
  * Render a keyword plan for a downstream prompt. The outliner, writer, editor
@@ -502,7 +574,11 @@ same running order under both.`,
  * them, which is the house voice we already have.
  */
 export function authorVoiceBrief(author: AuthorProfile, platform: Platform): string {
-  return `BYLINE VOICE - this piece publishes as ${bylineFor(author, platform.bylineName)} (beat id: ${author.id}).
+  const byline = `BYLINE VOICE - this piece publishes as ${bylineFor(author, platform.bylineName)} (beat id: ${author.id}).`;
+  // The shopping specimens quote currency amounts and the value beat
+  // explicitly requests a retail price. Only the rhythm carries across.
+  if (platform.monetisation === 'betting') return `${byline}\nSentence rhythm: ${author.voice.rhythm}`;
+  return `${byline}
 Write it in that beat's voice, not the site's generic one.
 Beat: ${author.beat}
 Sentence rhythm: ${author.voice.rhythm}

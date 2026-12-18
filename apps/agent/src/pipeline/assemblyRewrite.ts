@@ -71,7 +71,8 @@ const ASSEMBLY_FIXES: Record<string, string> = {
     'Rebuild the picks table with exactly the columns its header must carry, one pick per row and exactly ' +
     'one cell per column: a market, a selection, a decimal price such as 1.85, and an As at time with an ' +
     'explicit zone (e.g. 2026-10-03 14:00 AEST) that is not in the future. Drop a pick with no published ' +
-    'decimal price from the table rather than writing "No published price", and move any note into the prose.',
+    'decimal price from the table rather than writing "No published price", and move any note into the prose. ' +
+    'Copy the price and time from one observed market for this event. Never invent either to fill a row.',
   'currency amount in an edition with no currency':
     'Take the currency amount out: this edition serves readers who pay in different currencies. Say it ' +
     'without a currency (a decimal price, a percentage, "about double") or cut it.',

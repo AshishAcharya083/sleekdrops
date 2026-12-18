@@ -23,16 +23,15 @@ import { detectSlop, formatSlopReport } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { ISSUE_PREFIX, SCAN_ISSUE_PATTERN } from './seoReviewer.js';
 import {
-  ANTI_SLOP_RULES,
+  antiSlopRules,
   authorVoiceBrief,
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
-  linkPlacementRules,
+  priceAndLinkRules,
   type PromptContext,
-  SEO_RULES,
+  searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { CorpusDocument } from '../content/corpus.js';
@@ -156,11 +155,10 @@ export async function runEditor(
       [
         siteContext(ctx),
         ctx.platform.editorialRules,
-        SOURCE_DISCIPLINE,
-        ANTI_SLOP_RULES,
-        linkPlacementRules(ctx.edition),
-        SEO_RULES,
-        GEO_RULES,
+        SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+        antiSlopRules(ctx.edition),
+        priceAndLinkRules(ctx, article.post_type),
+        searchOptimisationRules(ctx.platform),
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),

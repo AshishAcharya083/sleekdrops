@@ -21,7 +21,9 @@ import {
   assertEvidenceSufficient,
   checkEvidence,
   describeBar,
+  isCitedObservation,
   LAUNCH_WINDOW_DAYS,
+  type SportsEvidence,
   normaliseDossier,
   STRATUM_FIX,
 } from '../content/evidence.js';
@@ -35,18 +37,21 @@ import {
   type PromptContext,
   siteContext,
   SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   verificationRules,
   withAgentGoal,
 } from './context.js';
+import { ODDS_SHAPE, SPORTS_FIELDS, SPORTS_RESEARCH_RULES, sportsSearchPlan } from './sportsResearch.js';
 import type { Edition } from '../platform/types.js';
 import type {
   ArticleRow,
   EventStartCitation,
   EvidenceShortfall,
-  PriceObservation,
   ResearchDossier,
   TopicRow,
 } from '../pipeline/types.js';
+
+export { isCitedObservation };
 
 /**
  * The five strata, planned and searched separately.
@@ -188,6 +193,7 @@ export function planStrata(
   plan: unknown,
   title: string,
   market: EditionMarket | null,
+  defaults?: PlannedStratum[],
 ): PlannedStratum[] {
   // Models occasionally wrap the object in the key the old prompt used. Reach
   // through that rather than silently falling back to the default queries.
@@ -199,14 +205,17 @@ export function planStrata(
       : reply
   ) as Record<string, unknown>;
 
-  return strataFor(market).map((stratum) => {
+  const planned = defaults ?? strataFor(market).map((s) => ({
+    ...s, queries: [fallbackQuery(s.key, title, market)],
+  }));
+  return planned.map((stratum) => {
     const queries = (Array.isArray(strata[stratum.key]) ? (strata[stratum.key] as unknown[]) : [])
       .filter((query): query is string => typeof query === 'string' && query.trim() !== '')
       .map((query) => query.trim())
       .slice(0, QUERIES_PER_STRATUM);
     return {
       ...stratum,
-      queries: queries.length > 0 ? queries : [fallbackQuery(stratum.key, title, market)],
+      queries: queries.length > 0 ? queries : stratum.queries,
     };
   });
 }
@@ -451,15 +460,23 @@ export async function sweepUntilSufficient(
   dossier: ResearchDossier,
   article: ArticleRow,
   resweep: (shortfalls: EvidenceShortfall[]) => Promise<Partial<ResearchDossier>>,
+  sports?: SportsEvidence,
 ): Promise<ResearchDossier> {
-  const first = checkEvidence(dossier, article.post_type, article.category);
+  const first = checkEvidence(dossier, article.post_type, article.category, new Date(), sports);
   if (first.pass) {
     dossier.sufficiency = first;
     return dossier;
   }
   const addition = await resweep(first.shortfalls);
-  const widened = mergeDossier(dossier, normaliseDossier(addition), first.shortfalls);
-  return assertEvidenceSufficient(widened, article.post_type, article.category);
+  const widened = mergeDossier(dossier, normaliseDossier(addition, sports), first.shortfalls);
+  return assertEvidenceSufficient(widened, article.post_type, article.category, sports);
+}
+
+// Only these formats use the sports dossier. A guide still has its own product contract.
+function sportsEvidence(ctx: PromptContext, article: ArticleRow): SportsEvidence | undefined {
+  return ctx.platform.monetisation === 'betting' && ['preview', 'article'].includes(article.post_type)
+    ? { blockedLinkDomains: ctx.platform.blockedLinkDomains }
+    : undefined;
 }
 
 export async function runResearcher(
@@ -476,6 +493,10 @@ export async function runResearcher(
   const currency = ctx.edition.currency;
   const market = editionMarket(ctx.edition);
   const local = localSources(market);
+  const sports = sportsEvidence(ctx, article);
+  const defaults = sports ? sportsSearchPlan(article.title) : undefined;
+  const strata = defaults ?? strataFor(market);
+  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
 
   // Pass 1: plan the searches, one set per stratum. Asking for a single list
   // is what produced a single kind of evidence.
@@ -483,7 +504,7 @@ export async function runResearcher(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'research', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}`),
+      system: withAgentGoal(ctx, 'research', `${siteContext(ctx)}\n\n${sources}`),
       temperature: 0.4,
       prompt: `Plan web research for this piece:
 Title: ${article.title}
@@ -492,19 +513,19 @@ Angle: ${topic?.angle ?? 'n/a'}
 Target keywords: ${keywords}
 ${brief ? `\n${brief}\n\nLet the operator brief steer these queries: search to verify and expand on it, not to second-guess it.\n` : ''}
 Return JSON with exactly these keys, each holding ${QUERIES_PER_STRATUM} search queries:
-${strataFor(market).map((s) => `"${s.key}": ${s.label.toLowerCase()} - ${s.brief}`).join('\n')}
+${strata.map((s) => `"${s.key}": ${s.label.toLowerCase()} - ${s.brief}`).join('\n')}
 
 Write each query the way someone hunting that specific evidence would type it.
-The owner queries matter most and are the easiest to get wrong: "best X" returns
+${sports ? 'Search for official fixtures, original sports analysis and published prices for these exact markets.' : `The owner queries matter most and are the easiest to get wrong: "best X" returns
 roundups, "X won't hold charge reddit" returns owners. Name real sites and real
-symptoms there, not adjectives.
+symptoms there, not adjectives.`}
 
-Example shape: {${STRATA.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
+Example shape: {${strata.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
     },
     tracker,
   );
 
-  const planned = planStrata(plan, article.title, market);
+  const planned = planStrata(plan, article.title, market, defaults);
 
   // De-duped: two strata can land on the same phrasing, and a repeated query
   // is a search that returns what we already have.
@@ -519,7 +540,7 @@ Example shape: {${STRATA.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
       system: withAgentGoal(
         ctx,
         'research',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${verificationRules(ctx.edition)}`,
+        `${siteContext(ctx)}\n\n${sources}\n\n${verificationRules(ctx.edition, sports ? ctx.platform : undefined)}`,
       ),
       temperature: 0.3,
       maxTokens: 12000,
@@ -527,7 +548,7 @@ Example shape: {${STRATA.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
       prompt: `Synthesize a research dossier for "${article.title}" (${article.post_type}, ${article.category}).
 ${brief ? `\n${brief}\n\nFold the operator's reference materials into the dossier as facts (with their source where given), and let the operator instructions shape the summary and angle. They are authoritative source material, on par with the search evidence below.\n` : ''}
 STRICT RULES:
-- Your facts come from three places and nowhere else: the evidence below${brief ? ', the operator brief above' : ''},
+${sports ? SPORTS_RESEARCH_RULES : `- Your facts come from three places and nowhere else: the evidence below${brief ? ', the operator brief above' : ''},
   and what you confirm yourself with web_search / read_page. Never invent a
   spec, a price or a URL, and never carry one over from memory.
 - VERIFY BEFORE YOU FILE. Every price, model number, headline spec and
@@ -604,9 +625,9 @@ ${local ? `${local.sourceRules}\n` : ''}- WIDEN THE EXPERT STRATUM TO ANYONE WHO
   and never today's date on a price you did not open.
 - Thin is better than invented. A stratum with three real findings beats one
   with eight you padded, and the pipeline checks these counts in code after
-  you reply - a fabricated complaint fails a human reader instead of a counter.
+  you reply - a fabricated complaint fails a human reader instead of a counter.`}
 ${eventStartsAt ? `\n${eventBoundRules(eventStartsAt, ctx.edition)}\n` : ''}
-${describeBar(article.post_type, article.category)}
+${describeBar(article.post_type, article.category, !!sports)}
 
 Evidence, grouped by stratum (the floor, not the ceiling - check what matters
 before you file it):
@@ -618,7 +639,7 @@ Return JSON:
             "tier": "primary"|"expert"|"owner"|"aggregator"|"unknown",
             "date": string|null, "publisher": string|null}] (10-18 concrete
            facts, spread across tiers),
- "products": [{"name": string, "brand": string, "approxPrice": string,
+ ${sports ? SPORTS_FIELDS : `"products": [{"name": string, "brand": string, "approxPrice": string,
                "amazonUrl": string|null, "goSlug": string, "notes": string}],
  "failureModes": [{"product": string, "failure": string (what actually breaks),
                    "timeframe": string (e.g. "after 6-12 months"),
@@ -656,13 +677,13 @@ Return JSON:
              "ownTest": false,
              "covers": string|null (what the source's result actually covers)}],
  "launch": {"product": string, "releaseDate": string (YYYY-MM-DD it went on sale),
-            "sourceUrl": string}|null,
+            "sourceUrl": string}|null,`}
  "keywords": {"primary": string, "secondary": string[]},
  "competitorNotes": string (what competing pages cover + the gap we can win),
  "faqIdeas": [{"question": string, "answerHint": string}] (3-6)${eventStartsAt ? `,\n ${EVENT_START_SHAPE}` : ''}}`,
     },
     tracker,
-    dossierCheck(article.post_type, eventStartsAt !== null),
+    dossierCheck(article.post_type, eventStartsAt !== null, !!sports),
   );
 
   // Normalize defensively - downstream link integrity, tiering and the
@@ -675,13 +696,12 @@ Return JSON:
   // recitation. The throw is the route to `failed` - runStage's catch writes
   // the status, the message and releases the claim already, so there is no
   // second failure path to keep.
-  const normalised = normaliseDossier(dossier);
+  const normalised = normaliseDossier(dossier, sports);
   return sweepUntilSufficient(normalised, article, async (shortfalls) => {
     const addition = await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, deps);
-    // The first pass was held to the event rules by its shape check; a second
-    // sweep's prices are held to them here, before the gate counts them.
-    return eventStartsAt ? withCitedPricesOnly(addition) : addition;
-  });
+    // Both sports passes filter every price during normalisation.
+    return eventStartsAt && !sports ? withCitedPricesOnly(addition) : addition;
+  }, sports);
 }
 
 /** When the event an event-bound article previews starts; null when it is not event-bound. */
@@ -727,25 +747,11 @@ ${startsAt.toISOString()} (${local}). Everything below is cited to the minute:
   approxPrice is "", because an approximate price has no source and no time.`;
 }
 
-/** A price an event-bound piece may quote: read on a named page, at a stated moment. */
-export function isCitedObservation(observation: Partial<PriceObservation>): boolean {
-  const observedAt = parseOffsetTimestamp(observation.observedAt);
-  return (
-    isWebUrl(observation.sourceUrl ?? '') &&
-    observedAt !== null &&
-    // A moment in the future was not observed by anyone.
-    observedAt.getTime() <= Date.now() + OBSERVATION_CLOCK_SKEW_MS
-  );
-}
-
-/** How far ahead of our clock an observation time may sit and still be believed. */
-const OBSERVATION_CLOCK_SKEW_MS = 5 * 60_000;
-
 /**
  * What an event-bound dossier is missing: a cited start time, and a source and
  * an observation time on every price. Empty when it carries all of them.
  */
-export function eventEvidenceProblems(dossier: Partial<ResearchDossier>): string[] {
+export function eventEvidenceProblems(dossier: Partial<ResearchDossier>, checkPrices = true): string[] {
   const problems: string[] = [];
   const start = dossier.eventStart as Partial<EventStartCitation> | null | undefined;
   if (!start || typeof start !== 'object') {
@@ -774,6 +780,7 @@ export function eventEvidenceProblems(dossier: Partial<ResearchDossier>): string
         'only as a cited priceObservation, so approxPrice is ""',
     );
   }
+  if (!checkPrices) return problems;
   const prices = Array.isArray(dossier.priceObservations) ? dossier.priceObservations : [];
   const uncited = prices.filter((observation) => !isCitedObservation(observation ?? {}));
   if (uncited.length > 0) {
@@ -816,7 +823,11 @@ export async function runTargetedResweep(
   tracker: UsageTracker,
   deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
-  const planned = resweepPlan(shortfalls, article.title, editionMarket(ctx.edition));
+  const sports = sportsEvidence(ctx, article);
+  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
+  const planned = sports
+    ? sportsSearchPlan(article.title).filter((entry) => shortfalls.some((gap) => gap.stratum === entry.key))
+    : resweepPlan(shortfalls, article.title, editionMarket(ctx.edition));
   if (planned.length === 0) return {};
 
   const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], deps);
@@ -845,7 +856,7 @@ export async function runTargetedResweep(
       system: withAgentGoal(
         ctx,
         'research',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${verificationRules(ctx.edition)}`,
+        `${siteContext(ctx)}\n\n${sources}\n\n${verificationRules(ctx.edition, sports ? ctx.platform : undefined)}`,
       ),
       temperature: 0.3,
       maxTokens: 6000,
@@ -865,12 +876,12 @@ RULES:
 - Same discipline as the first pass: tier and date every fact, name the
   publisher, verify before you file, and never carry a spec or a URL over from
   memory.
-- ${STRATUM_FIX.expert}.${returnsClaims ? `\n- ${COVERS_RULE}` : ''}${
+${sports ? SPORTS_RESEARCH_RULES : `- ${STRATUM_FIX.expert}.${returnsClaims ? `\n- ${COVERS_RULE}` : ''}${
   eventBound
     ? `\n- This piece is event-bound: every priceObservation carries the sourceUrl you
   read it on and observedAt, the moment you read it. One without both is dropped.`
     : ''
-}
+}`}
 - Return an empty array for anything you looked for and did not find. Padding
   a count here is worse than failing the piece: the gate is the last thing
   between a thin dossier and a page of spec recitation.
@@ -879,7 +890,7 @@ Search evidence for the thin ${planned.length === 1 ? 'stratum' : 'strata'}:
 ${evidence}
 
 Return JSON with only these keys:
-{${resweepShape(planned.map((p) => p.key), eventBound)}}`,
+{${resweepShape(planned.map((p) => p.key), eventBound, !!sports)}}`,
     },
     tracker,
   );
@@ -911,7 +922,7 @@ function existingRows(dossier: ResearchDossier, stratum: string): string[] {
 }
 
 /** The JSON keys a re-sweep of these strata may return, and nothing else. */
-function resweepShape(strata: readonly string[], eventBound: boolean): string {
+function resweepShape(strata: readonly string[], eventBound: boolean, sports: boolean): string {
   const shapes: Record<string, string> = {
     facts: `"facts": [{"fact": string, "sourceUrl": string, "tier": "primary"|"expert"|"owner"|"aggregator"|"unknown", "date": string|null, "publisher": string|null}]`,
     testedClaims: `"testedClaims": [{"claim": string, "source": string, "year": number|null, "sourceUrl": string}]`,
@@ -922,7 +933,10 @@ function resweepShape(strata: readonly string[], eventBound: boolean): string {
     priceObservations: `"priceObservations": [{"product": string, "value": number, "currency": string, "retailer": string, "dateChecked": string, "sourceUrl": string${eventBound ? `, "observedAt": string (${OBSERVED_AT})` : ''}}]`,
   };
   const fields = [...new Set(strata.flatMap((stratum) => STRATUM_FIELDS[stratum] ?? []))];
-  const lines = fields.map((field) => shapes[field]).filter(Boolean);
+  const lines = fields.map((field) => {
+    if (!sports || field === 'facts') return shapes[field];
+    return field === 'priceObservations' ? ODDS_SHAPE : undefined;
+  }).filter(Boolean);
   if (strata.includes('competing')) {
     lines.push(`"competitorNotes": string (what the top pages cover and where they are thin)`);
   }
@@ -1038,7 +1052,7 @@ function approxPriceRule(edition: Edition, eventBound: boolean): string {
  * indistinguishable downstream, and only the second is honest - so an omitted
  * field is a reprompt here, and an empty one is the evidence gate's problem.
  */
-export function dossierCheck(postType: string, eventBound = false): ShapeCheck<ResearchDossier> {
+export function dossierCheck(postType: string, eventBound = false, sports = false): ShapeCheck<ResearchDossier> {
   const needsProducts = postType === 'guide' || postType === 'roundup';
   const STRATUM_ARRAYS = [
     'failureModes',
@@ -1068,7 +1082,10 @@ export function dossierCheck(postType: string, eventBound = false): ShapeCheck<R
           `the evidence genuinely has none, never to skip a stratum you did not look at`,
       );
     }
-    if (eventBound) problems.push(...eventEvidenceProblems(d));
+    // A malformed sports price is discarded by normalisation. Let the targeted
+    // sweep look for real odds instead of reprompting to fill in a missing time.
+    // The event start and its citation still have to be present on the first pass.
+    if (eventBound) problems.push(...eventEvidenceProblems(d, !sports));
     return problems.length > 0 ? `The dossier is incomplete: ${problems.join('; ')}.` : null;
   };
 }

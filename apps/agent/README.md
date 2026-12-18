@@ -10,7 +10,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | # | Agent | Stage | What it does |
 | - | ----- | ----- | ------------ |
 | 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own SearXNG) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
-| 2 | `researcher` | research | Plans and runs its searches in five strata (primary/manufacturer, independent expert, owner reviews and long-term complaints, price and availability, competing coverage) reads the full text of the top 2 results of every search beside their snippets, and fills each dossier field from its own stratum: tiered and dated facts, failure modes, who should not buy, attributed owner complaints, dated price observations, tested claims, products (non-Amazon "amazonUrl"s are dropped deterministically), keywords, competitor gap. **Every price and spec is checked against a primary source** before it is filed, and a **deterministic evidence gate** fails the article here rather than letting a spec-sheet dossier reach the writer |
+| 2 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang articles and previews use official fixtures, original reporting, published odds and competing coverage. |
 | 3 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
 | 4 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
 | 5 | `outliner` | outline | SEO content brief executing that plan: ≤60-char title, dek, slug, H2/H3 outline, mandatory FAQ |
@@ -30,6 +30,18 @@ per post type (a guide carries the full owner set, a trend article is held to
 sourcing depth) and eases for categories with no Australian owner corpus.
 Widen the topic brief or re-run research; there is nothing to fix in the draft,
 because there is no draft.
+
+**PunterGang previews** need at least one sourced decimal price with a zoned
+observation time, even if the topic has no recorded event start. Research
+searches once more for missing evidence. When no market is open, wait for a
+published line before re-running research. An informational article can proceed
+without picks. Global copy excludes monetary amounts, including ticket prices.
+
+Assembly checks the four picks columns and matches the price and observation
+minute against the same research record. Older dossiers that recorded dates
+only can be checked against the price and day. A literal pipe in a market name
+must be escaped in Markdown, as in `BBL\|16`. Failed jobs stay stopped on
+deployment. Retrying a job under automatic publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
