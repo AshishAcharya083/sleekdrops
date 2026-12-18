@@ -1,6 +1,8 @@
 ---
-// The PunterGang mark (a peak cut into three altitude bands with the summit dot
-// on top) and the Punter/Gang wordmark, linked to an edition's home.
+// The PunterGang logo: the ticket mark from public/brand, tilted like a
+// sticker, and the Punter + Gang wordmark with Gang in a lime box, linked to
+// an edition's home. The link's label names it, so the mark and the wordmark
+// are hidden from assistive tech. It drops to its phone size at 640px.
 interface Props {
   href: string;
   /** The link's accessible name, such as 'PunterGang, AU edition home'. */
@@ -11,13 +13,8 @@ const { href, label } = Astro.props;
 ---
 
 <a class="logo" href={href} aria-label={label}>
-  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-    <path fill="currentColor" d="M15.08 16.3L19 7L23.87 16.3Z"></path>
-    <path fill="currentColor" d="M6.64 21.7L9.59 17.7L11.5 17.7L13.6 19.8L14.49 17.7L24.6 17.7L26.7 21.7Z"></path>
-    <path fill="currentColor" d="M2 28L5.61 23.1L27.43 23.1L30 28Z"></path>
-    <circle class="summit" cx="19" cy="7" r="2.7" stroke-width="1.4"></circle>
-  </svg>
-  <span class="wordmark">Punter<span>Gang</span></span>
+  <img class="mark" src="/brand/puntergang-logo.svg" alt="" width="46" height="38" />
+  <span class="wordmark" aria-hidden="true">Punter<span class="gang">Gang</span></span>
 </a>
 
 <style>
@@ -25,45 +22,61 @@ const { href, label } = Astro.props;
     display: inline-flex;
     align-items: center;
     gap: var(--space-2-5);
+    min-width: 0;
     min-height: var(--tap-target);
-    color: var(--color-text);
+    color: var(--color-ink);
     text-decoration: none;
     border-radius: var(--radius-sm);
   }
 
   .mark {
     flex: none;
-    width: 32px;
-    height: 32px;
-  }
-
-  .summit {
-    fill: var(--color-accent);
-    stroke: var(--color-bg);
+    width: 46px;
+    height: 38px;
+    transform: rotate(var(--tilt-sticker-md));
+    filter: var(--shadow-mark);
   }
 
   .wordmark {
-    font: 600 var(--text-title-sm) / 1 var(--font-display);
-    letter-spacing: -0.02em;
+    display: inline-block;
+    font: italic 900 var(--text-wordmark) / 1 var(--font-display);
+    letter-spacing: var(--tracking-wordmark);
+    text-transform: uppercase;
+    white-space: nowrap;
   }
 
-  .wordmark span {
-    color: var(--color-text-muted);
-    font-weight: 500;
+  .gang {
+    display: inline-block;
+    margin-left: var(--space-sticker-gap);
+    padding: var(--space-sticker-block) var(--space-sticker-inline);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-sticker);
+    background: var(--color-lime);
+    transform: rotate(var(--tilt-sticker-xs));
   }
 
   @media (max-width: 640px) {
-    .logo {
-      gap: var(--space-2);
-    }
-
     .mark {
-      width: 28px;
-      height: 28px;
+      width: 36px;
+      height: 30px;
     }
 
     .wordmark {
       font-size: var(--text-xl);
+    }
+
+    .gang {
+      border-width: var(--border-tag);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .mark {
+      transition: transform var(--motion-lift) var(--ease-out);
+    }
+
+    .logo:hover .mark {
+      transform: rotate(4deg) scale(1.06);
     }
   }
 </style>

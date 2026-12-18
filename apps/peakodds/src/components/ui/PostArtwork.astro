@@ -1,7 +1,10 @@
 ---
-// A post's generated contour-map artwork, purely decorative. The wide shape
-// falls back to the card shape on phones, where 21:8 would be a sliver.
+// A post's generated ball-glyph artwork on its sport's fill, purely
+// decorative. The wide shape falls back to the card shape on phones, where
+// 21:8 would be a sliver. Inside a [data-expired] scope it turns warm grey
+// and stays still.
 import { postArtwork, type ArtworkShape } from '@lib/artwork';
+import { sportFill } from '@lib/listing';
 import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
@@ -13,27 +16,31 @@ const { post, shape = 'card' } = Astro.props;
 const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post, 'card') : postArtwork(post, 'card');
 ---
 
-<figure class="art" data-shape={shape} aria-hidden="true" set:html={artwork} />
+<figure class="art" data-shape={shape} style={`--sport-fill: ${sportFill(post.sport)}`} aria-hidden="true" set:html={artwork} />
 
 <style>
   .art {
-    --art-halo: var(--color-surface-2);
     position: relative;
     margin: 0;
     overflow: hidden;
     aspect-ratio: 5 / 3;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface-2);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--texture-halftone), var(--sport-fill, var(--sport-other));
   }
 
   .art :global(svg) {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
   }
 
   .art[data-shape='wide'] {
     aspect-ratio: 21 / 8;
+    border-width: var(--border-heavy);
+    border-radius: var(--radius-hero);
+    box-shadow: var(--shadow-hard-lg);
   }
 
   .art[data-shape='wide'] :global(svg[data-art-shape='card']) {
@@ -43,6 +50,8 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
   @media (max-width: 640px) {
     .art[data-shape='wide'] {
       aspect-ratio: 5 / 3;
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-hard-md);
     }
 
     .art[data-shape='wide'] :global(svg[data-art-shape='wide']) {
@@ -51,6 +60,41 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
 
     .art[data-shape='wide'] :global(svg[data-art-shape='card']) {
       display: block;
+    }
+  }
+
+  /* Over the background, not --sport-fill: the inline fill outranks any rule. */
+  :global([data-expired]) .art {
+    background: var(--texture-halftone), var(--color-grey);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .art :global(.art-glyph) {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    /* The glyph wiggles once when its card, or the art itself, is hovered. */
+    :global(:is(article, a):hover) > .art :global(.art-glyph),
+    .art:hover :global(.art-glyph) {
+      animation: art-wiggle var(--motion-wiggle) ease;
+    }
+
+    :global([data-expired]) .art :global(.art-glyph) {
+      animation: none;
+    }
+
+    @keyframes art-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+      30% {
+        rotate: -12deg;
+      }
+      65% {
+        rotate: 9deg;
+      }
     }
   }
 </style>

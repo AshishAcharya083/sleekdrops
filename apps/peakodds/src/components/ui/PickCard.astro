@@ -1,11 +1,12 @@
 ---
-// One pick: its number and market, the selection, its price through OddsChip
-// and the optional reasoning in the default slot. It greys when `expired` is
-// set or when it sits inside a [data-expired] scope. A price that is not a
-// decimal above 1 is never drawn: the card says 'Price unavailable' instead.
-// Picks are numbered by the po-pick counter, which global.css resets once per
-// page; a page with more than one picks list sets `counter-reset: po-pick` on
-// each list so every list starts at Pick 1.
+// One pick, drawn as a paper ticket: its number badge and market, the
+// selection, its price through OddsChip past a perforation, and the optional
+// reasoning in the default slot. It turns warm grey, untilted and still when
+// `expired` is set or when it sits inside a [data-expired] scope. A price that
+// is not a decimal above 1 is never drawn: the card says 'Price unavailable'
+// instead. Picks are numbered by the po-pick counter, which global.css resets
+// once per page; a page with more than one picks list sets
+// `counter-reset: po-pick` on each list so every list starts at Pick 1.
 import type { Edition } from '@data/editions';
 import { isDecimalOdds } from '@lib/odds';
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
@@ -27,7 +28,8 @@ const hasReasoning = Astro.slots.has('default');
 <article class="pick" data-expired={expired ? '' : undefined}>
   <div class="layout">
     <div class="head">
-      <span class="eyebrow"><span class="number"></span> · {market}</span>
+      <span class="number"></span>
+      <span class="market">{market}</span>
       <ExpiredTag expired={expired} />
     </div>
     <h3 class="selection">{selection}</h3>
@@ -53,60 +55,97 @@ const hasReasoning = Astro.slots.has('default');
 
 <style>
   .pick {
+    --notch-offset: calc(var(--ticket-notch) / -2 - var(--border-ink));
+    --notch-centre: calc(var(--ticket-notch) / -2 - var(--border-ink) / 2);
     container-type: inline-size;
     min-width: 0;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
     counter-increment: po-pick;
   }
 
   .layout {
     display: grid;
     grid-template-areas: 'head' 'selection' 'odds' 'reasoning';
-    gap: var(--space-4);
-    padding: var(--space-6);
   }
 
-  /* Two lines of eyebrow are reserved, so selections line up across cards
-     whose markets wrap differently, and the Expired tag stays top right. */
   .head {
     grid-area: head;
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-3);
-    min-height: 38px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2-5);
+    padding: var(--space-5) var(--space-5) 0;
   }
 
-  .eyebrow {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding-top: var(--space-1);
-    color: var(--color-text-muted);
-    font: 700 var(--text-xs) / 1.4 var(--font-body);
-    letter-spacing: 0.1em;
+  .number {
+    flex: none;
+    padding: var(--space-badge-block) var(--space-badge-inline);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-badge);
+    background: var(--color-lime);
+    color: var(--color-ink);
+    font: 900 var(--text-label-lg) / 1 var(--font-display);
     text-transform: uppercase;
+    transform: rotate(var(--tilt-sticker-sm));
   }
 
   .number::before {
     content: 'Pick ' counter(po-pick);
-    color: var(--color-accent-text);
-    font-weight: 800;
+  }
+
+  .market {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.35 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
   }
 
   .selection {
     grid-area: selection;
     margin: 0;
-    color: var(--color-text);
-    font: 600 var(--text-3xl) / 1.15 var(--font-display);
-    letter-spacing: -0.02em;
-    overflow-wrap: anywhere;
+    padding: var(--space-3) var(--space-5) var(--space-5);
+    color: var(--color-ink);
+    font: 900 var(--text-display-card) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    overflow-wrap: break-word;
   }
 
+  /* The odds sit past a dashed perforation, with a notch cut into each card
+     edge at its ends. */
   .odds {
     grid-area: odds;
+    position: relative;
     min-width: 0;
+    padding: var(--space-5);
+    border-top: var(--perforation);
+  }
+
+  .odds::before,
+  .odds::after {
+    content: '';
+    position: absolute;
+    top: var(--notch-centre);
+    width: var(--ticket-notch);
+    height: var(--ticket-notch);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--notch-bg);
+  }
+
+  .odds::before {
+    left: var(--notch-offset);
+    clip-path: inset(0 0 0 50%);
+  }
+
+  .odds::after {
+    right: var(--notch-offset);
+    clip-path: inset(0 50% 0 0);
   }
 
   .unavailable {
@@ -114,31 +153,33 @@ const hasReasoning = Astro.slots.has('default');
     align-items: center;
     min-height: 96px;
     margin: 0;
-    padding: var(--space-4) var(--space-4-5);
-    border: var(--border-width) dashed var(--color-border-strong);
+    padding: var(--space-4);
+    border: var(--perforation);
     border-radius: var(--radius-chip);
-    color: var(--color-text-muted);
-    font: 500 var(--text-caption) var(--font-mono);
+    background: var(--color-cream);
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
   }
 
   .reasoning {
     grid-area: reasoning;
-    padding-top: var(--space-4);
-    border-top: var(--border-width) solid var(--color-border);
+    padding: 0 var(--space-5) var(--space-5);
   }
 
   .reasoning h4 {
     margin: 0;
-    color: var(--color-text-muted);
-    font: 700 var(--text-xs) / 1.4 var(--font-body);
-    letter-spacing: 0.1em;
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: var(--tracking-label);
     text-transform: uppercase;
   }
 
   .reasoning :global(p) {
     margin: var(--space-1-5) 0 0;
-    color: var(--color-text-2);
-    font-size: var(--text-md);
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
     line-height: 1.6;
     text-wrap: pretty;
   }
@@ -149,37 +190,76 @@ const hasReasoning = Astro.slots.has('default');
 
   @container (min-width: 620px) {
     .layout {
-      grid-template-columns: minmax(0, 1fr) 340px;
+      grid-template-columns: minmax(0, 1fr) 320px;
       grid-template-rows: auto auto 1fr;
       grid-template-areas: 'head odds' 'selection odds' 'reasoning odds';
-      align-content: start;
-      column-gap: var(--space-8);
     }
 
-    .reasoning {
-      padding-top: 0;
-      border-top: 0;
-    }
-  }
-
-  @media (max-width: 640px) {
-    .layout {
-      padding: var(--space-5);
+    .head {
+      padding: var(--space-6) var(--space-6) 0;
     }
 
     .selection {
-      font-size: var(--text-title-sm);
+      padding: var(--space-3) var(--space-6) var(--space-4);
+    }
+
+    .reasoning {
+      padding: 0 var(--space-6) var(--space-6);
+    }
+
+    .odds {
+      border-top: 0;
+      border-left: var(--perforation);
+    }
+
+    .odds::before,
+    .odds::after {
+      right: auto;
+      left: var(--notch-centre);
+    }
+
+    .odds::before {
+      top: var(--notch-offset);
+      clip-path: inset(50% 0 0 0);
+    }
+
+    .odds::after {
+      top: auto;
+      bottom: var(--notch-offset);
+      clip-path: inset(0 0 50% 0);
     }
   }
 
   .pick[data-expired],
   :global([data-expired]) .pick {
-    background: var(--color-surface-2);
+    background: var(--color-grey);
+    box-shadow: var(--shadow-expired);
+  }
+
+  :global([data-expired]) .number {
+    background: var(--color-grey-2);
+    transform: none;
   }
 
   :global([data-expired]) .selection,
-  :global([data-expired]) .number::before,
   :global([data-expired]) .reasoning :global(p) {
-    color: var(--color-text-muted);
+    color: var(--color-muted);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .pick:not([data-expired]) {
+      animation: pick-rise var(--motion-rise) var(--ease-out) both;
+    }
+
+    :global([data-expired]) .pick {
+      animation: none;
+    }
+
+    @keyframes pick-rise {
+      from {
+        opacity: 0;
+        transform: translateY(var(--rise-distance));
+      }
+    }
   }
 </style>
