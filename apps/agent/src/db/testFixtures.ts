@@ -118,6 +118,8 @@ export interface PostFixture {
   pub_date: string;
   frontmatter_json: Record<string, unknown>;
   body_md: string;
+  /** ISO 8601 kick-off of the fixture the post is about; left out for a post that is not event-bound. */
+  event_starts_at?: string;
 }
 
 /**
