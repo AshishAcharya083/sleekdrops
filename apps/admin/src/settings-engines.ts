@@ -7,7 +7,7 @@
  * pin each rule by running it. The agent is the authority on what a run signs
  * in with; these let the page warn before a save rather than after one.
  */
-import type { AuthMode, LlmSettings, ProseEngine, Settings } from './api';
+import type { AuthMode, EngineReadiness, LlmSettings, ProseEngine, Settings } from './api';
 
 /** The sign-in choice for an engine that has one: '' is Automatic, the subscription if set, else the API key. */
 export type AuthChoice = AuthMode | '';
@@ -71,4 +71,36 @@ export function codexLoginProblem(text: string): string | null {
     typeof tokens === 'object' && tokens !== null ? (tokens as { refresh_token?: unknown }).refresh_token : undefined;
   if (typeof refresh === 'string' && refresh.trim() !== '') return null;
   return apiKey ? API_KEY_LOGIN_HINT : LOGIN_PASTE_HINT;
+}
+
+/** The status an engine panel's summary shows, so a closed panel still says whether the engine can run. */
+export interface EngineBadge {
+  tone: 'green' | 'red' | 'gray';
+  label: string;
+  glyph?: '✕';
+}
+
+const MISSING_CREDENTIAL: Record<ProseEngine, Record<AuthMode, string>> = {
+  claude: { subscription: 'No token', api_key: 'No key' },
+  codex: { subscription: 'No login', api_key: 'No key' },
+  gemini: { subscription: 'No key', api_key: 'No key' },
+};
+
+/**
+ * Red, naming the missing credential, for the selected engine when it cannot
+ * sign in the way it is set to; else Ready once it has a credential, else Not
+ * set up. `auth` is the kind of credential the engine's field shows.
+ */
+export function engineBadge(
+  engine: ProseEngine,
+  selected: ProseEngine,
+  ready: boolean | undefined,
+  readiness: EngineReadiness | undefined,
+  auth: AuthMode,
+): EngineBadge {
+  if (engine === selected && ready === false) {
+    return { tone: 'red', label: MISSING_CREDENTIAL[engine][auth], glyph: '✕' };
+  }
+  if (readiness?.configured) return { tone: 'green', label: 'Ready' };
+  return { tone: 'gray', label: 'Not set up' };
 }
