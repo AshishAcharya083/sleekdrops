@@ -51,7 +51,7 @@ function mediaBlock(maxWidth: number, contains: string): string {
 
 test('the Overview surfaces stuck runs above the stat row', () => {
   const surface = overview.indexOf('<NeedsAttention');
-  const grid = overview.indexOf('<div className="grid cols-4">');
+  const grid = overview.indexOf('<div className="stat-grid">');
   assert.ok(surface !== -1, 'the stuck surface is rendered');
   assert.ok(surface < grid, 'a wedged run is read before the stat figures');
   // The agent's /api/overview has no stuck section - it reports counts. The
@@ -130,7 +130,7 @@ test('the row-level stop is state-gated, and names what it does', () => {
   assert.match(overview, /\{stoppable && \(/);
   assert.match(overview, /stopControlLabel\(run\.status\)/, 'in-flight work is stopped, queued work cancelled');
   assert.match(overview, /title=\{stopControlHint\(run\.status\)\}/, 'and the control says where the way back is');
-  assert.match(overview, /className="btn danger small"/, 'the destructive styling is the redundant signal');
+  assert.match(overview, /className="btn danger"/, 'the destructive styling is the redundant signal');
   assert.match(overview, /<span aria-hidden="true">⊘<\/span>/, 'as is the glyph, for a monochrome screen');
   assert.match(
     rule('.attn-row .acts .btn.danger'),
@@ -146,7 +146,7 @@ test('a single-row stop asks no dialog, and reports what it hit', () => {
     /stoppedNotice\(run\.title, Boolean\(res\?\.cancelling \?\? res\?\.pending\)\)/,
     'named run, honest tense, under either name the agent answers with',
   );
-  assert.match(overview, /className="attn-toast notice-banner" role="status"/);
+  assert.match(overview, /className="attn-toast" role="status"/);
   assert.match(overview, /Open run to re-run/, 'recovery is one click from the report');
   assert.match(overview, /aria-label="Dismiss"/);
   assert.match(
@@ -367,7 +367,7 @@ test('the triage rows keep one set of columns, whatever controls a row carries',
   // status cells to a different x on each row of the same list.
   assert.match(
     rule('.attn-row'),
-    /grid-template-columns:\s*minmax\(0,\s*1\.5fr\)\s+118px\s+132px\s+216px/,
+    /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+150px\s+120px\s+256px/,
     'the action column is sized, not auto',
   );
   assert.match(rule('.attn-row .acts'), /justify-content:\s*flex-end/, 'so the controls hold the edge');

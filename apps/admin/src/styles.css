@@ -218,7 +218,7 @@ tr.clickable { cursor: pointer; }
 .badge.green { background: var(--green-soft); color: var(--green); }
 .badge.amber { background: var(--amber-soft); color: var(--amber); }
 .badge.red { background: var(--red-soft); color: var(--red); }
-.badge.blue { background: var(--panel); color: var(--text-2); }
+.badge.blue { background: var(--violet-soft); color: var(--violet); }
 .badge.violet { background: var(--violet-soft); color: var(--violet); }
 .badge.gray { background: var(--bg); color: var(--muted); }
 
@@ -604,63 +604,162 @@ button.btn.danger[aria-disabled='true'] {
 /* ── needs-attention panel (Overview) ─────────────────────────────────── */
 .attn {
   background: var(--panel); border: 1.5px solid var(--red);
-  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 18px; overflow: hidden;
+  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 22px; overflow: hidden;
 }
 .attn.calm { border-color: var(--ink); border-left-color: var(--green); }
 .attn.neutral { border-color: var(--ink); border-left-color: var(--border-strong); }
 .attn-head {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 13px 16px; border-bottom: 1px solid var(--border);
+  padding: 13px 16px; border-bottom: 1.5px solid var(--border);
 }
 .attn-head h2 {
   margin: 0; font: 400 12px/1.3 var(--font-type); color: var(--ink); letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .attn-head .spacer { flex: 1 1 auto; }
-.attn-group { border-bottom: 1px solid var(--border); }
+.attn-group { border-bottom: 1.5px solid var(--border); }
 .attn-group:last-child { border-bottom: none; }
 .attn-group > h3 {
-  margin: 0; padding: 10px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
+  margin: 0; padding: 12px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
   letter-spacing: 0.1em; color: var(--muted);
 }
 /* The action column is sized, not `auto`: a row whose work can still be
    stopped carries two controls and one that cannot carries one, and letting
    the column shrink to its content slid the elapsed and status columns to a
-   different x on every row of the same list. */
+   different x on every row of the same list. 256px holds Open run beside the
+   widest stop label at full 44px size. */
 .attn-row {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) 118px 132px 216px;
-  gap: 12px 14px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px 256px;
+  gap: 12px 16px; align-items: start; padding: 12px 16px 14px; border-top: 1px solid var(--border);
 }
 .attn-group > h3 + .attn-row { border-top: none; }
 .attn-row:hover { background: var(--panel-2); }
 .attn-row .who { min-width: 0; }
-.attn-row .agent { font-family: var(--mono); font-size: 12px; color: var(--text); }
-.attn-row .title { font-size: 13.5px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
-.attn-row .why { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .agent {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 12.5px; color: var(--text-2);
+}
+.attn-row .title { font-size: 15px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+.attn-row .why { color: var(--text-2); font-size: 13.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .clock { min-width: 0; }
+.attn-row .meter { width: 100%; max-width: 132px; }
 .attn-row .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.attn-row .acts .btn { white-space: nowrap; }
 /* The stop sits apart from the row's benign link rather than beside it: the
    danger styling and the glyph are the redundant signals, the gap is what
    stops a thumb landing on it by aim alone. */
 .attn-row .acts .btn.danger { margin-left: 12px; }
-.attn-empty { margin: 0; padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.attn-empty { margin: 0; padding: 14px 16px; color: var(--text-2); font-size: 14px; }
+.attn .error-banner { margin: 12px 16px 0; }
 /* What the surface says after a row-level stop - named run, what survived, and
    the way back in - standing in for a confirmation dialog the row does not ask
    for. */
 .attn-toast {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  padding: 8px 8px 8px 14px; border: 1.5px solid var(--ink); border-radius: 10px;
+  background: var(--panel-2); font-size: 14px;
 }
-.attn-toast .line { flex: 1 1 260px; }
-/* The actions hold the right edge whether or not the line wraps, so the way
-   back in sits in the same place at every width. */
-.attn-toast .btn:first-of-type { margin-left: auto; }
+.attn-toast .line { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.attn-toast .btn.x { width: 44px; padding: 0; }
+/* The skeleton's placeholders, each the size of what replaces it. */
+.attn .skel.head-badge { width: 92px; height: 20px; }
+.attn .skel.agent-line { width: 120px; }
+.attn .skel.title-line { width: 70%; height: 14px; margin-top: 6px; }
+.attn .skel.why-line { width: 90%; margin-top: 6px; }
+.attn .skel.clock-line { width: 84px; }
+.attn .skel.status-pill { width: 84px; height: 20px; }
+.attn .skel.act-button { width: 96px; height: 44px; }
+/* tablet: who on its own row, then clock, badge and the actions at the right edge. */
 @media (max-width: 900px) {
-  .attn-row { grid-template-columns: auto auto 1fr; }
+  .attn-row { grid-template-columns: auto auto minmax(0, 1fr); }
   .attn-row .who { grid-column: 1 / -1; }
+  .attn-row .clock { min-width: 150px; }
 }
+/* phone: clock left and badge right, then both actions sharing the full width. */
 @media (max-width: 520px) {
-  .attn-row { grid-template-columns: 1fr 1fr; }
-  .attn-row .acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .attn-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px 14px; }
+  .attn-row .clock { min-width: 0; }
+  .attn-row .acts { grid-column: 1 / -1; justify-content: stretch; gap: 12px; }
+  .attn-row .acts .btn { flex: 1 1 0; }
+  .attn-row .acts .btn.danger { margin-left: 0; }
+  .attn-toast .line { flex-basis: 100%; }
 }
+
+/* ── Overview stat tiles ──────────────────────────────────────────────── */
+/* Each tile spans three shared row tracks (label, number, sub), so the numbers
+   in a row line up even when one label wraps. */
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.stat-grid > .card {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px;
+  align-content: start; min-width: 0;
+}
+.stat-grid > .card h3 { margin: 0; }
+.stat-grid .big, .stat-grid .sub { overflow-wrap: anywhere; }
+.stat-grid .big { line-height: 1.25; }
+.stat-grid .skel.num { width: 56px; height: 26px; margin: 3px 0; }
+.stat-grid .skel.num.wide { width: 104px; }
+.stat-grid .skel.line { width: 80%; margin-top: 4px; }
+@media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .stat-grid { gap: 12px; } .stat-grid > .card { padding: 14px; } }
+
+/* ── Overview site card ───────────────────────────────────────────────── */
+.site-card {
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr); align-items: center;
+  gap: 18px 32px; margin-bottom: 22px; padding: 20px 22px; border: 2px solid var(--ink);
+  border-radius: 16px; background: var(--panel); box-shadow: 4px 4px 0 var(--ink);
+}
+.site-id { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.site-logo {
+  display: grid; place-items: center; flex: none; width: 56px; height: 56px;
+  border: 2px solid var(--ink); border-radius: 14px; background: var(--accent-soft);
+  font: 800 24px/1 var(--font-body); transform: rotate(-3deg);
+}
+.site-logo img { display: block; width: 38px; height: 34px; }
+.site-id h2 {
+  margin: 0; font: 800 clamp(24px, 3vw, 32px)/1.05 var(--font-body); letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.site-id .lab {
+  margin: 8px 0 0; font: 400 11.5px/1.3 var(--font-type); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--text-2);
+}
+.env-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.env-link {
+  display: grid; align-content: start; gap: 4px; min-width: 0; min-height: 44px;
+  padding: 13px 16px 14px; border: 2px solid var(--ink); border-radius: 12px;
+  background: var(--panel); color: var(--ink); text-decoration: none;
+  box-shadow: 3px 3px 0 var(--ink); transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+a.env-link:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
+a.env-link:active { transform: translate(3px, 3px); box-shadow: none; }
+a.env-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.env-link.prod { background: var(--accent); color: var(--on-accent); }
+.env-link.dev { border-style: dashed; }
+.env-link.off {
+  border: 2px dashed var(--border-strong); background: var(--bg); color: var(--text-2); box-shadow: none;
+}
+.env-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.env-top svg {
+  flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.env-tag {
+  display: inline-flex; align-items: center; gap: 7px;
+  font: 700 11.5px/1.3 var(--font-type); letter-spacing: 0.12em; text-transform: uppercase;
+}
+.env-tag i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.env-link.dev .env-tag i, .env-link.off .env-tag i { border: 2px solid currentColor; background: transparent; }
+.env-host { font: 800 18px/1.2 var(--font-body); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.env-link.off .env-host { color: var(--muted); }
+.env-branch { font: 400 12.5px/1.4 var(--font-type); }
+@media (max-width: 1040px) { .site-card { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {
+  .site-card { padding: 16px; }
+  .env-links { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .site-logo { width: 48px; height: 48px; }
+  .site-logo img { width: 32px; height: 28px; }
+}
+
 /* `display: block` is load-bearing: every placeholder is a <span>, and an
    inline one ignores the width and height that size it to the content it
    stands in for - which is the whole point of the skeleton. */
@@ -805,6 +904,7 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
   button.btn, details.attempt .chev { transition: none; }
   button.btn:hover:not(:disabled), button.btn:active:not(:disabled) { transform: none; }
   .site-switch button, .tab-bar button { transition: none; }
+  .env-link, a.env-link:hover, a.env-link:active { transition: none; transform: none; }
 }
 
 /* ══ Channels and the distribution queue ══════════════════════════════════

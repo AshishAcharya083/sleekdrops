@@ -20,8 +20,19 @@ import {
   type ElapsedBand,
 } from '../api';
 import { toApiError, type ApiError } from '../api-error';
+import puntergangLogo from '../brand/puntergang-logo.svg';
+import sleekdropsMark from '../brand/sleekdrops-mark.svg';
 import { ApiErrorBanner, Badge, Elapsed, Stat } from '../components';
-import { usePoll } from '../hooks';
+import { usePlatform, usePoll } from '../hooks';
+import type { PlatformInfo, SiteLink } from '../platform';
+import {
+  bareHost,
+  editionsLine,
+  SITE_ENVIRONMENT_LABEL,
+  siteLinkLabel,
+  siteLinkList,
+  type SiteEnvironment,
+} from '../site-links';
 
 /** Human labels for the overview sections the agent reports as failed. */
 const SECTION_LABELS: Record<string, string> = {
@@ -33,7 +44,22 @@ const SECTION_LABELS: Record<string, string> = {
   settings: 'publish settings',
 };
 
-export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => void }) {
+/** The stat tiles' labels, shared by the tiles and their first-load skeleton. */
+const STAT_LABEL = {
+  topics: 'Suggested topics',
+  articles: 'Articles in pipeline',
+  agents: 'Agents running',
+  spend: 'AI spend (30d)',
+} as const;
+
+export function Overview({
+  onOpenRun,
+  onOpenSessions,
+}: {
+  onOpenRun?: (articleId: string) => void;
+  onOpenSessions: () => void;
+}) {
+  const platform = usePlatform();
   const { data, error, refresh } = usePoll<OverviewData>('/api/overview');
   // The triage surface is derived from the article list, not read off the
   // overview: the agent's overview reports counts, and it is the article list
@@ -48,11 +74,23 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
   // went - the reaper clears the claim and the lease as it stops the row. The
   // Sessions tab already polls this endpoint the same way.
   const history = usePoll<{ sessions: Session[] }>('/api/sessions?limit=200');
+  /** Every poll on the tab at once, so one Retry brings the whole page back. */
+  const retryAll = () => {
+    refresh();
+    board.refresh();
+    history.refresh();
+  };
   // The landing screen keeps the last payload it loaded: a failing poll adds a
   // banner above the dashboard instead of emptying it, and only a first load
-  // that has never succeeded shows the placeholder.
+  // that has never succeeded shows the placeholder. The site card comes from
+  // the platform list the shell already holds, so it shows in every state.
   if (!data) {
-    return error ? <ApiErrorBanner error={error} /> : <NeedsAttentionSkeleton />;
+    return (
+      <>
+        <SiteCard platform={platform} />
+        {error ? <ApiErrorBanner error={error} onRetry={retryAll} /> : <OverviewSkeleton />}
+      </>
+    );
   }
 
   const topicCount = (status: string) =>
@@ -86,7 +124,8 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
 
   return (
     <>
-      <ApiErrorBanner error={error ?? board.error ?? history.error} />
+      <SiteCard platform={platform} />
+      <ApiErrorBanner error={error ?? board.error ?? history.error} onRetry={retryAll} />
       {failedSections.length > 0 && (
         <div className="warn-banner" role="status">
           The agent could not load {failedSections.map((s) => SECTION_LABELS[s] ?? s).join(', ')} -
@@ -106,14 +145,14 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
         }}
       />
 
-      <div className="grid cols-4">
+      <div className="stat-grid">
         <Stat
-          label="Suggested topics"
+          label={STAT_LABEL.topics}
           value={figure('topics', topicCount('suggested'))}
           sub="awaiting your pick"
         />
         <Stat
-          label="Articles in pipeline"
+          label={STAT_LABEL.articles}
           value={figure('articles', activeArticles)}
           sub={
             stale('articles')
@@ -122,7 +161,7 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
           }
         />
         <Stat
-          label="Agents running"
+          label={STAT_LABEL.agents}
           value={figure('runningSessions', data.runningSessions)}
           sub={
             stale('settings')
@@ -133,7 +172,7 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
           }
         />
         <Stat
-          label="AI spend (30d)"
+          label={STAT_LABEL.spend}
           value={figure('usage30d', fmtCost(data.usage30d.costUsd))}
           sub={
             stale('usage30d')
@@ -144,7 +183,12 @@ export function Overview({ onOpenRun }: { onOpenRun?: (articleId: string) => voi
       </div>
 
       <div className="section">
-        <h2>Recent agent sessions</h2>
+        <div className="section-head">
+          <h2>Recent agent sessions</h2>
+          <button type="button" className="btn secondary" onClick={onOpenSessions}>
+            All sessions
+          </button>
+        </div>
         <div className="card table-scroll" tabIndex={0} role="region" aria-label="Recent agent sessions">
           <table>
             <thead>
@@ -365,18 +409,14 @@ function NeedsAttention({
           {runs.length} run{runs.length === 1 ? '' : 's'} need{runs.length === 1 ? 's' : ''} you
         </span>
       </div>
-      {error && (
-        <div style={{ margin: '12px 16px 0' }}>
-          <ApiErrorBanner error={error} />
-        </div>
-      )}
+      <ApiErrorBanner error={error} />
       {notice && (
-        <div className="attn-toast notice-banner" role="status">
+        <div className="attn-toast" role="status">
           <span className="line">{notice.text}</span>
-          <button className="btn ghost small" onClick={() => openStopped(notice.articleId)}>
+          <button type="button" className="btn ghost" onClick={() => openStopped(notice.articleId)}>
             Open run to re-run
           </button>
-          <button className="btn ghost small" onClick={() => setNotice(null)} aria-label="Dismiss">
+          <button type="button" className="btn ghost x" onClick={() => setNotice(null)} aria-label="Dismiss">
             ✕
           </button>
         </div>
@@ -458,7 +498,7 @@ function StuckRow({
         <div className="title">{run.title}</div>
         <div className="why">{why}</div>
       </div>
-      <div>
+      <div className="clock">
         <Elapsed
           seconds={run.elapsed_seconds}
           budgetSeconds={budget}
@@ -466,14 +506,14 @@ function StuckRow({
           meter
         />
       </div>
-      <div>
+      <div className="status">
         <Badge value={run.status} />
       </div>
       <div className="acts">
         {/* The visible label is the same on every row, so the accessible name
             carries the run - a list of identical "Open run" buttons is
             unusable read out on its own. */}
-        <button className="btn small" aria-label={`Open run: ${run.title}`} onClick={onOpen}>
+        <button type="button" className="btn" aria-label={`Open run: ${run.title}`} onClick={onOpen}>
           Open run
         </button>
         {stoppable && (
@@ -481,7 +521,8 @@ function StuckRow({
           // its own margin: a destructive control that materialises under the
           // pointer, or sits a thumb's width from "Open run", is the mis-click.
           <button
-            className="btn danger small"
+            type="button"
+            className="btn danger"
             // A stage that has been asked to stop lets go asynchronously, and
             // the stuck payload cannot say so: the surface holds its own
             // control rather than inviting the same stop a second time.
@@ -499,9 +540,28 @@ function StuckRow({
   );
 }
 
+/** First load: the stuck surface and the stat tiles, each sized to what replaces it. */
+function OverviewSkeleton() {
+  return (
+    <>
+      <NeedsAttentionSkeleton />
+      <div className="stat-grid" aria-busy="true">
+        {Object.entries(STAT_LABEL).map(([key, label]) => (
+          <div className="card" key={key}>
+            <h3>{label}</h3>
+            <span className={key === 'spend' ? 'skel num wide' : 'skel num'} />
+            <span className="skel line" />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
- * First load. Sized to the real surface - 44px buttons, ~20px badges - so the
- * content that arrives does not shove the stat row down the page.
+ * The stuck surface's first load. Sized to the real surface - 44px buttons,
+ * ~20px badges - so the content that arrives does not shove the stat row down
+ * the page.
  */
 function NeedsAttentionSkeleton() {
   return (
@@ -509,32 +569,106 @@ function NeedsAttentionSkeleton() {
       <div className="attn-head">
         <h2>Stuck / timed out</h2>
         <span className="spacer" />
-        <span className="skel" style={{ width: 92, height: 20 }} />
+        <span className="skel head-badge" />
       </div>
       <div className="attn-group">
         {[0, 1].map((i) => (
           <div className="attn-row" key={i}>
             <div className="who">
-              <span className="skel" style={{ width: 120 }} />
-              <div className="title">
-                <span className="skel" style={{ width: '70%', height: 14 }} />
-              </div>
-              <div className="why">
-                <span className="skel" style={{ width: '90%' }} />
-              </div>
+              <span className="skel agent-line" />
+              <span className="skel title-line" />
+              <span className="skel why-line" />
             </div>
-            <div>
-              <span className="skel" style={{ width: 84 }} />
+            <div className="clock">
+              <span className="skel clock-line" />
             </div>
-            <div>
-              <span className="skel" style={{ width: 84, height: 20 }} />
+            <div className="status">
+              <span className="skel status-pill" />
             </div>
             <div className="acts">
-              <span className="skel" style={{ width: 96, height: 44 }} />
+              <span className="skel act-button" />
             </div>
           </div>
         ))}
       </div>
     </section>
+  );
+}
+
+const ENVIRONMENT_CLASS: Record<SiteEnvironment, string> = { production: 'prod', development: 'dev' };
+
+/** Each site's mark, by the site id GET /api/platforms sends. */
+const SITE_MARKS: Readonly<Record<string, string>> = {
+  sleekdrops: sleekdropsMark,
+  peakodds: puntergangLogo,
+};
+
+/** The site the tab is on: its mark, name and editions, and links to its two deployed copies. */
+function SiteCard({ platform }: { platform: PlatformInfo }) {
+  const editions = editionsLine(platform.editions);
+  const mark = SITE_MARKS[platform.id];
+  return (
+    <section className="site-card" aria-labelledby="site-card-name">
+      <div className="site-id">
+        <span className="site-logo" aria-hidden="true">
+          {mark ? <img src={mark} alt="" width={38} height={34} /> : platform.name.charAt(0)}
+        </span>
+        <div>
+          <h2 id="site-card-name">{platform.name}</h2>
+          {editions && <p className="lab">{editions}</p>}
+        </div>
+      </div>
+      <div className="env-links">
+        {siteLinkList(platform.links).map((link) => (
+          <EnvLink key={link.environment} siteName={platform.name} {...link} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * One deployed copy of the site. With no address configured it is a plain
+ * box saying so - never a dead or guessed link.
+ */
+function EnvLink({
+  siteName,
+  environment,
+  url,
+  branch,
+}: SiteLink & { siteName: string; environment: SiteEnvironment }) {
+  const tag = (
+    <span className="env-tag">
+      <i aria-hidden="true" />
+      {SITE_ENVIRONMENT_LABEL[environment]}
+    </span>
+  );
+  const deploys = <span className="env-branch">Deploys from {branch}</span>;
+  if (!url) {
+    return (
+      <div className="env-link off">
+        <span className="env-top">{tag}</span>
+        <span className="env-host">Not configured</span>
+        {deploys}
+      </div>
+    );
+  }
+  return (
+    <a
+      className={`env-link ${ENVIRONMENT_CLASS[environment]}`}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={siteLinkLabel(siteName, environment, url)}
+    >
+      <span className="env-top">
+        {tag}
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+        </svg>
+      </span>
+      <span className="env-host">{bareHost(url)}</span>
+      {deploys}
+    </a>
   );
 }

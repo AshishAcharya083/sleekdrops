@@ -44,6 +44,11 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
     monetisation: 'amazon',
     distribution_enabled: true,
     site_url: 'https://sleekdrops.example',
+    // The reply shape apps/agent/src/api/platform.db.test.ts pins on the agent side.
+    links: {
+      production: { url: 'https://sleekdrops.example', branch: 'main' },
+      development: { url: null, branch: 'develop' },
+    },
     categories: ['Tech', 'Home'],
     post_types: ['article', 'guide'],
     editions: [{ id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' }],
