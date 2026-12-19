@@ -757,6 +757,7 @@ button.btn.danger[aria-disabled='true'] {
 }
 .drawer.wide .ap-draft { max-height: 420px; overflow-y: auto; margin-top: 0; }
 .ap-group .warn-banner { margin-bottom: 12px; }
+.ap-group .input { min-height: 44px; }
 
 /* The status: the stopped-run explainer and the failure card. */
 .stop-card {
