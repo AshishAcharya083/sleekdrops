@@ -53,6 +53,8 @@ const meta = pageMeta(edition, { heading: post.title, summary: post.title });
     ) : (
       <article class="post">
         <Masthead
+          backdrop="none"
+          titleScale="round"
           artwork={sportMastheadArtwork(post.sport)}
           eyebrow={[typeLabel, editionLabel(edition.id)]}
           title={post.title}

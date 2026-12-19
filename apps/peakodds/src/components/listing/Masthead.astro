@@ -17,8 +17,8 @@ interface Props {
   lede?: string;
   /** 'inner': the title up to 112px (70px with titleScale 'round'); 'slim': 32-44px at every width. */
   size?: 'inner' | 'slim';
-  /** 'sunburst': the yolk sunburst in place of the sport fill. */
-  backdrop?: 'plain' | 'sunburst';
+  /** 'sunburst': the yolk sunburst in place of the sport fill; 'none': no band, for a head in the page's own column, such as a guide's. */
+  backdrop?: 'plain' | 'sunburst' | 'none';
   /** Fills the band with the sport's colour and puts its ball on the disc. */
   sport?: string;
   /** A round page's title is a step smaller than a sport hub's. */
@@ -87,6 +87,15 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 
   .masthead[data-backdrop='sunburst'] {
     background: var(--texture-sunburst);
+  }
+
+  .masthead[data-backdrop='none'] {
+    border-bottom: 0;
+    background: none;
+  }
+
+  .masthead[data-backdrop='none'] .masthead-grid {
+    padding-block: 0;
   }
 
   .masthead-grid {
