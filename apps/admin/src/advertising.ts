@@ -5,12 +5,12 @@
  * (advertisingSchema), so a save the agent would refuse is caught before it is
  * sent.
  */
-import type { AdvertisingSaveReply, AdvertisingSettings } from './api';
+import type { Advertising, AdvertisingSaveReply } from './api';
 
 /** What an open offer space shows. Mirrors apps/agent/src/db/advertising.ts (OPEN_SPACES_MODES); both sides' tests pin the same literals. */
-export const OPEN_SPACES = ['house', 'hide'] as const;
+export const OPEN_SPACES: readonly OpenSpaces[] = ['house', 'hide'];
 
-export type OpenSpaces = (typeof OPEN_SPACES)[number];
+export type OpenSpaces = Advertising['open_spaces'];
 
 export const OPEN_SPACES_LABELS: Record<OpenSpaces, string> = {
   house: "show 'Your brand here' with the contact email",
@@ -35,7 +35,7 @@ const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-.]*)[A-Z0-9_+-]@([A-Z0-9][A
 
 export const NEEDS_CONTACT_EMAIL = "Showing 'Your brand here' needs a contact email.";
 
-export function fromAdvertising(settings: AdvertisingSettings): AdvertisingDraft {
+export function fromAdvertising(settings: Advertising): AdvertisingDraft {
   return { contact_email: settings.contact_email ?? '', open_spaces: settings.open_spaces };
 }
 
@@ -70,7 +70,7 @@ export function blockedSaveHint(draft: AdvertisingDraft): string {
     : 'Fix the contact email in Advertising.';
 }
 
-export function advertisingSaveBody(draft: AdvertisingDraft): AdvertisingSettings {
+export function advertisingSaveBody(draft: AdvertisingDraft): Advertising {
   const email = draft.contact_email.trim();
   return { contact_email: email === '' ? null : email, open_spaces: draft.open_spaces };
 }

@@ -25,7 +25,6 @@ export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
 import type { ImageModel } from './image-models';
-import type { OpenSpaces } from './advertising';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
 /** A markdown reference the operator supplied (uploaded file or pasted block). */
@@ -547,25 +546,20 @@ export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
 export const ADVERTISING_PATH = '/api/advertising';
 
 /** A site's Advertising settings as the agent stores them; a site that never saved any reads no email and `hide`. */
-export interface AdvertisingSettings {
+export interface Advertising {
   contact_email: string | null;
-  open_spaces: OpenSpaces;
-}
-
-/** The site rebuild a write asked for. A failed request never fails the write it follows. */
-export interface SiteRebuild {
-  dispatched: boolean;
-  dispatch_error: string | null;
+  open_spaces: 'house' | 'hide';
 }
 
 /** GET /api/advertising */
 export interface AdvertisingReply {
-  advertising: AdvertisingSettings;
+  advertising: Advertising;
 }
 
-/** PUT /api/advertising */
-export interface AdvertisingSaveReply extends AdvertisingReply {
-  rebuild: SiteRebuild;
+/** PUT /api/advertising. A failed rebuild request never fails the save it follows. */
+export interface AdvertisingSaveReply {
+  advertising: Advertising;
+  rebuild: { dispatched: boolean; dispatch_error: string | null };
 }
 
 /** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
