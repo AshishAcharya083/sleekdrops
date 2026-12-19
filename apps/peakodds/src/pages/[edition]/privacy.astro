@@ -4,6 +4,7 @@ import SiteLayout from '@layouts/SiteLayout.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
+import { advertiseHref } from '@lib/advertise';
 import { advertisingContact } from '@lib/offers';
 import { pageMeta } from '@lib/page-meta';
 
@@ -61,7 +62,7 @@ const hasAdvertisingContact = (await advertisingContact()) !== null;
     {
       hasAdvertisingContact && (
         <p>
-          Advertisers can email us from our <a href={editionHref(edition.id, 'advertise')}>Advertise page</a>. An email you
+          Advertisers can email us from our <a href={advertiseHref(edition.id)}>Advertise page</a>. An email you
           send that way is used only to reply, and the site itself collects nothing new for it.
         </p>
       )

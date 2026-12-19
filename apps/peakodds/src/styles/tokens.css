@@ -198,6 +198,7 @@
   --tilt-sticker-sm: -4deg;
   --tilt-sticker-md: -8deg;
   --tilt-sticker-lg: -12deg;
+  --tilt-card: 1deg; /* the Advertise contact card's lean */
   /* Focus */
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
@@ -218,6 +219,7 @@
   --width-trust-nav: 240px; /* trust pages' side navigation */
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
+  --width-contact-card: clamp(360px, 38vw, 472px); /* the Advertise contact card beside the hero text */
   --width-preview-rail: 320px; /* a match preview's rail: The range and its offer */
 
   /* The edition picker and the 404 page */
@@ -238,6 +240,10 @@
   --size-masthead-disc: 196px; /* the masthead's ball disc */
   --size-masthead-disc-sm: 120px; /* the disc on tablets */
   --width-rail: 300px; /* the rounds rail */
+
+  /* Advertise page */
+  --size-rule-tick: 14px; /* the tick box before each 'Every ad carries' line */
+  --size-count-sticker: 28px; /* an ad space's offer-count sticker */
 
   /* Controls */
   --switch-width: 58px;

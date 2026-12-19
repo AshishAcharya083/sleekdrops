@@ -1,0 +1,182 @@
+---
+// The Advertise page's 'Get in touch' card: the contact address from the
+// Advertising settings in monospace, an 'Email us' mailto link and the shared
+// Copy control. Leans on wide screens and sits full width and upright below
+// the tablet breakpoint. Without scripts the Copy control stays hidden and the
+// address stays visible and selectable.
+import CopyButton from '@components/ui/CopyButton.astro';
+import type { Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { advertiseMailto } from '@lib/advertise';
+
+interface Props {
+  /** The contact address, from the offers module's Advertising settings. */
+  email: string;
+  edition: Edition;
+}
+
+const { email, edition } = Astro.props;
+const headingId = 'advertise-contact';
+---
+
+<section class="contact" aria-labelledby={headingId}>
+  <h2 id={headingId}>Get in touch</h2>
+  <div class="row" data-copy-scope>
+    <p class="address" data-copy-source>{email}</p>
+    <a
+      class="mail"
+      href={advertiseMailto(email, SITE_NAME)}
+      data-advertise-click="email"
+      data-advertise-source="contact_card"
+      data-advertise-edition={edition.id}
+    >
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="2.5" y="5" width="19" height="14" rx="2"></rect>
+        <path d="m3 6.5 9 6.5 9-6.5"></path>
+      </svg>
+      Email us
+    </a>
+    <CopyButton
+      kind="text"
+      text={email}
+      label="Copy address"
+      idleLabel="Copy address"
+      hooks={{
+        'data-advertise-click': 'copy',
+        'data-advertise-source': 'contact_card',
+        'data-advertise-edition': edition.id,
+      }}
+    />
+  </div>
+  <p class="fine">Include your brand, the edition and your dates.</p>
+</section>
+
+<script>
+  import { wireAdvertiseClicks } from '~/scripts/advertise-clicks.ts';
+
+  wireAdvertiseClicks(document);
+</script>
+
+<style>
+  .contact {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3-5);
+    width: var(--width-contact-card);
+    max-width: 100%;
+    padding: var(--space-5-5);
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: var(--radius-hero);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-lg);
+    transform: rotate(var(--tilt-card));
+  }
+
+  h2 {
+    margin: 0;
+    font: 900 var(--text-2xl) / 1 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-3-5);
+  }
+
+  /* A long address wraps inside the card rather than pushing past it. */
+  .address {
+    flex: 1 0 100%;
+    min-width: 0;
+    margin: 0;
+    font: 800 clamp(var(--text-lg), 2.1vw, var(--text-title-sm)) / 1.25 var(--font-mono);
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .mail {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--tap-target);
+    padding: 0 var(--space-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-flare);
+    color: var(--color-ink);
+    font: 800 var(--text-body) / 1.1 var(--font-body);
+    text-decoration: none;
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  /* Pressed positions are states, so they hold under reduced motion too. */
+  .mail:hover {
+    transform: translate(var(--press-hover), var(--press-hover));
+    box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
+  }
+
+  .mail:active {
+    transform: translate(var(--shadow-offset-sm), var(--shadow-offset-sm));
+    box-shadow: none;
+  }
+
+  .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .fine {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 1020px) {
+    .contact {
+      width: auto;
+      transform: none;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .contact {
+      padding: var(--space-4-5);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .contact {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .contact:hover {
+      transform: rotate(var(--tilt-card)) translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1.5));
+      box-shadow: var(--shadow-hard-xl);
+    }
+
+    .mail {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (max-width: 1020px) {
+    .contact:hover {
+      transform: translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1.5));
+    }
+  }
+</style>

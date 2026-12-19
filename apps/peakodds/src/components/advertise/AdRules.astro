@@ -1,0 +1,56 @@
+---
+// 'Every ad carries': the four commitments every ad on the site keeps, worded
+// the same on both editions. The gambling help itself is shown only by the
+// help strip and the footer, unchanged.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+
+const headingId = 'advertise-rules';
+---
+
+<section aria-labelledby={headingId}>
+  <SectionHeading id={headingId} title="Every ad carries" />
+  <ul class="rules" role="list">
+    <li>An <b>Ad</b> label and <b>18+</b> on the card itself.</li>
+    <li>Your T&amp;Cs line, and the end date if the offer has one.</li>
+    <li>The site's gambling help message, unchanged, in the banner and footer.</li>
+    <li>A licence for the edition it runs in: the AU edition carries Australian-licensed operators only.</li>
+  </ul>
+</section>
+
+<style>
+  .rules {
+    display: grid;
+    gap: var(--space-2-5);
+    max-width: 70ch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    position: relative;
+    padding-left: calc(var(--size-rule-tick) + var(--space-3-5));
+    color: var(--color-ink-2);
+    font-size: var(--text-prose);
+    line-height: 1.65;
+  }
+
+  /* A decorative tick box; the list itself says what each line is. */
+  li::before {
+    content: '';
+    position: absolute;
+    top: 0.45em;
+    left: 0;
+    width: var(--size-rule-tick);
+    height: var(--size-rule-tick);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-xs);
+    background: var(--color-lime);
+    transform: rotate(var(--tilt-sticker-md));
+  }
+
+  b {
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+</style>
