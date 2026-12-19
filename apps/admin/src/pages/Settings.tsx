@@ -14,6 +14,7 @@ import {
 } from '../advertising';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type {
+  Advertising,
   AdvertisingReply,
   AdvertisingSaveReply,
   AuthMode,
@@ -39,7 +40,7 @@ import {
   ToneBadge,
   type FieldControlProps,
 } from '../components';
-import { usePlatform } from '../hooks';
+import { useAction, usePlatform, usePoll } from '../hooks';
 import { IMAGE_MODEL_LABELS, IMAGE_MODELS, isImageModel, shownImageModel } from '../image-models';
 import { authFromChoice, codexLoginProblem, engineBadge, engineReady, shownAuth } from '../settings-engines';
 import {
@@ -76,11 +77,11 @@ const CREDENTIAL_ENV: Record<LlmCredentialKey, string> = {
   openai_api_key: 'OPENAI_API_KEY',
 };
 
-/** The site's Advertising settings: still loading, could not load, or the form against what is saved. */
-type AdvertisingState =
-  | { status: 'loading' }
-  | { status: 'failed'; error: ApiError }
-  | { status: 'ready'; saved: AdvertisingDraft; draft: AdvertisingDraft };
+/** The Advertising form against what is saved. */
+interface AdvertisingForm {
+  saved: AdvertisingDraft;
+  draft: AdvertisingDraft;
+}
 
 /** One write's outcome in the save bar, or the reason nothing was sent. */
 interface ReportLine {
@@ -119,11 +120,17 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   // A page that could not load has nothing to show; a save that failed keeps
   // the form, and every edit in it, and says why in the save bar.
   const [loadErr, setLoadErr] = useState<ApiError | null>(null);
-  const [advertising, setAdvertising] = useState<AdvertisingState>({ status: 'loading' });
+  const advertisingPoll = usePoll<AdvertisingReply>(ADVERTISING_PATH, 30_000);
+  // The operator's edits; null shows what is saved.
+  const [advertisingDraft, setAdvertisingDraft] = useState<AdvertisingDraft | null>(null);
+  // A save's reply stands in for the poll it made stale until the refresh it
+  // asked for lands, so the form does not flick back to the old values.
+  const [advertisingSave, setAdvertisingSave] = useState<{
+    advertising: Advertising;
+    over: AdvertisingReply | null;
+  } | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  // State lags a render behind; a double-click lands before it does.
-  const savingNow = useRef(false);
+  const action = useAction(advertisingPoll.refresh);
   // Stays until the next edit, so a failed rebuild request cannot fade unread.
   const [report, setReport] = useState<ReportLine[] | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -141,21 +148,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       });
   }, []);
 
-  const loadAdvertising = useCallback(() => {
-    setAdvertising({ status: 'loading' });
-    api<AdvertisingReply>(ADVERTISING_PATH)
-      .then((reply) => {
-        const draft = fromAdvertising(reply.advertising);
-        setAdvertising({ status: 'ready', saved: draft, draft });
-      })
-      .catch((e: unknown) => {
-        captureError(e, { action: ACTIONS.advertisingLoad, surface: SURFACES.settings });
-        setAdvertising({ status: 'failed', error: toApiError(e) });
-      });
-  }, []);
-
   useEffect(loadSettings, [loadSettings]);
-  useEffect(loadAdvertising, [loadAdvertising]);
 
   if (loadErr) return <ApiErrorBanner error={loadErr} onRetry={loadSettings} />;
   if (!settings || !savedSettings) {
@@ -167,7 +160,14 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   }
 
   const exampleEmail = exampleContactEmail(platform.site_url);
-  const advertisingDirty = advertising.status === 'ready' && isAdvertisingDirty(advertising.draft, advertising.saved);
+  const savedAdvertising =
+    advertisingSave && advertisingSave.over === advertisingPoll.data
+      ? advertisingSave.advertising
+      : advertisingPoll.data?.advertising;
+  const advertising: AdvertisingForm | null = savedAdvertising
+    ? { saved: fromAdvertising(savedAdvertising), draft: advertisingDraft ?? fromAdvertising(savedAdvertising) }
+    : null;
+  const advertisingDirty = advertising !== null && isAdvertisingDirty(advertising.draft, advertising.saved);
 
   const goToEmail = () => {
     const input = emailRef.current;
@@ -177,18 +177,16 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   };
 
   const save = async () => {
-    if (savingNow.current) return;
-    const ready = advertising.status === 'ready' ? advertising : null;
-    const problem = ready ? advertisingProblem(ready.draft, exampleEmail) : null;
-    if (ready && problem) {
+    const problem = advertising ? advertisingProblem(advertising.draft, exampleEmail) : null;
+    if (advertising && problem) {
       setEmailError(problem);
-      setReport([{ key: 'blocked', tone: 'fail', subject: 'Nothing saved.', text: blockedSaveHint(ready.draft) }]);
+      setReport([
+        { key: 'blocked', tone: 'fail', subject: 'Nothing saved.', text: blockedSaveHint(advertising.draft) },
+      ]);
       goToEmail();
       return;
     }
-    const advertisingDraft = ready && isAdvertisingDirty(ready.draft, ready.saved) ? ready.draft : null;
-    savingNow.current = true;
-    setSaving(true);
+    const advertisingWrite = advertisingDirty ? advertising.draft : null;
     setReport(null);
     // `engines`, `llm_credentials` and `claude_usage` are derived
     // server-side and read-only; the API ignores them, but sending back a
@@ -206,10 +204,10 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         method: 'PUT',
         body: JSON.stringify({ ...writable, llm: { ...writable.llm, ...pending } }),
       }),
-      advertisingDraft
+      advertisingWrite
         ? api<AdvertisingSaveReply>(ADVERTISING_PATH, {
             method: 'PUT',
-            body: JSON.stringify(advertisingSaveBody(advertisingDraft)),
+            body: JSON.stringify(advertisingSaveBody(advertisingWrite)),
           })
         : null,
     ]);
@@ -250,9 +248,10 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
     if (advertisingResult.status === 'fulfilled' && advertisingResult.value) {
       const reply = advertisingResult.value;
-      const draft = fromAdvertising(reply.advertising);
-      setAdvertising({ status: 'ready', saved: draft, draft });
+      setAdvertisingSave({ advertising: reply.advertising, over: advertisingPoll.data });
+      setAdvertisingDraft(null);
       setEmailError(null);
+      advertisingPoll.refresh();
       track(EVENTS.advertisingSaved, {
         open_spaces: reply.advertising.open_spaces,
         contact_email_set: reply.advertising.contact_email !== null,
@@ -269,8 +268,6 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     }
 
     setReport(lines);
-    savingNow.current = false;
-    setSaving(false);
   };
 
   const llm = settings.llm ?? {};
@@ -297,10 +294,10 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     />
   );
   const editAdvertising = (patch: Partial<AdvertisingDraft>) => {
-    if (advertising.status !== 'ready') return;
+    if (!advertising) return;
     const draft = { ...advertising.draft, ...patch };
     setReport(null);
-    setAdvertising({ ...advertising, draft });
+    setAdvertisingDraft(draft);
     // Once a problem is shown, it follows the typing until it is fixed.
     if (emailError !== null) setEmailError(advertisingProblem(draft, exampleEmail));
   };
@@ -625,14 +622,15 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       </Panel>
 
       <AdvertisingPanel
-        state={advertising}
+        form={advertising}
+        error={advertisingPoll.error}
         unsaved={advertisingDirty}
         emailError={emailError}
         exampleEmail={exampleEmail}
         emailRef={emailRef}
         onEdit={editAdvertising}
         onEmailBlur={(draft) => setEmailError(advertisingProblem(draft, exampleEmail))}
-        onRetry={loadAdvertising}
+        onRetry={advertisingPoll.refresh}
       />
 
       <DisclosurePanel
@@ -715,7 +713,11 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
       <div className="savebar">
         <div className="savebar-row">
-          <BusyButton busy={saving} busyLabel="Saving…" onClick={save}>
+          <BusyButton
+            busy={action.busy === 'save'}
+            busyLabel="Saving…"
+            onClick={() => void action.runExclusive('save', save)}
+          >
             Save settings
           </BusyButton>
           {advertisingDirty && (
@@ -753,7 +755,8 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
 /** The site's contact email and what its open offer spaces show, loaded on their own. */
 function AdvertisingPanel({
-  state,
+  form,
+  error,
   unsaved,
   emailError,
   exampleEmail,
@@ -762,7 +765,8 @@ function AdvertisingPanel({
   onEmailBlur,
   onRetry,
 }: {
-  state: AdvertisingState;
+  form: AdvertisingForm | null;
+  error: ApiError | null;
   unsaved: boolean;
   emailError: string | null;
   exampleEmail: string;
@@ -771,24 +775,19 @@ function AdvertisingPanel({
   onEmailBlur: (draft: AdvertisingDraft) => void;
   onRetry: () => void;
 }) {
-  let body: ReactNode;
-  switch (state.status) {
-    case 'loading':
-      body = (
+  return (
+    <Panel title="Advertising" unsaved={unsaved}>
+      {error && (
+        <div className="panel-error">
+          <ApiErrorBanner error={error} onRetry={onRetry} />
+        </div>
+      )}
+      {!form && !error && (
         <p className="muted panel-loading" role="status">
           Loading…
         </p>
-      );
-      break;
-    case 'failed':
-      body = (
-        <div className="panel-error">
-          <ApiErrorBanner error={state.error} onRetry={onRetry} />
-        </div>
-      );
-      break;
-    case 'ready':
-      body = (
+      )}
+      {form && (
         <div className="fields">
           <Field id="settings-contact-email" label="Contact email" error={emailError ?? undefined}>
             {(control) => (
@@ -800,9 +799,9 @@ function AdvertisingPanel({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder={exampleEmail}
-                value={state.draft.contact_email}
+                value={form.draft.contact_email}
                 onChange={(e) => onEdit({ contact_email: e.target.value })}
-                onBlur={() => onEmailBlur(state.draft)}
+                onBlur={() => onEmailBlur(form.draft)}
               />
             )}
           </Field>
@@ -811,7 +810,7 @@ function AdvertisingPanel({
               <select
                 {...control}
                 className="select"
-                value={state.draft.open_spaces}
+                value={form.draft.open_spaces}
                 onChange={(e) => {
                   if (isOpenSpaces(e.target.value)) onEdit({ open_spaces: e.target.value });
                 }}
@@ -825,16 +824,7 @@ function AdvertisingPanel({
             )}
           </Field>
         </div>
-      );
-      break;
-    default: {
-      const unknownState: never = state;
-      throw new Error(`unknown advertising state ${String(unknownState)}`);
-    }
-  }
-  return (
-    <Panel title="Advertising" unsaved={unsaved}>
-      {body}
+      )}
     </Panel>
   );
 }

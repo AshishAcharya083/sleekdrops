@@ -114,7 +114,6 @@ export const ACTIONS = {
   publishedPostDelete: 'published_post_delete',
   settingsLoad: 'settings_load',
   settingsSave: 'settings_save',
-  advertisingLoad: 'advertising_load',
   advertisingSave: 'advertising_save',
   claudeUsageCheck: 'claude_usage_check',
   platformProfileLoad: 'platform_profile_load',
