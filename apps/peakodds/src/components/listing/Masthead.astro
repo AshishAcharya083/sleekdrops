@@ -13,7 +13,7 @@ interface Props {
   /** The page's h1. */
   title: string;
   eyebrow?: readonly string[];
-  /** A sentence under the title, such as a post's dek. */
+  /** A sentence under the title, such as a post's dek; the lede slot takes richer markup. */
   lede?: string;
   /** 'inner': the title up to 112px (70px with titleScale 'round'); 'slim': 32-44px at every width. */
   size?: 'inner' | 'slim';
@@ -30,6 +30,7 @@ interface Props {
 const { title, eyebrow, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork } = Astro.props;
 const hasAside = Astro.slots.has('aside');
 const hasFacts = Astro.slots.has('facts');
+const hasLedeSlot = Astro.slots.has('lede');
 const showDisc = !hasAside && sport !== undefined;
 const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 ---
@@ -46,7 +47,17 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
       <slot name="crumbs" />
       {eyebrow && eyebrow.length > 0 && <Eyebrow parts={eyebrow} look="pills" />}
       <h1 class="masthead-title">{title}</h1>
-      {lede && <p class="masthead-lede">{lede}</p>}
+      {
+        lede ? (
+          <p class="masthead-lede">{lede}</p>
+        ) : (
+          hasLedeSlot && (
+            <div class="masthead-lede">
+              <slot name="lede" />
+            </div>
+          )
+        )
+      }
       {
         hasFacts && (
           <dl class="masthead-facts">
