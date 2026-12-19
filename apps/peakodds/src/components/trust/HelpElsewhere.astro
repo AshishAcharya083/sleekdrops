@@ -31,7 +31,6 @@ const { places } = Astro.props;
   .regions {
     margin: 0;
     padding: 0;
-    overflow: hidden;
     border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-lg);
     background: var(--color-paper);
@@ -62,6 +61,8 @@ const { places } = Astro.props;
     min-width: 0;
     font-weight: 800;
     --notice-underline-color: var(--color-grape);
+    --notice-link-display: inline-block;
+    --notice-link-reach: var(--tap-target-reach);
   }
 
   .number {

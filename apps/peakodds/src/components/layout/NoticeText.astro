@@ -38,7 +38,9 @@ const { content } = Astro.props;
      --notice-link-gap (space beside each link, so a focus ring clears the
      words next to it), --notice-focus-halo (under the focus ring), and
      --notice-phone-display with --notice-phone-min-height (inline-flex and a
-     tap-target height, for a number set on a line of its own). */
+     tap-target height, for a number set on a line of its own), and
+     --notice-link-display with --notice-link-reach (inline-block and
+     var(--tap-target-reach), for a full tap area on a link that may wrap). */
   b {
     color: var(--notice-strong-color, inherit);
     font-weight: 800;
@@ -46,6 +48,7 @@ const { content } = Astro.props;
 
   a {
     position: relative;
+    display: var(--notice-link-display, inline);
     margin-inline: var(--notice-link-gap, 0);
     border-radius: var(--radius-xs);
     color: var(--notice-link-color, inherit);
@@ -56,11 +59,11 @@ const { content } = Astro.props;
     text-underline-offset: var(--notice-underline-offset, 3px);
   }
 
-  /* A 44px tall tap area that leaves the line box, and the words, where they are. */
+  /* A taller tap area that leaves the line box, and the words, where they are. */
   a::after {
     content: '';
     position: absolute;
-    inset: calc(-1 * var(--space-2-5)) calc(-1 * var(--space-0-5));
+    inset: var(--notice-link-reach, calc(-1 * var(--space-2-5))) calc(-1 * var(--space-0-5));
   }
 
   a.phone {

@@ -167,10 +167,12 @@ if (!current) throw new Error(`'${page}' is not a trust page`);
     white-space: nowrap;
   }
 
-  /* A 44px tall hit area that leaves the words where they are. */
+  /* A tap-target tall hit area that leaves the words where they are. An
+     inline-block keeps it whole: a link split across lines would lose it. */
   .legal > :global(p:not([class]) a),
   .legal > :global(ul:not([class]) a) {
     position: relative;
+    display: inline-block;
     border-radius: var(--radius-xs);
     color: var(--color-ink);
     font-weight: 700;
@@ -184,7 +186,7 @@ if (!current) throw new Error(`'${page}' is not a trust page`);
   .legal > :global(ul:not([class]) a::after) {
     content: '';
     position: absolute;
-    inset: calc(-1 * var(--space-2-5)) calc(-1 * var(--space-0-5));
+    inset: var(--tap-target-reach) calc(-1 * var(--space-0-5));
   }
 
   .legal > :global(p:not([class]) a:hover),
