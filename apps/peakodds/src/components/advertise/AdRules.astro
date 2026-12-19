@@ -29,7 +29,7 @@ const headingId = 'advertise-rules';
 
   li {
     position: relative;
-    padding-left: 28px;
+    padding-left: calc(var(--size-rule-tick) + var(--space-3-5));
     color: var(--color-ink-2);
     font-size: var(--text-prose);
     line-height: 1.65;
@@ -41,8 +41,8 @@ const headingId = 'advertise-rules';
     position: absolute;
     top: 0.45em;
     left: 0;
-    width: 14px;
-    height: 14px;
+    width: var(--size-rule-tick);
+    height: var(--size-rule-tick);
     border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-xs);
     background: var(--color-lime);

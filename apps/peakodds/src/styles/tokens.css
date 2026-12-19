@@ -240,6 +240,10 @@
   --size-masthead-disc-sm: 120px; /* the disc on tablets */
   --width-rail: 300px; /* the rounds rail */
 
+  /* Advertise page */
+  --size-rule-tick: 14px; /* the tick box before each 'Every ad carries' line */
+  --size-count-sticker: 28px; /* an ad space's offer-count sticker */
+
   /* Controls */
   --switch-width: 58px;
   --switch-height: 32px;
