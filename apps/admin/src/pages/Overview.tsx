@@ -508,13 +508,10 @@ function OverviewSkeleton() {
     <>
       <NeedsAttentionSkeleton />
       <div className="stat-grid" aria-busy="true">
-        {Object.entries(STAT_LABEL).map(([key, label]) => (
-          <div className="card" key={key}>
-            <h3>{label}</h3>
-            <span className={key === 'spend' ? 'skel num wide' : 'skel num'} />
-            <span className="skel line" />
-          </div>
-        ))}
+        <Stat label={STAT_LABEL.topics} loading />
+        <Stat label={STAT_LABEL.articles} loading />
+        <Stat label={STAT_LABEL.agents} loading />
+        <Stat label={STAT_LABEL.spend} loading wideValue />
       </div>
     </>
   );

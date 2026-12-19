@@ -206,12 +206,30 @@ export function Elapsed({
   );
 }
 
-export function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+/**
+ * A stat tile: its label, its figure and a sub-line. Before the figure has
+ * loaded it keeps its real label and shows placeholders in the figure and
+ * sub-line rows, `wideValue` for a figure as wide as a dollar amount.
+ */
+export function Stat(
+  props:
+    | { label: string; value: string | number; sub?: string }
+    | { label: string; loading: true; wideValue?: boolean },
+) {
   return (
     <div className="card">
-      <h3>{label}</h3>
-      <div className="big">{value}</div>
-      {sub && <div className="sub">{sub}</div>}
+      <h3>{props.label}</h3>
+      {'loading' in props ? (
+        <>
+          <span className={props.wideValue ? 'skel num wide' : 'skel num'} />
+          <span className="skel line" />
+        </>
+      ) : (
+        <>
+          <div className="big">{props.value}</div>
+          {props.sub && <div className="sub">{props.sub}</div>}
+        </>
+      )}
     </div>
   );
 }
