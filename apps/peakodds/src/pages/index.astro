@@ -1,21 +1,235 @@
 ---
+// The edition picker at /: the Global 18+ help strip, the logo mark and one
+// card per edition, with no site header or footer.
+import '@styles/global.css';
 import BaseLayout from '@layouts/BaseLayout.astro';
-import { EDITIONS, editionHref } from '@data/editions';
+import HelpStrip from '@components/layout/HelpStrip.astro';
+import { EDITIONS, editionHref, getEdition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { buildNow } from '@lib/build-clock';
+import { editionCardFacts } from '@lib/edition-picker';
+
+const description = 'Independent sports previews and guides for adults 18+, in an Australian and a Global edition.';
+const now = buildNow();
+const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition, now) }));
 ---
 
-<BaseLayout
-  title="PunterGang"
-  description="Independent sports previews and guides for adults 18+, in an Australian and a Global edition."
-  canonicalPath="/"
->
-  <h1>PunterGang</h1>
-  <nav aria-label="Editions">
-    <ul>
-      {EDITIONS.map((edition) => (
-        <li>
-          <a href={editionHref(edition.id)} hreflang={edition.locale}>{edition.name}</a>
-        </li>
-      ))}
-    </ul>
-  </nav>
+<BaseLayout title={SITE_NAME} description={description} canonicalPath="/" backdrop="halftone" centred>
+  <meta slot="head" name="color-scheme" content="light" />
+  <link slot="head" rel="icon" href="/brand/puntergang-favicon.svg" type="image/svg+xml" />
+  <HelpStrip slot="header" edition={getEdition('global')} />
+  <div class="picker">
+    <img class="mark" src="/brand/puntergang-logo.svg" alt="" width="96" height="80" />
+    <h1>{SITE_NAME}</h1>
+    <p class="intro">{description}</p>
+    <nav aria-label="Editions">
+      <ul class="ed-cards">
+        {
+          cards.map(({ edition, zone, sports }) => (
+            <li>
+              <a class="ed-card" href={editionHref(edition.id)} hreflang={edition.locale} data-edition={edition.id}>
+                <span class="ed-top">
+                  <span class="ed-name">
+                    {edition.name}
+                    <span class="visually-hidden"> edition</span>
+                  </span>
+                  <span class="ed-go" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </span>
+                </span>
+                <span class="ed-meta">
+                  <span class="ed-zone">{zone}</span>
+                  <span class="ed-sports">{sports}</span>
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
 </BaseLayout>
+
+<style>
+  .picker {
+    width: 100%;
+    max-width: var(--width-picker);
+    text-align: center;
+  }
+
+  /* Decorative: the heading names the site. */
+  .mark {
+    display: block;
+    width: var(--size-picker-mark);
+    height: auto;
+    margin: 0 auto;
+    transform: rotate(var(--tilt-sticker-md));
+    filter: var(--shadow-picker-mark);
+  }
+
+  h1 {
+    margin: var(--space-6) 0 var(--space-3);
+    font: italic 900 clamp(2.5rem, 10vw, 8rem) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-wordmark);
+    text-transform: uppercase;
+  }
+
+  .intro {
+    max-width: 48ch;
+    margin: 0 auto;
+    color: var(--color-ink-2);
+    font-size: var(--text-body-lg);
+    line-height: var(--leading-body);
+  }
+
+  .ed-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5-5);
+    margin: var(--space-10) 0 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+
+  .ed-cards li {
+    display: flex;
+    min-width: 0;
+  }
+
+  .ed-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--space-5);
+    width: 100%;
+    min-height: var(--size-edition-card);
+    padding: var(--space-5-5) var(--space-6);
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--texture-halftone), var(--ed-fill);
+    color: var(--color-ink);
+    text-decoration: none;
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .ed-card[data-edition='au'] {
+    --ed-fill: var(--color-lime);
+  }
+
+  .ed-card[data-edition='global'] {
+    --ed-fill: var(--color-sky);
+  }
+
+  /* A state, not motion: it holds under reduced motion too. */
+  .ed-card:active {
+    transform: translate(var(--shadow-offset-md), var(--shadow-offset-md));
+    box-shadow: none;
+  }
+
+  .ed-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .ed-name {
+    min-width: 0;
+    font: 900 clamp(1.75rem, 3.4vw, 2.25rem) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+  }
+
+  .ed-go {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-xs);
+  }
+
+  .ed-go svg {
+    width: var(--space-5);
+    height: var(--space-5);
+    fill: none;
+    stroke: var(--color-ink);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ed-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-2-5);
+  }
+
+  .ed-zone {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-2-5);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .ed-sports {
+    min-width: 0;
+    font: 700 var(--text-body) / 1.35 var(--font-body);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ed-card {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .ed-card:hover {
+      transform: translate(calc(-1 * var(--press-hover)), calc(-1 * var(--press-hover))) rotate(-1deg);
+      box-shadow: var(--shadow-hard-lift);
+    }
+
+    .ed-card:active {
+      transform: translate(var(--shadow-offset-md), var(--shadow-offset-md));
+      box-shadow: none;
+    }
+
+    .ed-go svg {
+      transition: transform var(--motion-lift) var(--ease-out);
+    }
+
+    .ed-card:hover .ed-go svg {
+      transform: translateX(var(--press-hover));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .mark {
+      width: var(--size-picker-mark-sm);
+    }
+
+    .ed-cards {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-4);
+      margin-top: var(--space-8);
+    }
+
+    .ed-card {
+      min-height: var(--size-edition-card-sm);
+      padding: var(--space-4-5) var(--space-5);
+    }
+  }
+</style>

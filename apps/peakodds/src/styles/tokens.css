@@ -213,6 +213,20 @@
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
 
+  /* The edition picker and the 404 page */
+  --width-picker: 820px; /* the picker's centred column */
+  --size-picker-mark: 96px; /* the picker's logo mark, 96 x 80 */
+  --size-picker-mark-sm: 72px;
+  --shadow-picker-mark: drop-shadow(5px 5px 0 var(--color-ink));
+  --size-edition-card: 168px; /* an edition card's least height */
+  --size-edition-card-sm: 136px;
+  --shadow-hard-lift: 9px 9px 0 var(--color-ink); /* a card lifted on hover */
+  --space-not-found-top: 88px; /* the 404 grid's most top space */
+  --size-not-found-sticker: 420px; /* the sunburst 404 sticker */
+  --size-not-found-sticker-md: 260px;
+  --size-not-found-sticker-sm: 200px;
+  --motion-wiggle-delay: 300ms; /* the sticker's ball wiggles this long after the page shows */
+
   /* Controls */
   --switch-width: 58px;
   --switch-height: 32px;
