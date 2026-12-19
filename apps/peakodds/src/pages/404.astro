@@ -6,7 +6,6 @@ import SiteLayout from '@layouts/SiteLayout.astro';
 import { editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, getEdition } from '@data/editions';
 import { pageMeta } from '@lib/page-meta';
-import { sportFill } from '@lib/listing';
 
 const edition = getEdition('global');
 const meta = pageMeta(edition, { heading: 'Page not found', summary: 'There is no page at this address' });
@@ -16,8 +15,6 @@ const actions = EDITIONS.map((option) => ({
   href: editionHref(option.id),
   primary: option.id === 'au',
 }));
-// The sport of the ball on the sticker, drawn as a disc in that sport's fill.
-const stickerSport = 'Football';
 ---
 
 <SiteLayout {...meta} canonicalPath="/404" edition={edition} noindex backdrop="halftone">
@@ -41,7 +38,7 @@ const stickerSport = 'Football';
     </div>
     <div class="nf-sticker" aria-hidden="true">
       <b>404</b>
-      <span class="nf-ball" data-sticker-ball data-sport={stickerSport} style={`--ball-fill: ${sportFill(stickerSport)}`}></span>
+      <span class="nf-ball" aria-hidden="true"></span>
     </div>
   </div>
 </SiteLayout>
@@ -173,10 +170,18 @@ const stickerSport = 'Football';
     place-items: center;
     width: 30%;
     aspect-ratio: 1;
-    border: var(--border-heavy) solid var(--color-ink);
+    border: var(--border-ink) solid var(--color-ink);
     border-radius: 50%;
-    background: var(--ball-fill);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
     transform: rotate(24deg);
+  }
+
+  /* Sizes the ball glyph the sport-glyph helper puts in the disc. */
+  .nf-ball :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
   }
 
   @media (prefers-reduced-motion: no-preference) {
