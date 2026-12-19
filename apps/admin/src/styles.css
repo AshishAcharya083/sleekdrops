@@ -265,11 +265,24 @@ button.btn.approve-inline { border-color: var(--violet); background: var(--viole
 .warn-banner { background: var(--amber-soft); border: 2px solid var(--amber); }
 .notice-banner { background: var(--violet-soft); border: 2px solid var(--violet); }
 .error-banner .banner-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+/* The Offers screen's context lane keeps its own look; the board's is scoped under .board. */
+.lane { background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px; padding: 10px; }
+.lane h4 {
+  margin: 2px 4px 10px; font: 400 11.5px/1.3 var(--font-type); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.lane .count { float: right; color: var(--text); }
+.cardlet {
+  background: var(--panel-2); border: 1.5px solid var(--border-strong); border-radius: 8px;
+  padding: 10px; margin-bottom: 8px; cursor: pointer; font-size: 14px;
+}
+.cardlet:hover { border-color: var(--ink); }
+.cardlet .meta { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 /* ── Pipeline board: four lanes, 2 x 2 at tablet, one per row on a phone ── */
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 14px; }
 @media (max-width: 900px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .board { grid-template-columns: minmax(0, 1fr); } }
-.lane {
+.board .lane {
   min-width: 0; padding: 10px; border: 1.5px solid var(--border-strong); border-radius: 12px;
   background: var(--well);
 }
@@ -283,14 +296,14 @@ button.btn.approve-inline { border-color: var(--violet); background: var(--viole
 }
 .lane-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .lane-empty { margin: 0; padding: 4px 6px 6px; color: var(--muted); font-size: 13px; }
-.cardlet {
-  display: block; width: 100%; min-height: 44px; padding: 12px; border: 1.5px solid var(--ink);
+.board .cardlet {
+  display: block; width: 100%; min-height: 44px; margin: 0; padding: 12px; border: 1.5px solid var(--ink);
   border-radius: 10px; background: var(--panel); color: var(--ink); font: 600 14px/1.35 var(--font-body);
   text-align: left; cursor: pointer; overflow-wrap: anywhere;
   transition: transform 120ms ease-out, box-shadow 120ms ease-out;
 }
-.cardlet:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
-.cardlet:active { transform: none; box-shadow: none; }
+.board .cardlet:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+.board .cardlet:active { transform: none; box-shadow: none; }
 .cardlet-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 /* A long sent-back pill wraps inside a narrow lane rather than overflowing it. */
 .cardlet-meta .badge { max-width: 100%; white-space: normal; }
@@ -912,8 +925,8 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
 
 @media (prefers-reduced-motion: reduce) {
   .skel, .live { animation: none; }
-  button.btn, details.attempt .chev, .cardlet { transition: none; }
-  .cardlet:hover { transform: none; }
+  button.btn, details.attempt .chev, .board .cardlet { transition: none; }
+  .board .cardlet:hover { transform: none; }
   button.btn:hover:not(:disabled), button.btn:active:not(:disabled) { transform: none; }
   .site-switch button, .tab-bar button { transition: none; }
 }
