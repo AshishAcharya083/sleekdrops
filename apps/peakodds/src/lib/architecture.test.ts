@@ -6,8 +6,9 @@
 // PeakOdds' own go-link code in its /go/ redirect modules while ad code stays
 // out of the site and the offer card's partner link is its one paid link
 // ([peakodds.monetisation]). Offers, the open ad space and paid links are drawn
-// only in components/offers ([peakodds.offer-cards]), and only the Copy script
-// reaches the clipboard ([peakodds.copy-button]).
+// only in components/offers ([peakodds.offer-cards]), only the Copy script
+// reaches the clipboard ([peakodds.copy-button]), and only HelpStrip reads the
+// 18+ help strips ([peakodds.help-strip]).
 // It also keeps the analytics SDK behind the one module that loads it after
 // consent, and every event behind trackEvent ([peakodds.analytics-events]),
 // and the app_source label in the one APP_SOURCE constant
@@ -630,6 +631,51 @@ test('a clipboard call outside the Copy script is caught however it is written',
     ],
   );
   assert.deepEqual(copyButtonBreaches(join(APP_ROOT, COPY_SCRIPT), 'clipboard: navigator.clipboard ?? null,'), []);
+});
+
+const HELP_STRIP = 'src/components/layout/HelpStrip.astro';
+// The strips' data module defines NOTICE_STRIPS and its sibling test pins it.
+const HELP_STRIP_FILES = new Set([HELP_STRIP, 'src/data/footers.ts', 'src/data/footers.test.ts']);
+const NOTICE_STRIPS_NAME = /\bNOTICE_STRIPS\b/;
+
+/** The [peakodds.help-strip] breaches in `source`, a file at `file`: NOTICE_STRIPS named anywhere under src but HelpStrip and the strips' data module. */
+function helpStripBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (!path.startsWith('src/') || HELP_STRIP_FILES.has(path)) return [];
+  return source.split('\n').flatMap((line, index) =>
+    NOTICE_STRIPS_NAME.test(line)
+      ? [`[peakodds.help-strip] ${path}:${index + 1} reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from ${HELP_STRIP}`]
+      : [],
+  );
+}
+
+test('only HelpStrip reads the 18+ help strips', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  assert.ok(files.some((file) => relative(APP_ROOT, file).split(sep).join('/') === HELP_STRIP), 'HelpStrip is walked');
+  const breaches = (await Promise.all(files.map(async (file) => helpStripBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a help strip read outside HelpStrip is caught however it is written', () => {
+  const header = join(APP_ROOT, 'src/components/layout/SiteHeader.astro');
+  assert.deepEqual(
+    helpStripBreaches(
+      header,
+      [
+        "import { NOTICE_STRIPS } from '@data/footers';",
+        '<p><NoticeText content={NOTICE_STRIPS[edition.id]} /></p>',
+        "import * as footers from '@data/footers'; const strip = footers.NOTICE_STRIPS.au;",
+        "import HelpStrip from '@components/layout/HelpStrip.astro';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:1 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:2 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:3 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+    ],
+  );
+  assert.deepEqual(helpStripBreaches(join(APP_ROOT, HELP_STRIP), 'content={NOTICE_STRIPS[edition.id]}'), []);
+  assert.deepEqual(helpStripBreaches(join(APP_ROOT, 'src/data/footers.test.ts'), '...Object.values(NOTICE_STRIPS).flat(),'), []);
 });
 
 const OFFER_COMPONENTS = 'src/components/offers/';
