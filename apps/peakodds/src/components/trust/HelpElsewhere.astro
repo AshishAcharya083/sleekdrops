@@ -70,12 +70,15 @@ const { places } = Astro.props;
     --notice-underline-color: var(--color-flare);
     --notice-phone-display: inline-flex;
     --notice-phone-min-height: var(--tap-target);
+    --notice-link-reach: 0;
   }
 
   @media (max-width: 640px) {
     .regions li {
       grid-template-columns: minmax(0, 1fr);
-      gap: 0;
+      /* Room for the service link's tap area below its words, so the number
+         box under it does not cover that area. */
+      row-gap: calc(-1 * var(--tap-target-reach));
       padding: var(--space-2-5) var(--space-4);
     }
   }
