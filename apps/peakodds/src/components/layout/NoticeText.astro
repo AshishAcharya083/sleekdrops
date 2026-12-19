@@ -34,8 +34,11 @@ const { content } = Astro.props;
   /* Custom properties a band sets:
      --notice-strong-color, --notice-link-color, --notice-link-weight,
      --notice-underline-color, --notice-underline-width,
+     --notice-underline-offset,
      --notice-link-gap (space beside each link, so a focus ring clears the
-     words next to it) and --notice-focus-halo (under the focus ring). */
+     words next to it), --notice-focus-halo (under the focus ring), and
+     --notice-phone-display with --notice-phone-min-height (inline-flex and a
+     tap-target height, for a number set on a line of its own). */
   b {
     color: var(--notice-strong-color, inherit);
     font-weight: 800;
@@ -50,7 +53,7 @@ const { content } = Astro.props;
     text-decoration: underline;
     text-decoration-color: var(--notice-underline-color, currentColor);
     text-decoration-thickness: var(--notice-underline-width, var(--space-0-5));
-    text-underline-offset: 3px;
+    text-underline-offset: var(--notice-underline-offset, 3px);
   }
 
   /* A 44px tall tap area that leaves the line box, and the words, where they are. */
@@ -61,8 +64,11 @@ const { content } = Astro.props;
   }
 
   a.phone {
+    display: var(--notice-phone-display, inline);
+    align-items: center;
+    min-height: var(--notice-phone-min-height, auto);
     font-family: var(--font-mono);
-    font-weight: 700;
+    font-weight: var(--notice-link-weight, 700);
     white-space: nowrap;
   }
 

@@ -1,5 +1,6 @@
 ---
-// A small-caps label, its parts joined by a summit-orange dot.
+// A monospace small-caps label, its parts joined by a dot. A parent sets
+// --eyebrow-color for a label darker than muted.
 interface Props {
   parts: readonly string[];
 }
@@ -24,13 +25,9 @@ const { parts } = Astro.props;
 
 <style>
   .eyebrow {
-    font: 700 var(--text-xs) / 1.4 var(--font-body);
-    letter-spacing: 0.12em;
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: var(--tracking-label);
     text-transform: uppercase;
-    color: var(--color-text-muted);
-  }
-
-  .dot {
-    color: var(--color-accent);
+    color: var(--eyebrow-color, var(--color-muted));
   }
 </style>
