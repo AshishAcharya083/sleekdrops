@@ -20,15 +20,17 @@ interface Props {
   edition: Edition;
   /** Keeps this page out of search results even on production. */
   noindex?: boolean;
+  /** As BaseLayout's: 'halftone' runs the halftone texture down the whole page. */
+  backdrop?: 'plain' | 'halftone';
 }
 
-const { title, description, canonicalPath, edition, noindex } = Astro.props;
+const { title, description, canonicalPath, edition, noindex, backdrop } = Astro.props;
 const hasGoogle = ga4Id(import.meta.env) !== null;
 const hasHera = analyticsConfig(import.meta.env) !== null;
 const hasAnalytics = hasHera || hasGoogle;
 ---
 
-<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale} noindex={noindex}>
+<BaseLayout title={title} description={description} canonicalPath={canonicalPath} locale={edition.locale} noindex={noindex} backdrop={backdrop}>
   <meta slot="head" name="color-scheme" content="light" />
   <link slot="head" rel="icon" href="/brand/puntergang-favicon.svg" type="image/svg+xml" />
   <slot name="head" slot="head" />

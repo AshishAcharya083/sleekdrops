@@ -13,6 +13,7 @@ import {
   API_KEY_LOGIN_HINT,
   authFromChoice,
   codexLoginProblem,
+  engineBadge,
   engineReady,
   LOGIN_PASTE_HINT,
   shownAuth,
@@ -112,10 +113,11 @@ test('only a ChatGPT auth.json passes as a login, and the hint says what to past
 });
 
 test('every article stage can run on Claude, OpenAI Codex or Gemini', () => {
-  const select = settings.slice(settings.indexOf('<select\n            id="settings-prose-engine"'));
-  const options = [...select.slice(0, select.indexOf('</select>')).matchAll(/<option value="(\w+)">/g)].map((m) => m[1]);
+  const at = settings.indexOf('<Field id="settings-prose-engine" label="Every article stage uses">');
+  assert.ok(at !== -1, 'the engine select is labelled through Field');
+  const select = settings.slice(at, settings.indexOf('</select>', at));
+  const options = [...select.matchAll(/<option value="(\w+)">/g)].map((m) => m[1]);
   assert.deepEqual(options, ['claude', 'codex', 'gemini']);
-  assert.match(settings, /<label htmlFor="settings-prose-engine">Every article stage uses<\/label>/);
   assert.match(settings, /const engine: ProseEngine = llm\.prose_engine \?\? 'claude';/, 'Claude stays the default');
   assert.match(api, /export type ProseEngine = 'claude' \| 'codex' \| 'gemini';/);
 });
@@ -136,7 +138,7 @@ test('Claude and Codex each offer Automatic or a fixed sign-in, and show the mat
   }
   assert.match(settings, /claudeAuth === 'subscription'\s*\? credentialField\('claude_token'[\s\S]*?: credentialField\('anthropic_api_key'/);
   assert.match(settings, /codexAuth === 'subscription'\s*\? credentialField\(\s*'codex_auth',[\s\S]*?codexLoginProblem,\s*\)\s*: credentialField\('openai_api_key'/);
-  assert.match(settings, /<label htmlFor="settings-codex-model">Codex model<\/label>/);
+  assert.match(settings, /<Field id="settings-codex-model" label="Codex model">/);
 });
 
 test('the missing-credential warning comes from engineReady and covers all three engines', () => {
@@ -149,15 +151,15 @@ test('the missing-credential warning comes from engineReady and covers all three
   }
 });
 
-test('a failed save keeps the form and says why beside Save; only a failed load replaces the page', () => {
-  assert.match(settings, /if \(loadErr\) return <div className="error-banner">\{loadErr\}<\/div>;/);
+test('a failed save keeps the form and says why in the save bar; only a failed load replaces the page', () => {
+  assert.match(settings, /if \(loadErr\) return <ApiErrorBanner error=\{loadErr\} onRetry=\{loadSettings\} \/>;/);
   assert.doesNotMatch(settings, /if \(saveErr\) return/);
   assert.doesNotMatch(settings, /\bsetErr\(/);
   const save = settings.slice(settings.indexOf('const save = async () => {'), settings.indexOf('const llm = settings.llm'));
-  assert.match(save, /setSaveErr\(\(e as Error\)\.message\);/);
+  assert.match(save, /const message = describeApiError\(toApiError\(settingsResult\.reason\)\);/);
+  assert.match(save, /tone: 'fail', subject: 'Settings', text: `not saved: \$\{message\}`/);
   assert.doesNotMatch(save, /setLoadErr/);
-  const row = settings.slice(settings.indexOf('Save settings'), settings.indexOf('</div>', settings.indexOf('Save settings')));
-  assert.match(row, /\{saveErr && \(\s*<span role="alert"/);
+  assert.doesNotMatch(save, /setSettings\(null\)/, 'the edits stay in the form');
 });
 
 test('no credential value is ever rendered, nor read off what the API sent', () => {
@@ -171,7 +173,7 @@ test('no credential value is ever rendered, nor read off what the API sent', () 
   assert.match(field, /type="password"/);
   assert.match(field, /autoComplete="off"/);
   assert.match(field, /value=\{pending \?\? ''\}/);
-  assert.match(field, /\{problem && <div className="field-error">\{problem\}<\/div>\}/, 'a problem is said, never the value');
+  assert.match(field, /error=\{problem \?\? undefined\}/, 'a problem is said, never the value');
 });
 
 test('a saved credential shows as Saved with Replace and Clear, and Clear sends an empty string', () => {
@@ -207,4 +209,16 @@ test("the API's types carry no credential value, only its status", () => {
   for (const key of CREDENTIALS) assert.doesNotMatch(llm, new RegExp(`\\b${key}\\b`), key);
   assert.match(api, /llm_credentials\?: Record<LlmCredentialKey, CredentialStatus>;/);
   assert.match(api, /export interface CredentialStatus \{\s*set: boolean;\s*source: CredentialSource;\s*\}/);
+});
+
+test("an engine panel's summary names the missing credential for the selected engine, else Ready or Not set up", () => {
+  const configured = { configured: true, source: 'admin-settings' as const };
+  const unset = { configured: false, source: null };
+  assert.deepEqual(engineBadge('claude', 'claude', false, unset, 'subscription'), { tone: 'red', label: 'No token', glyph: '✕' });
+  assert.deepEqual(engineBadge('claude', 'claude', false, configured, 'api_key'), { tone: 'red', label: 'No key', glyph: '✕' });
+  assert.deepEqual(engineBadge('codex', 'codex', false, unset, 'subscription'), { tone: 'red', label: 'No login', glyph: '✕' });
+  assert.deepEqual(engineBadge('gemini', 'gemini', false, unset, 'api_key'), { tone: 'red', label: 'No key', glyph: '✕' });
+  assert.deepEqual(engineBadge('claude', 'claude', true, configured, 'subscription'), { tone: 'green', label: 'Ready' });
+  assert.deepEqual(engineBadge('codex', 'claude', false, unset, 'subscription'), { tone: 'gray', label: 'Not set up' }, 'an engine not in use is never red');
+  assert.deepEqual(engineBadge('gemini', 'claude', undefined, configured, 'api_key'), { tone: 'green', label: 'Ready' });
 });

@@ -93,3 +93,34 @@ test('several markers in one sentence each keep their own number', () => {
 test('text with nothing to link is returned untouched, not rebuilt', () => {
   assert.equal(splitCitations('No markers here at all.', 4), null);
 });
+
+// [repo.mirrored-code]: apps/peakodds/src/lib/markdown.test.ts pins the
+// PeakOdds copy of splitCitations to these same examples, so a change to
+// either copy fails until both agree. A number is a citation link to that
+// source, a string is text, and null means the text is left untouched.
+const CITATION_EXAMPLES: readonly [string, number, readonly (string | number)[] | null][] = [
+  ['Both agree.[1] And the third.[3] End.', 3, ['Both agree.', 1, ' And the third.', 3, ' End.']],
+  ['[1][2]', 2, [1, 2]],
+  ['Owners disagree.[4]', 1, null],
+  ['[0] is not a source, [12] is.', 12, ['[0] is not a source, ', 12, ' is.']],
+  ['A year [2026] is never a marker.', 999, null],
+  ['No markers here at all.', 4, null],
+];
+
+test('splitCitations matches the PeakOdds copy on the shared examples', () => {
+  for (const [value, sourceCount, expected] of CITATION_EXAMPLES) {
+    const split = splitCitations(value, sourceCount);
+    const shape = split?.map((node) => {
+      if (node.type === 'text') return node.value;
+      const link = node.children?.[0];
+      assert.equal(node.tagName, 'sup');
+      assert.deepEqual(node.properties, { className: ['citation'] });
+      const number = Number(link?.properties?.['data-citation']);
+      assert.deepEqual(link?.properties, { href: `#${sourceAnchorId(number)}`, 'aria-label': `Source ${number}`, 'data-citation': String(number) });
+      assert.deepEqual(link?.children, [{ type: 'text', value: `[${number}]` }]);
+      return number;
+    });
+    assert.deepEqual(shape ?? null, expected, value);
+  }
+  assert.equal(sourceAnchorId(3), 'source-3');
+});

@@ -1,19 +1,21 @@
 ---
-// The frame of every trust page: the trust pages' side navigation beside a
-// column of prose under its eyebrow, title and lede.
+// The frame of every trust page: the trust pages' navigation beside a column
+// of prose under its '<edition> · <page>' label, title and lede. A side rail on
+// wide screens, one row of tabs below 1020px that scrolls sideways on phones.
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { TRUST_PAGES, type TrustPageId } from '@data/trust-pages';
 
 interface Props {
   edition: Edition;
   page: TrustPageId;
-  eyebrow: string;
-  title: string;
   lede: string;
 }
 
-const { edition, page, eyebrow, title, lede } = Astro.props;
+const { edition, page, lede } = Astro.props;
+const current = TRUST_PAGES.find((trustPage) => trustPage.id === page);
+if (!current) throw new Error(`'${page}' is not a trust page`);
 ---
 
 <div class="trust">
@@ -27,8 +29,10 @@ const { edition, page, eyebrow, title, lede } = Astro.props;
     }
   </nav>
   <article class="legal">
-    <Eyebrow parts={[eyebrow]} />
-    <h1>{title}</h1>
+    <p class="label">
+      <Eyebrow parts={[editionLabel(edition.id), current.title]} />
+    </p>
+    <h1>{current.title}</h1>
     <p class="lede">{lede}</p>
     <slot />
   </article>
@@ -45,86 +49,154 @@ const { edition, page, eyebrow, title, lede } = Astro.props;
   .side {
     position: sticky;
     top: var(--space-6);
-    border-top: var(--border-width) solid var(--color-text);
+    display: grid;
+    gap: var(--space-1-5);
   }
 
   .side a {
-    display: block;
-    padding: var(--space-3) 0;
-    border-bottom: var(--border-width) solid var(--color-border);
-    color: var(--color-text-2);
-    font-size: var(--text-md);
-    font-weight: 600;
+    display: flex;
+    align-items: center;
+    min-height: var(--space-12);
+    padding: var(--space-2) var(--space-3-5);
+    border: var(--border-ink) solid transparent;
+    border-radius: var(--radius-tile);
+    color: var(--color-ink-2);
+    font: 800 var(--text-body) / 1.2 var(--font-body);
     text-decoration: none;
-    transition: color var(--motion-duration) var(--motion-ease);
+    white-space: nowrap;
   }
 
   .side a:hover {
-    color: var(--color-text);
+    background: var(--color-cream-2);
+    color: var(--color-ink);
   }
 
   .side a[aria-current] {
-    padding-left: var(--space-3-5);
-    box-shadow: inset 3px 0 0 var(--color-accent);
-    color: var(--color-text);
-    font-weight: 800;
+    border-color: var(--color-ink);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .side a {
+      transition: background-color var(--motion-press) var(--ease-out);
+    }
   }
 
   .legal {
+    min-width: 0;
     max-width: var(--max-prose);
+    --eyebrow-color: var(--color-ink-2);
+  }
+
+  .label {
+    margin: 0;
   }
 
   h1 {
-    margin: var(--space-3) 0 0;
-    font-size: clamp(var(--text-4xl), 5vw, calc(var(--text-5xl) + var(--space-1)));
-    line-height: 1.05;
-    letter-spacing: -0.025em;
+    margin: var(--space-3-5) 0 0;
+    font: 900 var(--text-display-trust) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    overflow-wrap: normal;
+    text-wrap: balance;
   }
 
   .lede {
     max-width: 62ch;
-    margin: var(--space-4) 0 0;
-    color: var(--color-text-2);
-    font-size: var(--text-xl);
-    line-height: 1.5;
+    margin: var(--space-6) 0 0;
+    color: var(--color-ink);
+    font-size: var(--text-body-lg);
+    line-height: 1.6;
   }
 
   /* The page's own prose: direct children, and lists without a class of their
-     own, so components in it keep their styles. */
+     own, so components in it, and copy marked with a class, keep their styles. */
   .legal > :global(h2) {
-    margin: calc(var(--space-10) + var(--space-1)) 0 var(--space-3-5);
-    font-size: var(--text-3xl);
+    margin: var(--space-10) 0 var(--space-3-5);
+    font: 900 var(--text-title-trust) / 1.05 var(--font-display);
     letter-spacing: -0.02em;
+    text-transform: uppercase;
   }
 
-  .legal > :global(p),
+  .legal > :global(p:not([class])),
   .legal > :global(ul:not([class]) > li) {
-    color: var(--color-text-2);
+    color: var(--color-ink-2);
     font-size: var(--text-prose);
     line-height: 1.7;
   }
 
+  .legal > :global(p:not([class])) {
+    margin: 0 0 var(--space-3-5);
+  }
+
   .legal > :global(ul:not([class])) {
+    display: grid;
+    gap: var(--space-2-5);
     margin: 0 0 var(--space-4);
-    padding-left: var(--space-5);
+    padding: 0;
+    list-style: none;
+  }
+
+  .legal > :global(ul:not([class]) > li) {
+    position: relative;
+    padding-left: var(--space-8);
+  }
+
+  /* A lime tick, tilted like a sticker: decoration only. */
+  .legal > :global(ul:not([class]) > li::before) {
+    content: '';
+    position: absolute;
+    top: 0.42em;
+    left: 0;
+    width: var(--space-3-5);
+    height: var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-xs);
+    background: var(--color-lime);
+    transform: rotate(var(--tilt-sticker-md));
   }
 
   .legal > :global(ul:not([class]) code) {
-    font-family: var(--font-mono);
-    font-size: 0.9em;
+    padding: 0 var(--space-1-5);
+    border: var(--border-width) solid var(--color-rule);
+    border-radius: var(--radius-sm);
+    background: var(--color-paper);
+    font: 600 0.9em var(--font-mono);
+    white-space: nowrap;
   }
 
-  .legal > :global(p a),
+  /* A tap-target tall hit area that leaves the words where they are. An
+     inline-block keeps it whole: a link split across lines would lose it. */
+  .legal > :global(p:not([class]) a),
   .legal > :global(ul:not([class]) a) {
-    color: var(--color-text);
-    text-decoration-color: var(--color-accent);
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 3px;
+    position: relative;
+    display: inline-block;
+    border-radius: var(--radius-xs);
+    color: var(--color-ink);
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--color-grape);
+    text-decoration-thickness: var(--space-0-5);
+    text-underline-offset: var(--space-1);
   }
 
-  .legal > :global(p a:hover),
+  .legal > :global(p:not([class]) a::after),
+  .legal > :global(ul:not([class]) a::after) {
+    content: '';
+    position: absolute;
+    inset: var(--tap-target-reach) calc(-1 * var(--space-0-5));
+  }
+
+  .legal > :global(p:not([class]) a:hover),
   .legal > :global(ul:not([class]) a:hover) {
-    color: var(--color-accent-text);
+    color: var(--color-grape);
+  }
+
+  .legal > :global(p:not([class]) a:focus-visible),
+  .legal > :global(ul:not([class]) a:focus-visible) {
+    outline-offset: var(--focus-offset-inline);
   }
 
   @media (max-width: 1020px) {
@@ -133,32 +205,48 @@ const { edition, page, eyebrow, title, lede } = Astro.props;
       gap: var(--space-6);
     }
 
+    /* One row of tabs. The inline bleed and the block padding keep each tab's
+       shadow and focus ring inside the scroller, which would clip them. */
     .side {
       position: static;
       display: flex;
-      flex-wrap: wrap;
-      gap: 0 var(--space-5);
-      border-top: 0;
+      flex-wrap: nowrap;
+      gap: var(--space-2);
+      margin-inline: calc(-1 * var(--space-1-5));
+      padding: var(--space-1-5) var(--space-1-5) var(--space-2-5);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .side::-webkit-scrollbar {
+      display: none;
     }
 
     .side a {
-      padding: var(--space-2) 0;
-      border-bottom: 0;
-    }
-
-    .side a[aria-current] {
-      padding-left: 0;
-      box-shadow: none;
-      text-decoration: underline;
-      text-decoration-color: var(--color-accent);
-      text-decoration-thickness: 2px;
-      text-underline-offset: 6px;
+      flex: none;
+      min-height: var(--tap-target);
     }
   }
 
   @media (max-width: 640px) {
+    .trust {
+      gap: var(--space-5);
+    }
+
+    .side {
+      gap: var(--space-1-5);
+      margin-inline: calc(-1 * var(--gutter));
+      padding-inline: var(--gutter);
+      scroll-padding-inline: var(--gutter);
+    }
+
+    .side a {
+      padding: 0 var(--space-2-5);
+      font-size: var(--text-md);
+    }
+
     .lede {
-      font-size: var(--text-prose);
+      font-size: var(--text-body);
     }
   }
 </style>

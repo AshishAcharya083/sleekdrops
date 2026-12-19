@@ -16,6 +16,7 @@ import type {
   QueueItem,
   RecoveryOutcome,
 } from './api';
+import { plural } from './format.ts';
 
 /** 'facebook' → 'Facebook'. The provider string is the only name the agent sends. */
 export function providerLabel(provider: string): string {
@@ -349,8 +350,6 @@ export const FILTERS: ReadonlyArray<{ value: QueueFilter; label: string }> = [
   { value: 'failed', label: 'Failed' },
   { value: 'posted', label: 'Posted' },
 ];
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** The toast after a bulk move - how many moved, and why any did not. */
 export function bulkOutcomeMessage(
