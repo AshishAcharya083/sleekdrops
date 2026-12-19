@@ -104,6 +104,38 @@ export const STAGE_LABELS: Record<string, string> = {
   done: 'done',
 };
 
+/**
+ * The agents whose model the Settings tab can override, in pipeline order.
+ * Every one runs a prompt, so it has a model worth overriding: `assembler`
+ * and `publisher` run deterministic code and `image_agent` is pinned to Gemini
+ * for vision and hero generation, so an override on any of them would do
+ * nothing or break the stage.
+ */
+export const AGENTS = [
+  'topic_scout',
+  'researcher',
+  'keyword_strategist',
+  'angle_editor',
+  'outliner',
+  'writer',
+  'seo_reviewer',
+  'editor',
+] as const;
+
+export type PromptAgent = (typeof AGENTS)[number];
+
+/** The names the panel calls the prompt-running agents by. */
+export const AGENT_LABELS: Record<PromptAgent, string> = {
+  topic_scout: 'Topic scout',
+  researcher: 'Researcher',
+  keyword_strategist: 'Keyword strategist',
+  angle_editor: 'Angle editor',
+  outliner: 'Outliner',
+  writer: 'Writer',
+  seo_reviewer: 'SEO reviewer',
+  editor: 'Editor',
+};
+
 /** Last-resort stage budget, used when the agent reports none at all. */
 export const DEFAULT_STAGE_BUDGET_SECONDS = 3600;
 

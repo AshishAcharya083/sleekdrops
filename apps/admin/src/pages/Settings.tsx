@@ -12,7 +12,6 @@ import {
   OPEN_SPACES_LABELS,
   type AdvertisingDraft,
 } from '../advertising';
-import { AGENT_LABELS, AGENTS, overrideSummary } from '../agents';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type {
   AdvertisingReply,
@@ -47,9 +46,11 @@ import {
   distributionBadge,
   isPanelDirty,
   networkPlacementKeys,
+  overrideSummary,
   type PendingCredentials,
   type SettingsPanel,
 } from '../settings-panels';
+import { AGENT_LABELS, AGENTS } from '../stages';
 import { PlatformProfileEditor } from './PlatformProfile';
 
 const SOURCE_LABEL: Record<string, string> = {

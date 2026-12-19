@@ -4,6 +4,8 @@
  * controls show, so a select moved away and back reads as unchanged.
  */
 import type { LlmCredentialKey, Settings } from './api';
+import { plural } from './format.ts';
+import { AGENTS } from './stages.ts';
 
 export const SETTINGS_PANELS = ['writing', 'claude', 'codex', 'gemini', 'pipeline', 'distribution', 'models'] as const;
 
@@ -35,6 +37,12 @@ export function networkPlacementKeys(settings: Settings): Array<`${string}_link_
 /** The Distribution summary: whether anything is queued and posted at all. */
 export function distributionBadge(enabled: boolean): { tone: 'green' | 'gray'; label: string } {
   return enabled ? { tone: 'green', label: 'On' } : { tone: 'gray', label: 'Off' };
+}
+
+/** The Model per agent summary: "No overrides", "1 override" or "3 overrides". */
+export function overrideSummary(models: Readonly<Record<string, string>> | undefined): string {
+  const count = AGENTS.filter((agent) => (models?.[agent] ?? '') !== '').length;
+  return count === 0 ? 'No overrides' : plural(count, 'override');
 }
 
 /** What a panel's controls show for `settings`, in a form two of which compare as JSON. */

@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Settings } from './api.ts';
-import { distributionBadge, isPanelDirty, networkPlacementKeys, SETTINGS_PANELS } from './settings-panels.ts';
+import {
+  distributionBadge,
+  isPanelDirty,
+  networkPlacementKeys,
+  overrideSummary,
+  SETTINGS_PANELS,
+} from './settings-panels.ts';
 
 const SAVED: Settings = {
   models: { writer: 'claude-opus-5' },
@@ -51,4 +57,11 @@ test('the per-network placements are found by name, and Distribution reads On or
   ]);
   assert.deepEqual(distributionBadge(true), { tone: 'green', label: 'On' });
   assert.deepEqual(distributionBadge(false), { tone: 'gray', label: 'Off' });
+});
+
+test('the Model per agent summary counts the overrides set', () => {
+  assert.equal(overrideSummary(undefined), 'No overrides');
+  assert.equal(overrideSummary({}), 'No overrides');
+  assert.equal(overrideSummary({ writer: 'claude-opus-5' }), '1 override');
+  assert.equal(overrideSummary({ writer: 'claude-opus-5', editor: 'gpt-6.2-sol', researcher: '' }), '2 overrides');
 });
