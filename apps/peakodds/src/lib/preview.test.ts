@@ -15,6 +15,7 @@ function preview(overrides: Partial<PeakOddsPost> = {}): PeakOddsPost {
     editionId: 'au',
     author: 'PeakOdds Editorial Team',
     tags: [],
+    sources: [],
     pubDate: '2026-11-19',
     updatedDate: null,
     eventStartsAt: KICK_OFF,

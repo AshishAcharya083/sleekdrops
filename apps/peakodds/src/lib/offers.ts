@@ -121,6 +121,11 @@ export async function offersFor(
   return selectOffers({ ...(await loadOfferData(cacheFile)), editionId, placement, now });
 }
 
+/** The address advertisers email, from the site's Advertising settings; null when none is set. Fails as offersFor does. */
+export async function advertisingContact(cacheFile: string = resolve(OFFERS_CACHE_FILE)): Promise<string | null> {
+  return (await loadOfferData(cacheFile)).advertising.contact_email;
+}
+
 /**
  * The space's offers: the betting links with an offer that carry the
  * placement, are for the edition or for every edition, and have not ended by

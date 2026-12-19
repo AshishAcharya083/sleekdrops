@@ -10,9 +10,8 @@ import PostGrid from '@components/listing/PostGrid.astro';
 import RoundsRail from '@components/listing/RoundsRail.astro';
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import SportChips from '@components/listing/SportChips.astro';
-import { EDITION_SHORT_NAMES } from '@data/edition-labels';
+import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
-import { sportMastheadArtwork } from '@lib/artwork';
 import { formatZoneName, plural } from '@lib/format';
 import { hasPosts, type EditionListing, type SportListing } from '@lib/listing';
 
@@ -28,7 +27,7 @@ interface Props {
 const EXPIRED_PREVIEW_COUNT = 6;
 
 const { edition, listing, sport, now } = Astro.props;
-const editionLabel = `${EDITION_SHORT_NAMES[edition.id]} edition`;
+const editionName = editionLabel(edition.id);
 // A sport with nothing published leads the chips, so the page's own chip is always in view.
 const switcher = [...(hasPosts(sport) ? [] : [sport]), ...listing.sports.filter(hasPosts)];
 const guides = sport.reading.filter((post) => post.postType === 'guide').length;
@@ -39,7 +38,7 @@ const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.s
 ---
 
 <ListingPage>
-  <Masthead artwork={sportMastheadArtwork(sport.name)} eyebrow={[editionLabel, 'Sport']} title={sport.name}>
+  <Masthead eyebrow={[editionName, 'Sport']} title={sport.name} sport={sport.name}>
     {sport.upcoming.length > 0 && <Fact slot="facts" term="Upcoming">{plural(sport.upcoming.length, 'preview')}</Fact>}
     {guides > 0 && <Fact slot="facts" term="Guides">{guides}</Fact>}
     {articles > 0 && <Fact slot="facts" term="Articles">{articles}</Fact>}
@@ -84,6 +83,7 @@ const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.s
         <div class="empty">
           <EmptyPanel
             title={`No ${sport.name} previews or guides yet`}
+            sport={sport.name}
             actions={[
               { label: 'See upcoming previews', href: editionHref(edition.id), primary: true },
               ...(otherSport
@@ -91,7 +91,7 @@ const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.s
                 : []),
             ]}
           >
-            {sport.name} posts for the {editionLabel} will be listed here once they're published.
+            {sport.name} posts for the {editionName} will be listed here once they're published.
           </EmptyPanel>
         </div>
       )
@@ -101,35 +101,29 @@ const otherSport = listing.sports.find((candidate) => candidate.slug !== sport.s
 
 <style>
   .switcher {
-    margin-top: var(--space-6);
+    margin-top: var(--space-5);
   }
 
   .more {
     margin: var(--space-6) 0 0;
-    font-size: var(--text-sm);
   }
 
   .more a {
-    border-radius: var(--radius-xs);
-    color: var(--color-accent-text);
-    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    color: var(--color-grape);
+    font-weight: 800;
     text-decoration: underline;
-    text-decoration-thickness: 1.5px;
+    text-decoration-thickness: var(--border-tag);
     text-underline-offset: 3px;
-    transition: color var(--motion-duration) var(--motion-ease);
   }
 
   .more a:hover {
-    color: var(--color-text);
+    color: var(--color-ink);
   }
 
   .empty {
-    padding-top: var(--space-10);
-  }
-
-  @media (max-width: 640px) {
-    .empty {
-      padding-top: var(--space-6);
-    }
+    padding-top: clamp(40px, 5vw, 64px);
   }
 </style>

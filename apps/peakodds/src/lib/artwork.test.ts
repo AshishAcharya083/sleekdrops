@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { partnerTile, postArtwork, sportMastheadArtwork } from './artwork.ts';
+import { partnerTile, postArtwork, sportGlyph, sportMastheadArtwork } from './artwork.ts';
 import { sportSlug } from './listing.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 
@@ -69,6 +69,17 @@ test('a sport masthead rings its glyph in the sport fill and leaves the frame un
   assert.match(svg, /<circle class="art-ring" cx="620" cy="160" r="150"/);
   assert.match(sportMastheadArtwork('Darts'), /style="--sport-fill: var\(--sport-other\)"/);
   assert.doesNotMatch(postArtwork(POST), /style=/);
+});
+
+test('a sport glyph is its ball alone, the same as in its post artwork, with no disc, tilt or fill', () => {
+  const cricket = sportGlyph('Cricket');
+  assert.equal(glyph(cricket), 'cricket');
+  assert.equal(viewBox(cricket), '0 0 64 64');
+  assert.doesNotMatch(cricket, /art-disc|art-shadow|art-glyph|style=/);
+  const ball = cricket.slice(cricket.indexOf('<g class="art-wiggle">') + '<g class="art-wiggle">'.length, -'</g></svg>'.length);
+  assert.ok(ball.length > 0 && postArtwork(POST).includes(ball));
+  assert.equal(sportGlyph('Cricket'), cricket);
+  assert.equal(glyph(sportGlyph('Darts')), 'other');
 });
 
 test('a partner tile shows the name\'s initial on a fill that stays the same for the same name', () => {

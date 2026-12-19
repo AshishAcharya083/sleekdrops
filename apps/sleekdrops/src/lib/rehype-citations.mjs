@@ -17,6 +17,10 @@
  *
  * Plain ESM with no unist dependency so `astro.config.mjs` can import it and the
  * node test runner can exercise it without a build.
+ *
+ * Mirrors apps/peakodds/src/lib/markdown.ts, which carries a typed copy of
+ * CITATION_MARKER, OPAQUE, sourceAnchorId, splitCitations and linkCitations.
+ * Both apps' tests pin them to the same examples ([repo.mirrored-code]).
  */
 
 /**

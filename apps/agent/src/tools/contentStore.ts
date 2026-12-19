@@ -23,6 +23,8 @@ export interface PublishedPostRow {
   /** Pulled out of frontmatter_json so the admin list can show the hero. */
   hero_image: string | null;
   hero_alt: string | null;
+  edition_id: string;
+  event_starts_at: Date | null;
 }
 
 // Dates are formatted in SQL: `pg` reads a DATE back as a Date at *local*
@@ -36,7 +38,8 @@ export async function listPosts(platformId: string): Promise<PublishedPostRow[]>
             to_char(pub_date, 'YYYY-MM-DD') pub_date,
             to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') updated_at,
             frontmatter_json ->> 'heroImage' hero_image,
-            frontmatter_json ->> 'heroAlt' hero_alt
+            frontmatter_json ->> 'heroAlt' hero_alt,
+            edition_id, event_starts_at
      FROM posts WHERE platform_id = $1 ORDER BY posts.pub_date DESC, slug`,
     [platformId],
   );

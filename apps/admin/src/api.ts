@@ -409,8 +409,7 @@ export interface PublishedPost {
   /** Read out of the live post's frontmatter — null when it has no hero. */
   hero_image: string | null;
   hero_alt: string | null;
-  /** Null on a post with no pipeline article behind it. */
-  edition_id: string | null;
+  edition_id: string;
   event_starts_at: string | null;
 }
 
@@ -558,6 +557,26 @@ export const SETTINGS_PATH = '/api/settings';
 
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
+
+/** GET and PUT: the selected site's Advertising settings. */
+export const ADVERTISING_PATH = '/api/advertising';
+
+/** A site's Advertising settings as the agent stores them; a site that never saved any reads no email and `hide`. */
+export interface Advertising {
+  contact_email: string | null;
+  open_spaces: 'house' | 'hide';
+}
+
+/** GET /api/advertising */
+export interface AdvertisingReply {
+  advertising: Advertising;
+}
+
+/** PUT /api/advertising. A failed rebuild request never fails the save it follows. */
+export interface AdvertisingSaveReply {
+  advertising: Advertising;
+  rebuild: { dispatched: boolean; dispatch_error: string | null };
+}
 
 /** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
 export interface OperatorSignatureReply {

@@ -6,6 +6,8 @@ import {
   formatDayRange,
   formatKickOff,
   formatPubDate,
+  formatSourceAddress,
+  formatSourceDate,
   formatYear,
   formatZoneDetail,
   formatZoneName,
@@ -39,6 +41,22 @@ test('a published day is shown as the same calendar day in every zone', () => {
   assert.equal(formatPubDate('2026-01-01', UTC), '1 Jan 2026');
   assert.throws(() => formatPubDate('2026-02-30', SYDNEY), RangeError);
   assert.throws(() => formatPubDate('14/11/2026', SYDNEY), RangeError);
+});
+
+test('a source date is shown at the precision the source gave', () => {
+  assert.equal(formatSourceDate('2026-11-28', SYDNEY), '28 Nov 2026');
+  assert.equal(formatSourceDate('2026-02', SYDNEY), 'Feb 2026');
+  assert.equal(formatSourceDate('2026-01', UTC), 'Jan 2026');
+  assert.equal(formatSourceDate('2026', UTC), '2026');
+});
+
+test('a source address drops www, the query, the fragment and a trailing slash', () => {
+  assert.equal(
+    formatSourceAddress('https://www.cricket.com.au/big-bash/playing-conditions/?utm_source=x#surge'),
+    'cricket.com.au/big-bash/playing-conditions',
+  );
+  assert.equal(formatSourceAddress('http://espncricinfo.com/'), 'espncricinfo.com');
+  assert.equal(formatSourceAddress('https://wwwfoo.example/a'), 'wwwfoo.example/a');
 });
 
 test('a day range writes a shared month and year once', () => {
