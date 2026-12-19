@@ -1,5 +1,6 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { describeApiError, type ApiError } from './api-error';
+import { FOCUSABLE, nextFocusIndex } from './dialog-focus';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
 import {
   budgetMinutes,
@@ -37,12 +38,28 @@ const STATUS_GLYPH: Record<string, string> = {
   cancelled: '⊘',
 };
 
-export function Badge({ value }: { value: string }) {
-  const glyph = STATUS_GLYPH[value];
+/** A pill colour the stylesheet defines, for a pill that is not a status. */
+export type BadgeTone = 'green' | 'amber' | 'red' | 'blue' | 'violet' | 'gray';
+
+/**
+ * A pill. Given a status `value` it takes that status's colour, glyph and
+ * wording; otherwise it shows its children in `tone` (neutral when omitted).
+ */
+export function Badge(
+  props: { value: string } | { tone?: BadgeTone; title?: string; children: ReactNode },
+) {
+  if ('value' in props) {
+    const glyph = STATUS_GLYPH[props.value];
+    return (
+      <span className={`badge ${STATUS_COLOR[props.value] ?? ''}`}>
+        {glyph && <span aria-hidden="true">{glyph}</span>}
+        {props.value.replace(/_/g, ' ')}
+      </span>
+    );
+  }
   return (
-    <span className={`badge ${STATUS_COLOR[value] ?? ''}`}>
-      {glyph && <span aria-hidden="true">{glyph}</span>}
-      {value.replace(/_/g, ' ')}
+    <span className={`badge ${props.tone ?? ''}`} title={props.title}>
+      {props.children}
     </span>
   );
 }
@@ -280,7 +297,66 @@ function useEscape(onClose: () => void, busy: boolean): void {
   }, [onClose, busy]);
 }
 
-/** A right-docked sheet over the dimmed page. Escape and the overlay close it, except while busy. */
+/** The visible, enabled controls inside `root`, in document order. */
+function focusablesIn(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => !el.matches(':disabled') && el.getClientRects().length > 0,
+  );
+}
+
+/**
+ * Keyboard focus for an overlay: it moves in when the overlay opens (to
+ * `initialFocus`, else the first control, unless a control inside already took
+ * it), Tab and Shift+Tab wrap inside it while open, and it goes back to the
+ * element that opened it on close - or to `returnFocus()` when that element
+ * has left the page.
+ */
+function useDialogFocus(
+  ref: RefObject<HTMLElement | null>,
+  {
+    initialFocus,
+    returnFocus,
+  }: { initialFocus?: RefObject<HTMLElement | null>; returnFocus?: () => HTMLElement | null } = {},
+): void {
+  // Read during the first render, before an autoFocus inside the overlay moves it.
+  const [opener] = useState(() => document.activeElement);
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  });
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    if (!root.contains(document.activeElement)) {
+      (initialFocus?.current ?? focusablesIn(root)[0])?.focus();
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      e.preventDefault();
+      const focusables = focusablesIn(root);
+      const current = focusables.indexOf(document.activeElement as HTMLElement);
+      focusables[nextFocusIndex(focusables.length, current, e.shiftKey)]?.focus();
+    };
+    root.addEventListener('keydown', onKey);
+    return () => {
+      root.removeEventListener('keydown', onKey);
+      // Still on the page means a re-run of this effect, not a close.
+      if (root.isConnected) return;
+      const back =
+        opener instanceof HTMLElement && opener !== document.body && opener.isConnected
+          ? opener
+          : returnFocusRef.current?.();
+      back?.focus();
+    };
+  }, [ref, initialFocus, opener]);
+}
+
+/**
+ * A right-docked sheet over the dimmed page. Escape and the overlay close it,
+ * except while busy. Focus moves in on open, stays inside while it is open and
+ * returns to the opener on close.
+ */
 export function Drawer({
   title,
   intro,
@@ -288,18 +364,32 @@ export function Drawer({
   onClose,
   children,
   footer,
+  size = 'default',
+  initialFocus,
+  returnFocus,
 }: {
   title: string;
   intro?: ReactNode;
   busy: boolean;
   onClose: () => void;
   children: ReactNode;
-  footer: ReactNode;
+  footer?: ReactNode;
+  size?: 'default' | 'wide';
+  /** The control to focus on open; the first focusable one when omitted. */
+  initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close when the element that opened the drawer is gone. */
+  returnFocus?: () => HTMLElement | null;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
   useEscape(onClose, busy);
+  useDialogFocus(overlay, { initialFocus, returnFocus });
   return (
-    <div className="drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      ref={overlay}
+      className="drawer-overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
+    >
+      <div className={`drawer${size === 'wide' ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <div className="htext">
             <h2>{title}</h2>
@@ -310,30 +400,45 @@ export function Drawer({
           </button>
         </div>
         <div className="drawer-body">{children}</div>
-        <div className="drawer-foot">{footer}</div>
+        {footer && <div className="drawer-foot">{footer}</div>}
       </div>
     </div>
   );
 }
 
-/** A destructive or costly step asked about first. Escape and the overlay cancel it, except while busy. */
+/**
+ * A destructive or costly step asked about first. Escape and the overlay
+ * cancel it, except while busy. Focus moves in, stays inside and returns to
+ * the opener like the Drawer's.
+ */
 export function ConfirmDialog({
   title,
   busy,
   onCancel,
   children,
   actions,
+  wide = false,
+  initialFocus,
 }: {
   title: string;
   busy: boolean;
   onCancel: () => void;
   children: ReactNode;
   actions: ReactNode;
+  wide?: boolean;
+  /** The control to focus on open; the first focusable one when omitted. */
+  initialFocus?: RefObject<HTMLElement | null>;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
   useEscape(onCancel, busy);
+  useDialogFocus(overlay, { initialFocus });
   return (
-    <div className="confirm-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div className="confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
+    <div
+      ref={overlay}
+      className="confirm-overlay"
+      onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}
+    >
+      <div className={`confirm-modal${wide ? ' wide' : ''}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {children}
         <div className="confirm-actions">{actions}</div>
