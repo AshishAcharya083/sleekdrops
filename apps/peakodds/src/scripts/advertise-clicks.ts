@@ -6,6 +6,7 @@
 // the address. Safe to run again.
 import { isEditionId } from '../data/editions.ts';
 import { EVENTS, isAdvertiseSource, trackEvent, type EventQueue } from '../lib/analytics-events.ts';
+import { onLinkFollowed } from '../lib/link-follow.ts';
 
 export interface AdvertiseClicksDeps {
   readonly trackEvent?: EventQueue['track'];
@@ -21,11 +22,8 @@ type AdvertiseClick = keyof typeof CLICK_EVENTS;
 
 const isAdvertiseClick = (value: unknown): value is AdvertiseClick => typeof value === 'string' && Object.hasOwn(CLICK_EVENTS, value);
 
-/** Links a middle-click opens in a new tab, which a click listener never hears. */
-const OPENS_WITH_MIDDLE_CLICK: ReadonlySet<AdvertiseClick> = new Set(['email', 'footer']);
-
-/** The middle mouse button, which opens a link in a new tab through auxclick. */
-const MIDDLE_BUTTON = 1;
+/** The controls that are links; Copy address is a button, so only its click counts. */
+const LINK_CLICKS: ReadonlySet<AdvertiseClick> = new Set(['email', 'footer']);
 
 export function wireAdvertiseClicks(root: ParentNode, deps: AdvertiseClicksDeps = {}): void {
   const send = deps.trackEvent ?? trackEvent;
@@ -38,11 +36,7 @@ function wireControl(control: HTMLElement, send: EventQueue['track']): void {
   if (!isAdvertiseClick(click) || !isAdvertiseSource(source) || !edition || !isEditionId(edition) || alreadyWired) return;
 
   const report = () => send(CLICK_EVENTS[click], { edition, source });
-  control.addEventListener('click', report);
-  if (OPENS_WITH_MIDDLE_CLICK.has(click)) {
-    control.addEventListener('auxclick', (event) => {
-      if (event.button === MIDDLE_BUTTON) report();
-    });
-  }
+  if (LINK_CLICKS.has(click)) onLinkFollowed(control, report);
+  else control.addEventListener('click', report);
   control.dataset.advertiseClickWired = '';
 }

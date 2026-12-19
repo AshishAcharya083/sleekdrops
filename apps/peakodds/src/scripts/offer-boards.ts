@@ -7,15 +7,13 @@
 // when a reader follows a card's [data-offer-link]. Both are safe to run again.
 import { isEditionId } from '../data/editions.ts';
 import { EVENTS, trackEvent, type EventQueue } from '../lib/analytics-events.ts';
+import { onLinkFollowed } from '../lib/link-follow.ts';
 import { isOfferLayout, spanFor } from '../lib/offer-card.ts';
 import { isOfferPlacement } from '../lib/offer-placements.ts';
 
 export interface OfferBoardsDeps {
   readonly trackEvent?: EventQueue['track'];
 }
-
-/** The middle mouse button, which opens a link in a new tab through auxclick. */
-const MIDDLE_BUTTON = 1;
 
 export function settleOfferBoards(root: ParentNode): void {
   for (const board of root.querySelectorAll<HTMLElement>('[data-offer-board]')) settleBoard(board);
@@ -45,10 +43,6 @@ function wireOfferLink(link: HTMLElement, send: EventQueue['track']): void {
   const alreadyWired = link.dataset.offerLinkWired !== undefined;
   if (!slug || !isOfferPlacement(placement) || !edition || !isEditionId(edition) || alreadyWired) return;
 
-  const report = () => send(EVENTS.offerClick, { slug, placement, edition });
-  link.addEventListener('click', report);
-  link.addEventListener('auxclick', (event) => {
-    if (event.button === MIDDLE_BUTTON) report();
-  });
+  onLinkFollowed(link, () => send(EVENTS.offerClick, { slug, placement, edition }));
   link.dataset.offerLinkWired = '';
 }
