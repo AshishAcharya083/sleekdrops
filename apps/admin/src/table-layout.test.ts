@@ -31,19 +31,13 @@ test('a table card scrolls horizontally instead of widening the page', () => {
   assert.match(scroll, /position:\s*relative/, 'a visually hidden header label is clipped by the card, not laid out on the page');
 });
 
-/**
- * The two scroll containers in the panel: a table card, and the per-stage
- * attempt history inside a `details` (which cannot be a card - it is already
- * inside one region and has its own summary row).
- */
-const SCROLLERS = ['card table-scroll', 'abody'];
+/** The scroll container every table in the panel sits in. */
+const SCROLLERS = ['card table-scroll'];
 const openingTag = (className: string): RegExp =>
   new RegExp(`<div className=(?:"${className}"|\\{\`${className}[^\`]*\`\\})[^>]*>`, 'g');
 
 test('the scroll container is reachable and visible to keyboard users', () => {
   assert.match(rule('.card.table-scroll:focus-visible'), /outline:/, 'a focusable region needs a focus ring');
-  assert.match(rule('.abody:focus-visible'), /outline:/, 'an attempt table is a region of its own');
-  assert.match(rule('.abody'), /overflow-x:\s*auto/, 'the attempt table scrolls inside its details');
   for (const { name, source } of [...pages, components]) {
     for (const scroller of SCROLLERS) {
       for (const opening of source.match(openingTag(scroller)) ?? []) {
