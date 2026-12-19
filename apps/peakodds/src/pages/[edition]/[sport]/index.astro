@@ -3,12 +3,13 @@ import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import SportHub from '@components/listing/SportHub.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { buildNow } from '@lib/build-clock';
 import { assertNoSportSlugClash, editionListing, type EditionListing, type SportListing } from '@lib/listing';
 import { pageMeta } from '@lib/page-meta';
 import { getEditionPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
-  const now = new Date();
+  const now = buildNow();
   const paths = await Promise.all(
     EDITIONS.map(async (edition) => {
       const listing = editionListing(await getEditionPosts(edition.id), now);

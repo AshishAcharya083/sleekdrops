@@ -233,6 +233,11 @@
   --size-not-found-sticker-sm: 200px;
   --motion-wiggle-delay: 300ms; /* the sticker's ball wiggles this long after the page shows */
 
+  /* Sport hubs and round pages */
+  --size-masthead-disc: 196px; /* the masthead's ball disc */
+  --size-masthead-disc-sm: 120px; /* the disc on tablets */
+  --width-rail: 300px; /* the rounds rail */
+
   /* Controls */
   --switch-width: 58px;
   --switch-height: 32px;

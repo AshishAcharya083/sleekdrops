@@ -1,10 +1,12 @@
 ---
-// An honest empty state: flat, peakless contours, what is missing, and two
-// ways on. The default slot is the one-line explanation.
+// An honest empty state: a grey disc with a desaturated ball, what is
+// missing, and the ways on. The default slot is the one-line explanation.
+import { sportGlyph } from '@lib/artwork';
+
 interface Action {
   label: string;
   href: string;
-  /** Drawn filled; the rest are outlined. */
+  /** Drawn flare; the rest are paper. */
   primary?: boolean;
 }
 
@@ -14,21 +16,16 @@ interface Props {
   /** h3 when the panel sits under its own section heading. */
   headingLevel?: 2 | 3;
   compact?: boolean;
+  /** The sport whose ball sits on the disc; a star ball when none. */
+  sport?: string;
 }
 
-const { title, actions, headingLevel = 2, compact = false } = Astro.props;
+const { title, actions, headingLevel = 2, compact = false, sport = '' } = Astro.props;
 const Heading = headingLevel === 2 ? 'h2' : 'h3';
 ---
 
 <section class="empty" data-compact={compact ? '' : undefined}>
-  <svg class="flat" viewBox="0 0 240 150" aria-hidden="true" focusable="false">
-    <path class="tick" d="M12 18H24M18 12V24M216 132H228M222 126V138"></path>
-    <path d="M-10 38C40 30 80 44 128 36S200 30 250 40"></path>
-    <path class="index" d="M-10 62C30 56 76 70 124 62S204 54 250 64"></path>
-    <path d="M-10 86C44 80 88 94 132 86S206 80 250 88"></path>
-    <path d="M-10 110C36 104 84 118 126 110S200 104 250 112"></path>
-    <path class="index" d="M-10 134C40 128 82 142 130 134S204 128 250 136"></path>
-  </svg>
+  <span class="disc" aria-hidden="true" set:html={sportGlyph(sport)} />
   <div class="text">
     <Heading class="title">{title}</Heading>
     <p><slot /></p>
@@ -48,113 +45,116 @@ const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
 <style>
   .empty {
+    --empty-disc: 96px;
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: var(--space-8);
-    align-items: center;
-    padding: var(--space-8);
-    border: var(--border-width) dashed var(--color-border-strong);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
+    grid-template-columns: var(--empty-disc) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+    padding: clamp(22px, 3vw, 32px);
+    border: var(--border-ink) dashed var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
   }
 
   .empty[data-compact] {
-    grid-template-columns: 160px minmax(0, 1fr);
-    padding: var(--space-6) var(--space-8);
+    --empty-disc: 80px;
   }
 
-  .flat {
-    display: block;
-    width: 100%;
-    height: auto;
-    fill: none;
-    stroke: var(--color-contour);
-    stroke-width: 1.2;
-    stroke-linecap: round;
+  .disc {
+    display: grid;
+    place-items: center;
+    width: var(--empty-disc);
+    aspect-ratio: 1;
+    border: var(--border-ink) dashed var(--color-ink);
+    border-radius: 50%;
+    background: var(--texture-halftone), var(--color-grey);
   }
 
-  .flat path {
-    vector-effect: non-scaling-stroke;
+  .disc :global(svg) {
+    width: 58%;
+    height: 58%;
+    filter: grayscale(1);
+    opacity: 0.55;
   }
 
-  .flat .index {
-    stroke: var(--color-contour-index);
-    stroke-width: 1.5;
-  }
-
-  .flat .tick {
-    stroke: var(--color-text-faint);
-    stroke-width: 1;
+  .text {
+    min-width: 0;
   }
 
   .title {
     margin: 0;
-    font: 600 var(--text-3xl) / 1.15 var(--font-display);
+    font: 900 clamp(1.375rem, 2.6vw, 1.75rem) / 1.05 var(--font-display);
     letter-spacing: -0.02em;
+    text-transform: uppercase;
     text-wrap: balance;
+    overflow-wrap: normal;
   }
 
   p {
-    max-width: 52ch;
+    max-width: 56ch;
     margin: var(--space-2) 0 0;
-    color: var(--color-text-2);
+    color: var(--color-ink-2);
   }
 
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-3);
-    margin-top: var(--space-5);
+    gap: var(--space-3) 14px;
+    margin-top: var(--space-4-5);
   }
 
   .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: var(--tap-target);
-    padding: 0 var(--space-5);
-    border: 1.5px solid var(--color-text);
-    border-radius: var(--radius-full);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font: 700 var(--text-sm) / 1 var(--font-body);
+    min-height: 48px;
+    padding: var(--space-2-5) var(--space-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 900 var(--text-body) / 1.1 var(--font-body);
+    text-align: center;
     text-decoration: none;
-    transition:
-      background-color var(--motion-duration) var(--motion-ease),
-      color var(--motion-duration) var(--motion-ease);
+    box-shadow: var(--shadow-hard-sm);
   }
 
   .button:hover {
-    background: var(--color-surface-2);
+    background: var(--color-cream-2);
   }
 
   .button[data-primary] {
-    background: var(--color-text);
-    color: var(--color-bg);
-  }
-
-  .button[data-primary]:hover {
-    background: var(--color-text-2);
-  }
-
-  .button:active {
-    transform: translateY(1px);
+    background: var(--color-flare);
   }
 
   @media (max-width: 640px) {
-    .empty,
-    .empty[data-compact] {
+    .empty {
+      --empty-disc: 72px;
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-4);
-      padding: var(--space-5);
-    }
-
-    .flat {
-      max-width: 180px;
     }
 
     .button {
       flex: 1 1 auto;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .button {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+
+    .button:hover {
+      transform: translate(var(--press-hover), var(--press-hover));
+      box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
+    }
+
+    .button:active {
+      transform: translate(var(--shadow-offset-sm), var(--shadow-offset-sm));
+      box-shadow: none;
     }
   }
 </style>

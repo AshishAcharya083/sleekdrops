@@ -5,6 +5,7 @@
 import SiteLayout from '@layouts/SiteLayout.astro';
 import { editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, getEdition } from '@data/editions';
+import { sportGlyph } from '@lib/artwork';
 import { pageMeta } from '@lib/page-meta';
 
 const edition = getEdition('global');
@@ -38,7 +39,7 @@ const actions = EDITIONS.map((option) => ({
     </div>
     <div class="nf-sticker" aria-hidden="true">
       <b>404</b>
-      <span class="nf-ball" aria-hidden="true"></span>
+      <span class="nf-ball" aria-hidden="true"><Fragment set:html={sportGlyph('Football')} /></span>
     </div>
   </div>
 </SiteLayout>

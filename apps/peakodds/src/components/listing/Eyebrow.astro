@@ -1,23 +1,26 @@
 ---
 // A monospace small-caps label, its parts joined by a dot. A parent sets
-// --eyebrow-color for a label darker than muted.
+// --eyebrow-color for a label darker than muted. As pills, each part sits on
+// its own paper pill and the dots stay in the text, unseen, so the label still
+// copies as one string.
 interface Props {
   parts: readonly string[];
+  look?: 'label' | 'pills';
 }
 
-const { parts } = Astro.props;
+const { parts, look = 'label' } = Astro.props;
 ---
 
-<span class="eyebrow">
+<span class="eyebrow" data-look={look}>
   {
     parts.map((part, index) => (
       <>
         {index > 0 && (
-          <span class="dot" aria-hidden="true">
+          <span class:list={['dot', { 'visually-hidden': look === 'pills' }]} aria-hidden="true">
             {' · '}
           </span>
         )}
-        {part}
+        <span class="part">{part}</span>
       </>
     ))
   }
@@ -29,5 +32,19 @@ const { parts } = Astro.props;
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
     color: var(--eyebrow-color, var(--color-muted));
+  }
+
+  .eyebrow[data-look='pills'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    color: var(--color-ink);
+  }
+
+  .eyebrow[data-look='pills'] .part {
+    padding: var(--space-badge-block) 11px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
   }
 </style>

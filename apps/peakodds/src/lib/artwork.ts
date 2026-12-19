@@ -115,6 +115,19 @@ export function sportMastheadArtwork(sport: string): string {
   return svgMarkup({ shape: 'wide', frame: MASTHEAD, glyph: glyph.id, fill: sportFill(sport) }, content);
 }
 
+/**
+ * A sport's ball on its own, for chips, ticket stubs and discs that draw the
+ * paper or fill around it in CSS. Untilted; its art-wiggle group is what a
+ * hover wiggles. Deterministic for the same sport.
+ */
+export function sportGlyph(sport: string): string {
+  const glyph = glyphOf(sport);
+  return (
+    `<svg class="art-svg" data-glyph="${glyph.id}" viewBox="0 0 ${GLYPH_SIDE} ${GLYPH_SIDE}" aria-hidden="true" focusable="false">` +
+    `<g class="art-wiggle">${glyph.markup}</g></svg>`
+  );
+}
+
 /** Partner initial tiles take one of these fills, by a stable hash of the partner's name. */
 const TILE_FILLS = ['--tile-1', '--tile-2', '--tile-3', '--tile-4', '--tile-5', '--tile-6'] as const;
 

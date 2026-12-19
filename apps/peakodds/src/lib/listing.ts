@@ -5,7 +5,7 @@
 import type { Edition, EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
-import { formatDayHeading, plural } from './format.ts';
+import { formatDayHeading, formatKickOff, plural } from './format.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export interface RoundRef {
@@ -247,6 +247,25 @@ export function startWords(sport: string): StartWords {
   return FOOTBALL_CODES.test(sport)
     ? { upcoming: 'Kick-off', started: 'Kicked off' }
     : { upcoming: 'Start', started: 'Started' };
+}
+
+/** A ticket stub's start: the 24-hour time and the short day, as formatKickOff writes them in the edition's zone. */
+export interface StubTime {
+  /** '19:15' */
+  readonly time: string;
+  /** 'Sat 19' */
+  readonly day: string;
+}
+
+const KICK_OFF_PARTS = /^(\S+) (\d{1,2}) \S+ \d{4}, (\d{2}:\d{2}) /;
+
+/** The time and day a ticket stub prints, cut from formatKickOff so the stub and its when line always agree. */
+export function ticketStubTime(at: Date, edition: Pick<Edition, 'locale' | 'timeZone'>): StubTime {
+  const kickOff = formatKickOff(at, edition);
+  const parts = KICK_OFF_PARTS.exec(kickOff);
+  if (!parts) throw new Error(`Cannot read a ticket stub's time and day from '${kickOff}'`);
+  const [, weekday, day, time] = parts;
+  return { time, day: `${weekday} ${day}` };
 }
 
 /** A sport's name inside a sentence: 'all football', but 'all AFL'. */
