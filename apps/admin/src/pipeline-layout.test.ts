@@ -1,0 +1,102 @@
+/**
+ * The Pipeline board and article panel, guarded at source level: the panel
+ * has no component harness, so these read Pipeline.tsx, components.tsx and
+ * styles.css for the layout and accessibility rules a screenshot would miss.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { BREAKPOINTS } from './breakpoints.ts';
+import { cssRule, mediaBlock, mediaBlocks, readSource } from './source-test.ts';
+
+const styles = readSource('./styles.css');
+const pipeline = readSource('./pages/Pipeline.tsx');
+const components = readSource('./components.tsx');
+const rule = (selector: string): string => cssRule(styles, selector);
+
+test('the board shows four lanes, two by two at tablet width and one per row on a phone', () => {
+  assert.match(rule('.board'), /grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(mediaBlock(styles, BREAKPOINTS.tablet, '.board'), /repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(mediaBlock(styles, BREAKPOINTS.phone, '.board'), /grid-template-columns:\s*minmax\(0, 1fr\)/);
+  const boardWidths = mediaBlocks(styles)
+    .filter((block) => /\.board\s*\{/.test(block.body))
+    .flatMap((block) => block.widths);
+  assert.deepEqual(boardWidths, [BREAKPOINTS.tablet, BREAKPOINTS.phone], 'no page-local lane width');
+});
+
+test('each lane card is a keyboard button at least 44px tall that names its article', () => {
+  assert.match(pipeline, /<button type="button" className="cardlet" data-article-id=\{article\.id\} onClick=\{onOpen\}>/);
+  assert.doesNotMatch(pipeline, /<div className="cardlet"/);
+  assert.match(rule('.cardlet'), /min-height:\s*44px/);
+  assert.match(pipeline, /<span className="cardlet-reason">\{reason\.slice\(0, 120\)\}<\/span>/);
+});
+
+test('a lane card lifts on hover, and not when the operator asked for less motion', () => {
+  assert.match(rule('.cardlet:hover'), /transform:\s*translate\(-1px, -1px\)/);
+  assert.match(rule('.cardlet:hover'), /box-shadow:\s*3px 3px 0 var\(--ink\)/);
+  const reduced = mediaBlocks(styles).find((block) => block.query.includes('prefers-reduced-motion'));
+  assert.ok(reduced, 'the sheet has a reduced-motion block');
+  assert.match(reduced.body, /\.cardlet \{ transition: none; \}|\.cardlet\s*\{\s*transition:\s*none/);
+  assert.match(reduced.body, /\.cardlet:hover\s*\{\s*transform:\s*none/);
+});
+
+test('the hero pill is plain text, and a Done card says done once', () => {
+  assert.match(pipeline, /<Badge tone="violet">hero<\/Badge>/);
+  assert.doesNotMatch(pipeline, /🖼/);
+  assert.match(pipeline, /article\.stage !== article\.status && <Badge value=\{article\.stage\} \/>/);
+});
+
+test('the per-stage controls in the attempt history name the stage they act on', () => {
+  assert.match(pipeline, /aria-label=\{`Retry from this stage: \$\{group\.stage\}`\}/);
+  assert.match(pipeline, /aria-label=\{`Test this step only: \$\{group\.stage\}`\}/);
+});
+
+test('the article panel is the shared wide Drawer, with its confirmations on ConfirmDialog', () => {
+  assert.match(pipeline, /<Drawer\s+size="wide"/);
+  assert.doesNotMatch(pipeline, /detail-overlay|detail-panel|confirm-overlay/, 'no hand-built overlay left');
+  assert.match(components, /className=\{`drawer\$\{size === 'wide' \? ' wide' : ''\}`\} role="dialog" aria-modal="true" aria-label=\{title\}/);
+  assert.match(components, /\{footer && <div className="drawer-foot">\{footer\}<\/div>\}/, 'no empty footer bar while loading');
+  assert.match(rule('.drawer.wide'), /width:\s*min\(720px, 100%\)/);
+  assert.match(rule('.drawer .close-x'), /width:\s*44px;\s*height:\s*44px/);
+});
+
+test('the shared overlays move focus in, keep Tab inside and give it back', () => {
+  assert.match(components, /useDialogFocus\(overlay, \{ initialFocus, returnFocus \}\)/, 'Drawer');
+  assert.match(components, /useDialogFocus\(overlay, \{ initialFocus \}\)/, 'ConfirmDialog');
+  assert.match(components, /nextFocusIndex\(focusables\.length, current, e\.shiftKey\)/);
+  assert.match(components, /useEscape\(onClose, busy\)/, 'Escape still closes the drawer');
+  assert.match(components, /useEscape\(onCancel, busy\)/, 'and cancels the dialog');
+});
+
+test('closing the panel returns focus to its lane card, or to the board when the card is gone', () => {
+  assert.match(pipeline, /querySelector<HTMLElement>\(`\[data-article-id="\$\{CSS\.escape\(openId\)\}"\]`\) \?\?\s*boardRef\.current/);
+  assert.match(pipeline, /<div className="board" ref=\{boardRef\} tabIndex=\{-1\} role="region" aria-label="Pipeline board">/);
+});
+
+test('a confirmation over the panel takes Escape without closing the panel', () => {
+  assert.match(pipeline, /busy=\{confirming !== null\}/);
+});
+
+test('wide panel tables scroll inside the shared ScrollTable, never widening the drawer', () => {
+  for (const label of [
+    'label={`Attempt history table for ${group.stage}`}',
+    'label="Evidence strata that came up short"',
+    'label="Affiliate links"',
+    'label="Agent sessions with no recorded stage"',
+  ]) {
+    assert.ok(pipeline.includes(`<ScrollTable ${label}>`), label);
+  }
+  assert.match(rule('.drawer.wide .card.table-scroll table'), /min-width:\s*640px/);
+  assert.match(rule('.drawer.wide .ap-links .card.table-scroll table'), /min-width:\s*460px/);
+});
+
+test('the stage timeline stacks at the shared phone breakpoint', () => {
+  assert.match(mediaBlock(styles, BREAKPOINTS.phone, '.stage-row'), /grid-template-columns:\s*14px minmax\(0, 1fr\) auto/);
+  assert.doesNotMatch(styles, /@media \(max-width: 760px\)/);
+});
+
+test('on a phone the panel footer action takes the full width', () => {
+  assert.match(
+    mediaBlock(styles, BREAKPOINTS.phone, '.drawer.wide .drawer-foot'),
+    /\.drawer\.wide \.drawer-foot \.action-group button\.btn \{ flex: 1 1 auto; \}/,
+  );
+});
