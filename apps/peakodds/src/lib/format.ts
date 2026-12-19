@@ -1,7 +1,7 @@
-// The site's one display-date formatter ([repo.date-format]) and its one
-// plural helper ([code.plurals]). Every date is shown in the edition's locale
-// and time zone, and every time names its zone: no relative times, no
-// countdowns.
+// The site's one display-date formatter ([repo.date-format]), its one
+// plural helper ([code.plurals]) and the short form of a source's address.
+// Every date is shown in the edition's locale and time zone, and every time
+// names its zone: no relative times, no countdowns.
 import type { Edition } from '../data/editions.ts';
 
 type Zone = Pick<Edition, 'locale' | 'timeZone'>;
@@ -71,6 +71,24 @@ export function formatPubDate(day: string, edition: Zone): string {
   }
   const shown = dayParts(at, { locale: edition.locale, timeZone: 'UTC' });
   return `${shown.day} ${shown.month} ${shown.year}`;
+}
+
+/** A source's date at the precision it was given: '28 Nov 2026', 'Feb 2026' or '2026'. */
+export function formatSourceDate(date: string, edition: Zone): string {
+  if (/^\d{4}$/.test(date)) return date;
+  const month = /^(\d{4})-(\d{2})$/.exec(date);
+  if (!month) return formatPubDate(date, edition);
+  const shown = dayParts(new Date(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1)), {
+    locale: edition.locale,
+    timeZone: 'UTC',
+  });
+  return `${shown.month} ${shown.year}`;
+}
+
+/** A web address as a reader scans it: host and path, without 'www.', query or fragment. 'cricket.com.au/big-bash/rules'. */
+export function formatSourceAddress(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  return `${hostname.replace(/^www\./, '')}${pathname.replace(/\/+$/, '')}`;
 }
 
 /**

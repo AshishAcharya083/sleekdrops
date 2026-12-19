@@ -409,8 +409,7 @@ export interface PublishedPost {
   /** Read out of the live post's frontmatter — null when it has no hero. */
   hero_image: string | null;
   hero_alt: string | null;
-  /** Null on a post with no pipeline article behind it. */
-  edition_id: string | null;
+  edition_id: string;
   event_starts_at: string | null;
 }
 

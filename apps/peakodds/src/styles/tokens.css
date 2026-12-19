@@ -90,6 +90,8 @@
   --text-display-sm: clamp(2rem, 3.4vw, 2.75rem); /* 32 floor */
   --text-display-md: clamp(2.125rem, 5.2vw, 4.375rem); /* 34 floor */
   --text-display-lg: clamp(2.5rem, 8vw, 7rem); /* 40 floor */
+  --text-display-trust: clamp(2rem, 6vw, 4.75rem); /* 32 floor, a trust page title */
+  --text-title-trust: clamp(1.375rem, 2.4vw, 1.625rem); /* 22-26, a trust page section */
   --text-odds: 2.75rem; /* 44, a price in an odds chip */
   --text-wordmark: 1.625rem; /* 26 */
   --text-tile-sm: var(--text-lg); /* 18 */
@@ -200,6 +202,7 @@
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
   --focus-offset: 3px;
+  --focus-offset-inline: 1px; /* an inline link's ring, clear of the next word */
   --focus-halo: 0 0 0 2px var(--color-cream); /* parts a ring from a fill it sits on */
 
   /* Layout */
@@ -209,9 +212,26 @@
   --header-height: 78px;
   --tap-target: 44px;
   --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
+  /* The block inset that grows a one-line box to a tap target; lh resolves
+     where it is used, so it suits any font size and line height. */
+  --tap-target-reach: calc((1lh - var(--tap-target)) / 2);
   --width-trust-nav: 240px; /* trust pages' side navigation */
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
+
+  /* The edition picker and the 404 page */
+  --width-picker: 820px; /* the picker's centred column */
+  --size-picker-mark: 96px; /* the picker's logo mark, 96 x 80 */
+  --size-picker-mark-sm: 72px;
+  --shadow-picker-mark: drop-shadow(5px 5px 0 var(--color-ink));
+  --size-edition-card: 168px; /* an edition card's least height */
+  --size-edition-card-sm: 136px;
+  --shadow-hard-lift: 9px 9px 0 var(--color-ink); /* a card lifted on hover */
+  --space-not-found-top: 88px; /* the 404 grid's most top space */
+  --size-not-found-sticker: 420px; /* the sunburst 404 sticker */
+  --size-not-found-sticker-md: 260px;
+  --size-not-found-sticker-sm: 200px;
+  --motion-wiggle-delay: 300ms; /* the sticker's ball wiggles this long after the page shows */
 
   /* Controls */
   --switch-width: 58px;

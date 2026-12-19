@@ -1427,23 +1427,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   // ── Published site content (the content store — what the website builds from) ─
-  // Each live post carries the edition and event time of the pipeline article
-  // that wrote it, when there is one - most of the site predates the pipeline.
+  // Each live post carries the edition and event time stored on its own row, so a
+  // post with no pipeline article behind it (most of the site predates the
+  // pipeline) still has both.
   app.get('/api/published', async (c) => {
-    const platformId = c.get('platform').id;
-    const posts = await listPosts(platformId);
-    const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
-      'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
-      [platformId, posts.map((post) => post.slug)],
-    );
-    const bySlug = new Map(articles.map((article) => [article.slug, article]));
-    return c.json({
-      posts: posts.map((post) => ({
-        ...post,
-        edition_id: bySlug.get(post.slug)?.edition_id ?? null,
-        event_starts_at: bySlug.get(post.slug)?.event_starts_at ?? null,
-      })),
-    });
+    const posts = await listPosts(c.get('platform').id);
+    return c.json({ posts });
   });
 
   // Hero image on a post that is already live. The pipeline only knows about

@@ -5,7 +5,6 @@ import NoticeText from '@components/layout/NoticeText.astro';
 import HelpElsewhere from '@components/trust/HelpElsewhere.astro';
 import HelpNow from '@components/trust/HelpNow.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
-import { editionLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { RESPONSIBLE_GAMBLING_HELP } from '@data/footers';
 import { pageMeta } from '@lib/page-meta';
@@ -29,14 +28,12 @@ const meta = pageMeta(edition, {
   <TrustPage
     edition={edition}
     page="responsible-gambling"
-    eyebrow={editionLabel(edition.id)}
-    title="Responsible gambling"
     lede="Betting should stay a bit of entertainment. If it stops being that, help is free and confidential."
   >
     <h2>Get help now</h2>
     <HelpNow panels={help.now} />
     <h2>Signs it may be a problem</h2>
-    <ul>
+    <ul class="signs">
       <li>Betting more than you planned to</li>
       <li>Chasing losses with bigger bets</li>
       <li>Borrowing money to bet</li>
@@ -46,10 +43,48 @@ const meta = pageMeta(edition, {
     <HelpElsewhere places={help.elsewhere} />
     {
       help.elsewhereNote && (
-        <p>
+        <p class="note">
           <NoticeText content={help.elsewhereNote} />
         </p>
       )
     }
   </TrustPage>
 </SiteLayout>
+
+<style>
+  /* Help copy is calm: ink on cream, static bullets, nothing tilts, moves or fades. */
+  .signs {
+    display: grid;
+    gap: var(--space-2-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .signs li {
+    position: relative;
+    padding-left: var(--space-8);
+    color: var(--color-ink);
+    font-size: var(--text-prose);
+    line-height: 1.6;
+  }
+
+  .signs li::before {
+    content: '';
+    position: absolute;
+    top: 0.5em;
+    left: var(--space-1);
+    width: var(--space-2-5);
+    height: var(--space-2-5);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+  }
+
+  .note {
+    margin: var(--space-4) 0 0;
+    color: var(--color-ink);
+    font-size: var(--text-prose);
+    line-height: 1.7;
+  }
+</style>

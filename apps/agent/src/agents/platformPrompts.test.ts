@@ -30,6 +30,7 @@ const { runSeoReviewer } = await import('./seoReviewer.js');
 const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runAssembler } = await import('./assembler.js');
+const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord, structureBrief } = await import('../content/shapes.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
@@ -336,7 +337,48 @@ test('an edition with no currency is never asked for one', async () => {
   assert.match(discovery.prompt, /### Search: "best tips"\n/);
 
   const [writer] = await callsOf(() => runWriter(ctx, article(), null, 'm', tracker()));
-  assert.match(writer.prompt, /it is the manufacturer's RRP, labelled "RRP" with the year\./);
+  assert.match(writer.system ?? '', /no currency amounts/);
+  assert.doesNotMatch(writer.prompt, /manufacturer's RRP|Product link slugs/);
+});
+
+for (const editionId of ['global', 'au']) {
+  test(`PunterGang ${editionId} previews use the same price and table rules across writing, editing and review`, async () => {
+    const sports = promptContextFromSeed(peakoddsSeed, editionId);
+    // Older previews have no event_starts_at. Assembly still requires the table.
+    const preview = article({
+      platform_id: sports.platform.id,
+      edition_id: editionId,
+      post_type: 'preview',
+      outline: { ...brief, author: 'value' }, // This beat otherwise asks for a retail price.
+    });
+    const [writer] = await callsOf(() => runWriter(sports, preview, null, 'm', tracker()));
+    const [editor] = await callsOf(() => runEditor(sports, preview, 'm', tracker()));
+    const review = await callsOf(() => runSeoReviewer(sports, preview, 'm', tracker()));
+    const audit = review.find((call) => call.prompt.startsWith('Audit every specific'));
+    const score = review.find((call) => call.prompt.includes('Score these dimensions'));
+    assert.ok(audit && score);
+    assert.match(audit.prompt, /exact fixture, market, selection, decimal price, source/);
+    assert.match(score.prompt, /No links are required/);
+    for (const call of [writer, editor, score]) {
+      const text = `${call.system}\n${call.prompt}`;
+      assert.match(text, /Market \| Selection \| Indicative odds \(decimal\) \| As at/);
+      assert.match(text, /YYYY-MM-DD HH:MM with an explicit time zone/);
+      assert.match(text, /odds-comparison or news source/);
+      assert.match(text, /Never use placeholders/);
+      assert.match(text, /odds from a different fixture/);
+      assert.match(text, /Preserve only \/go\/ links attached by editors/);
+      assert.doesNotMatch(text, /Amazon|Where to buy|link column|RRP|Product link slugs|Never cite, quote|ship a comparison table/);
+      assert.equal(text.includes('no currency amounts anywhere, including ticket prices'), editionId === 'global');
+      if (editionId === 'global') assert.doesNotMatch(text, /\$\d/);
+    }
+  });
+}
+
+test('a PunterGang article without picks still follows its edition and link rules', async () => {
+  const sports = promptContextFromSeed(peakoddsSeed, 'global');
+  const [writer] = await callsOf(() => runWriter(sports, article(), null, 'm', tracker()));
+  assert.match(writer.system ?? '', /no currency amounts/);
+  assert.doesNotMatch(writer.system ?? '', /needs at least one sourced pick|Where to buy/);
 });
 
 test('a currency edition writes its own money in the examples', async () => {

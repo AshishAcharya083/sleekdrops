@@ -11,6 +11,7 @@
 // `fact` and `sourceUrl` - including the rows already in Postgres, written
 // before the researcher was tiered.
 import { claimTier, cohortRaterFor } from './claims.js';
+import type { ResearchDossier } from '../pipeline/types.js';
 
 /**
  * Where a claim came from, and therefore what it is worth. Mirrors
@@ -147,6 +148,15 @@ function parseSourceUrl(stated: string | null | undefined): URL | null {
 const normaliseSourceUrl = (stated: string | null | undefined): string | null =>
   parseSourceUrl(stated)?.toString() ?? null;
 
+/** Writer and assembler must number the same evidence in the same order. */
+export function dossierSources(dossier: ResearchDossier | null, sports: boolean): ArticleSource[] {
+  if (!dossier) return [];
+  const observations = sports
+    ? [...(dossier.priceObservations ?? []), ...(dossier.eventStart ? [dossier.eventStart] : [])]
+    : [];
+  return articleSources(dossier.facts ?? [], dossier.claims ?? [], observations);
+}
+
 /**
  * The dossier's sources, deduplicated by URL and limited to web pages.
  *
@@ -163,6 +173,7 @@ const normaliseSourceUrl = (stated: string | null | undefined): string | null =>
 export function articleSources(
   facts: readonly DossierFact[],
   claims: readonly DossierClaim[] = [],
+  observations: readonly { sourceUrl: string; observedAt?: string }[] = [],
 ): ArticleSource[] {
   const seen = new Set<string>();
   const sources: ArticleSource[] = [];
@@ -232,6 +243,16 @@ export function articleSources(
       tier: claimRowTier(claim),
       ...(measurements.get(url) ?? {}),
     });
+  }
+
+  // An odds-only re-sweep can add a source without adding an ordinary fact.
+  // Append those pages last so existing citation numbers keep their meaning.
+  for (const observation of observations) {
+    if (!observation.observedAt) continue;
+    const parsed = parseSourceUrl(observation.sourceUrl);
+    if (!parsed || seen.has(parsed.href)) continue;
+    seen.add(parsed.href);
+    sources.push({ url: parsed.href, publisher: parsed.hostname.replace(/^www\./, '') });
   }
 
   return sources;

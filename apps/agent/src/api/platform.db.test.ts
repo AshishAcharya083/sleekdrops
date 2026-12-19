@@ -48,7 +48,7 @@ interface DistributionReply {
   channels: Array<{ id: string; externalAccountId: string }>;
 }
 interface PublishedReply {
-  posts: Array<{ slug: string; title: string; pub_date: string; edition_id: string | null; event_starts_at: string | null }>;
+  posts: Array<{ slug: string; title: string; pub_date: string; edition_id: string; event_starts_at: string | null }>;
 }
 interface ScoutRun {
   id: string;
@@ -419,21 +419,25 @@ test('a platform connects a new account as its own, and reconnects it', { skip }
   );
 });
 
-test("a live post carries the edition and event time of its own platform's article", { skip }, async () => {
+test('a live post carries the edition and event time stored on its own row', { skip }, async () => {
   const slug = `${TAG}-grand-final-preview`;
+  const olderSlug = `${TAG}-older-post`;
+  const globalSlug = `${TAG}-global-post`;
+  // An article of this platform with the same slug, whose own edition and event
+  // time differ from the post's: the post row is what the list reports.
   await q('UPDATE articles SET slug = $2 WHERE id = $1', [otherArticleId, slug]);
-  for (const postSlug of [slug, `${TAG}-older-post`]) {
-    await insertPost(q, {
-      platform_id: OTHER,
-      edition_id: 'global',
-      slug: postSlug,
-      title: postSlug,
-      post_type: 'preview',
-      pub_date: '2026-10-01',
-    });
-  }
-  // The same slug on SleekDrops' own site: its list must not pick up the
-  // other platform's article just because the slugs match.
+  await insertPost(q, {
+    platform_id: OTHER,
+    edition_id: 'au',
+    slug,
+    title: slug,
+    post_type: 'preview',
+    pub_date: '2026-10-01',
+    event_starts_at: '2026-10-05T01:00:00Z',
+  });
+  await insertPost(q, { platform_id: OTHER, edition_id: 'au', slug: olderSlug, title: olderSlug, pub_date: '2026-09-30' });
+  await insertPost(q, { platform_id: OTHER, edition_id: 'global', slug: globalSlug, title: globalSlug, pub_date: '2026-09-29' });
+  // The same slug on SleekDrops' own site: its list reports its own row.
   await insertPost(q, { platform_id: SLEEKDROPS, edition_id: 'au', slug, title: slug, pub_date: '2026-10-01' });
 
   const other = await call<PublishedReply>(app, OTHER, '/api/published');
@@ -445,8 +449,9 @@ test("a live post carries the edition and event time of its own platform's artic
       p.event_starts_at && new Date(p.event_starts_at).toISOString(),
     ]),
     [
-      [slug, 'global', '2026-10-03T04:30:00.000Z'],
-      [`${TAG}-older-post`, null, null],
+      [slug, 'au', '2026-10-05T01:00:00.000Z'],
+      [olderSlug, 'au', null],
+      [globalSlug, 'global', null],
     ],
   );
   assert.equal(other.body.posts[0].title, slug, 'the post fields are unchanged');
@@ -454,7 +459,8 @@ test("a live post carries the edition and event time of its own platform's artic
 
   const sleekdrops = await call<PublishedReply>(app, SLEEKDROPS, '/api/published');
   const mine = sleekdrops.body.posts.find((p) => p.slug === slug);
-  assert.equal(mine?.edition_id, null, "another platform's article is not joined");
+  assert.equal(mine?.edition_id, 'au', "the other platform's post is not mixed in");
+  assert.equal(mine?.event_starts_at, null);
 });
 
 test('the overview counts only its own platform', { skip }, async () => {

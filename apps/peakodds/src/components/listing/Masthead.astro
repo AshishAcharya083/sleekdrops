@@ -13,6 +13,8 @@ interface Props {
   /** The page's h1. */
   title: string;
   eyebrow?: readonly string[];
+  /** A sentence under the title, such as a post's dek. */
+  lede?: string;
   /** 'inner': the title up to 112px (70px with titleScale 'round'); 'slim': 32-44px at every width. */
   size?: 'inner' | 'slim';
   /** 'sunburst': the yolk sunburst in place of the sport fill. */
@@ -25,10 +27,9 @@ interface Props {
   artwork?: string;
 }
 
-const { title, eyebrow, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork } = Astro.props;
+const { title, eyebrow, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork } = Astro.props;
 const hasAside = Astro.slots.has('aside');
 const hasFacts = Astro.slots.has('facts');
-const hasLede = Astro.slots.has('lede');
 const showDisc = !hasAside && sport !== undefined;
 const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 ---
@@ -45,13 +46,7 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
       <slot name="crumbs" />
       {eyebrow && eyebrow.length > 0 && <Eyebrow parts={eyebrow} look="pills" />}
       <h1 class="masthead-title">{title}</h1>
-      {
-        hasLede && (
-          <div class="masthead-lede">
-            <slot name="lede" />
-          </div>
-        )
-      }
+      {lede && <p class="masthead-lede">{lede}</p>}
       {
         hasFacts && (
           <dl class="masthead-facts">
@@ -102,8 +97,10 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     letter-spacing: var(--tracking-display);
     text-transform: uppercase;
     text-wrap: balance;
+    /* A long word moves to its own line whole; a compound breaks only at its own hyphen. */
     overflow-wrap: normal;
-    hyphens: none;
+    word-break: normal;
+    hyphens: manual;
   }
 
   .masthead[data-title-scale='round'] .masthead-title {
@@ -121,8 +118,8 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
   .masthead-lede {
     max-width: 60ch;
     margin: 0 0 var(--space-5);
-    color: var(--color-ink-2);
-    font-size: var(--text-body-lg);
+    color: var(--color-ink);
+    font: 500 var(--text-body-lg) / 1.55 var(--font-body);
   }
 
   .masthead-facts {
@@ -187,6 +184,10 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 
     .masthead-title {
       margin: 14px 0 var(--space-4);
+    }
+
+    .masthead-lede {
+      font-size: var(--text-prose);
     }
 
     .masthead-disc,
