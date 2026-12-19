@@ -32,15 +32,17 @@ const { content } = Astro.props;
 
 <style>
   /* Custom properties a band sets:
-     --notice-strong-color, --notice-link-color, --notice-link-weight,
-     --notice-underline-color, --notice-underline-width,
-     --notice-underline-offset,
-     --notice-link-gap (space beside each link, so a focus ring clears the
-     words next to it), --notice-focus-halo (under the focus ring), and
-     --notice-phone-display with --notice-phone-min-height (inline-flex and a
-     tap-target height, for a number set on a line of its own), and
-     --notice-link-display with --notice-link-reach (inline-block and
-     var(--tap-target-reach), for a full tap area on a link that may wrap). */
+     - --notice-strong-color, --notice-link-color, --notice-link-weight
+     - --notice-underline-color, --notice-underline-width,
+       --notice-underline-offset
+     - --notice-link-gap: space beside each link, so a focus ring clears the
+       words next to it
+     - --notice-focus-halo: drawn under the focus ring
+     - --notice-phone-display, --notice-phone-min-height: inline-flex and a
+       tap-target height, for a number set on a line of its own
+     - --notice-link-display, --notice-link-reach: inline-block and
+       var(--tap-target-reach), for a full tap area on a link that may wrap;
+       a reach of 0 keeps a link already a tap target tall within its box */
   b {
     color: var(--notice-strong-color, inherit);
     font-weight: 800;
