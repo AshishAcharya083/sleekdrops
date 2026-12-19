@@ -420,6 +420,16 @@ refused rather than published into it.
 | GitHub repo (`owner/repo`) | `GITHUB_REPO` | `PEAKODDS_GITHUB_REPO` |
 | Site origin | `SITE_URL` | `PEAKODDS_SITE_URL` |
 | Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `GITHUB_TOKEN`: `peakodds-content-updated` repository dispatch to `PEAKODDS_GITHUB_REPO` |
+| Development site origin (admin link only) | `SLEEKDROPS_DEV_SITE_URL` | `PEAKODDS_DEV_SITE_URL` |
+
+The development site origin is where the site's `develop` branch deploys
+(`https://develop.sleekdrops.pages.dev` and `https://develop.puntergang.pages.dev`).
+Its name is built by `platformEnvName` (`src/platform/envName.ts`) as
+`<PLATFORM_ID>_DEV_SITE_URL`.
+Nothing publishes through it: `GET /api/platforms` reports it, with the live
+origin, as each site's development and production links and the branch each
+deploys from (`develop` and `main`, from `src/platform/siteBranches.ts`).
+Unset or not an http(s) URL, the link is reported with a null `url`.
 
 `GITHUB_TOKEN` is shared. The content tables live in the same database as the
 pipeline (migration 019 creates them, 022 shares them between platforms and
@@ -930,6 +940,7 @@ fails.
 | `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
+| `SLEEKDROPS_DEV_SITE_URL`, `PEAKODDS_DEV_SITE_URL` | optional: each site's development address, linked from the admin Overview; app.yml gives them the `develop` Pages aliases |
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
 | `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |

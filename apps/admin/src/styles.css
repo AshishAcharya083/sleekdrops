@@ -270,6 +270,62 @@ body {
   .card.table-scroll.table-stack.stack-grid td.stack-end { grid-row: 1; grid-column: -2 / -1; }
   .card.table-scroll.table-stack.stack-grid td.mono { white-space: normal; overflow-wrap: anywhere; }
 }
+/* The list (<ScrollTable stack stackLayout="list">), for a short table that
+   must never scroll sideways: above the wide breakpoint the columns share the
+   card's width, and at it and below the card keeps its chrome and each row
+   becomes a compact line group. The lead and end cells share the first line,
+   each .stack-wide cell takes a full line, and the other cells follow as
+   label-value pairs that wrap whole. It stacks at the wide breakpoint, not
+   the tablet one, because its columns no longer fit beside each other there. */
+.card.table-scroll.table-stack.stack-list table { min-width: 0; }
+.card.table-scroll.table-stack.stack-list td.stack-wide { overflow-wrap: anywhere; }
+/* Just above the wide breakpoint eight columns need every pixel to fit. */
+.card.table-scroll.table-stack.stack-list th,
+.card.table-scroll.table-stack.stack-list td { padding-inline: 10px; }
+@media (max-width: 1040px) {
+  .card.table-scroll.table-stack.stack-list {
+    overflow-x: auto; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--panel);
+  }
+  .card.table-scroll.table-stack.stack-list table,
+  .card.table-scroll.table-stack.stack-list tbody { display: block; }
+  .card.table-scroll.table-stack.stack-list thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  .card.table-scroll.table-stack.stack-list tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 0;
+    padding: 12px 16px 13px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+  }
+  .card.table-scroll.table-stack.stack-list tr:last-child { border-bottom: 0; }
+  .card.table-scroll.table-stack.stack-list tbody tr:hover { background: var(--panel-2); }
+  .card.table-scroll.table-stack.stack-list tbody tr:hover td { background: transparent; }
+  .card.table-scroll.table-stack.stack-list td {
+    display: block; order: 4; min-width: 0; padding: 0; border: 0;
+  }
+  .card.table-scroll.table-stack.stack-list td:empty { display: none; }
+  .card.table-scroll.table-stack.stack-list td.stack-lead { order: 1; flex: none; }
+  .card.table-scroll.table-stack.stack-list td.stack-end { order: 2; margin-right: auto; }
+  .card.table-scroll.table-stack.stack-list td.stack-wide { order: 3; flex: 1 1 100%; }
+  .card.table-scroll.table-stack.stack-list td[data-label] {
+    display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px;
+    max-width: 100%; white-space: nowrap;
+  }
+  /* A model id wider than the row drops below its label, and breaks only
+     when it is still wider than the row on a line of its own. */
+  .card.table-scroll.table-stack.stack-list td.mono[data-label] { white-space: normal; overflow-wrap: anywhere; }
+  .card.table-scroll.table-stack.stack-list td.stack-wide[data-label] { display: block; white-space: normal; }
+  .card.table-scroll.table-stack.stack-list td[data-label]::before {
+    content: attr(data-label); display: inline; margin: 0;
+    color: var(--muted); font: 400 11px/1.3 var(--font-type);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .card.table-scroll.table-stack.stack-list td.stack-lead::before,
+  .card.table-scroll.table-stack.stack-list td.stack-end::before,
+  .card.table-scroll.table-stack.stack-list td.stack-wide::before { content: none; }
+}
+@media (max-width: 520px) {
+  .card.table-scroll.table-stack.stack-list tr { padding: 12px 14px 13px; gap: 6px 14px; }
+}
 
 /* Last known good, not fresh: rows striped under an error banner, text at
    full contrast (StaleNote says why). */
@@ -289,6 +345,13 @@ table.stale tbody tr:hover td { background: transparent; }
 .session-table .article-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; }
 @media (min-width: 901px) {
   .session-table td.summary { min-width: 220px; max-width: 340px; overflow-wrap: anywhere; }
+}
+/* The Overview's short list (stackLayout="list") fits its card: the summary
+   gives up its floor, and stacked, the article reads as the row's title. */
+.stack-list .session-table td.summary { min-width: 0; max-width: 320px; }
+@media (max-width: 1040px) {
+  .stack-list .session-table td.summary { max-width: none; }
+  .stack-list .session-table .article-cell { font-size: 15px; font-weight: 700; }
 }
 
 /* The Sessions tab's filters, on the page above the table. */
@@ -334,7 +397,7 @@ tr.clickable { cursor: pointer; }
 .badge.green { background: var(--green-soft); color: var(--green); }
 .badge.amber { background: var(--amber-soft); color: var(--amber); }
 .badge.red { background: var(--red-soft); color: var(--red); }
-.badge.blue { background: var(--panel); color: var(--text-2); }
+.badge.blue { background: var(--violet-soft); color: var(--violet); }
 .badge.violet { background: var(--violet-soft); color: var(--violet); }
 .badge.gray { background: var(--bg); color: var(--muted); }
 
@@ -764,63 +827,104 @@ button.btn.danger[aria-disabled='true'] {
 /* ── needs-attention panel (Overview) ─────────────────────────────────── */
 .attn {
   background: var(--panel); border: 1.5px solid var(--red);
-  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 18px; overflow: hidden;
+  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 22px; overflow: hidden;
 }
 .attn.calm { border-color: var(--ink); border-left-color: var(--green); }
 .attn.neutral { border-color: var(--ink); border-left-color: var(--border-strong); }
 .attn-head {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 13px 16px; border-bottom: 1px solid var(--border);
+  padding: 13px 16px; border-bottom: 1.5px solid var(--border);
 }
 .attn-head h2 {
   margin: 0; font: 400 12px/1.3 var(--font-type); color: var(--ink); letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .attn-head .spacer { flex: 1 1 auto; }
-.attn-group { border-bottom: 1px solid var(--border); }
+.attn-group { border-bottom: 1.5px solid var(--border); }
 .attn-group:last-child { border-bottom: none; }
 .attn-group > h3 {
-  margin: 0; padding: 10px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
+  margin: 0; padding: 12px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
   letter-spacing: 0.1em; color: var(--muted);
 }
 /* The action column is sized, not `auto`: a row whose work can still be
    stopped carries two controls and one that cannot carries one, and letting
    the column shrink to its content slid the elapsed and status columns to a
-   different x on every row of the same list. */
+   different x on every row of the same list. 256px holds Open run beside the
+   widest stop label at full 44px size. */
 .attn-row {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) 118px 132px 216px;
-  gap: 12px 14px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px 256px;
+  gap: 12px 16px; align-items: start; padding: 12px 16px 14px; border-top: 1px solid var(--border);
 }
 .attn-group > h3 + .attn-row { border-top: none; }
 .attn-row:hover { background: var(--panel-2); }
 .attn-row .who { min-width: 0; }
-.attn-row .agent { font-family: var(--mono); font-size: 12px; color: var(--text); }
-.attn-row .title { font-size: 13.5px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
-.attn-row .why { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .agent {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 12.5px; color: var(--text-2);
+}
+.attn-row .title { font-size: 15px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+.attn-row .why { color: var(--text-2); font-size: 13.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .clock { min-width: 0; }
+.attn-row .meter { width: 100%; max-width: 132px; }
 .attn-row .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.attn-row .acts .btn { white-space: nowrap; }
 /* The stop sits apart from the row's benign link rather than beside it: the
    danger styling and the glyph are the redundant signals, the gap is what
    stops a thumb landing on it by aim alone. */
 .attn-row .acts .btn.danger { margin-left: 12px; }
-.attn-empty { margin: 0; padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.attn-empty { margin: 0; padding: 14px 16px; color: var(--text-2); font-size: 14px; }
+.attn .error-banner { margin: 12px 16px 0; }
 /* What the surface says after a row-level stop - named run, what survived, and
    the way back in - standing in for a confirmation dialog the row does not ask
    for. */
 .attn-toast {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  padding: 8px 8px 8px 14px; border: 1.5px solid var(--ink); border-radius: 10px;
+  background: var(--panel-2); font-size: 14px;
 }
-.attn-toast .line { flex: 1 1 260px; }
-/* The actions hold the right edge whether or not the line wraps, so the way
-   back in sits in the same place at every width. */
-.attn-toast .btn:first-of-type { margin-left: auto; }
+.attn-toast .line { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.attn-toast .btn.x { width: 44px; padding: 0; }
+/* The skeleton's placeholders, each the size of what replaces it. */
+.attn .skel.head-badge { width: 92px; height: 20px; }
+.attn .skel.agent-line { width: 120px; }
+.attn .skel.title-line { width: 70%; height: 14px; margin-top: 6px; }
+.attn .skel.why-line { width: 90%; margin-top: 6px; }
+.attn .skel.clock-line { width: 84px; }
+.attn .skel.status-pill { width: 84px; height: 20px; }
+.attn .skel.act-button { width: 96px; height: 44px; }
+/* tablet: who on its own row, then clock, badge and the actions at the right edge. */
 @media (max-width: 900px) {
-  .attn-row { grid-template-columns: auto auto 1fr; }
+  .attn-row { grid-template-columns: auto auto minmax(0, 1fr); }
   .attn-row .who { grid-column: 1 / -1; }
+  .attn-row .clock { min-width: 150px; }
 }
+/* phone: clock left and badge right, then both actions sharing the full width. */
 @media (max-width: 520px) {
-  .attn-row { grid-template-columns: 1fr 1fr; }
-  .attn-row .acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .attn-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px 14px; }
+  .attn-row .clock { min-width: 0; }
+  .attn-row .acts { grid-column: 1 / -1; justify-content: stretch; gap: 12px; }
+  .attn-row .acts .btn { flex: 1 1 0; }
+  .attn-row .acts .btn.danger { margin-left: 0; }
+  .attn-toast .line { flex-basis: 100%; }
 }
+
+/* ── Overview stat tiles ──────────────────────────────────────────────── */
+/* Each tile spans three shared row tracks (label, number, sub), so the numbers
+   in a row line up even when one label wraps. */
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.stat-grid > .card {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px;
+  align-content: start; min-width: 0;
+}
+.stat-grid > .card h3 { margin: 0; }
+.stat-grid .big, .stat-grid .sub { overflow-wrap: anywhere; }
+.stat-grid .big { line-height: 1.25; }
+.stat-grid .skel.num { width: 56px; height: 26px; margin: 3px 0; }
+.stat-grid .skel.num.wide { width: 104px; }
+.stat-grid .skel.line { width: 80%; margin-top: 4px; }
+@media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .stat-grid { gap: 12px; } .stat-grid > .card { padding: 14px; } }
+
 /* `display: block` is load-bearing: every placeholder is a <span>, and an
    inline one ignores the width and height that size it to the content it
    stands in for - which is the whole point of the skeleton. */

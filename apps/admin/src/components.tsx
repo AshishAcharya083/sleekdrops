@@ -206,12 +206,30 @@ export function Elapsed({
   );
 }
 
-export function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+/**
+ * A stat tile: its label, its figure and a sub-line. Before the figure has
+ * loaded it keeps its real label and shows placeholders in the figure and
+ * sub-line rows, `wideValue` for a figure as wide as a dollar amount.
+ */
+export function Stat(
+  props:
+    | { label: string; value: string | number; sub?: string }
+    | { label: string; loading: true; wideValue?: boolean },
+) {
   return (
     <div className="card">
-      <h3>{label}</h3>
-      <div className="big">{value}</div>
-      {sub && <div className="sub">{sub}</div>}
+      <h3>{props.label}</h3>
+      {'loading' in props ? (
+        <>
+          <span className={props.wideValue ? 'skel num wide' : 'skel num'} />
+          <span className="skel line" />
+        </>
+      ) : (
+        <>
+          <div className="big">{props.value}</div>
+          {props.sub && <div className="sub">{props.sub}</div>}
+        </>
+      )}
     </div>
   );
 }
@@ -534,6 +552,10 @@ export function EmptyState({
   );
 }
 
+/** The class each stacked layout adds to a ScrollTable's card (the stacked-row rules in styles.css). */
+const STACK_LAYOUT_CLASS = { flow: '', grid: ' stack-grid', list: ' stack-list' } as const;
+export type StackLayout = keyof typeof STACK_LAYOUT_CLASS;
+
 /**
  * A table that scrolls sideways inside its own card, reachable and named for the keyboard.
  *
@@ -546,7 +568,10 @@ export function EmptyState({
  *
  * `stackLayout` picks the card: `'flow'` wraps the cells in a row, `'grid'`
  * lays them on a labelled grid, where `stack-lead` and `stack-end` cells share
- * the head row and `stack-wide` cells take a full row.
+ * the head row and `stack-wide` cells take a full row. `'list'` keeps one card
+ * of compact rows that never scrolls sideways and stacks from the wide
+ * breakpoint down: `stack-lead` and `stack-end` share the first line, each
+ * `stack-wide` cell takes a line, and the rest follow as label-value pairs.
  */
 export function ScrollTable({
   label,
@@ -556,10 +581,10 @@ export function ScrollTable({
 }: {
   label: string;
   stack?: boolean;
-  stackLayout?: 'flow' | 'grid';
+  stackLayout?: StackLayout;
   children: ReactNode;
 }) {
-  const stackClass = stack ? ` table-stack${stackLayout === 'grid' ? ' stack-grid' : ''}` : '';
+  const stackClass = stack ? ` table-stack${STACK_LAYOUT_CLASS[stackLayout]}` : '';
   return (
     <div className={`card table-scroll${stackClass}`} tabIndex={0} role="region" aria-label={label}>
       {children}
@@ -664,8 +689,8 @@ function sessionCell(
 /**
  * Agent sessions as one table on every tab: `columns` picks the tab's set from
  * SESSION_COLUMN_SETS, and every elapsed time is measured against the stage
- * budgets the agent reported. Below the tablet breakpoint each session is a
- * stacked card. `empty` renders in place of the table when there are no
+ * budgets the agent reported. On narrow screens each session stacks as
+ * `stackLayout` sets. `empty` renders in place of the table when there are no
  * sessions; the caller decides loading, and renders this only once it has a reply.
  */
 export function SessionTable({
@@ -674,34 +699,40 @@ export function SessionTable({
   columns,
   label,
   empty,
+  stackLayout = 'grid',
 }: {
   sessions: Session[];
   budgets: StageBudgets | null;
   columns: readonly SessionColumn[];
   label: string;
   empty: ReactNode;
+  /** `list` for a short summary list of compact rows, `grid` for a tab's full session list. */
+  stackLayout?: Extract<StackLayout, 'grid' | 'list'>;
 }) {
   if (sessions.length === 0) return <>{empty}</>;
   return (
-    <ScrollTable label={label} stack stackLayout="grid">
-      <table className="session-table">
-        <thead>
-          <tr>
+    <ScrollTable label={label} stack stackLayout={stackLayout}>
+      {/* The roles are explicit because a stacked table is no longer displayed
+          as a table, which drops its table semantics in some browsers. */}
+      <table className="session-table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
             {columns.map((column) => (
-              <th key={column} scope="col">
+              <th key={column} scope="col" role="columnheader">
                 {SESSION_COLUMN_LABELS[column]}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {sessions.map((session) => (
-            <tr key={session.id}>
+            <tr key={session.id} role="row">
               {columns.map((column) => {
                 const { className, content } = sessionCell(column, session, budgets);
                 return (
                   <td
                     key={column}
+                    role="cell"
                     className={className}
                     data-label={SESSION_COLUMN_LABELS[column]}
                   >

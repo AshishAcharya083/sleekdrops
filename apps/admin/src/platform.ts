@@ -49,6 +49,28 @@ export interface EditionInfo {
   currency: string | null;
 }
 
+/** One deployed copy of a platform's site, as GET /api/platforms reports it. */
+export interface SiteLink {
+  /** The copy's origin with no trailing slash; null while the agent has none configured. */
+  url: string | null;
+  /**
+   * The git branch the copy deploys from. A plain string on purpose: the agent
+   * types it as its SiteBranch union and owns the names, so the panel shows
+   * whatever branch the reply carries and never restates main or develop.
+   */
+  branch: string;
+}
+
+/**
+ * The live and development copies of a platform's site.
+ * Mirrors apps/agent/src/platform/publishTarget.ts (siteLinks), pinned on that
+ * side by api/platform.db.test.ts and on this one by platform.test.ts.
+ */
+export interface SiteLinks {
+  production: SiteLink;
+  development: SiteLink;
+}
+
 export interface PlatformInfo {
   id: string;
   name: string;
@@ -57,6 +79,7 @@ export interface PlatformInfo {
   distribution_enabled: boolean;
   /** The origin its articles live on, with no trailing slash; null while the agent has none configured. */
   site_url: string | null;
+  links: SiteLinks;
   categories: string[];
   post_types: string[];
   editions: EditionInfo[];

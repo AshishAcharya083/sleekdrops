@@ -140,7 +140,7 @@ import {
   topicBelongs,
 } from './scope.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
-import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
+import { configuredSiteUrl, publishTargetFor, siteLinks } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
 
@@ -246,6 +246,7 @@ function platformSummary(platform: Platform, distributionEnabled: Set<string>) {
     name: platform.name,
     monetisation: platform.monetisation,
     site_url: configuredSiteUrl(platform),
+    links: siteLinks(platform),
     // A platform with no setting row has never had distribution switched on.
     distribution_enabled: distributionEnabled.has(platform.id),
     categories: [...platform.categories],

@@ -209,7 +209,9 @@ export function App() {
         {platform ? (
           <PlatformContext.Provider value={platform}>
             <Fragment key={platform.id}>
-              {shownTab === 'Overview' && <Overview onOpenRun={openRun} />}
+              {shownTab === 'Overview' && (
+                <Overview onOpenRun={openRun} onOpenSessions={() => openTab('Sessions')} />
+              )}
               {shownTab === 'Topics' && <Topics />}
               {shownTab === 'Pipeline' && (
                 <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />

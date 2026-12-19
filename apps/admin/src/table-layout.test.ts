@@ -52,7 +52,7 @@ test('the scroll container is reachable and visible to keyboard users', () => {
 test('every table sits in a scrolling container', () => {
   assert.match(
     components.source,
-    /const stackClass = stack \? ` table-stack\$\{stackLayout === 'grid' \? ' stack-grid' : ''\}` : '';\s*return \(\s*<div className=\{`card table-scroll\$\{stackClass\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
+    /const stackClass = stack \? ` table-stack\$\{STACK_LAYOUT_CLASS\[stackLayout\]\}` : '';\s*return \(\s*<div className=\{`card table-scroll\$\{stackClass\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
   );
   for (const { name, source } of pages) {
     for (const table of source.matchAll(/<table[\s>]/g)) {
@@ -97,4 +97,18 @@ test('below the tablet breakpoint each stacked row is a labelled card with nothi
   assert.match(actions, /flex:\s*1 1 100%/, 'the actions keep a full row of their own');
   assert.doesNotMatch(actions, /display:\s*none/, 'and are never hidden');
   assert.match(ruleIn('.card.table-scroll.table-stack table.stale tbody tr'), /repeating-linear-gradient/, 'a stale card keeps its stripes');
+});
+
+test('the stacked list labels its value cells from the wide breakpoint down, not just below the tablet one', () => {
+  const list = mediaBlock(styles, BREAKPOINTS.wide, '.stack-list');
+  assert.match(
+    cssRule(list, '.card.table-scroll.table-stack.stack-list td[data-label]::before'),
+    /content:\s*attr\(data-label\)/,
+    'between the tablet and wide breakpoints only this block applies, so it must print the label itself',
+  );
+  assert.match(
+    cssRule(list, '.card.table-scroll.table-stack.stack-list td[data-label]'),
+    /flex-wrap:\s*wrap;[^}]*max-width:\s*100%/,
+    'a pair wider than the row puts its value under the label instead of running past the card',
+  );
 });
