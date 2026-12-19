@@ -552,6 +552,10 @@ export function EmptyState({
   );
 }
 
+/** The class each stacked layout adds to a ScrollTable's card (the stacked-row rules in styles.css). */
+const STACK_LAYOUT_CLASS = { flow: '', grid: ' stack-grid', list: ' stack-list' } as const;
+export type StackLayout = keyof typeof STACK_LAYOUT_CLASS;
+
 /**
  * A table that scrolls sideways inside its own card, reachable and named for the keyboard.
  *
@@ -564,16 +568,11 @@ export function EmptyState({
  *
  * `stackLayout` picks the card: `'flow'` wraps the cells in a row, `'grid'`
  * lays them on a labelled grid, where `stack-lead` and `stack-end` cells share
- * the head row and `stack-wide` cells take a full row.
+ * the head row and `stack-wide` cells take a full row. `'list'` keeps one card
+ * of compact rows that never scrolls sideways and stacks from the wide
+ * breakpoint down: `stack-lead` and `stack-end` share the first line, each
+ * `stack-wide` cell takes a line, and the rest follow as label-value pairs.
  */
-/**
- * How a stacked table's rows reflow: `flow` makes each row a wrapping card,
- * `grid` a card of labelled fields in a grid, and `list` keeps one card of
- * compact rows that never scrolls sideways (the stacked-row rules in styles.css).
- */
-const STACK_LAYOUT_CLASS = { flow: '', grid: ' stack-grid', list: ' stack-list' } as const;
-export type StackLayout = keyof typeof STACK_LAYOUT_CLASS;
-
 export function ScrollTable({
   label,
   stack = false,
