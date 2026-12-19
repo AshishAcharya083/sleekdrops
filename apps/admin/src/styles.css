@@ -862,64 +862,6 @@ button.btn.danger[aria-disabled='true'] {
 @media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stat-grid { gap: 12px; } .stat-grid > .card { padding: 14px; } }
 
-/* ── Overview site card ───────────────────────────────────────────────── */
-.site-card {
-  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr); align-items: center;
-  gap: 18px 32px; margin-bottom: 22px; padding: 20px 22px; border: 2px solid var(--ink);
-  border-radius: 16px; background: var(--panel); box-shadow: 4px 4px 0 var(--ink);
-}
-.site-id { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.site-logo {
-  display: grid; place-items: center; flex: none; width: 56px; height: 56px;
-  border: 2px solid var(--ink); border-radius: 14px; background: var(--accent-soft);
-  font: 800 24px/1 var(--font-body); transform: rotate(-3deg);
-}
-.site-logo img { display: block; width: 38px; height: 34px; }
-.site-id h2 {
-  margin: 0; font: 800 clamp(24px, 3vw, 32px)/1.05 var(--font-body); letter-spacing: -0.04em;
-  overflow-wrap: anywhere;
-}
-.site-id .lab {
-  margin: 8px 0 0; font: 400 11.5px/1.3 var(--font-type); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--text-2);
-}
-.env-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.env-link {
-  display: grid; align-content: start; gap: 4px; min-width: 0; min-height: 44px;
-  padding: 13px 16px 14px; border: 2px solid var(--ink); border-radius: 12px;
-  background: var(--panel); color: var(--ink); text-decoration: none;
-  box-shadow: 3px 3px 0 var(--ink); transition: transform 120ms ease-out, box-shadow 120ms ease-out;
-}
-a.env-link:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
-a.env-link:active { transform: translate(3px, 3px); box-shadow: none; }
-a.env-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
-.env-link.prod { background: var(--accent); color: var(--on-accent); }
-.env-link.dev { border-style: dashed; }
-.env-link.off {
-  border: 2px dashed var(--border-strong); background: var(--bg); color: var(--text-2); box-shadow: none;
-}
-.env-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.env-top svg {
-  flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
-  stroke-linecap: round; stroke-linejoin: round;
-}
-.env-tag {
-  display: inline-flex; align-items: center; gap: 7px;
-  font: 700 11.5px/1.3 var(--font-type); letter-spacing: 0.12em; text-transform: uppercase;
-}
-.env-tag i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
-.env-link.dev .env-tag i, .env-link.off .env-tag i { border: 2px solid currentColor; background: transparent; }
-.env-host { font: 800 18px/1.2 var(--font-body); letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.env-link.off .env-host { color: var(--muted); }
-.env-branch { font: 400 12.5px/1.4 var(--font-type); }
-@media (max-width: 1040px) { .site-card { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) {
-  .site-card { padding: 16px; }
-  .env-links { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .site-logo { width: 48px; height: 48px; }
-  .site-logo img { width: 32px; height: 28px; }
-}
-
 /* `display: block` is load-bearing: every placeholder is a <span>, and an
    inline one ignores the width and height that size it to the content it
    stands in for - which is the whole point of the skeleton. */
@@ -1148,7 +1090,6 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
   .board .cardlet:hover { transform: none; }
   button.btn:hover:not(:disabled), button.btn:active:not(:disabled) { transform: none; }
   .site-switch button, .tab-bar button { transition: none; }
-  .env-link, a.env-link:hover, a.env-link:active { transition: none; transform: none; }
 }
 
 /* ══ Channels and the distribution queue ══════════════════════════════════

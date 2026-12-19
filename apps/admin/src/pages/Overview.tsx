@@ -32,6 +32,7 @@ import {
   type SiteEnvironment,
 } from '../site-links';
 import { siteMark } from '../site-mark';
+import '../overview.css';
 
 /** Human labels for the overview sections the agent reports as failed. */
 const SECTION_LABELS: Record<string, string> = {
