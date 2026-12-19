@@ -19,9 +19,9 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
   <link slot="head" rel="icon" href="/brand/puntergang-favicon.svg" type="image/svg+xml" />
   <HelpStrip slot="header" edition={getEdition('global')} />
   <div class="picker">
-    <img class="mark" src="/brand/puntergang-logo.svg" alt="" width="96" height="80" />
+    <img class="ed-mark" src="/brand/puntergang-logo.svg" alt="" width="96" height="80" />
     <h1>{SITE_NAME}</h1>
-    <p class="intro">{description}</p>
+    <p class="ed-intro">{description}</p>
     <nav aria-label="Editions">
       <ul class="ed-cards">
         {
@@ -68,7 +68,7 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
   }
 
   /* Decorative: the heading names the site. */
-  .mark {
+  .ed-mark {
     display: block;
     width: var(--size-picker-mark);
     height: auto;
@@ -84,7 +84,7 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
     text-transform: uppercase;
   }
 
-  .intro {
+  .ed-intro {
     max-width: 48ch;
     margin: 0 auto;
     color: var(--color-ink-2);
@@ -229,7 +229,7 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
       padding: var(--space-10) var(--gutter) var(--space-12);
     }
 
-    .mark {
+    .ed-mark {
       width: var(--size-picker-mark-sm);
     }
 
