@@ -13,6 +13,7 @@ import {
   OFFER_PLACEMENTS,
   OPEN_SPACES_MODES,
   offersFor,
+  offerSpaceShows,
   selectOffers,
   type Advertising,
   type OfferLinkRow,
@@ -147,6 +148,16 @@ test("open places show 'Your brand here' with the contact email, or nothing", ()
     count: 2,
     email: 'ads@puntergang.example',
   });
+});
+
+test("a space shows something while it has an offer or a 'Your brand here' place, and nothing otherwise", () => {
+  const rail = (links: OfferLinkRow[], advertising: Advertising) =>
+    offerSpaceShows(selectOffers(query(links, { placement: 'preview_rail', advertising })));
+  const railLink = link('tab-au', 'TAB', { placements: ['preview_rail'] });
+  assert.equal(rail([railLink], NO_ADVERTISING), true);
+  assert.equal(rail([], HOUSE), true);
+  assert.equal(rail([], NO_ADVERTISING), false);
+  assert.equal(rail([link('tab-au', 'TAB', { placements: ['preview_rail'], expires_at: '2027-01-15' })], NO_ADVERTISING), false);
 });
 
 test('offersFor reads the offers the content fetch cached, and fails clearly when there are none', async () => {

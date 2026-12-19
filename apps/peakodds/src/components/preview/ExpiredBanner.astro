@@ -42,7 +42,7 @@ const { edition, startsAt, startLabel, sport, sportHref, expired } = Astro.props
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--space-4) var(--space-5);
     align-items: center;
-    margin: 0 0 var(--space-8);
+    margin: var(--space-8) 0;
     padding: var(--space-4-5) var(--space-5-5);
     border: 2px solid var(--color-text);
     border-radius: var(--radius-md);
@@ -111,7 +111,7 @@ const { edition, startsAt, startLabel, sport, sportHref, expired } = Astro.props
       grid-template-columns: auto minmax(0, 1fr);
       align-items: start;
       gap: var(--space-3) var(--space-3-5);
-      margin-bottom: var(--space-6);
+      margin-block: var(--space-6);
       padding: var(--space-4);
     }
 

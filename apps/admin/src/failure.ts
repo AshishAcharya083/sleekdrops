@@ -61,3 +61,11 @@ export function failureNote(article: FailedArticle): FailureNote | null {
       return null;
   }
 }
+
+/** The board pill for a failed card, in the shape ToneBadge draws. */
+export function failureBadge(
+  article: FailedArticle,
+): { tone: FailureNote['tone']; label: string; title: string } | null {
+  const note = failureNote(article);
+  return note && { tone: note.tone, label: note.badge, title: note.title };
+}

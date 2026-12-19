@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EVENTS } from '../lib/analytics-events.ts';
 import { FakeDocument, FakeElement, asParentNode } from '../lib/browser-fakes.ts';
+import { markExpired } from './expiry.ts';
 import { settleOfferBoards, wireOfferClicks, type OfferBoardsDeps } from './offer-boards.ts';
 
 const document = new FakeDocument();
@@ -68,6 +69,40 @@ test('settling twice leaves the boards as settling once did', () => {
 
 test('a board naming no known layout is refused', () => {
   assert.throws(() => settleOfferBoards(asParentNode(page(board('sidebar', [offerSlot()])))), /not an offer layout/);
+});
+
+/** A match preview starting at `startsAt`, its rail holding `lead` (The range, when it has picks) then the rail board. */
+function preview(startsAt: string, lead: FakeElement[]) {
+  const rail = new FakeElement(document, { 'data-offer-host': '' }, [...lead, board('rail', [offerSlot()])]);
+  const scope = new FakeElement(document, { 'data-event-starts-at': startsAt }, [rail]);
+  return { scope, rail };
+}
+
+const STARTED = new Date('2026-12-19T08:15:00Z');
+
+test('a preview that starts after the build drops its rail offer and keeps The range', () => {
+  const range = new FakeElement(document, {});
+  const { scope, rail } = preview('2026-12-19T08:15:00Z', [range]);
+  markExpired(asParentNode(page(scope)), STARTED);
+  settleOfferBoards(asParentNode(page(scope)));
+  assert.equal(rail.querySelector('[data-offer-board]')?.hidden, true);
+  assert.equal(range.hidden, false);
+  assert.equal(rail.hidden, false);
+});
+
+test('a preview that starts after the build removes a rail that held only its offer', () => {
+  const { scope, rail } = preview('2026-12-19T08:15:00Z', []);
+  markExpired(asParentNode(page(scope)), STARTED);
+  settleOfferBoards(asParentNode(page(scope)));
+  assert.equal(rail.hidden, true);
+});
+
+test('a preview still to start keeps its rail offer', () => {
+  const { scope, rail } = preview('2026-12-19T09:00:00Z', []);
+  markExpired(asParentNode(page(scope)), STARTED);
+  settleOfferBoards(asParentNode(page(scope)));
+  assert.equal(rail.querySelector('[data-offer-board]')?.hidden, false);
+  assert.equal(rail.hidden, false);
 });
 
 function offerLink(attributes: Record<string, string> = {}): FakeElement {

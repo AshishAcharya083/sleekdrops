@@ -1,19 +1,41 @@
 ---
-// The way back up from a round to its sport, set in the masthead above its
-// eyebrow. Its 44px links reach up into the masthead's top padding, so the
-// hit area never pushes the band taller.
-interface Props {
-  parent: { label: string; href: string };
-  current: string;
+// The way back up from an inner page, set in the masthead above its eyebrow.
+// Its 44px links reach up into the masthead's top padding, so the hit area
+// never pushes the band taller.
+interface Crumb {
+  label: string;
+  href: string;
 }
 
-const { parent, current } = Astro.props;
+interface Props {
+  /** Ancestors above the parent, outermost first. */
+  trail?: readonly Crumb[];
+  parent: Crumb;
+  /** The page itself; omitted when its title already names it in the masthead. */
+  current?: string;
+}
+
+const { trail = [], parent, current } = Astro.props;
+const links = [...trail, parent];
 ---
 
 <nav class="crumbs" aria-label="Breadcrumb">
-  <a href={parent.href}>{parent.label}</a>
-  <span aria-hidden="true">/</span>
-  <span aria-current="page">{current}</span>
+  {
+    links.map((link, index) => (
+      <>
+        {index > 0 && <span aria-hidden="true">/</span>}
+        <a href={link.href}>{link.label}</a>
+      </>
+    ))
+  }
+  {
+    current !== undefined && (
+      <>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{current}</span>
+      </>
+    )
+  }
 </nav>
 
 <style>

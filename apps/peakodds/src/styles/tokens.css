@@ -220,6 +220,7 @@
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
   --width-contact-card: clamp(360px, 38vw, 472px); /* the Advertise contact card beside the hero text */
+  --width-preview-rail: 320px; /* a match preview's rail: The range and its offer */
 
   /* The edition picker and the 404 page */
   --width-picker: 820px; /* the picker's centred column */
