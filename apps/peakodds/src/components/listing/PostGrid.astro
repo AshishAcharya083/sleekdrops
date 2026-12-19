@@ -12,13 +12,12 @@ interface Props {
   edition: Edition;
   listing: EditionListing;
   columns: 1 | 2 | 3;
-  variant?: 'standard' | 'compact';
 }
 
-const { posts, edition, listing, columns, variant = 'standard' } = Astro.props;
+const { posts, edition, listing, columns } = Astro.props;
 ---
 
-<div class="grid" data-columns={columns} data-variant={variant}>
+<div class="grid" data-columns={columns}>
   {
     posts.map((post) => (
       <PostCard
@@ -26,7 +25,6 @@ const { posts, edition, listing, columns, variant = 'standard' } = Astro.props;
         edition={edition}
         round={listing.roundOf.get(post.slug)?.name ?? null}
         expired={listing.expiredSlugs.has(post.slug)}
-        variant={variant}
       />
     ))
   }
@@ -37,10 +35,6 @@ const { posts, edition, listing, columns, variant = 'standard' } = Astro.props;
     display: grid;
     grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
     gap: 28px var(--space-6);
-  }
-
-  .grid[data-variant='compact'] {
-    gap: 14px;
   }
 
   .grid[data-columns='1'] {
@@ -62,7 +56,7 @@ const { posts, edition, listing, columns, variant = 'standard' } = Astro.props;
   }
 
   @media (max-width: 640px) {
-    .grid[data-variant='standard'] {
+    .grid {
       gap: var(--space-5-5);
     }
 

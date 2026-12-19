@@ -5,16 +5,13 @@
 // starts or was published. A preview with a start is an expiry scope: once
 // its event starts, even on a page built before, it turns warm grey, its stub
 // shows a decorative Expired stamp and its title link gains a hidden
-// ', expired', so the state is read out once. The compact stub, for the home
-// games board, also shows the preview's lead pick.
+// ', expired', so the state is read out once.
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import { editionHref, type Edition } from '@data/editions';
 import { sportGlyph } from '@lib/artwork';
-import { formatAsAt, formatKickOff, formatPubDate } from '@lib/format';
+import { formatKickOff, formatPubDate } from '@lib/format';
 import { sportFill, startWords, ticketStubTime } from '@lib/listing';
-import { formatDecimalOdds } from '@lib/odds';
-import { picksIn, splitPreviewBody } from '@lib/picks';
 import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
@@ -23,10 +20,9 @@ interface Props {
   /** The round the post is listed under, for the eyebrow. */
   round: string | null;
   expired: boolean;
-  variant?: 'standard' | 'compact';
 }
 
-const { post, edition, round, expired, variant = 'standard' } = Astro.props;
+const { post, edition, round, expired } = Astro.props;
 const isPreview = post.postType === 'preview';
 const startsAt = isPreview ? post.eventStartsAt : null;
 const isExpired = startsAt !== null && expired;
@@ -34,13 +30,10 @@ const readingTag = post.postType === 'guide' ? 'Guide' : 'Article';
 const eyebrow = isPreview ? [post.sport, ...(round ? [round] : [])] : [readingTag, post.sport];
 const words = startWords(post.sport);
 const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
-const leadPick = variant === 'compact' && isPreview ? picksIn(splitPreviewBody(post))[0] : undefined;
-const oddsAsAt = post.oddsAsAt;
 ---
 
 <article
   class="post-card"
-  data-variant={variant}
   data-event-starts-at={startsAt?.toISOString()}
   data-expired={isExpired ? '' : undefined}
   style={`--sport-fill: ${sportFill(post.sport)}`}
@@ -74,18 +67,6 @@ const oddsAsAt = post.oddsAsAt;
         {post.title}{startsAt && <span class="visually-hidden" data-expiry-notice hidden={!isExpired}>, expired</span>}
       </a>
     </h3>
-    {
-      leadPick && oddsAsAt && (
-        <p class="post-card-pick">
-          <span class="post-card-pick-label">Pick</span>
-          <span class="post-card-pick-selection">{leadPick.selection}</span>
-          <span class="post-card-pick-odds">{formatDecimalOdds(leadPick.odds)}</span>
-          <span class="post-card-pick-as-at">
-            Indicative odds as at <time datetime={oddsAsAt.toISOString()}>{formatAsAt(oddsAsAt, edition)}</time>
-          </span>
-        </p>
-      )
-    }
     <p class="post-card-when">
       {
         startsAt ? (
@@ -119,13 +100,6 @@ const oddsAsAt = post.oddsAsAt;
     border-radius: var(--post-card-radius);
     background: var(--color-paper);
     box-shadow: var(--post-card-shadow) var(--post-card-shadow) 0 var(--color-ink);
-  }
-
-  .post-card[data-variant='compact'] {
-    --post-card-stub: 78px;
-    --post-card-notch: 20px;
-    --post-card-radius: var(--radius-chip);
-    --post-card-shadow: var(--shadow-offset-sm);
   }
 
   /* The notches: half circles of the page's colour cut into the top and bottom edge on the perforation. */
@@ -256,41 +230,6 @@ const oddsAsAt = post.oddsAsAt;
     text-underline-offset: 3px;
   }
 
-  .post-card-pick {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-1) var(--space-2);
-    margin: 0;
-    color: var(--color-ink);
-    font: 700 var(--text-sm) / 1.3 var(--font-body);
-  }
-
-  .post-card-pick-label {
-    padding: var(--space-0-5) var(--space-1-5);
-    border: var(--border-tag) solid var(--color-ink);
-    border-radius: var(--radius-tag);
-    background: var(--color-lime);
-    font: 800 var(--text-label-sm) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  .post-card-pick-selection {
-    min-width: 0;
-  }
-
-  .post-card-pick-odds {
-    font: 800 var(--text-body) / 1 var(--font-mono);
-    letter-spacing: var(--tracking-price);
-  }
-
-  .post-card-pick-as-at {
-    flex-basis: 100%;
-    color: var(--color-muted);
-    font: 600 var(--text-label-sm) / 1.4 var(--font-mono);
-  }
-
   .post-card-when {
     display: flex;
     flex-wrap: wrap;
@@ -341,58 +280,25 @@ const oddsAsAt = post.oddsAsAt;
     border-top-color: var(--color-grey-2);
   }
 
-  .post-card[data-variant='compact'] .post-card-stub {
-    gap: 5px;
-    padding: var(--space-2-5) var(--space-1);
-  }
-
-  .post-card[data-variant='compact'] .post-card-glyph {
-    width: 28px;
-    height: 28px;
-  }
-
-  .post-card[data-variant='compact'] .post-card-time {
-    font-size: 15.5px;
-  }
-
-  .post-card[data-variant='compact'] .post-card-day {
-    font-size: var(--text-label-sm);
-  }
-
-  .post-card[data-variant='compact'] .post-card-body {
-    gap: 5px;
-    padding: 11px 14px var(--space-3) var(--space-4-5);
-  }
-
-  .post-card[data-variant='compact'] .post-card-title {
-    font-size: var(--text-body);
-    line-height: 1.25;
-  }
-
-  .post-card[data-variant='compact'] .post-card-when,
-  .post-card[data-variant='compact'] .post-card-when time {
-    font-size: var(--text-label);
-  }
-
   @media (max-width: 640px) {
-    .post-card[data-variant='standard'] {
+    .post-card {
       --post-card-stub: 84px;
     }
 
-    .post-card[data-variant='standard'] .post-card-glyph {
+    .post-card-glyph {
       width: 34px;
       height: 34px;
     }
 
-    .post-card[data-variant='standard'] .post-card-time {
+    .post-card-time {
       font-size: 17px;
     }
 
-    .post-card[data-variant='standard'] .post-card-body {
+    .post-card-body {
       padding: 14px 14px 14px var(--space-4-5);
     }
 
-    .post-card[data-variant='standard'] .post-card-title {
+    .post-card-title {
       font-size: var(--text-lg);
     }
   }
