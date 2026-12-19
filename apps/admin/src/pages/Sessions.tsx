@@ -52,8 +52,8 @@ export function Sessions() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [agent, setAgent] = useState('');
   const [{ reply, error }, setResult] = useState<SessionsPollResult>(NO_RESULT);
-  // The site's agents from the last reply, so the select keeps its choices
-  // while a filter change loads; null until the first reply.
+  // The site's agents from the last reply, so the select still shows the
+  // chosen agent while a filter change loads; null until the first reply.
   const [agents, setAgents] = useState<string[] | null>(null);
   const path = sessionsPath({
     limit: SESSIONS_SHOWN,
@@ -100,7 +100,7 @@ export function Sessions() {
                 {...control}
                 className="select"
                 value={agent}
-                disabled={agents === null}
+                disabled={reply === null}
                 onChange={(e) => applyFilters(status, e.target.value)}
               >
                 <option value="">All agents</option>
