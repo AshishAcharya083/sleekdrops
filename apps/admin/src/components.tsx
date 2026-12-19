@@ -316,6 +316,19 @@ export function Drawer({
   );
 }
 
+export type NoticeTone = 'ok' | 'warn';
+
+const NOTICE_CLASS: Record<NoticeTone, string> = { ok: 'notice-banner', warn: 'warn-banner' };
+
+/** How an operator action went: ok when it fully landed, warn when part of it did not. */
+export function Notice({ tone, children }: { tone: NoticeTone; children: ReactNode }) {
+  return (
+    <div className={NOTICE_CLASS[tone]} role="status">
+      <span className="banner-text">{children}</span>
+    </div>
+  );
+}
+
 /** A destructive or costly step asked about first. Escape and the overlay cancel it, except while busy. */
 export function ConfirmDialog({
   title,
@@ -368,10 +381,26 @@ export function EmptyState({
   );
 }
 
-/** A table that scrolls sideways inside its own card, reachable and named for the keyboard. */
-export function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A table that scrolls sideways inside its own card, reachable and named for the keyboard.
+ *
+ * `stacked` turns each row into a card of its own below the tablet breakpoint
+ * (the stacked-row family in styles.css), so a table that must stay readable
+ * on a phone never scrolls sideways there. Its cells carry `data-label`, the
+ * field name the card prints; `data-cell="primary"`, `"media"` and `"actions"`
+ * mark the heading cell, a thumbnail beside it and the row's buttons.
+ */
+export function ScrollTable({
+  label,
+  stacked = false,
+  children,
+}: {
+  label: string;
+  stacked?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="card table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <div className={`card table-scroll${stacked ? ' table-stack' : ''}`} tabIndex={0} role="region" aria-label={label}>
       {children}
     </div>
   );

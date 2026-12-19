@@ -414,6 +414,23 @@ export interface PublishedPost {
   event_starts_at: string | null;
 }
 
+/** GET /api/published */
+export interface PublishedList {
+  posts: PublishedPost[];
+}
+
+/** DELETE /api/published/:slug - the post's orphaned affiliate links go with it. */
+export interface PublishedDeleteReply extends RebuildResult {
+  removedLinks: string[];
+}
+
+export const PUBLISHED_PATH = '/api/published';
+
+export const publishedPostPath = (slug: string): string => `${PUBLISHED_PATH}/${encodeURIComponent(slug)}`;
+
+/** POST uploads or re-labels a live post's hero; DELETE removes it. */
+export const publishedHeroPath = (slug: string): string => `${publishedPostPath(slug)}/hero-image`;
+
 /** A betting site's hand-managed /go/ link, as the betting-links routes return it. */
 export interface BettingLink {
   slug: string;
