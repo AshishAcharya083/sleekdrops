@@ -19,8 +19,6 @@ import {
   type ElapsedBand,
 } from '../api';
 import { toApiError, type ApiError } from '../api-error';
-import puntergangLogo from '../brand/puntergang-logo.svg';
-import sleekdropsMark from '../brand/sleekdrops-mark.svg';
 import { ApiErrorBanner, Badge, Elapsed, EmptyState, SessionTable, Stat } from '../components';
 import { usePlatform, usePoll } from '../hooks';
 import type { PlatformInfo, SiteLink } from '../platform';
@@ -33,6 +31,7 @@ import {
   siteLinkList,
   type SiteEnvironment,
 } from '../site-links';
+import { siteMark } from '../site-mark';
 
 /** Human labels for the overview sections the agent reports as failed. */
 const SECTION_LABELS: Record<string, string> = {
@@ -559,16 +558,10 @@ function NeedsAttentionSkeleton() {
 
 const ENVIRONMENT_CLASS: Record<SiteEnvironment, string> = { production: 'prod', development: 'dev' };
 
-/** Each site's mark, by the site id GET /api/platforms sends. */
-const SITE_MARKS: Readonly<Record<string, string>> = {
-  sleekdrops: sleekdropsMark,
-  peakodds: puntergangLogo,
-};
-
 /** The site the tab is on: its mark, name and editions, and links to its two deployed copies. */
 function SiteCard({ platform }: { platform: PlatformInfo }) {
   const editions = editionsLine(platform.editions);
-  const mark = SITE_MARKS[platform.id];
+  const mark = siteMark(platform.id);
   return (
     <section className="site-card" aria-labelledby="site-card-name">
       <div className="site-id">
