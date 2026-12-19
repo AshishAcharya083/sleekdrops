@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { describeApiError, type ApiError } from './api-error';
 import { FOCUSABLE, nextFocusIndex } from './dialog-focus';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
@@ -286,6 +294,17 @@ export function Field({
   );
 }
 
+/**
+ * A press on the dimmed overlay itself closes it unless busy. The default is
+ * prevented so the browser's mousedown focus change does not undo the focus
+ * that closing returns to the opener.
+ */
+function closeOnOverlayPress(e: MouseEvent, busy: boolean, close: () => void): void {
+  if (e.target !== e.currentTarget) return;
+  e.preventDefault();
+  if (!busy) close();
+}
+
 /** Escape closes an overlay, unless it is busy finishing what it started. */
 function useEscape(onClose: () => void, busy: boolean): void {
   useEffect(() => {
@@ -402,7 +421,7 @@ export function Drawer({
     <div
       ref={overlay}
       className="drawer-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}
+      onMouseDown={(e) => closeOnOverlayPress(e, busy, onClose)}
     >
       <div className={`drawer${size === 'wide' ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
@@ -451,7 +470,7 @@ export function ConfirmDialog({
     <div
       ref={overlay}
       className="confirm-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}
+      onMouseDown={(e) => closeOnOverlayPress(e, busy, onCancel)}
     >
       <div className={`confirm-modal${wide ? ' wide' : ''}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
