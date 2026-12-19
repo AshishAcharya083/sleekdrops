@@ -16,11 +16,9 @@ interface Props {
   noindex?: boolean;
   /** 'halftone' runs the halftone texture over cream down the whole window and page, and keeps <main> at least as tall as the space the bands leave. */
   backdrop?: 'plain' | 'halftone';
-  /** Centres the page's content in <main>, as the edition picker does; with backdrop 'halftone', in the whole space below the bands. */
-  centred?: boolean;
 }
 
-const { title, description, canonicalPath, locale = 'en-GB', noindex = false, backdrop = 'plain', centred = false } = Astro.props;
+const { title, description, canonicalPath, locale = 'en-GB', noindex = false, backdrop = 'plain' } = Astro.props;
 
 if (!Astro.site) {
   throw new Error('PEAKODDS_SITE_URL is not set, so the page has no canonical URL. Set it in apps/peakodds/.env.');
@@ -42,7 +40,7 @@ const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
   </head>
   <body>
     <slot name="header" />
-    <main id="main" data-centred={centred ? '' : undefined}>
+    <main id="main">
       <slot />
     </main>
     <slot name="footer" />
@@ -77,17 +75,5 @@ const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
   html[data-backdrop='halftone'] main {
     flex: 1 0 auto;
     width: 100%;
-  }
-
-  main[data-centred] {
-    display: grid;
-    place-items: center;
-    padding: var(--space-16) var(--gutter);
-  }
-
-  @media (max-width: 640px) {
-    main[data-centred] {
-      padding: var(--space-10) var(--gutter) var(--space-12);
-    }
   }
 </style>

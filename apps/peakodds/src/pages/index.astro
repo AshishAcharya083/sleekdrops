@@ -14,7 +14,7 @@ const now = buildNow();
 const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition, now) }));
 ---
 
-<BaseLayout title={SITE_NAME} description={description} canonicalPath="/" backdrop="halftone" centred>
+<BaseLayout title={SITE_NAME} description={description} canonicalPath="/" backdrop="halftone">
   <meta slot="head" name="color-scheme" content="light" />
   <link slot="head" rel="icon" href="/brand/puntergang-favicon.svg" type="image/svg+xml" />
   <HelpStrip slot="header" edition={getEdition('global')} />
@@ -53,6 +53,14 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
 </BaseLayout>
 
 <style>
+  /* Centres the column in the space below the strip; BaseLayout keeps its
+     own <main> rule weak so a page can take it over. */
+  :global(main:has(> .picker)) {
+    display: grid;
+    place-items: center;
+    padding: var(--space-16) var(--gutter);
+  }
+
   .picker {
     width: 100%;
     max-width: var(--width-picker);
@@ -217,6 +225,10 @@ const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition,
   }
 
   @media (max-width: 640px) {
+    :global(main:has(> .picker)) {
+      padding: var(--space-10) var(--gutter) var(--space-12);
+    }
+
     .mark {
       width: var(--size-picker-mark-sm);
     }
