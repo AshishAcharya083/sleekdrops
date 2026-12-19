@@ -8,6 +8,20 @@ import { isEditionId, type EditionId } from '../data/editions.ts';
 
 export type PeakOddsPostType = 'article' | 'guide' | 'preview';
 
+/**
+ * One entry of a post's frontmatter `sources`, as the agent's assembler
+ * writes it. Its position in the list is the number the body's citation
+ * markers use, so the list is kept whole and in order.
+ */
+export interface PostSource {
+  /** An http or https address. */
+  readonly url: string;
+  /** Who published it; the hostname when the agent stored none. */
+  readonly publisher: string;
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', as precise as the source itself; null when it gives none. */
+  readonly date: string | null;
+}
+
 export interface PeakOddsPost {
   readonly slug: string;
   readonly title: string;
@@ -20,6 +34,8 @@ export interface PeakOddsPost {
   readonly author: string;
   /** Frontmatter tags, or [] when the post has none. */
   readonly tags: readonly string[];
+  /** Frontmatter sources in citation order, or [] when the post has none. */
+  readonly sources: readonly PostSource[];
   /** 'YYYY-MM-DD', the published calendar day. */
   readonly pubDate: string;
   /** 'YYYY-MM-DD', or null when the post was never revised. */
@@ -41,6 +57,8 @@ export const CONTENT_CACHE_FILE = '.content-cache/posts.json';
 
 const POST_TYPES: readonly PeakOddsPostType[] = ['article', 'guide', 'preview'];
 const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SOURCE_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+const WEB_PROTOCOLS = new Set(['http:', 'https:']);
 
 /** Published posts of one edition, newest pubDate first, then slug ascending. */
 export async function getEditionPosts(editionId: EditionId): Promise<PeakOddsPost[]> {
@@ -110,6 +128,7 @@ function parsePostRow(row: unknown, index: number): PeakOddsPost {
     editionId,
     author: field.string('author'),
     tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    sources: parseSources(slug, frontmatter.sources),
     pubDate: field.calendarDay('pub_date'),
     updatedDate: field.optionalCalendarDay('updated_date'),
     eventStartsAt: field.optionalInstant('event_starts_at'),
@@ -163,6 +182,36 @@ function rowReader(slug: string, row: Record<string, unknown>) {
       return parsed;
     },
   };
+}
+
+/**
+ * Frontmatter `sources` as typed sources. A malformed entry fails the build
+ * rather than being dropped: dropping one would renumber every source after
+ * it, and the body's citation markers would then point at the wrong rows.
+ */
+function parseSources(slug: string, value: unknown): PostSource[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`PeakOdds post '${slug}' has invalid frontmatter sources: expected a list`);
+  return value.map((entry, index) => {
+    const invalid = (expected: string): Error =>
+      new Error(`PeakOdds post '${slug}' has an invalid source ${index + 1}: expected ${expected}`);
+    if (!isRecord(entry)) throw invalid('an object');
+    const url = typeof entry.url === 'string' && URL.canParse(entry.url) ? new URL(entry.url) : null;
+    if (!url || !WEB_PROTOCOLS.has(url.protocol) || url.hostname === '') throw invalid('an http or https url');
+    const date = entry.date ?? null;
+    if (date !== null && !isSourceDate(date)) throw invalid('a YYYY, YYYY-MM or YYYY-MM-DD date');
+    const publisher = optionalString(entry.publisher)?.trim() || url.hostname.replace(/^www\./, '');
+    return { url: url.href, publisher, date };
+  });
+}
+
+function isSourceDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const match = SOURCE_DATE.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [match[1], match[2] ?? '01', match[3] ?? '01'].map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day));
+  return at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
