@@ -9,9 +9,11 @@ interface Props {
   artwork: string;
   eyebrow: readonly string[];
   title: string;
+  /** A sentence under the title, such as a post's dek. */
+  lede?: string;
 }
 
-const { artwork, eyebrow, title } = Astro.props;
+const { artwork, eyebrow, title, lede } = Astro.props;
 ---
 
 <section class="masthead">
@@ -21,6 +23,7 @@ const { artwork, eyebrow, title } = Astro.props;
       <slot name="crumbs" />
       <Eyebrow parts={eyebrow} />
       <h1>{title}</h1>
+      {lede && <p class="lede">{lede}</p>}
       <dl class="facts"><slot name="facts" /></dl>
     </div>
     <slot />
@@ -66,6 +69,17 @@ const { artwork, eyebrow, title } = Astro.props;
     font: 600 clamp(2.5rem, 5.2vw, var(--text-6xl)) / 1.04 var(--font-display);
     letter-spacing: -0.03em;
     text-wrap: balance;
+    /* A long word moves to its own line whole; a compound breaks only at its own hyphen. */
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
+  }
+
+  .lede {
+    max-width: 60ch;
+    margin: var(--space-4) 0 0;
+    color: var(--color-ink);
+    font: 500 var(--text-body-lg) / 1.55 var(--font-body);
   }
 
   .facts {
@@ -111,6 +125,10 @@ const { artwork, eyebrow, title } = Astro.props;
 
     h1 {
       font-size: var(--text-4xl);
+    }
+
+    .lede {
+      font-size: var(--text-prose);
     }
 
     .facts {

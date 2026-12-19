@@ -13,7 +13,8 @@
 // and the app_source label in the one APP_SOURCE constant
 // ([repo.analytics-app-source]). And it keeps every Pages Function's telemetry
 // behind the one build-configured, never-awaited sink
-// ([peakodds.function-telemetry]).
+// ([peakodds.function-telemetry]). And it keeps a post's sources to one
+// parser, one list and one citation linker ([peakodds.post-sources]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -686,4 +687,78 @@ test('offer markup outside components/offers is caught however it is written', (
   );
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/components/offers/OfferBoard.astro'), "import { offersFor } from '@lib/offers';"), []);
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/lib/offers.ts'), 'export function offersFor() {}'), []);
+});
+
+const POSTS_MODULE = 'src/lib/posts.ts';
+const SOURCE_LIST = 'src/components/article/SourceList.astro';
+// markdown.ts builds the citation links and the row ids; its sibling test pins them.
+const CITATION_FILES = new Set(['src/lib/markdown.ts', 'src/lib/markdown.test.ts']);
+// frontmatter.sources, frontmatter?.sources or frontmatter_json?.['sources'].
+const FRONTMATTER_SOURCES = /\bfrontmatter\w*\s*(?:\??\.\s*sources\b|(?:\?\.)?\[\s*(['"`])sources\1)/;
+const SOURCES_LISTED = /\bsources\s*(?:\?\.)?\.\s*(?:map|flatMap|forEach)\s*\(/;
+const SOURCE_ANCHOR = /(['"`])#?source-/;
+// A regex written to find [n] markers: \[\d or \[(\d in its source.
+const CITATION_PATTERN = /\\\[\(?\\d/;
+
+/**
+ * The [peakodds.post-sources] breaches in `source`, a file at `file`: frontmatter
+ * sources read outside posts.ts, a sources list drawn by a page or component
+ * other than SourceList, or a citation regex or #source- link outside markdown.ts.
+ */
+function postSourcesBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const ownsCitations = CITATION_FILES.has(path);
+  const drawsMarkup = extname(path) === '.astro';
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(path !== POSTS_MODULE && FRONTMATTER_SOURCES.test(line)
+        ? [`[peakodds.post-sources] ${at} reads frontmatter sources - read PeakOddsPost.sources from ${POSTS_MODULE}`]
+        : []),
+      ...(drawsMarkup && path !== SOURCE_LIST && SOURCES_LISTED.test(line)
+        ? [`[peakodds.post-sources] ${at} lists sources - render them with ${SOURCE_LIST}`]
+        : []),
+      ...(!ownsCitations && (SOURCE_ANCHOR.test(line) || CITATION_PATTERN.test(line))
+        ? [`[peakodds.post-sources] ${at} builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts`]
+        : []),
+    ];
+  });
+}
+
+test('post sources are parsed in posts.ts, listed by SourceList and linked only by markdown.ts', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok([POSTS_MODULE, SOURCE_LIST, ...CITATION_FILES].every((owner) => paths.includes(owner)), 'the owning files are walked');
+  const breaches = (await Promise.all(files.map(async (file) => postSourcesBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a page-local sources parser, list or citation link is caught however it is written', () => {
+  const page = join(APP_ROOT, 'src/pages/[edition]/[slug].astro');
+  assert.deepEqual(
+    postSourcesBreaches(
+      page,
+      [
+        'const sources = post.frontmatter.sources ?? [];',
+        "const listed = frontmatter_json?.['sources'];",
+        '{post.sources.map((source) => <li>{source.publisher}</li>)}',
+        '<li id={`source-${index + 1}`}>',
+        '<a href="#source-1">[1]</a>',
+        "const html = body.replace(/\\[(\\d+)\\]/g, (_, n) => `<sup>${n}</sup>`);",
+        '<SourceList sources={post.sources} edition={edition} />',
+        '<PostBody markdown={post.body} sourceCount={post.sources.length} />',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:1 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:2 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:3 lists sources - render them with src/components/article/SourceList.astro',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:4 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:5 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:6 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+    ],
+  );
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, POSTS_MODULE), 'sources: parseSources(slug, frontmatter.sources),'), []);
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, SOURCE_LIST), '{sources.map((source, index) => ('), []);
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, 'src/lib/markdown.ts'), 'return `source-${index}`;'), []);
 });
