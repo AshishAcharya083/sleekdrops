@@ -1,6 +1,8 @@
 // Marks expiry scopes that have passed since the page was built. A scope is
 // any element with data-event-starts-at="<ISO 8601 UTC>"; once expired it
-// carries data-expired and its [data-expiry-notice] elements are shown.
+// carries data-expired and its [data-expiry-notice] elements are shown. Any
+// offer slot ([data-offer-slot]) inside it ends with it: a started preview's
+// rail shows no offer. settleOfferBoards then hides the emptied board and rail.
 //
 // Also hides partner offers that have ended since the page was built. An offer
 // is any element with data-offer-ends-at="<ISO 8601 UTC>" (src/lib/offers.ts
@@ -16,6 +18,10 @@ export function markExpired(root: ParentNode, now: Date): void {
     scope.setAttribute('data-expired', '');
     for (const notice of scope.querySelectorAll<HTMLElement>('[data-expiry-notice]')) {
       notice.hidden = false;
+    }
+    for (const offerSlot of scope.querySelectorAll<HTMLElement>('[data-offer-slot]')) {
+      offerSlot.setAttribute('data-offer-ended', '');
+      offerSlot.hidden = true;
     }
   }
 }
