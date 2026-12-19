@@ -71,7 +71,7 @@ test('the Overview surfaces stuck runs above the stat row', () => {
   // figure at all on the surface built for it.
   assert.match(
     overview,
-    /usePoll<\{ sessions: Session\[\] \}>\('\/api\/sessions\?limit=200'\)/,
+    /usePoll<SessionsReply>\(sessionsPath\(\{ limit: 200 \}\)\)/,
     'the triage list reads a window wide enough to still hold a stopped run',
   );
   assert.match(
@@ -167,17 +167,17 @@ test('a single-row stop asks no dialog, and reports what it hit', () => {
 });
 
 test('elapsed time is rendered against a budget, never as a bare duration', () => {
-  for (const [name, source] of [
-    ['Overview.tsx', overview],
-    ['Pipeline.tsx', pipeline],
-  ] as const) {
-    assert.match(source, /<Elapsed\b/, `${name}: elapsed cells carry the threshold styling`);
-    assert.match(
-      source,
-      /budgetSeconds=\{(stageBudgetSeconds|sessionBudgetSeconds)\(/,
-      `${name}: the budget comes from the agent, never from a literal`,
-    );
-  }
+  assert.match(pipeline, /<Elapsed\b/, 'Pipeline.tsx: elapsed cells carry the threshold styling');
+  assert.match(
+    pipeline,
+    /budgetSeconds=\{(stageBudgetSeconds|sessionBudgetSeconds)\(/,
+    'Pipeline.tsx: the budget comes from the agent, never from a literal',
+  );
+  assert.match(
+    overview,
+    /<SessionTable[^>]*budgets=\{board\.data\?\.budgets \?\? null\}/,
+    'Overview.tsx: recent sessions get the stage budgets from the agent',
+  );
   assert.match(components, /elapsedBand\(seconds, budgetSeconds, status\)/);
   assert.match(components, /BAND_MARK/, 'the band carries a glyph, not colour alone');
   assert.match(
@@ -379,7 +379,7 @@ test('the triage rows keep one set of columns, whatever controls a row carries',
 test('the wide session tables say they scroll, below the width they stop fitting', () => {
   assert.match(rule('.scroll-hint'), /display:\s*none/, 'silent where everything fits');
   assert.match(mediaBlock(1040, '.scroll-hint'), /display:\s*block/);
-  assert.match(overview, /className="scroll-hint"/, 'the recent-sessions card carries it');
+  assert.doesNotMatch(overview, /scroll-hint/, 'the overview stacks its recent sessions instead of scrolling them');
   assert.doesNotMatch(sessions, /scroll-hint/, 'the sessions tab stacks its rows instead of scrolling them');
   assert.match(rule('.card.table-scroll'), /overflow-x:\s*auto/);
 });

@@ -171,7 +171,7 @@ test('an inline app_source, a second APP_SOURCE or a bare client reset is caught
 });
 
 /** The pages that still draw agent session rows of their own, until their redesign cards move them onto SessionTable. */
-const PAGE_LOCAL_SESSION_ROWS = new Set(['pages/Overview.tsx', 'pages/Pipeline.tsx']);
+const PAGE_LOCAL_SESSION_ROWS = new Set(['pages/Pipeline.tsx']);
 /** Where session rows may be drawn: SessionTable and the pure module that holds its cell text. */
 const SESSION_TABLE_MODULES = new Set(['components.tsx', 'session-columns.ts']);
 /** What only a session row carries: its elapsed band against a stage budget, or the topic-search article cell. */

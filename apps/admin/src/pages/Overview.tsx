@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
-import type { ArticleList, Overview as OverviewData, Session, StuckRun } from '../api';
+import type { ArticleList, Overview as OverviewData, SessionsReply, StuckRun } from '../api';
 import {
   api,
   budgetMinutes,
   elapsedBand,
-  elapsedSeconds,
   fmtCost,
   fmtSeconds,
   fmtTime,
   fmtTokens,
   isStoppable,
-  sessionBudgetSeconds,
+  sessionsPath,
   stopControlHint,
   stopControlLabel,
   stoppedNotice,
@@ -22,9 +21,10 @@ import {
 import { toApiError, type ApiError } from '../api-error';
 import puntergangLogo from '../brand/puntergang-logo.svg';
 import sleekdropsMark from '../brand/sleekdrops-mark.svg';
-import { ApiErrorBanner, Badge, Elapsed, Stat } from '../components';
+import { ApiErrorBanner, Badge, Elapsed, EmptyState, SessionTable, Stat } from '../components';
 import { usePlatform, usePoll } from '../hooks';
 import type { PlatformInfo, SiteLink } from '../platform';
+import { SESSION_COLUMN_SETS } from '../session-columns';
 import {
   bareHost,
   editionsLine,
@@ -73,7 +73,7 @@ export function Overview({
   // that session is the only surviving record of how long the run actually
   // went - the reaper clears the claim and the lease as it stops the row. The
   // Sessions tab already polls this endpoint the same way.
-  const history = usePoll<{ sessions: Session[] }>('/api/sessions?limit=200');
+  const history = usePoll<SessionsReply>(sessionsPath({ limit: 200 }));
   /** Every poll on the tab at once, so one Retry brings the whole page back. */
   const retryAll = () => {
     refresh();
@@ -189,61 +189,23 @@ export function Overview({
             All sessions
           </button>
         </div>
-        <div className="card table-scroll" tabIndex={0} role="region" aria-label="Recent agent sessions">
-          <table>
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Article</th>
-                <th>Status</th>
-                <th>Summary</th>
-                <th>Model</th>
-                <th>Cost</th>
-                <th>Elapsed</th>
-                <th>Started</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentSessions.map((s) => (
-                <tr key={s.id}>
-                  <td className="mono">{s.agent}</td>
-                  <td>{s.article_title ?? (s.scout_run_id ? 'topic search' : '—')}</td>
-                  <td>
-                    <Badge value={s.status} />
-                  </td>
-                  <td className="muted" style={{ maxWidth: 320 }}>
-                    {s.error ?? s.summary ?? '…'}
-                  </td>
-                  <td className="mono muted">{s.model ?? '—'}</td>
-                  <td className="mono">{fmtCost(s.cost_usd)}</td>
-                  <td>
-                    {/* Against the budget its stage runs under, so a run that
-                        went 2702 minutes cannot read as an ordinary duration. */}
-                    <Elapsed
-                      seconds={elapsedSeconds(s.started_at, s.ended_at)}
-                      budgetSeconds={sessionBudgetSeconds(s, board.data?.budgets ?? null)}
-                      status={s.status}
-                    />
-                  </td>
-                  <td className="muted">{fmtTime(s.started_at)}</td>
-                </tr>
-              ))}
-              {data.recentSessions.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="muted">
-                    {stale('recentSessions')
-                      ? 'Recent sessions could not be loaded - the figures above are unaffected.'
-                      : 'No sessions yet — run the topic scout from the Topics tab.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <p className="scroll-hint">
-          The table scrolls sideways for model, cost, elapsed and started - drag it, or focus it and
-          use the arrow keys.
-        </p>
+        <SessionTable
+          sessions={data.recentSessions}
+          budgets={board.data?.budgets ?? null}
+          columns={SESSION_COLUMN_SETS.overview}
+          label="Recent agent sessions"
+          empty={
+            stale('recentSessions') ? (
+              <EmptyState status="failed">
+                <p className="muted">Recent sessions could not be loaded - the figures above are unaffected.</p>
+              </EmptyState>
+            ) : (
+              <EmptyState status="empty">
+                <p className="muted">No sessions yet — run the topic scout from the Topics tab.</p>
+              </EmptyState>
+            )
+          }
+        />
       </div>
     </>
   );

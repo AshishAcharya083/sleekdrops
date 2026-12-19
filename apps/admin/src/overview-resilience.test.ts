@@ -47,7 +47,7 @@ test('the Overview renders its content alongside the banner, never instead of it
     'returning on error is exactly the bug: the stat grid and sessions table disappear',
   );
   const grid = overview.indexOf('<div className="stat-grid">');
-  const table = overview.indexOf('<table>');
+  const table = overview.indexOf('<SessionTable');
   const banner = overview.lastIndexOf(
     '<ApiErrorBanner error={error ?? board.error ?? history.error} onRetry={retryAll} />',
     grid,
