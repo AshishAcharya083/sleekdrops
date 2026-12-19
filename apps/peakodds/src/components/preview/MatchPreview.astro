@@ -4,6 +4,7 @@
 // offer. The article is the expiry scope: built expired it carries
 // data-expired, and SiteLayout's expiry script adds it in the browser once a
 // page built before the start is read after it.
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
 import Fact from '@components/listing/Fact.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
@@ -59,11 +60,11 @@ const railLabel = 'The range and offer';
       title={post.title}
       titleScale="round"
     >
-      <nav slot="crumbs" class="crumbs" aria-label="Breadcrumb">
-        <a href={editionHref(edition.id)}>{edition.name}</a>
-        <span aria-hidden="true">/</span>
-        <a href={sportHref}>{post.sport}</a>
-      </nav>
+      <Breadcrumbs
+        slot="crumbs"
+        trail={[{ label: edition.name, href: editionHref(edition.id) }]}
+        parent={{ label: post.sport, href: sportHref }}
+      />
       {
         eventStartsAt && (
           <Fact slot="facts" term={preview.startLabel}>
@@ -104,31 +105,6 @@ const railLabel = 'The range and offer';
 </ListingPage>
 
 <style>
-  .crumbs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 var(--space-2-5);
-    margin: calc(var(--space-2-5) * -1) 0 var(--space-1-5);
-    color: var(--color-ink);
-    font: 700 var(--text-caption) / 1.3 var(--font-mono);
-  }
-
-  .crumbs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap-target);
-    color: var(--color-ink);
-    font-weight: 800;
-    text-decoration: underline;
-    text-decoration-thickness: var(--border-tag);
-    text-underline-offset: 3px;
-  }
-
-  .crumbs a:hover {
-    text-decoration-thickness: var(--border-heavy);
-  }
-
   .fact-time {
     font: 700 var(--text-label) / 1.3 var(--font-mono);
     letter-spacing: var(--tracking-label);
