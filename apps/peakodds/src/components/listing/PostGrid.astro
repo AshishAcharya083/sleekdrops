@@ -1,5 +1,7 @@
 ---
-// Listing cards in a grid: three columns or two, fewer as the window narrows.
+// Ticket stubs in a grid: three columns, two or one, fewer as the window
+// narrows. Three drops to two at tablet width, and every grid is one column on
+// phones.
 import PostCard from '@components/listing/PostCard.astro';
 import type { Edition } from '@data/editions';
 import type { EditionListing } from '@lib/listing';
@@ -9,7 +11,7 @@ interface Props {
   posts: readonly PeakOddsPost[];
   edition: Edition;
   listing: EditionListing;
-  columns: 2 | 3;
+  columns: 1 | 2 | 3;
 }
 
 const { posts, edition, listing, columns } = Astro.props;
@@ -32,7 +34,11 @@ const { posts, edition, listing, columns } = Astro.props;
   .grid {
     display: grid;
     grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
-    gap: var(--space-10) var(--space-6);
+    gap: 28px var(--space-6);
+  }
+
+  .grid[data-columns='1'] {
+    --grid-columns: 1;
   }
 
   .grid[data-columns='2'] {
@@ -51,7 +57,7 @@ const { posts, edition, listing, columns } = Astro.props;
 
   @media (max-width: 640px) {
     .grid {
-      gap: var(--space-8);
+      gap: var(--space-5-5);
     }
 
     .grid[data-columns] {

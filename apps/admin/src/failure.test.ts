@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { failureNote } from './failure.ts';
+import { failureBadge, failureNote } from './failure.ts';
 
 test('a transient failure reads as "run it again"', () => {
   const note = failureNote({ status: 'failed', failure_class: 'transient', stage_attempts: 3 });
@@ -19,6 +19,13 @@ test('a genuine failure reads as "this one is yours"', () => {
   assert.equal(note?.badge, 'needs a human', 'a first-attempt failure has no retry count to report');
   assert.equal(note?.tone, 'red');
   assert.match(note?.title ?? '', /not retried/);
+});
+
+test('the board pill carries the badge text, its colour and the hover explanation', () => {
+  const article = { status: 'failed', failure_class: 'transient', stage_attempts: 2 };
+  const note = failureNote(article);
+  assert.deepEqual(failureBadge(article), { tone: 'amber', label: 'retry it · 2 attempts', title: note?.title });
+  assert.equal(failureBadge({ ...article, status: 'running' }), null);
 });
 
 test('a single attempt is not reported as a retry count', () => {

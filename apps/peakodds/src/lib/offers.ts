@@ -121,6 +121,11 @@ export async function offersFor(
   return selectOffers({ ...(await loadOfferData(cacheFile)), editionId, placement, now });
 }
 
+/** The address advertisers email, from the site's Advertising settings; null when none is set. Fails as offersFor does. */
+export async function advertisingContact(cacheFile: string = resolve(OFFERS_CACHE_FILE)): Promise<string | null> {
+  return (await loadOfferData(cacheFile)).advertising.contact_email;
+}
+
 /**
  * The space's offers: the betting links with an offer that carry the
  * placement, are for the edition or for every edition, and have not ended by
@@ -137,6 +142,11 @@ export function selectOffers({ links, advertising, editionId, placement, now }: 
     .sort(byPartnerThenSlug)
     .slice(0, capacity);
   return { placement, editionId, capacity, offers, open: openSpaces(capacity - offers.length, advertising) };
+}
+
+/** Whether the space shows anything: an offer, or a 'Your brand here' card in an open place. */
+export function offerSpaceShows(space: Pick<OfferSpace, 'offers' | 'open'>): boolean {
+  return space.offers.length > 0 || (space.open.mode === 'house' && space.open.count > 0);
 }
 
 /** The link's offer in `edition`; none for a link without a partner, an offer line or a T&Cs line. */

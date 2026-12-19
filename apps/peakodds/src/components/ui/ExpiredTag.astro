@@ -1,15 +1,18 @@
 ---
 // The 'Expired' tag. It is an expiry notice, so inside an expiry scope it
 // appears once the scope expires, even on a page built before kick-off. It is
-// never tilted.
+// never tilted. The stamp look adds an inset second rule, like a rubber stamp;
+// a host sets --expired-tag-fill to change its fill (grey for the tag, paper
+// for the stamp unless set).
 interface Props {
   expired: boolean;
+  look?: 'tag' | 'stamp';
 }
 
-const { expired } = Astro.props;
+const { expired, look = 'tag' } = Astro.props;
 ---
 
-<span class="tag" data-expiry-notice hidden={!expired}>Expired</span>
+<span class="tag" data-look={look} data-expiry-notice hidden={!expired}>Expired</span>
 
 <style>
   .tag:not([hidden]),
@@ -24,11 +27,18 @@ const { expired } = Astro.props;
     padding: var(--space-0-5) var(--space-2);
     border: var(--border-tag) solid var(--color-ink);
     border-radius: var(--radius-tag);
-    background: var(--color-grey);
+    background: var(--expired-tag-fill, var(--color-grey));
     color: var(--color-ink);
     font: 800 var(--text-label-sm) / 1.2 var(--font-mono);
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
     white-space: nowrap;
+  }
+
+  .tag[data-look='stamp'] {
+    padding-inline: var(--space-2-5);
+    outline: var(--border-width) solid var(--color-ink);
+    outline-offset: calc(var(--border-tag) * -2.5);
+    background: var(--expired-tag-fill, var(--color-paper));
   }
 </style>

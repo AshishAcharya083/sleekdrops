@@ -70,22 +70,36 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
 }
 
 /** What an operator action reports: its failure action, and the event its success tracks. */
-export interface ActionReport {
+export interface ActionReport<R = unknown> {
   action: ErrorAction;
   event: EventName;
-  props?: EventProps;
+  /** The success event's props, or a function of what the action returned. */
+  props?: EventProps | ((result: R) => EventProps);
+  /** Extra attributes a failure is reported with, such as the row it was for. */
+  context?: EventProps;
+}
+
+/** A finished action and what it returned. */
+export interface ActionDone<R> {
+  result: R;
 }
 
 /**
  * Run operator mutations one at a time. `busy` names the one in flight, and a
  * second run while it is in flight is ignored. A failure is reported once and
  * kept as `error` for the shared banner; a success is tracked and then
- * `onDone` (usually the page's refresh) runs. Resolves true on success.
+ * `onDone` (usually the page's refresh) runs. Resolves to what the action
+ * returned on success, and to null otherwise.
+ *
+ * `runExclusive` takes the same turn and busy key for a mutation that reports
+ * its own outcomes, such as a save that writes several things and reports
+ * each one separately. It resolves false when another run was in flight.
  */
 export function useAction(onDone: () => void): {
   busy: string | null;
   error: ApiError | null;
-  run: (key: string, fn: () => Promise<unknown>, report: ActionReport) => Promise<boolean>;
+  run: <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>) => Promise<ActionDone<R> | null>;
+  runExclusive: (key: string, fn: () => Promise<void>) => Promise<boolean>;
   clearError: () => void;
 } {
   const [busy, setBusy] = useState<string | null>(null);
@@ -93,29 +107,39 @@ export function useAction(onDone: () => void): {
   // State lags a render behind; a double-click lands before it does.
   const inFlight = useRef(false);
 
+  const runExclusive = useCallback(async (key: string, fn: () => Promise<void>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(key);
+    try {
+      await fn();
+      return true;
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  }, []);
+
   const run = useCallback(
-    async (key: string, fn: () => Promise<unknown>, report: ActionReport): Promise<boolean> => {
-      if (inFlight.current) return false;
-      inFlight.current = true;
-      setBusy(key);
-      setError(null);
-      try {
-        await fn();
-        track(report.event, report.props);
-        onDone();
-        return true;
-      } catch (e) {
-        captureError(e, { action: report.action });
-        setError(toApiError(e));
-        return false;
-      } finally {
-        inFlight.current = false;
-        setBusy(null);
-      }
+    async <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>): Promise<ActionDone<R> | null> => {
+      let done: ActionDone<R> | null = null;
+      await runExclusive(key, async () => {
+        setError(null);
+        try {
+          const result = await fn();
+          track(report.event, typeof report.props === 'function' ? report.props(result) : report.props);
+          onDone();
+          done = { result };
+        } catch (e) {
+          captureError(e, { ...report.context, action: report.action });
+          setError(toApiError(e));
+        }
+      });
+      return done;
     },
-    [onDone],
+    [onDone, runExclusive],
   );
 
   const clearError = useCallback(() => setError(null), []);
-  return { busy, error, run, clearError };
+  return { busy, error, run, runExclusive, clearError };
 }

@@ -65,8 +65,8 @@ test('the budget is the stage override, then the default, then the hour', () => 
   assert.equal(stageBudgetSeconds('seo_review', budgets), 900);
   assert.equal(stageBudgetSeconds('write', budgets), 1800, 'no override means the default');
   assert.equal(stageBudgetSeconds('write', {}), DEFAULT_STAGE_BUDGET_SECONDS);
-  assert.equal(stageBudgetSeconds('write', undefined), DEFAULT_STAGE_BUDGET_SECONDS);
-  assert.equal(stageBudgetSeconds(null, undefined), DEFAULT_STAGE_BUDGET_SECONDS);
+  assert.equal(stageBudgetSeconds('write', null), DEFAULT_STAGE_BUDGET_SECONDS, 'no budgets reported');
+  assert.equal(stageBudgetSeconds(null, null), DEFAULT_STAGE_BUDGET_SECONDS);
   assert.equal(DEFAULT_STAGE_BUDGET_SECONDS, HOUR);
 });
 
@@ -326,8 +326,8 @@ test('an answer that names no stage is reported as no result, never as an empty 
 });
 
 test('a session on no stage is measured against no budget at all', () => {
-  assert.equal(sessionBudgetSeconds(session({ status: 'done', agent: 'topic_scout' })), null);
-  assert.equal(sessionBudgetSeconds(session({ status: 'done' })), null);
+  assert.equal(sessionBudgetSeconds(session({ status: 'done', agent: 'topic_scout' }), { default_seconds: 1800 }), null);
+  assert.equal(sessionBudgetSeconds(session({ status: 'done' }), null), null);
   assert.equal(
     sessionBudgetSeconds(session({ status: 'done', agent: 'seo_reviewer' }), {
       per_stage: { seo_review: 900 },
@@ -335,7 +335,7 @@ test('a session on no stage is measured against no budget at all', () => {
     900,
   );
   assert.equal(
-    sessionBudgetSeconds(session({ status: 'done', agent: 'writer' })),
+    sessionBudgetSeconds(session({ status: 'done', agent: 'writer' }), null),
     DEFAULT_STAGE_BUDGET_SECONDS,
   );
 });

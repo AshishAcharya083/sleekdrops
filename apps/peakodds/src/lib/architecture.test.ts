@@ -6,14 +6,18 @@
 // PeakOdds' own go-link code in its /go/ redirect modules while ad code stays
 // out of the site and the offer card's partner link is its one paid link
 // ([peakodds.monetisation]). Offers, the open ad space and paid links are drawn
-// only in components/offers ([peakodds.offer-cards]), and only the Copy script
-// reaches the clipboard ([peakodds.copy-button]).
+// only in components/offers ([peakodds.offer-cards]), only the Copy script
+// reaches the clipboard ([peakodds.copy-button]), and only HelpStrip reads the
+// 18+ help strips ([peakodds.help-strip]).
 // It also keeps the analytics SDK behind the one module that loads it after
 // consent, and every event behind trackEvent ([peakodds.analytics-events]),
 // and the app_source label in the one APP_SOURCE constant
 // ([repo.analytics-app-source]). And it keeps every Pages Function's telemetry
 // behind the one build-configured, never-awaited sink
-// ([peakodds.function-telemetry]).
+// ([peakodds.function-telemetry]). It keeps a post's sources to one parser,
+// one list and one citation linker ([peakodds.post-sources]), and the
+// inner-page masthead and the ticket-stub post card in their one component
+// each ([peakodds.listing-blocks]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -632,6 +636,51 @@ test('a clipboard call outside the Copy script is caught however it is written',
   assert.deepEqual(copyButtonBreaches(join(APP_ROOT, COPY_SCRIPT), 'clipboard: navigator.clipboard ?? null,'), []);
 });
 
+const HELP_STRIP = 'src/components/layout/HelpStrip.astro';
+// The strips' data module defines NOTICE_STRIPS and its sibling test pins it.
+const HELP_STRIP_FILES = new Set([HELP_STRIP, 'src/data/footers.ts', 'src/data/footers.test.ts']);
+const NOTICE_STRIPS_NAME = /\bNOTICE_STRIPS\b/;
+
+/** The [peakodds.help-strip] breaches in `source`, a file at `file`: NOTICE_STRIPS named anywhere under src but HelpStrip and the strips' data module. */
+function helpStripBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (!path.startsWith('src/') || HELP_STRIP_FILES.has(path)) return [];
+  return source.split('\n').flatMap((line, index) =>
+    NOTICE_STRIPS_NAME.test(line)
+      ? [`[peakodds.help-strip] ${path}:${index + 1} reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from ${HELP_STRIP}`]
+      : [],
+  );
+}
+
+test('only HelpStrip reads the 18+ help strips', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  assert.ok(files.some((file) => relative(APP_ROOT, file).split(sep).join('/') === HELP_STRIP), 'HelpStrip is walked');
+  const breaches = (await Promise.all(files.map(async (file) => helpStripBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a help strip read outside HelpStrip is caught however it is written', () => {
+  const header = join(APP_ROOT, 'src/components/layout/SiteHeader.astro');
+  assert.deepEqual(
+    helpStripBreaches(
+      header,
+      [
+        "import { NOTICE_STRIPS } from '@data/footers';",
+        '<p><NoticeText content={NOTICE_STRIPS[edition.id]} /></p>',
+        "import * as footers from '@data/footers'; const strip = footers.NOTICE_STRIPS.au;",
+        "import HelpStrip from '@components/layout/HelpStrip.astro';",
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:1 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:2 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+      '[peakodds.help-strip] src/components/layout/SiteHeader.astro:3 reads NOTICE_STRIPS - draw the 18+ help strip with HelpStrip from src/components/layout/HelpStrip.astro',
+    ],
+  );
+  assert.deepEqual(helpStripBreaches(join(APP_ROOT, HELP_STRIP), 'content={NOTICE_STRIPS[edition.id]}'), []);
+  assert.deepEqual(helpStripBreaches(join(APP_ROOT, 'src/data/footers.test.ts'), '...Object.values(NOTICE_STRIPS).flat(),'), []);
+});
+
 const OFFER_COMPONENTS = 'src/components/offers/';
 // The offers module defines offersFor and its sibling test exercises it.
 const OFFERS_MODULE_FILES = new Set(['src/lib/offers.ts', 'src/lib/offers.test.ts']);
@@ -686,4 +735,225 @@ test('offer markup outside components/offers is caught however it is written', (
   );
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/components/offers/OfferBoard.astro'), "import { offersFor } from '@lib/offers';"), []);
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/lib/offers.ts'), 'export function offersFor() {}'), []);
+});
+
+const LISTING_BLOCK_OWNERS: Readonly<Record<string, string>> = {
+  masthead: 'src/components/listing/Masthead.astro',
+  'post-card': 'src/components/listing/PostCard.astro',
+};
+const LISTING_BLOCK_EXTENSIONS = new Set(['.astro', '.css', '.ts']);
+const LISTING_BLOCK_CLASS = '(masthead|post-card)(?:-[\\w-]+)?(?![\\w-])';
+// A selector naming the class (.post-card-stub), or a class attribute or class:list entry carrying it.
+const LISTING_BLOCK_SELECTOR = new RegExp(`(?<![\\w-])\\.${LISTING_BLOCK_CLASS}`, 'g');
+const LISTING_BLOCK_ATTRIBUTE = new RegExp(`\\bclass(?::list)?\\s*=\\s*\\{?[^>\\n]*?(?<![\\w-])${LISTING_BLOCK_CLASS}`, 'g');
+
+/**
+ * The [peakodds.listing-blocks] breaches in `source`, a file at `file`: a class
+ * of the masthead or post-card family defined or used outside its one component.
+ */
+function listingBlockBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  return source.split('\n').flatMap((line, index) => {
+    const families = [...line.matchAll(LISTING_BLOCK_SELECTOR), ...line.matchAll(LISTING_BLOCK_ATTRIBUTE)].map((match) => match[1]);
+    return [...new Set(families)]
+      .filter((family) => LISTING_BLOCK_OWNERS[family] !== path)
+      .map(
+        (family) =>
+          `[peakodds.listing-blocks] ${path}:${index + 1} names a ${family} class - render it with ${LISTING_BLOCK_OWNERS[family]}`,
+      );
+  });
+}
+
+test('masthead and post-card classes are defined and used only in Masthead.astro and PostCard.astro', async () => {
+  const files = (await sourceFiles(join(APP_ROOT, 'src'), LISTING_BLOCK_EXTENSIONS)).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok(Object.values(LISTING_BLOCK_OWNERS).every((owner) => paths.includes(owner)), 'the owning components are walked');
+  const breaches = (await Promise.all(files.map(async (file) => listingBlockBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a masthead or post-card class outside its component is caught however it is written', () => {
+  const home = join(APP_ROOT, 'src/components/listing/EditionHome.astro');
+  assert.deepEqual(
+    listingBlockBreaches(
+      home,
+      [
+        '<section class="masthead">',
+        "<article class:list={['post-card', { expired }]}>",
+        '  .post-card-stub { background: var(--sport-fill); }',
+        '<div class={`wrap masthead-grid`}>',
+        ':global(.masthead-title) { font-size: 2rem; }',
+        "import Masthead from '@components/listing/Masthead.astro';",
+        '// The masthead sits above the post cards.',
+        '<div class="mastheads post-cards">',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:1 names a masthead class - render it with src/components/listing/Masthead.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:2 names a post-card class - render it with src/components/listing/PostCard.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:3 names a post-card class - render it with src/components/listing/PostCard.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:4 names a masthead class - render it with src/components/listing/Masthead.astro',
+      '[peakodds.listing-blocks] src/components/listing/EditionHome.astro:5 names a masthead class - render it with src/components/listing/Masthead.astro',
+    ],
+  );
+  assert.deepEqual(
+    listingBlockBreaches(join(APP_ROOT, 'src/styles/global.css'), '.post-card[data-expired] { opacity: 0.5; }'),
+    ['[peakodds.listing-blocks] src/styles/global.css:1 names a post-card class - render it with src/components/listing/PostCard.astro'],
+  );
+  assert.deepEqual(listingBlockBreaches(join(APP_ROOT, LISTING_BLOCK_OWNERS['post-card']), '<article class="post-card">'), []);
+  assert.deepEqual(listingBlockBreaches(join(APP_ROOT, LISTING_BLOCK_OWNERS.masthead), '.masthead-disc { width: 196px; }'), []);
+});
+
+const POSTS_MODULE = 'src/lib/posts.ts';
+const SOURCE_LIST = 'src/components/article/SourceList.astro';
+// markdown.ts builds the citation links and the row ids; its sibling test pins them.
+const CITATION_FILES = new Set(['src/lib/markdown.ts', 'src/lib/markdown.test.ts']);
+// frontmatter.sources, frontmatter?.sources or frontmatter_json?.['sources'].
+const FRONTMATTER_SOURCES = /\bfrontmatter\w*\s*(?:\??\.\s*sources\b|(?:\?\.)?\[\s*(['"`])sources\1)/;
+const SOURCES_LISTED = /\bsources\s*(?:\?\.)?\.\s*(?:map|flatMap|forEach)\s*\(/;
+const SOURCE_ANCHOR = /(['"`])#?source-/;
+// A regex written to find [n] markers: \[\d or \[(\d in its source.
+const CITATION_PATTERN = /\\\[\(?\\d/;
+
+/**
+ * The [peakodds.post-sources] breaches in `source`, a file at `file`: frontmatter
+ * sources read outside posts.ts, a sources list drawn by a page or component
+ * other than SourceList, or a citation regex or #source- link outside markdown.ts.
+ */
+function postSourcesBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const ownsCitations = CITATION_FILES.has(path);
+  const drawsMarkup = extname(path) === '.astro';
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(path !== POSTS_MODULE && FRONTMATTER_SOURCES.test(line)
+        ? [`[peakodds.post-sources] ${at} reads frontmatter sources - read PeakOddsPost.sources from ${POSTS_MODULE}`]
+        : []),
+      ...(drawsMarkup && path !== SOURCE_LIST && SOURCES_LISTED.test(line)
+        ? [`[peakodds.post-sources] ${at} lists sources - render them with ${SOURCE_LIST}`]
+        : []),
+      ...(!ownsCitations && (SOURCE_ANCHOR.test(line) || CITATION_PATTERN.test(line))
+        ? [`[peakodds.post-sources] ${at} builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts`]
+        : []),
+    ];
+  });
+}
+
+test('post sources are parsed in posts.ts, listed by SourceList and linked only by markdown.ts', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok([POSTS_MODULE, SOURCE_LIST, ...CITATION_FILES].every((owner) => paths.includes(owner)), 'the owning files are walked');
+  const breaches = (await Promise.all(files.map(async (file) => postSourcesBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a page-local sources parser, list or citation link is caught however it is written', () => {
+  const page = join(APP_ROOT, 'src/pages/[edition]/[slug].astro');
+  assert.deepEqual(
+    postSourcesBreaches(
+      page,
+      [
+        'const sources = post.frontmatter.sources ?? [];',
+        "const listed = frontmatter_json?.['sources'];",
+        '{post.sources.map((source) => <li>{source.publisher}</li>)}',
+        '<li id={`source-${index + 1}`}>',
+        '<a href="#source-1">[1]</a>',
+        "const html = body.replace(/\\[(\\d+)\\]/g, (_, n) => `<sup>${n}</sup>`);",
+        '<SourceList sources={post.sources} edition={edition} />',
+        '<PostBody markdown={post.body} sourceCount={post.sources.length} />',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:1 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:2 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:3 lists sources - render them with src/components/article/SourceList.astro',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:4 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:5 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:6 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+    ],
+  );
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, POSTS_MODULE), 'sources: parseSources(slug, frontmatter.sources),'), []);
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, SOURCE_LIST), '{sources.map((source, index) => ('), []);
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, 'src/lib/markdown.ts'), 'return `source-${index}`;'), []);
+});
+
+// The Advertise page and the footer pill read the contact address only from
+// the offers module's Advertising settings ([peakodds.offer-slots]), so no
+// component, layout, page or script writes an address. The page draws no
+// partner offer: no offer card, ad space, /go/ link or rel="sponsored" link
+// ([peakodds.monetisation], [peakodds.offer-cards]).
+const ADDRESS_FREE_FOLDERS = ['src/components/', 'src/layouts/', 'src/pages/', 'src/scripts/'];
+const EMAIL_LITERAL = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
+const ADVERTISE_PAGE_FILES = ['src/components/advertise/', 'src/pages/[edition]/advertise.astro'];
+const PARTNER_OFFER_CODE = /\/go\/|\brel\s*=\s*\{?\s*(['"`])[^'"`]*\bsponsored\b|\b(?:OfferCard|AdSpace|OfferBoard|offersFor)\b/;
+// advertiseHref is the one builder of the page's path, because the admin's siteAdvertiseUrl mirrors it.
+const ADVERTISE_PATH_BUILDER = 'src/lib/advertise.ts';
+const ADVERTISE_PATH_BUILT_ELSEWHERE = /\beditionHref\([^)]*['"`]advertise['"`]/;
+
+/** The advertise breaches in `source`, a file at `file`: an email address written out, partner-offer code on the Advertise page, and the page's path built outside advertiseHref. */
+function advertiseBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const addressFree = ADDRESS_FREE_FOLDERS.some((folder) => path.startsWith(folder)) && !path.endsWith('.test.ts');
+  const onAdvertisePage = ADVERTISE_PAGE_FILES.some((prefix) => path.startsWith(prefix));
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(addressFree && EMAIL_LITERAL.test(line)
+        ? [`[peakodds.offer-slots] ${at} writes an email address - read the advertising contact from the offers module`]
+        : []),
+      ...(onAdvertisePage && PARTNER_OFFER_CODE.test(line)
+        ? [`[peakodds.monetisation] ${at} draws a partner offer or paid link - the Advertise page shows none`]
+        : []),
+      ...(path !== ADVERTISE_PATH_BUILDER && ADVERTISE_PATH_BUILT_ELSEWHERE.test(line)
+        ? [`[peakodds.offer-slots] ${at} builds the Advertise path - link to it with advertiseHref from src/lib/advertise.ts`]
+        : []),
+    ];
+  });
+}
+
+test('no component, layout, page or script writes an email address or builds the Advertise path, and the Advertise page draws no partner offer', async () => {
+  const files = (await sourceFiles(join(APP_ROOT, 'src'))).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok(paths.includes('src/pages/[edition]/advertise.astro'), 'the Advertise page is walked');
+  assert.ok(paths.includes('src/components/advertise/ContactCard.astro'), 'the contact card is walked');
+  const breaches = (await Promise.all(files.map(async (file) => advertiseBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an email address or a partner offer on the Advertise page is caught however it is written', () => {
+  const card = join(APP_ROOT, 'src/components/advertise/ContactCard.astro');
+  assert.deepEqual(
+    advertiseBreaches(
+      card,
+      [
+        '<p class="address">ads@puntergang.com.au</p>',
+        "const email = 'Partners.Team+au@example.co';",
+        '<a href="/go/sportsbet-au">Bet</a>',
+        "<a href={href} rel='nofollow sponsored'>Go</a>",
+        "import OfferCard from '@components/offers/OfferCard.astro';",
+        '<AdSpace email={email} edition={edition} headingId="x" />',
+        '<p class="address" data-copy-source>{email}</p>',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.offer-slots] src/components/advertise/ContactCard.astro:1 writes an email address - read the advertising contact from the offers module',
+      '[peakodds.offer-slots] src/components/advertise/ContactCard.astro:2 writes an email address - read the advertising contact from the offers module',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:3 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:4 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:5 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:6 draws a partner offer or paid link - the Advertise page shows none',
+    ],
+  );
+  assert.deepEqual(
+    advertiseBreaches(join(APP_ROOT, 'src/scripts/advertise-clicks.ts'), "send(EVENTS.advertiseCopy, { email: 'ads@example.test' });"),
+    ['[peakodds.offer-slots] src/scripts/advertise-clicks.ts:1 writes an email address - read the advertising contact from the offers module'],
+  );
+  assert.deepEqual(
+    advertiseBreaches(join(APP_ROOT, 'src/components/offers/AdSpace.astro'), "<a href={editionHref(edition.id, 'advertise')}>Advertise with us</a>"),
+    ['[peakodds.offer-slots] src/components/offers/AdSpace.astro:1 builds the Advertise path - link to it with advertiseHref from src/lib/advertise.ts'],
+  );
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/advertise.ts'), 'return editionHref(editionId, "advertise");'), []);
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/scripts/advertise-clicks.test.ts'), "const email = 'ads@example.test';"), []);
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/offers.test.ts'), "contact_email: 'ads@example.test'"), []);
 });

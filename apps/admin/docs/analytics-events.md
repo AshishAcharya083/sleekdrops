@@ -257,6 +257,18 @@ Platform settings were written. Shape only - which engines are configured and wh
 
 Owning screen: `pages/Settings.tsx`.
 
+### Advertising Saved
+
+A site's Advertising settings were written from Settings.
+
+| Property | Type | Notes |
+|---|---|---|
+| `open_spaces` | string | `house` (open offer spaces show 'Your brand here') or `hide`. |
+| `contact_email_set` | boolean | Whether the site has a contact email. **Never the address.** |
+| `status` | string | `rebuild_dispatched` or `rebuild_failed` - whether the site was asked to rebuild. |
+
+Owning screen: `pages/Settings.tsx`.
+
 ### Channel Actioned
 
 A social channel was connected, reconnected, disconnected, had its token replaced, or had its default link placement changed.
@@ -451,6 +463,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `published_post_delete` - deleting a live post.
 - `settings_load` - loading the settings.
 - `settings_save` - saving the settings.
+- `advertising_save` - saving the site's Advertising settings.
 - `claude_usage_check` - checking the Claude subscription's usage now.
 - `platform_profile_load` - loading the platform profile.
 - `platform_profile_history_load` - loading the profile's version history.

@@ -1,0 +1,185 @@
+---
+// A post's sources ([peakodds.post-sources]): one monospace row per source,
+// numbered in the order the body's citation markers use, each row the target
+// its marker links to. Renders nothing for a post with no sources.
+import MonoLabel from '@components/offers/MonoLabel.astro';
+import type { Edition } from '@data/editions';
+import { formatSourceAddress, formatSourceDate, plural } from '@lib/format';
+import { sourceAnchorId } from '@lib/markdown';
+import type { PostSource } from '@lib/posts';
+
+interface Props {
+  sources: readonly PostSource[];
+  edition: Edition;
+}
+
+const { sources, edition } = Astro.props;
+---
+
+{
+  sources.length > 0 && (
+    <section class="sources" aria-labelledby="sources-title">
+      <div class="heading">
+        <h2 id="sources-title">Sources</h2>
+        <MonoLabel parts={[plural(sources.length, 'source')]} />
+      </div>
+      <ol class="rows" role="list">
+        {sources.map((source, index) => (
+          <li class="row" id={sourceAnchorId(index + 1)}>
+            <span class="num" aria-hidden="true">
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <span class="publisher">{source.publisher}</span>
+            <a class="link" href={source.url} target="_blank" rel="nofollow noopener noreferrer">
+              {formatSourceAddress(source.url)}
+              <span class="visually-hidden"> (opens in a new tab)</span>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+              </svg>
+            </a>
+            {source.date === null ? (
+              <span class="date">No date given</span>
+            ) : (
+              <time class="date" datetime={source.date}>
+                {formatSourceDate(source.date, edition)}
+              </time>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+<style>
+  .sources {
+    margin-top: var(--space-12);
+  }
+
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-5);
+    margin-bottom: var(--space-1);
+    padding-bottom: var(--space-3-5);
+    border-bottom: var(--rule-thick) solid var(--color-ink);
+  }
+
+  h2 {
+    margin: 0;
+    font: 900 clamp(1.5rem, 2.6vw, 1.875rem) / 0.95 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+  }
+
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'num publisher date'
+      'num link link';
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3-5);
+    padding: var(--space-3-5) var(--space-2);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+    scroll-margin-top: var(--space-6);
+  }
+
+  /* The row a citation marker was followed to. Static: no flash or fade. */
+  .row:target {
+    background: var(--color-cream-2);
+    box-shadow: inset 4px 0 0 var(--color-grape);
+  }
+
+  .num {
+    grid-area: num;
+    align-self: start;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    padding: var(--space-1) var(--space-1-5);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    background: var(--color-paper);
+    font: 800 var(--text-label-lg) / 1 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .publisher {
+    grid-area: publisher;
+    min-width: 0;
+    font: 800 var(--text-label) / 1.35 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+
+  .date {
+    grid-area: date;
+    color: var(--color-muted);
+    font: 700 var(--text-label-sm) / 1.35 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .link {
+    grid-area: link;
+    display: block;
+    justify-self: start;
+    min-height: var(--tap-target-inline);
+    max-width: 100%;
+    padding-block: 2px;
+    color: var(--color-grape);
+    font: 600 var(--text-label-lg) / 1.45 var(--font-mono);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .link:hover {
+    text-decoration-thickness: 3px;
+  }
+
+  .icon {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-left: var(--space-1-5);
+    vertical-align: -2px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  @media (max-width: 640px) {
+    .sources {
+      margin-top: var(--space-10);
+    }
+
+    .row {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        'num publisher'
+        'num link'
+        'num date';
+      padding-inline: 0;
+    }
+
+    .date {
+      white-space: normal;
+    }
+  }
+</style>

@@ -24,6 +24,7 @@ import { listAdSlots } from '../db/adSlots.js';
 import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
+import { listSessions, sessionAgents, sessionsQuerySchema } from '../db/sessions.js';
 import {
   ChannelAdminError,
   channelQueue,
@@ -1428,23 +1429,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   // ── Published site content (the content store — what the website builds from) ─
-  // Each live post carries the edition and event time of the pipeline article
-  // that wrote it, when there is one - most of the site predates the pipeline.
+  // Each live post carries the edition and event time stored on its own row, so a
+  // post with no pipeline article behind it (most of the site predates the
+  // pipeline) still has both.
   app.get('/api/published', async (c) => {
-    const platformId = c.get('platform').id;
-    const posts = await listPosts(platformId);
-    const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
-      'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
-      [platformId, posts.map((post) => post.slug)],
-    );
-    const bySlug = new Map(articles.map((article) => [article.slug, article]));
-    return c.json({
-      posts: posts.map((post) => ({
-        ...post,
-        edition_id: bySlug.get(post.slug)?.edition_id ?? null,
-        event_starts_at: bySlug.get(post.slug)?.event_starts_at ?? null,
-      })),
-    });
+    const posts = await listPosts(c.get('platform').id);
+    return c.json({ posts });
   });
 
   // Hero image on a post that is already live. The pipeline only knows about
@@ -1782,15 +1772,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   // ── Sessions & usage ─────────────────────────────────────────────────────
   app.get('/api/sessions', async (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
-    const rows = await q(
-      `SELECT s.*, a.title article_title, a.slug article_slug
-       FROM agent_sessions s LEFT JOIN articles a ON a.id = s.article_id
-       WHERE s.platform_id = $2
-       ORDER BY s.started_at DESC LIMIT $1`,
-      [limit, c.get('platform').id],
-    );
-    return c.json({ sessions: rows });
+    const parsed = sessionsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    const platformId = c.get('platform').id;
+    const [list, agents] = await Promise.all([listSessions(platformId, parsed.data), sessionAgents(platformId)]);
+    return c.json({ sessions: list.sessions, budgets: budgets(), agents, has_more: list.has_more });
   });
 
   app.get('/api/usage', async (c) => {

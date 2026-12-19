@@ -89,6 +89,19 @@ export const STAGE_AGENT: Record<string, string> = Object.fromEntries(
 export const sessionStage = (session: StageSession): string | null =>
   session.stage ?? (session.agent ? (AGENT_STAGE[session.agent] ?? null) : null);
 
+/** Status of one agent session. Mirrors apps/agent/src/pipeline/types.ts (SESSION_STATUSES). */
+export const SESSION_STATUSES = ['running', 'done', 'failed', 'timed_out'] as const;
+
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+
+/** Each session status as an operator control names it. */
+export const SESSION_STATUS_LABELS: Record<SessionStatus, string> = {
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed',
+  timed_out: 'Timed out',
+};
+
 /** Human labels for the stages, for prose that has to name them. */
 export const STAGE_LABELS: Record<string, string> = {
   research: 'research',
@@ -104,6 +117,38 @@ export const STAGE_LABELS: Record<string, string> = {
   done: 'done',
 };
 
+/**
+ * The agents whose model the Settings tab can override, in pipeline order.
+ * Every one runs a prompt, so it has a model worth overriding: `assembler`
+ * and `publisher` run deterministic code and `image_agent` is pinned to Gemini
+ * for vision and hero generation, so an override on any of them would do
+ * nothing or break the stage.
+ */
+export const AGENTS = [
+  'topic_scout',
+  'researcher',
+  'keyword_strategist',
+  'angle_editor',
+  'outliner',
+  'writer',
+  'seo_reviewer',
+  'editor',
+] as const;
+
+export type PromptAgent = (typeof AGENTS)[number];
+
+/** The names the panel calls the prompt-running agents by. */
+export const AGENT_LABELS: Record<PromptAgent, string> = {
+  topic_scout: 'Topic scout',
+  researcher: 'Researcher',
+  keyword_strategist: 'Keyword strategist',
+  angle_editor: 'Angle editor',
+  outliner: 'Outliner',
+  writer: 'Writer',
+  seo_reviewer: 'SEO reviewer',
+  editor: 'Editor',
+};
+
 /** Last-resort stage budget, used when the agent reports none at all. */
 export const DEFAULT_STAGE_BUDGET_SECONDS = 3600;
 
@@ -117,7 +162,7 @@ const positive = (value: unknown): number | null =>
  */
 export function stageBudgetSeconds(
   stage: string | null | undefined,
-  budgets?: StageBudgets | null,
+  budgets: StageBudgets | null,
 ): number {
   const override = stage ? positive(budgets?.per_stage?.[stage]) : null;
   return override ?? positive(budgets?.default_seconds) ?? DEFAULT_STAGE_BUDGET_SECONDS;
@@ -127,10 +172,13 @@ export function stageBudgetSeconds(
  * The budget one session ran under, or null when it sits on no stage at all -
  * a topic search has its own lease, not a stage budget, and borrowing the
  * stage default for it would print a limit that run was never under.
+ *
+ * `budgets` is required: null only when the agent reported none, never because
+ * a tab forgot to pass the ones it holds.
  */
 export const sessionBudgetSeconds = (
   session: StageSession,
-  budgets?: StageBudgets | null,
+  budgets: StageBudgets | null,
 ): number | null => {
   const stage = sessionStage(session);
   return stage ? stageBudgetSeconds(stage, budgets) : null;
@@ -463,7 +511,7 @@ export function stuckRuns(
   const runs: StuckRun[] = [];
   for (const article of articles) {
     if (article.status !== 'running' && article.status !== 'timed_out') continue;
-    const budget = stageBudgetSeconds(article.stage, budgets);
+    const budget = stageBudgetSeconds(article.stage, budgets ?? null);
     const session = runSession(article, sessions);
     const elapsed = runElapsedSeconds(article, session, now);
     const leaseExpired =

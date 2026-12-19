@@ -1,120 +1,220 @@
 ---
-// A page's masthead: the title over a faded, wide contour field with one
-// summit. The field sits right of the text on wide windows and becomes a band
-// above it on phones, so it never runs behind the words.
+// An inner page's masthead: a full-width band, on the sport's fill and
+// halftone when it has a sport, holding breadcrumb, eyebrow pills, the caps
+// title, the facts as dashed chips and the default slot (a hub's sport chips)
+// inside the page container. Beside the text sits the aside slot, or the
+// sport's ball on a tilted paper disc that shrinks on tablets and is hidden on
+// phones, so nothing reaches past the gutter.
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import { sportGlyph } from '@lib/artwork';
+import { sportFill } from '@lib/listing';
 
 interface Props {
-  /** Wide masthead SVG from sportMastheadArtwork. */
-  artwork: string;
-  eyebrow: readonly string[];
+  /** The page's h1. */
   title: string;
+  eyebrow?: readonly string[];
+  /** Names the eyebrow pills as a list, for pills that read as one phrase only together. */
+  eyebrowLabel?: string;
+  /** A sentence under the title, such as a post's dek; the lede slot takes richer markup. */
+  lede?: string;
+  /** 'inner': the title up to 112px (70px with titleScale 'round'); 'slim': 32-44px at every width. */
+  size?: 'inner' | 'slim';
+  /** 'sunburst': the yolk sunburst in place of the sport fill; 'none': no band, for a head in the page's own column, such as a guide's. */
+  backdrop?: 'plain' | 'sunburst' | 'none';
+  /** Fills the band with the sport's colour and puts its ball on the disc. */
+  sport?: string;
+  /** A round page's title is a step smaller than a sport hub's. */
+  titleScale?: 'hub' | 'round';
+  /** Wide contour art from sportMastheadArtwork, drawn beside the text where there is no sport disc. */
+  artwork?: string;
 }
 
-const { artwork, eyebrow, title } = Astro.props;
+const { title, eyebrow, eyebrowLabel, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork } = Astro.props;
+const hasAside = Astro.slots.has('aside');
+const hasFacts = Astro.slots.has('facts');
+const hasLedeSlot = Astro.slots.has('lede');
+const showDisc = !hasAside && sport !== undefined;
+const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 ---
 
-<section class="masthead">
-  <figure class="art" aria-hidden="true" set:html={artwork} />
-  <div class="wrap">
-    <div class="text">
+<section
+  class="masthead"
+  data-size={size}
+  data-backdrop={backdrop}
+  data-title-scale={titleScale}
+  style={sport ? `--masthead-fill: ${sportFill(sport)}` : undefined}
+>
+  <div class="wrap masthead-grid">
+    <div class="masthead-text">
       <slot name="crumbs" />
-      <Eyebrow parts={eyebrow} />
-      <h1>{title}</h1>
-      <dl class="facts"><slot name="facts" /></dl>
+      {eyebrow && eyebrow.length > 0 && <Eyebrow parts={eyebrow} look="pills" label={eyebrowLabel} />}
+      <h1 class="masthead-title">{title}</h1>
+      {
+        lede ? (
+          <p class="masthead-lede">{lede}</p>
+        ) : (
+          hasLedeSlot && (
+            <div class="masthead-lede">
+              <slot name="lede" />
+            </div>
+          )
+        )
+      }
+      {
+        hasFacts && (
+          <dl class="masthead-facts">
+            <slot name="facts" />
+          </dl>
+        )
+      }
+      <slot />
     </div>
-    <slot />
+    {
+      hasAside && (
+        <div class="masthead-aside">
+          <slot name="aside" />
+        </div>
+      )
+    }
+    {showDisc && <figure class="masthead-disc" aria-hidden="true" set:html={sportGlyph(sport)} />}
+    {showArtwork && <figure class="masthead-art" aria-hidden="true" set:html={artwork} />}
   </div>
 </section>
 
 <style>
   .masthead {
-    position: relative;
-    overflow: hidden;
-    margin-bottom: var(--space-4);
-    padding: var(--space-12) 0 var(--space-10);
-    border-bottom: var(--border-width) solid var(--color-border);
+    border-bottom: var(--rule-thick) solid var(--color-ink);
+    background: var(--texture-halftone), var(--masthead-fill, var(--color-cream));
   }
 
-  .art {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 62%;
-    margin: 0;
-    pointer-events: none;
-    -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--color-text) 55%);
-    mask-image: linear-gradient(90deg, transparent 0, var(--color-text) 55%);
+  .masthead[data-backdrop='sunburst'] {
+    background: var(--texture-sunburst);
   }
 
-  .art :global(svg) {
-    width: 100%;
-    height: 100%;
+  .masthead[data-backdrop='none'] {
+    border-bottom: 0;
+    background: none;
   }
 
-  .wrap {
-    position: relative;
+  .masthead[data-backdrop='none'] .masthead-grid {
+    padding-block: 0;
   }
 
-  .text {
-    max-width: 700px;
+  .masthead-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-6) var(--space-10);
+    align-items: center;
+    padding-block: clamp(28px, 4vw, 52px);
   }
 
-  h1 {
-    margin: var(--space-3-5) 0 0;
-    font: 600 clamp(2.5rem, 5.2vw, var(--text-6xl)) / 1.04 var(--font-display);
-    letter-spacing: -0.03em;
+  .masthead-text {
+    min-width: 0;
+  }
+
+  /* Words never break: the clamp floors are sized so the longest sport name fits a phone. */
+  .masthead-title {
+    margin: var(--space-4) 0 var(--space-5);
+    font: 900 var(--text-display-lg) / var(--leading-display) var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
     text-wrap: balance;
+    /* A long word moves to its own line whole; a compound breaks only at its own hyphen. */
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
   }
 
-  .facts {
+  .masthead[data-title-scale='round'] .masthead-title {
+    font-size: var(--text-display-md);
+  }
+
+  .masthead[data-size='slim'] .masthead-title {
+    font-size: var(--text-display-sm);
+  }
+
+  .masthead-text > .masthead-title:first-child {
+    margin-top: 0;
+  }
+
+  .masthead-lede {
+    max-width: 60ch;
+    margin: 0 0 var(--space-5);
+    color: var(--color-ink);
+    font: 500 var(--text-body-lg) / 1.55 var(--font-body);
+  }
+
+  .masthead-facts {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    margin: var(--space-5-5) 0 0;
+    gap: var(--space-2-5);
+    margin: 0;
   }
 
-  .facts:empty {
-    display: none;
+  .masthead-disc {
+    display: grid;
+    place-items: center;
+    width: var(--size-masthead-disc);
+    aspect-ratio: 1;
+    margin: 0;
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-lg);
+    transform: rotate(-10deg);
   }
 
-  @media (min-width: 641px) and (max-width: 1020px) {
-    .art {
-      width: 42%;
-      -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--color-text) 40%);
-      mask-image: linear-gradient(90deg, transparent 0, var(--color-text) 40%);
+  .masthead-disc :global(svg) {
+    width: 68%;
+    height: 68%;
+  }
+
+  .masthead-art {
+    width: 360px;
+    margin: 0;
+  }
+
+  .masthead-art :global(svg) {
+    width: 100%;
+    height: auto;
+  }
+
+  @media (max-width: 1020px) {
+    .masthead-grid {
+      gap: var(--space-5) var(--space-6);
     }
 
-    .text,
-    .wrap > :global(nav) {
-      max-width: 460px;
+    .masthead-disc {
+      width: var(--size-masthead-disc-sm);
+      border-width: var(--border-ink);
+      box-shadow: var(--shadow-hard-sm);
+    }
+
+    .masthead-art {
+      width: 220px;
+    }
+
+    .masthead-aside {
+      grid-column: 1 / -1;
     }
   }
 
   @media (max-width: 640px) {
-    .masthead {
-      padding: 0 0 var(--space-6);
+    .masthead-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .art {
-      position: relative;
-      width: 100%;
-      height: 96px;
-      -webkit-mask-image: linear-gradient(180deg, var(--color-text) 55%, transparent);
-      mask-image: linear-gradient(180deg, var(--color-text) 55%, transparent);
+    .masthead-title {
+      margin: 14px 0 var(--space-4);
     }
 
-    .wrap {
-      padding-top: var(--space-4);
+    .masthead-lede {
+      font-size: var(--text-prose);
     }
 
-    h1 {
-      font-size: var(--text-4xl);
-    }
-
-    .facts {
-      gap: var(--space-1) var(--space-5);
+    .masthead-disc,
+    .masthead-art {
+      display: none;
     }
   }
 </style>

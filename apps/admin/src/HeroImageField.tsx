@@ -145,7 +145,9 @@ export function HeroImageField({
           disabled={busy}
           onClick={() => inputRef.current?.click()}
         >
-          <div className="dz-icon">🖼️</div>
+          <div className="dz-icon" aria-hidden="true">
+            🖼️
+          </div>
           <div className="dz-main">
             <b>Drop an image</b> or click to choose one
           </div>

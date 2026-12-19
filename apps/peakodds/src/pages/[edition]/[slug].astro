@@ -2,10 +2,20 @@
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { editionLabel } from '@data/edition-labels';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
-import { renderMarkdown } from '@lib/markdown';
+import { sportMastheadArtwork } from '@lib/artwork';
+import { formatPubDate } from '@lib/format';
+import { sportSlug } from '@lib/listing';
+import { pageMeta } from '@lib/page-meta';
 import ArticleHead from '@components/preview/ArticleHead.astro';
 import MatchPreview from '@components/preview/MatchPreview.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import Fact from '@components/listing/Fact.astro';
+import PostBody from '@components/article/PostBody.astro';
+import SourceList from '@components/article/SourceList.astro';
+import OfferBoard from '@components/offers/OfferBoard.astro';
 
 export const getStaticPaths = (async () => {
   const paths = await Promise.all(
@@ -26,12 +36,13 @@ interface Props {
 
 const { edition, post } = Astro.props;
 const isPreview = post.postType === 'preview';
-const bodyHtml = isPreview ? '' : await renderMarkdown(post.body);
+const typeLabel = post.postType === 'guide' ? 'Guide' : 'Article';
+const meta = pageMeta(edition, { heading: post.title, summary: post.title });
 ---
 
 <SiteLayout
-  title={`${post.title} | PunterGang ${edition.name}`}
-  description={post.description || `${post.title}, from the PunterGang ${edition.name} edition.`}
+  title={meta.title}
+  description={post.description || meta.description}
   canonicalPath={editionHref(edition.id, post.slug)}
   edition={edition}
 >
@@ -40,17 +51,55 @@ const bodyHtml = isPreview ? '' : await renderMarkdown(post.body);
     isPreview ? (
       <MatchPreview edition={edition} post={post} now={new Date()} />
     ) : (
-      <article>
-        <header>
-          <p>{post.sport}</p>
-          <h1>{post.title}</h1>
-          {post.description && <p>{post.description}</p>}
-          <p>
-            {post.author} · <time datetime={post.pubDate}>{post.pubDate}</time>
-          </p>
-        </header>
-        <div set:html={bodyHtml} />
+      <article class="post">
+        <Masthead
+          backdrop="none"
+          titleScale="round"
+          artwork={sportMastheadArtwork(post.sport)}
+          eyebrow={[typeLabel, editionLabel(edition.id)]}
+          title={post.title}
+          lede={post.description || undefined}
+        >
+          <Breadcrumbs
+            slot="crumbs"
+            parent={{ label: post.sport, href: editionHref(edition.id, sportSlug(post.sport)) }}
+            current={typeLabel}
+          />
+          <Fact slot="facts" term="By">{post.author}</Fact>
+          <Fact slot="facts" term="Published">
+            <time datetime={post.pubDate}>{formatPubDate(post.pubDate, edition)}</time>
+          </Fact>
+          {
+            post.updatedDate && (
+              <Fact slot="facts" term="Updated">
+                <time datetime={post.updatedDate}>{formatPubDate(post.updatedDate, edition)}</time>
+              </Fact>
+            )
+          }
+        </Masthead>
+        <div class="column">
+          <PostBody markdown={post.body} sourceCount={post.sources.length} />
+          <SourceList sources={post.sources} edition={edition} />
+          <OfferBoard layout="guide_end" placement="guide_end" edition={edition} sport={post.sport} />
+        </div>
       </article>
     )
   }
 </SiteLayout>
+
+<style>
+  /* One reading column for the body, its sources and the End of guides
+     offers, so all three share one width: 72ch of the 18px body type. */
+  .column {
+    max-width: 72ch;
+    margin-top: var(--space-10);
+    font-size: var(--text-body-lg);
+  }
+
+  @media (max-width: 640px) {
+    .column {
+      margin-top: var(--space-8);
+      font-size: var(--text-prose);
+    }
+  }
+</style>

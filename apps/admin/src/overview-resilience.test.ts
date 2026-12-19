@@ -113,6 +113,7 @@ test('every polling tab is covered by that guarantee', () => {
       'Pipeline.tsx',
       'Published.tsx',
       'Sessions.tsx',
+      'Settings.tsx',
       'Topics.tsx',
     ],
   );

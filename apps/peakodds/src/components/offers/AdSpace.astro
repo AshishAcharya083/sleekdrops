@@ -5,9 +5,9 @@
 // [data-span="full"] slot that fills a two-column row it splits into text on
 // the left and the address and link on the right.
 import type { Edition } from '@data/editions';
-import { editionHref } from '@data/editions';
 import { SITE_NAME } from '@data/site';
 import AdSticker from '@components/offers/AdSticker.astro';
+import { advertiseHref } from '@lib/advertise';
 
 interface Props {
   /** The advertising contact address, from the offers module. */
@@ -34,7 +34,7 @@ const { email, edition, headingId } = Astro.props;
       </svg>
       {email}
     </span>
-    <a class="advertise" href={editionHref(edition.id, 'advertise')}>Advertise with us</a>
+    <a class="advertise" href={advertiseHref(edition.id)}>Advertise with us</a>
   </div>
 </aside>
 
@@ -66,6 +66,12 @@ const { email, edition, headingId } = Astro.props;
   /* Any height a row adds falls in the sunburst above the address and link. */
   .actions {
     margin-top: auto;
+  }
+
+  /* At the end of a guide the content stays at the top, beside the offer
+     it sits next to, and any extra height falls below it. */
+  :global([data-layout='guide_end']) .actions {
+    margin-top: 0;
   }
 
   h3 {
@@ -151,9 +157,14 @@ const { email, edition, headingId } = Astro.props;
     :global([data-layout='guide_end'] > [data-span='full']) > .ad-space {
       display: grid;
       grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-      align-items: end;
       gap: var(--space-4) var(--space-8);
       padding: var(--space-5) var(--space-6);
+    }
+  }
+
+  @media (min-width: 641px) {
+    :global([data-layout='guide_end'] > [data-span='full']) > .ad-space {
+      align-items: start;
     }
   }
 

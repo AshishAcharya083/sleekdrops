@@ -84,6 +84,40 @@ It is sent only when the reader has accepted analytics.
 | `placement` | The offer space the link was followed from: `home`, `preview_rail` or `guide_end`. |
 | `edition` | The id of the edition the offer was shown in: `au` or `global`. |
 
+### `advertise_email_click`
+
+Fires when a reader follows 'Email us' on the Advertise page's contact card (`[data-advertise-click="email"]`, in [`src/scripts/advertise-clicks.ts`](../src/scripts/advertise-clicks.ts)), with a click or a middle-click.
+The link opens the reader's mail app, so the page that sends the event stays open.
+It never carries the contact address, and is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition whose Advertise page it was: `au` or `global`. |
+| `source` | Where the link was: `contact_card`. |
+
+### `advertise_copy`
+
+Fires when a reader presses 'Copy address' on the Advertise page's contact card (`[data-advertise-click="copy"]`), whether the clipboard took the address or it was selected for them to copy by hand.
+The Copy control copies it as `data-copy-kind="text"`, so this is the only event the press sends; it is not a `promo_copy`.
+It never carries the contact address, and is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition whose Advertise page it was: `au` or `global`. |
+| `source` | Where the control was: `contact_card`. |
+
+### `advertise_link_click`
+
+Fires when a reader follows the footer's 'Advertise with us' pill (`[data-advertise-click="footer"]`) to the edition's Advertise page, with a click or a middle-click.
+The pill is on every page's footer only while the Advertising settings hold a contact address.
+A link followed in the same tab leaves the page at once, so an event held because the client was still loading is lost with the page; once the client runs, the SDK flushes it as the page unloads.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition the footer was in: `au` or `global`. |
+| `source` | Where the link was: `footer`. |
+
 ## Server-side events
 
 These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).

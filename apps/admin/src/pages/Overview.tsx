@@ -221,7 +221,7 @@ export function Overview({
                         went 2702 minutes cannot read as an ordinary duration. */}
                     <Elapsed
                       seconds={elapsedSeconds(s.started_at, s.ended_at)}
-                      budgetSeconds={sessionBudgetSeconds(s, board.data?.budgets)}
+                      budgetSeconds={sessionBudgetSeconds(s, board.data?.budgets ?? null)}
                       status={s.status}
                     />
                   </td>

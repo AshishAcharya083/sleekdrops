@@ -221,7 +221,7 @@ test('a stopped run explains itself in one sentence, with the budget as text', (
 
 test('the scrubbed detail is rendered verbatim, not parsed or re-scrubbed', () => {
   assert.match(pipeline, /<pre>\{timedOutSession\?\.error \?\? article\.error\}<\/pre>/);
-  assert.match(rule('.detail-panel pre'), /white-space:\s*pre-wrap/);
+  assert.match(rule('.drawer.wide pre'), /white-space:\s*pre-wrap/);
   assert.doesNotMatch(pipeline, /redactText|sanitizeError/, 'redaction is the agent\'s job and is tested there');
 });
 
@@ -243,7 +243,7 @@ test('every recovery the API supports is one click from the run', () => {
 });
 
 test('the actions are gated exactly where the agent refuses them', () => {
-  const actions = pipeline.slice(pipeline.indexOf('function RunActions'));
+  const actions = pipeline.slice(pipeline.indexOf('function runControls'));
   // rerunAll() refuses only a live claim; test-stage refuses any running row;
   // cancelArticle() takes everything but a finished one.
   assert.match(actions, /disabled=\{running && !leaseLapsed\} onClick=\{onRerunAll\}/);
@@ -255,11 +255,12 @@ test('the two expensive actions are confirmed, and say what is regenerated', () 
   assert.match(pipeline, /setConfirming\(\{ kind: 'retry', stage \}\)/);
   assert.match(pipeline, /setConfirming\(\{ kind: 'rerun' \}\)/);
   const retry = pipeline.slice(pipeline.indexOf('function RetryConfirm'), pipeline.indexOf('function RerunAllConfirm'));
-  assert.match(retry, /className="confirm-overlay"/, 'reuses the shipped dialog pattern');
+  assert.match(retry, /<ConfirmDialog\s+wide\b/, 'through the shared dialog, which holds focus and Escape');
   assert.match(retry, /stagesKeptBy\(stage\)/);
   assert.match(retry, /stagesRegeneratedBy\(stage\)/);
   assert.match(retry, /\{title\}/, 'the confirmation names the article');
   const rerun = pipeline.slice(pipeline.indexOf('function RerunAllConfirm'));
+  assert.match(rerun, /<ConfirmDialog\s+wide\b/);
   assert.match(rerun, /acknowledged, setAcknowledged/);
   assert.match(rerun, /disabled=\{!acknowledged\}/, 'the expensive one gates on the cost acknowledgement');
   assert.match(rule('.confirm-modal .stage-split .kept li'), /var\(--green\)/);
@@ -309,9 +310,11 @@ test('a stale review never offers a retry the agent is bound to refuse', () => {
 
 test('the run detail holds its shape while it loads', () => {
   assert.match(pipeline, /<RunDetailSkeleton \/>/);
-  const skeleton = pipeline.slice(pipeline.indexOf('function RunDetailSkeleton'));
-  assert.match(skeleton, /height: 44/, 'the action placeholders are the real button height');
-  assert.match(skeleton, /height: 20/, 'and the badge placeholders the real badge height');
+  const skeleton = pipeline.slice(pipeline.indexOf('function RunDetailSkeleton'), pipeline.indexOf('type Confirmation'));
+  assert.doesNotMatch(skeleton, /style=/, 'sized by the stylesheet, not inline');
+  assert.match(skeleton, /className="skel sbtn"/);
+  assert.match(rule('.ap-skel .skel.sbtn'), /height:\s*44px/, 'the action placeholders are the real button height');
+  assert.match(rule('.ap-skel .skel.pill'), /height:\s*20px/, 'and the badge placeholders the real badge height');
   assert.match(pipeline, /err \? null : <RunDetailSkeleton \/>/, 'a failure is never dressed as a load');
   // Every placeholder is a <span>; an inline one ignores the size that is the
   // whole point of it.
@@ -319,7 +322,7 @@ test('the run detail holds its shape while it loads', () => {
 });
 
 test('a run committed to spend is never the one thing nothing can stop', () => {
-  const actions = pipeline.slice(pipeline.indexOf('function RunActions'), pipeline.indexOf('/** What an isolated test run'));
+  const actions = pipeline.slice(pipeline.indexOf('function runControls'), pipeline.indexOf('function PrimaryFooter'));
   assert.match(actions, /Queuing retry…/, 'the primary names the in-flight retry');
   const cancelButton = actions.indexOf("{cancelling ? 'Cancelling…' : 'Cancel run'}");
   assert.ok(cancelButton !== -1, 'cancel stays on the bar while a retry is queued');
@@ -329,7 +332,7 @@ test('a run committed to spend is never the one thing nothing can stop', () => {
 
 test('a stale review blocks approval, with the reason stated', () => {
   assert.match(pipeline, /REVIEW_STALE_BANNER/, 'the article carries the banner');
-  const approve = pipeline.slice(pipeline.indexOf("article.status === 'waiting_approval'"));
+  const approve = pipeline.slice(pipeline.indexOf('approve: {'), pipeline.indexOf('rerun: {'));
   assert.match(approve, /disabled=\{reviewStale \|\|/, 'the control is disabled, not just warned about');
   assert.match(approve, /aria-disabled=\{reviewStale \? 'true' : undefined\}/);
   assert.match(approve, /\$\{reviewStaleReason\}/, 'and states the reason');
@@ -357,7 +360,7 @@ test('attempts are grouped per stage, and downstream stages are labelled', () =>
   assert.match(components, /OUT_OF_DATE_LABEL/);
   assert.match(pipeline, /Sessions without a stage/, 'a session with no stage is listed, never guessed');
   assert.match(pipeline, /<details className="attempt"/);
-  assert.match(pipeline, /aria-label=\{`Attempt history table for \$\{group\.stage\}`\}/);
+  assert.match(pipeline, /<ScrollTable label=\{`Attempt history table for \$\{group\.stage\}`\}>/);
   assert.match(rule('.stage-row.stale'), /inset 3px 0 0 var\(--amber\)/, 'and marked on the timeline');
 });
 
@@ -377,7 +380,7 @@ test('the wide session tables say they scroll, below the width they stop fitting
   assert.match(rule('.scroll-hint'), /display:\s*none/, 'silent where everything fits');
   assert.match(mediaBlock(1040, '.scroll-hint'), /display:\s*block/);
   assert.match(overview, /className="scroll-hint"/, 'the recent-sessions card carries it');
-  assert.match(sessions, /className="scroll-hint"/, 'and so does the sessions tab');
+  assert.doesNotMatch(sessions, /scroll-hint/, 'the sessions tab stacks its rows instead of scrolling them');
   assert.match(rule('.card.table-scroll'), /overflow-x:\s*auto/);
 });
 
@@ -400,6 +403,7 @@ test('a disabled danger control stays readable instead of fading out', () => {
 test('the detail panel layers above a viewport-fixed backdrop', () => {
   // The backdrop is one viewport tall whatever the panel's content does, so a
   // long run detail never scrolls past the dimmed board into a bare area.
+  // The Pipeline panel is the shared Drawer now; Published still draws this one.
   const overlay = rule('.detail-overlay');
   assert.match(overlay, /position:\s*fixed/);
   assert.match(overlay, /inset:\s*0/);
@@ -410,10 +414,14 @@ test('the detail panel layers above a viewport-fixed backdrop', () => {
   );
 });
 
-test('the attempt tables announce their sideways scroll below 820px', () => {
+test('the attempt tables announce their sideways scroll at tablet width and below', () => {
   assert.match(rule('.attempt-hint'), /display:\s*none/);
-  assert.match(mediaBlock(820, '.attempt-hint'), /display:\s*block/);
-  assert.match(rule('.abody table'), /min-width:\s*640px/, 'so the scroll behaves the same everywhere');
+  assert.match(mediaBlock(900, '.attempt-hint'), /display:\s*block/);
+  assert.match(
+    rule('.drawer.wide .card.table-scroll table'),
+    /min-width:\s*640px/,
+    'the 980px session-table floor never applies inside the article drawer',
+  );
   assert.match(pipeline, /className="attempt-hint"/);
   assert.match(pipeline, /Each attempt table scrolls sideways/);
 });

@@ -74,12 +74,27 @@ export const EVENTS = {
   analyticsEnabled: 'analytics_enabled',
   promoCopy: 'promo_copy',
   offerClick: 'offer_click',
+  advertiseEmailClick: 'advertise_email_click',
+  advertiseCopy: 'advertise_copy',
+  advertiseLinkClick: 'advertise_link_click',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
 /** Where a reader turned analytics on. */
 export type AnalyticsEnabledSource = 'banner' | 'preferences';
+
+/** Where a reader reached for the advertising contact: the Advertise page's contact card or the footer pill. */
+export const ADVERTISE_SOURCES = ['contact_card', 'footer'] as const;
+
+export type AdvertiseSource = (typeof ADVERTISE_SOURCES)[number];
+
+export function isAdvertiseSource(value: unknown): value is AdvertiseSource {
+  return typeof value === 'string' && (ADVERTISE_SOURCES as readonly string[]).includes(value);
+}
+
+/** What every advertise event carries; never the contact address. */
+type AdvertiseEventProperties = { readonly edition: EditionId; readonly source: AdvertiseSource };
 
 /** The properties each event carries. */
 export interface EventProperties {
@@ -89,6 +104,9 @@ export interface EventProperties {
   [EVENTS.promoCopy]: { readonly slug: string; readonly placement: OfferPlacement };
   /** `placement` is the offer space the link was followed from, such as `home`. */
   [EVENTS.offerClick]: { readonly slug: string; readonly placement: OfferPlacement; readonly edition: EditionId };
+  [EVENTS.advertiseEmailClick]: AdvertiseEventProperties;
+  [EVENTS.advertiseCopy]: AdvertiseEventProperties;
+  [EVENTS.advertiseLinkClick]: AdvertiseEventProperties;
 }
 
 /**

@@ -1,12 +1,32 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { elapsedSeconds, fmtCost, fmtTime, fmtTokens, type Session } from './api';
 import { describeApiError, type ApiError } from './api-error';
+import { FOCUSABLE, nextFocusIndex } from './dialog-focus';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
+import {
+  isTestRun,
+  SESSION_COLUMN_LABELS,
+  sessionArticleText,
+  sessionSummaryText,
+  type SessionColumn,
+} from './session-columns';
 import {
   budgetMinutes,
   elapsedBand,
   fmtSeconds,
   OUT_OF_DATE_LABEL,
+  sessionBudgetSeconds,
   type ElapsedBand,
+  type StageBudgets,
 } from './stages';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -43,6 +63,25 @@ export function Badge({ value }: { value: string }) {
     <span className={`badge ${STATUS_COLOR[value] ?? ''}`}>
       {glyph && <span aria-hidden="true">{glyph}</span>}
       {value.replace(/_/g, ' ')}
+    </span>
+  );
+}
+
+/** A pill whose colour its caller has already decided, with an optional glyph the words do not depend on. */
+export interface ToneBadgeValue {
+  /** A badge colour class the stylesheet defines; 'neutral' is the plain pill. */
+  tone: 'green' | 'amber' | 'red' | 'blue' | 'violet' | 'gray' | 'neutral';
+  label: string;
+  glyph?: string;
+  /** Hover text explaining the pill. */
+  title?: string;
+}
+
+export function ToneBadge({ value }: { value: ToneBadgeValue }) {
+  return (
+    <span className={`badge ${value.tone}`} title={value.title}>
+      {value.glyph && <span aria-hidden="true">{value.glyph}</span>}
+      {value.label}
     </span>
   );
 }
@@ -269,6 +308,17 @@ export function Field({
   );
 }
 
+/**
+ * A press on the dimmed overlay itself closes it unless busy. The default is
+ * prevented so the browser's mousedown focus change does not undo the focus
+ * that closing returns to the opener.
+ */
+function closeOnOverlayPress(e: MouseEvent, busy: boolean, close: () => void): void {
+  if (e.target !== e.currentTarget) return;
+  e.preventDefault();
+  if (!busy) close();
+}
+
 /** Escape closes an overlay, unless it is busy finishing what it started. */
 function useEscape(onClose: () => void, busy: boolean): void {
   useEffect(() => {
@@ -280,7 +330,81 @@ function useEscape(onClose: () => void, busy: boolean): void {
   }, [onClose, busy]);
 }
 
-/** A right-docked sheet over the dimmed page. Escape and the overlay close it, except while busy. */
+/** The visible, enabled controls inside `root`, in document order. */
+function focusablesIn(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => !el.matches(':disabled') && el.getClientRects().length > 0,
+  );
+}
+
+function canTakeFocus(el: unknown): el is HTMLElement {
+  return el instanceof HTMLElement && el !== document.body && el.isConnected && !el.matches(':disabled');
+}
+
+// Open overlays, newest last. Only the newest one handles Tab, so a
+// ConfirmDialog over a Drawer keeps focus to itself.
+const openOverlays: HTMLElement[] = [];
+
+function topOverlay(): HTMLElement | undefined {
+  return openOverlays.filter((root) => root.isConnected).at(-1);
+}
+
+/**
+ * Keyboard focus for an overlay: it moves in when the overlay opens (to
+ * `initialFocus`, else the first control, unless a control inside already took
+ * it), Tab and Shift+Tab wrap inside it while open - also after the focused
+ * control turns disabled and focus fell to the page - and it goes back to the
+ * element that opened it on close, or to `returnFocus()` when that element is
+ * gone or disabled. Under another open overlay, focus stays in that overlay.
+ */
+function useDialogFocus(
+  ref: RefObject<HTMLElement | null>,
+  {
+    initialFocus,
+    returnFocus,
+  }: { initialFocus?: RefObject<HTMLElement | null>; returnFocus?: () => HTMLElement | null } = {},
+): void {
+  // Read during the first render, before an autoFocus inside the overlay moves it.
+  const [opener] = useState(() => document.activeElement);
+  const returnFocusRef = useRef(returnFocus);
+  useEffect(() => {
+    returnFocusRef.current = returnFocus;
+  });
+
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    openOverlays.push(root);
+    if (!root.contains(document.activeElement)) {
+      (initialFocus?.current ?? focusablesIn(root)[0])?.focus();
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || topOverlay() !== root) return;
+      e.preventDefault();
+      const focusables = focusablesIn(root);
+      const current = focusables.indexOf(document.activeElement as HTMLElement);
+      focusables[nextFocusIndex(focusables.length, current, e.shiftKey)]?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      openOverlays.splice(openOverlays.indexOf(root), 1);
+      // Still on the page means a re-run of this effect, not a close.
+      if (root.isConnected) return;
+      const below = topOverlay();
+      const back = [opener, returnFocusRef.current?.()].find(
+        (el): el is HTMLElement => canTakeFocus(el) && (!below || below.contains(el)),
+      );
+      (back ?? (below && focusablesIn(below)[0]))?.focus();
+    };
+  }, [ref, initialFocus, opener]);
+}
+
+/**
+ * A right-docked sheet over the dimmed page. Escape and the overlay close it,
+ * except while busy. Focus moves in on open, stays inside while it is open and
+ * returns to the opener on close.
+ */
 export function Drawer({
   title,
   intro,
@@ -288,18 +412,32 @@ export function Drawer({
   onClose,
   children,
   footer,
+  size = 'default',
+  initialFocus,
+  returnFocus,
 }: {
   title: string;
   intro?: ReactNode;
   busy: boolean;
   onClose: () => void;
   children: ReactNode;
-  footer: ReactNode;
+  footer?: ReactNode;
+  size?: 'default' | 'wide';
+  /** The control to focus on open; the first focusable one when omitted. */
+  initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close when the element that opened the drawer is gone. */
+  returnFocus?: () => HTMLElement | null;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
   useEscape(onClose, busy);
+  useDialogFocus(overlay, { initialFocus, returnFocus });
   return (
-    <div className="drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      ref={overlay}
+      className="drawer-overlay"
+      onMouseDown={(e) => closeOnOverlayPress(e, busy, onClose)}
+    >
+      <div className={`drawer${size === 'wide' ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <div className="htext">
             <h2>{title}</h2>
@@ -310,30 +448,58 @@ export function Drawer({
           </button>
         </div>
         <div className="drawer-body">{children}</div>
-        <div className="drawer-foot">{footer}</div>
+        {footer && <div className="drawer-foot">{footer}</div>}
       </div>
     </div>
   );
 }
 
-/** A destructive or costly step asked about first. Escape and the overlay cancel it, except while busy. */
+export type NoticeTone = 'ok' | 'warn';
+
+const NOTICE_CLASS: Record<NoticeTone, string> = { ok: 'notice-banner', warn: 'warn-banner' };
+
+/** How an operator action went: ok when it fully landed, warn when part of it did not. */
+export function Notice({ tone, children }: { tone: NoticeTone; children: ReactNode }) {
+  return (
+    <div className={NOTICE_CLASS[tone]} role="status">
+      <span className="banner-text">{children}</span>
+    </div>
+  );
+}
+
+/**
+ * A destructive or costly step asked about first. Escape and the overlay
+ * cancel it, except while busy. Focus moves in, stays inside and returns to
+ * the opener like the Drawer's.
+ */
 export function ConfirmDialog({
   title,
   busy,
   onCancel,
   children,
   actions,
+  wide = false,
+  initialFocus,
 }: {
   title: string;
   busy: boolean;
   onCancel: () => void;
   children: ReactNode;
   actions: ReactNode;
+  wide?: boolean;
+  /** The control to focus on open; the first focusable one when omitted. */
+  initialFocus?: RefObject<HTMLElement | null>;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
   useEscape(onCancel, busy);
+  useDialogFocus(overlay, { initialFocus });
   return (
-    <div className="confirm-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <div className="confirm-modal" role="alertdialog" aria-modal="true" aria-label={title}>
+    <div
+      ref={overlay}
+      className="confirm-overlay"
+      onMouseDown={(e) => closeOnOverlayPress(e, busy, onCancel)}
+    >
+      <div className={`confirm-modal${wide ? ' wide' : ''}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {children}
         <div className="confirm-actions">{actions}</div>
@@ -368,12 +534,186 @@ export function EmptyState({
   );
 }
 
-/** A table that scrolls sideways inside its own card, reachable and named for the keyboard. */
-export function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * A table that scrolls sideways inside its own card, reachable and named for the keyboard.
+ *
+ * `stack` turns each row into a card of its own below the tablet breakpoint
+ * (the stacked-row family in styles.css), so a table that must stay readable
+ * on a phone never scrolls sideways there. Its cells carry `data-label`, the
+ * field name the card prints; the `stack-lead`, `stack-media` and
+ * `stack-actions` classes mark the heading cell, a thumbnail beside it and the
+ * row's buttons.
+ *
+ * `stackLayout` picks the card: `'flow'` wraps the cells in a row, `'grid'`
+ * lays them on a labelled grid, where `stack-lead` and `stack-end` cells share
+ * the head row and `stack-wide` cells take a full row.
+ */
+export function ScrollTable({
+  label,
+  stack = false,
+  stackLayout = 'flow',
+  children,
+}: {
+  label: string;
+  stack?: boolean;
+  stackLayout?: 'flow' | 'grid';
+  children: ReactNode;
+}) {
+  const stackClass = stack ? ` table-stack${stackLayout === 'grid' ? ' stack-grid' : ''}` : '';
   return (
-    <div className="card table-scroll" tabIndex={0} role="region" aria-label={label}>
+    <div className={`card table-scroll${stackClass}`} tabIndex={0} role="region" aria-label={label}>
       {children}
     </div>
+  );
+}
+
+/** One choice of a ToggleGroup; `trailing` renders after its label, such as a count. */
+export interface ToggleOption<T extends string> {
+  value: T;
+  label: string;
+  trailing?: ReactNode;
+}
+
+/**
+ * A row of chips choosing one value, such as a list filter. The chosen chip is
+ * aria-pressed, so the selection is announced, not only drawn. The group is
+ * named by `label`, or by the visible element `labelledBy` points at.
+ */
+export function ToggleGroup<T extends string>({
+  label,
+  labelledBy,
+  options,
+  value,
+  onChange,
+}: ({ label: string; labelledBy?: never } | { labelledBy: string; label?: never }) & {
+  options: readonly ToggleOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="chips" role="group" aria-label={label} aria-labelledby={labelledBy}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="chip"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+          {option.trailing !== undefined && <span className="chip-n">{option.trailing}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One session's cell for `column`: its class and its content. */
+function sessionCell(
+  column: SessionColumn,
+  session: Session,
+  budgets: StageBudgets | null,
+): { className?: string; content: ReactNode } {
+  switch (column) {
+    case 'agent':
+      return { className: 'mono stack-lead', content: session.agent };
+    case 'article':
+      return {
+        className: 'stack-wide',
+        content: (
+          <span className="article-cell">
+            {sessionArticleText(session)}
+            {isTestRun(session) && <span className="badge gray">Test run</span>}
+          </span>
+        ),
+      };
+    case 'status':
+      return { className: 'stack-end', content: <Badge value={session.status} /> };
+    case 'summary':
+      return { className: 'summary muted stack-wide', content: sessionSummaryText(session) };
+    case 'model':
+      return { className: 'mono muted', content: session.model ?? '—' };
+    case 'tokens':
+      return {
+        className: 'mono',
+        content: `${fmtTokens(session.tokens_input)} / ${fmtTokens(session.tokens_output)}`,
+      };
+    case 'cost':
+      return { className: 'mono', content: fmtCost(session.cost_usd) };
+    case 'elapsed':
+      return {
+        // Against the stage budget, so the run that sat at 2702 minutes reads
+        // as stopped rather than as a long one.
+        content: (
+          <Elapsed
+            seconds={elapsedSeconds(session.started_at, session.ended_at)}
+            budgetSeconds={sessionBudgetSeconds(session, budgets)}
+            status={session.status}
+          />
+        ),
+      };
+    case 'started':
+      return { className: 'muted', content: fmtTime(session.started_at) };
+    default: {
+      const unknown: never = column;
+      throw new Error(`no session cell for ${String(unknown)}`);
+    }
+  }
+}
+
+/**
+ * Agent sessions as one table on every tab: `columns` picks the tab's set from
+ * SESSION_COLUMN_SETS, and every elapsed time is measured against the stage
+ * budgets the agent reported. Below the tablet breakpoint each session is a
+ * stacked card. `empty` renders in place of the table when there are no
+ * sessions; the caller decides loading, and renders this only once it has a reply.
+ */
+export function SessionTable({
+  sessions,
+  budgets,
+  columns,
+  label,
+  empty,
+}: {
+  sessions: Session[];
+  budgets: StageBudgets | null;
+  columns: readonly SessionColumn[];
+  label: string;
+  empty: ReactNode;
+}) {
+  if (sessions.length === 0) return <>{empty}</>;
+  return (
+    <ScrollTable label={label} stack stackLayout="grid">
+      <table className="session-table">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column} scope="col">
+                {SESSION_COLUMN_LABELS[column]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sessions.map((session) => (
+            <tr key={session.id}>
+              {columns.map((column) => {
+                const { className, content } = sessionCell(column, session, budgets);
+                return (
+                  <td
+                    key={column}
+                    className={className}
+                    data-label={SESSION_COLUMN_LABELS[column]}
+                  >
+                    {content}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollTable>
   );
 }
 
@@ -384,5 +724,66 @@ export function StaleNote({ stale }: { stale: boolean }) {
     <p className="muted stale-note" role="status">
       Showing the last list the agent returned - it could not be refreshed just now.
     </p>
+  );
+}
+
+/** The amber mark on a form section that holds edits not saved yet. */
+function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
+  return unsaved ? <span className="badge amber">Unsaved</span> : null;
+}
+
+/** One always-open section of a settings form, headed by its title and its unsaved mark. */
+export function Panel({
+  title,
+  unsaved = false,
+  children,
+}: {
+  title: string;
+  unsaved?: boolean;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section className="settings-panel" aria-labelledby={headingId}>
+      <div className="panel-head">
+        <h2 id={headingId}>{title}</h2>
+        <UnsavedBadge unsaved={unsaved} />
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * A settings section that opens and closes. Its summary carries the section's
+ * status, so closing it hides no state; whether it is open is the operator's
+ * choice alone and survives a save.
+ */
+export function DisclosurePanel({
+  title,
+  status,
+  unsaved = false,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  status?: ReactNode;
+  unsaved?: boolean;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details className="settings-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <h2>{title}</h2>
+        <UnsavedBadge unsaved={unsaved} />
+        {status}
+        <svg className="chev" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      {children}
+    </details>
   );
 }

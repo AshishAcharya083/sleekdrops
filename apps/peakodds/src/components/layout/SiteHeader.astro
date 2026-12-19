@@ -1,14 +1,15 @@
 ---
 // The skip link, the edition's 18+ help strip, the logo, the AU / Global
 // edition switch and the Sections row. Picking an edition is remembered in the
-// edition cookie (lib/edition-choice.ts).
+// edition cookie (lib/edition-choice.ts). On an Advertise page the switch keeps
+// to the other edition's Advertise page.
 import Logo from '@components/ui/Logo.astro';
-import NoticeText from '@components/layout/NoticeText.astro';
+import HelpStrip from '@components/layout/HelpStrip.astro';
 import SectionsNav from '@components/layout/SectionsNav.astro';
 import { EDITION_SHORT_NAMES, editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
-import { NOTICE_STRIPS } from '@data/footers';
 import { SITE_NAME } from '@data/site';
+import { editionSwitchHref } from '@lib/advertise';
 import { pagePath } from '@lib/sections-nav';
 
 interface Props {
@@ -22,12 +23,7 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
 ---
 
 <a class="skip" href="#main">Skip to content</a>
-<div class="strip">
-  <div class="wrap strip-in">
-    <span class="age">18+</span>
-    <p><NoticeText content={NOTICE_STRIPS[edition.id]} /></p>
-  </div>
-</div>
+<HelpStrip edition={edition} />
 <header class="header">
   <div class="wrap">
     <div class="head-row">
@@ -38,7 +34,7 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
           {
             EDITIONS.map((option) => (
               <a
-                href={editionHref(option.id)}
+                href={editionSwitchHref(edition.id, option.id, Astro.url.pathname)}
                 hreflang={option.locale}
                 aria-current={option.id === edition.id ? currentEditionAria : undefined}
                 data-edition-choice={option.id}
@@ -88,46 +84,6 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
 
   .skip:focus-visible {
     transform: none;
-  }
-
-  /* Harm-minimisation copy: a calm, full-contrast band that never moves,
-     tilts or fades. The strip owns its block padding, so the gutter never
-     collapses it. */
-  .strip {
-    --notice-link-gap: var(--space-strip-link);
-    --notice-underline-width: calc(var(--space-0-5) * 0.75);
-    --notice-focus-halo: var(--focus-halo);
-
-    padding: var(--space-strip-block) 0;
-    background: var(--color-strip-bg);
-    color: var(--color-strip-text);
-    font-size: var(--text-caption);
-    line-height: 1.6;
-  }
-
-  .strip-in {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .strip p {
-    min-width: 0;
-    margin: 0;
-  }
-
-  /* Read out with the strip: its copy does not say 18+ itself. */
-  .age {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    min-width: calc(var(--space-10) + var(--space-0-5));
-    height: calc(var(--space-6) + var(--space-0-5));
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-full);
-    background: var(--color-lime);
-    color: var(--color-ink);
-    font: 900 var(--text-caption) / 1 var(--font-display);
   }
 
   .header {
@@ -203,10 +159,6 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
   }
 
   @media (max-width: 640px) {
-    .strip-in {
-      align-items: flex-start;
-    }
-
     .editions-label {
       display: none;
     }
