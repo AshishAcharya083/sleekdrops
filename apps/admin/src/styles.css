@@ -184,7 +184,9 @@ body {
 /* A card holding a table: the table keeps its natural column widths and
    scrolls inside the card, instead of an 8-column session list pushing the
    whole panel sideways on a phone. */
-.card.table-scroll { padding: 0; overflow-x: auto; }
+/* Positioned, so a visually hidden header label stays inside the scrolling
+   card instead of widening the page. */
+.card.table-scroll { position: relative; padding: 0; overflow-x: auto; }
 .card.table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 /* Columns keep their natural width and the card scrolls, rather than a wide
    session table squeezing one word per line on a tablet. The detail panel is
@@ -1129,7 +1131,9 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
   stroke-linecap: round; stroke-linejoin: round;
 }
 .published td { vertical-align: middle; }
-.published td.stack-lead { width: 36%; }
+/* The title and slug break anywhere, so without a floor the table would take
+   its 980px from this column; with one, a narrow window scrolls the card. */
+.published td.stack-lead { width: 36%; min-width: 300px; }
 .published .pub-date { white-space: nowrap; }
 .published .edition-event .event-time { white-space: normal; max-width: 170px; }
 .post-title { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }

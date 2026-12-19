@@ -28,6 +28,7 @@ test('a table card scrolls horizontally instead of widening the page', () => {
   const scroll = rule('.card.table-scroll');
   assert.match(scroll, /overflow-x:\s*auto/, 'the card must scroll its own overflow');
   assert.match(scroll, /padding:\s*0/, 'a table card keeps the flush edges the markup used to inline as padding: 0');
+  assert.match(scroll, /position:\s*relative/, 'a visually hidden header label is clipped by the card, not laid out on the page');
 });
 
 /**

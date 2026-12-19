@@ -83,6 +83,12 @@ test('decorative glyphs on the tab are hidden from assistive tech', () => {
   assert.match(heroField, /<div className="dz-icon" aria-hidden="true">/);
 });
 
+test('the title column keeps a reading width and the dense table scrolls instead', () => {
+  assert.match(cssRule(styles, '.post-title'), /overflow-wrap:\s*anywhere/, 'a title that breaks anywhere sets no width of its own');
+  assert.match(cssRule(styles, '.published td.stack-lead'), /min-width:\s*300px/, 'so the column holds a floor above the tablet breakpoint');
+  assert.match(cssRule(styles, '.card.table-scroll.table-stack td'), /min-width:\s*0/, 'and lets it go in the stacked card');
+});
+
 test('the tab loads, empties and goes stale through the shared states', () => {
   assert.match(page, /<ApiErrorBanner error=\{error\} onRetry=\{refresh\} \/>/);
   assert.match(page, /\{!data && !error && <EmptyState status="loading" \/>\}/, 'nothing says empty before the first answer');
