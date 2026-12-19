@@ -194,6 +194,7 @@ export function Overview({
           budgets={board.data?.budgets ?? null}
           columns={SESSION_COLUMN_SETS.overview}
           label="Recent agent sessions"
+          stackLayout="list"
           empty={
             stale('recentSessions') ? (
               <EmptyState status="failed">
