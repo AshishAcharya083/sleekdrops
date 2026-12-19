@@ -69,6 +69,13 @@ test('a live link opens the post in a new tab, says so to screen readers and is 
   assert.match(cssRule(styles, '.post-slug a'), /padding:\s*15px 0/, 'a 44px hit area');
 });
 
+test("the live link's arrow stays on the slug's last line", () => {
+  const link = page.slice(page.indexOf('function PostLink('), page.indexOf('const HERO_BUSY_STATUS'));
+  assert.match(link, /<span className="slug-text">\{slug\}<\/span>\s*\{'\\u2060'\}\s*<span className="ext"/, 'a word joiner ties the arrow to the slug');
+  assert.match(cssRule(styles, '.post-slug .slug-text'), /text-decoration:\s*underline/, 'the underline stops at the slug');
+  assert.doesNotMatch(cssRule(styles, '.post-slug .ext'), /inline-block/, 'an inline-block arrow breaks away from the word joiner');
+});
+
 test('decorative glyphs on the tab are hidden from assistive tech', () => {
   assert.doesNotMatch(page, /🖼/, 'the hero button uses the line icon, not an emoji');
   assert.match(page, /<svg className="line-icon" viewBox="0 0 24 24" aria-hidden="true">/);

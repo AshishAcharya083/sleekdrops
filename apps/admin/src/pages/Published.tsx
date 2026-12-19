@@ -243,7 +243,7 @@ function PostLink({ url, slug }: { url: string | null; slug: string }) {
       rel="noreferrer"
       onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug, surface: SURFACES.published })}
     >
-      {slug}
+      <span className="slug-text">{slug}</span>
       {'\u2060'}
       <span className="ext" aria-hidden="true">
         ↗

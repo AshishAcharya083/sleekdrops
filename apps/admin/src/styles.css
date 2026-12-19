@@ -1136,13 +1136,12 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
   color: var(--muted); overflow-wrap: anywhere;
 }
 /* Inline with 15px above and below: a 44px hit area that leaves the row height alone. */
-.post-slug a {
-  display: inline; padding: 15px 0; color: var(--ink);
-  text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px;
-}
+.post-slug a { display: inline; padding: 15px 0; color: var(--ink); text-decoration: none; }
+/* The underline sits on the slug alone, so the arrow can stay inline and the word joiner keeps it on the slug's last line. */
+.post-slug .slug-text { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .post-slug a:hover { color: var(--accent); }
 /* Flare never carries text: the underline takes it and the slug stays ink. */
-[data-site-accent='flare'] .post-slug a:hover { color: var(--ink); text-decoration-color: var(--accent); }
-/* An inline-block, so the link's underline stops at the slug. */
-.post-slug .ext { display: inline-block; margin-left: 2px; font-family: var(--font-body); font-size: 12px; }
+[data-site-accent='flare'] .post-slug a:hover { color: var(--ink); }
+[data-site-accent='flare'] .post-slug a:hover .slug-text { text-decoration-color: var(--accent); }
+.post-slug .ext { margin-left: 2px; font-family: var(--font-body); font-size: 12px; }
 .confirm-modal .confirm-slug { font-weight: 400; }
