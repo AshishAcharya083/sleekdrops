@@ -304,12 +304,25 @@ function focusablesIn(root: HTMLElement): HTMLElement[] {
   );
 }
 
+function canTakeFocus(el: unknown): el is HTMLElement {
+  return el instanceof HTMLElement && el !== document.body && el.isConnected && !el.matches(':disabled');
+}
+
+// Open overlays, newest last. Only the newest one handles Tab, so a
+// ConfirmDialog over a Drawer keeps focus to itself.
+const openOverlays: HTMLElement[] = [];
+
+function topOverlay(): HTMLElement | undefined {
+  return openOverlays.filter((root) => root.isConnected).at(-1);
+}
+
 /**
  * Keyboard focus for an overlay: it moves in when the overlay opens (to
  * `initialFocus`, else the first control, unless a control inside already took
- * it), Tab and Shift+Tab wrap inside it while open, and it goes back to the
- * element that opened it on close - or to `returnFocus()` when that element
- * has left the page.
+ * it), Tab and Shift+Tab wrap inside it while open - also after the focused
+ * control turns disabled and focus fell to the page - and it goes back to the
+ * element that opened it on close, or to `returnFocus()` when that element is
+ * gone or disabled. Under another open overlay, focus stays in that overlay.
  */
 function useDialogFocus(
   ref: RefObject<HTMLElement | null>,
@@ -328,26 +341,28 @@ function useDialogFocus(
   useEffect(() => {
     const root = ref.current;
     if (!root) return;
+    openOverlays.push(root);
     if (!root.contains(document.activeElement)) {
       (initialFocus?.current ?? focusablesIn(root)[0])?.focus();
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || topOverlay() !== root) return;
       e.preventDefault();
       const focusables = focusablesIn(root);
       const current = focusables.indexOf(document.activeElement as HTMLElement);
       focusables[nextFocusIndex(focusables.length, current, e.shiftKey)]?.focus();
     };
-    root.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
     return () => {
-      root.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey);
+      openOverlays.splice(openOverlays.indexOf(root), 1);
       // Still on the page means a re-run of this effect, not a close.
       if (root.isConnected) return;
-      const back =
-        opener instanceof HTMLElement && opener !== document.body && opener.isConnected
-          ? opener
-          : returnFocusRef.current?.();
-      back?.focus();
+      const below = topOverlay();
+      const back = [opener, returnFocusRef.current?.()].find(
+        (el): el is HTMLElement => canTakeFocus(el) && (!below || below.contains(el)),
+      );
+      (back ?? (below && focusablesIn(below)[0]))?.focus();
     };
   }, [ref, initialFocus, opener]);
 }
