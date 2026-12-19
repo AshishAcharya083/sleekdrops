@@ -19,7 +19,7 @@ import { requestLogLine, type RequestLogLine, type RequestResult } from './api-l
 // isolation, the same way scrub.ts is. Re-exported here so a page keeps one
 // import point for everything it reads off the API.
 export * from './stages';
-import { fmtSeconds, type StageBudgets } from './stages';
+import { fmtSeconds, type SessionStatus, type StageBudgets } from './stages';
 // The same goes for the platform selection and the profile editor's shapes.
 export * from './platform';
 export * from './profile';
@@ -140,7 +140,8 @@ export interface Session {
   error: string | null;
   tokens_input: number;
   tokens_output: number;
-  cost_usd: string;
+  /** A number from GET /api/sessions; a numeric string from the routes that read it uncast. */
+  cost_usd: number | string;
   llm_calls: number;
   started_at: string;
   ended_at: string | null;
@@ -151,6 +152,38 @@ export interface Session {
   attempt?: number;
   /** 'pipeline' (moves the article) or 'test' (isolated, writes nothing). */
   kind?: string;
+}
+
+export const SESSIONS_PATH = '/api/sessions';
+
+/** A status the sessions list can be narrowed to: one of the agent's session statuses. */
+export type SessionStatusFilter = SessionStatus;
+
+/** What a sessions list is narrowed to; an absent value is not applied. */
+export interface SessionsQuery {
+  limit?: number;
+  status?: SessionStatusFilter;
+  agent?: string;
+}
+
+/** GET /api/sessions with `query` as its search, in the order limit, status, agent. */
+export const sessionsPath = (query: SessionsQuery = {}): string => {
+  const search = new URLSearchParams();
+  if (query.limit !== undefined) search.set('limit', String(query.limit));
+  if (query.status !== undefined) search.set('status', query.status);
+  if (query.agent !== undefined) search.set('agent', query.agent);
+  const text = search.toString();
+  return text === '' ? SESSIONS_PATH : `${SESSIONS_PATH}?${text}`;
+};
+
+export interface SessionsReply {
+  /** Newest first. */
+  sessions: Session[];
+  budgets: StageBudgets;
+  /** Every agent that has run on this site, alphabetically, whatever the filters. */
+  agents: string[];
+  /** True only when more sessions match than the list carries. */
+  has_more: boolean;
 }
 
 export interface Overview {

@@ -807,7 +807,7 @@ function ArticlePanel({
    */
   const timedOutSession = stoppedSession(sessions);
   const stoppedStage = (timedOutSession && sessionStage(timedOutSession)) ?? article?.stage ?? null;
-  const budgetSeconds = stageBudgetSeconds(stoppedStage, detail?.budgets);
+  const budgetSeconds = stageBudgetSeconds(stoppedStage, detail?.budgets ?? null);
   /**
    * Whether the retry engine would take this run at all. A live claim is the
    * one thing it refuses outright; a claim nothing is renewing is the stalled
@@ -1477,7 +1477,7 @@ function StageTimeline({
                 {last ? (
                   <Elapsed
                     seconds={elapsedSeconds(last.started_at, last.ended_at)}
-                    budgetSeconds={stageBudgetSeconds(stage, budgets)}
+                    budgetSeconds={stageBudgetSeconds(stage, budgets ?? null)}
                     status={last.status}
                   />
                 ) : (
@@ -1534,7 +1534,7 @@ function AttemptHistory({
       {groups.length > 0 && (
         <PanelSection heading="Attempt history">
           {groups.map((group) => {
-            const budget = stageBudgetSeconds(group.stage, budgets);
+            const budget = stageBudgetSeconds(group.stage, budgets ?? null);
             const runs = group.sessions.filter((s) => s.kind !== 'test');
             const last = runs[runs.length - 1];
             const cost = group.sessions.reduce((sum, s) => sum + Number(s.cost_usd ?? 0), 0);
@@ -1656,7 +1656,7 @@ function AttemptHistory({
                     <td>
                       <Elapsed
                         seconds={elapsedSeconds(s.started_at, s.ended_at)}
-                        budgetSeconds={sessionBudgetSeconds(s, budgets)}
+                        budgetSeconds={sessionBudgetSeconds(s, budgets ?? null)}
                         status={s.status}
                       />
                     </td>

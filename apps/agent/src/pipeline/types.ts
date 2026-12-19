@@ -56,8 +56,17 @@ export type ArticleStatus =
   | 'cancelled'
   | 'done';
 
-/** Status of one agent_sessions row. Mirrors ArticleStatus's timeout state. */
-export type SessionStatus = 'running' | 'done' | 'failed' | 'timed_out';
+/**
+ * Status of one agent_sessions row. Mirrors ArticleStatus's timeout state.
+ * Mirrors apps/admin/src/stages.ts (SESSION_STATUSES), the panel's status filter.
+ */
+export const SESSION_STATUSES = ['running', 'done', 'failed', 'timed_out'] as const;
+
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+
+export function isSessionStatus(value: unknown): value is SessionStatus {
+  return typeof value === 'string' && (SESSION_STATUSES as readonly string[]).includes(value);
+}
 
 /** Why a stage stopped: it spent its budget, or its lease went unrenewed. */
 export type StageTimeoutCause = 'budget' | 'lease';

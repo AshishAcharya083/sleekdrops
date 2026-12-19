@@ -33,7 +33,7 @@ import {
   type BadgeSpec,
   type Tone,
 } from '../channels';
-import { ApiErrorBanner } from '../components';
+import { ApiErrorBanner, ToggleGroup } from '../components';
 import { usePlatform, usePoll } from '../hooks';
 
 const BANNER_CLASS: Record<Tone, string> = {
@@ -524,18 +524,12 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
         </div>
       )}
 
-      <div className="chips" role="group" aria-label="Filter the queue by status">
-        {FILTERS.map(({ value, label: chip }) => (
-          <button
-            key={value}
-            className="chip"
-            aria-pressed={filter === value}
-            onClick={() => changeFilter(value)}
-          >
-            {chip} <span className="chip-n">{channel.counts[value]}</span>
-          </button>
-        ))}
-      </div>
+      <ToggleGroup
+        label="Filter the queue by status"
+        options={FILTERS.map((option) => ({ ...option, trailing: channel.counts[option.value] }))}
+        value={filter}
+        onChange={changeFilter}
+      />
 
       {summary.total > 0 && (
         <div className="bulkbar" role="toolbar" aria-label="Bulk actions for the selected items">

@@ -380,7 +380,7 @@ test('the wide session tables say they scroll, below the width they stop fitting
   assert.match(rule('.scroll-hint'), /display:\s*none/, 'silent where everything fits');
   assert.match(mediaBlock(1040, '.scroll-hint'), /display:\s*block/);
   assert.match(overview, /className="scroll-hint"/, 'the recent-sessions card carries it');
-  assert.match(sessions, /className="scroll-hint"/, 'and so does the sessions tab');
+  assert.doesNotMatch(sessions, /scroll-hint/, 'the sessions tab stacks its rows instead of scrolling them');
   assert.match(rule('.card.table-scroll'), /overflow-x:\s*auto/);
 });
 

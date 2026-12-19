@@ -12,6 +12,13 @@
 // client except through resetKeepingSource, since the SDK's reset() drops the
 // label with every other global property.
 //
+// [admin.ui-primitives]: agent session rows are drawn only by SessionTable in
+// components.tsx, so every tab rates a run against the same stage budgets. A
+// page that still draws its own session rows is listed below until its own
+// redesign moves it, and a listed page that no longer does fails the check,
+// so a stale exception cannot linger. Every sessionBudgetSeconds call passes
+// the budgets it was given.
+//
 // [admin.styling]: every colour in an admin stylesheet reads from a custom
 // property, so a colour literal is written only as a token's value. Every
 // @media width the shell's own rules use comes from the named set in
@@ -162,6 +169,93 @@ test('an inline app_source, a second APP_SOURCE or a bare client reset is caught
   assert.deepEqual(appSourceBreaches(ANALYTICS_MODULE, "export const APP_SOURCE = 'admin';"), []);
   assert.deepEqual(appSourceBreaches(APP_SOURCE_MODULE, 'client.reset();'), []);
   assert.deepEqual(appSourceBreaches(ANALYTICS_MODULE, 'labelWithSource(client, APP_SOURCE);'), []);
+});
+
+/** The pages that still draw agent session rows of their own, until their redesign cards move them onto SessionTable. */
+const PAGE_LOCAL_SESSION_ROWS = new Set(['pages/Overview.tsx', 'pages/Pipeline.tsx']);
+/** Where session rows may be drawn: SessionTable and the pure module that holds its cell text. */
+const SESSION_TABLE_MODULES = new Set(['components.tsx', 'session-columns.ts']);
+/** What only a session row carries: its elapsed band against a stage budget, or the topic-search article cell. */
+const SESSION_ROW_MARK = /\bsessionBudgetSeconds\(|'topic search'/;
+const SESSION_BUDGET_CALL = /\bsessionBudgetSeconds\(/g;
+
+/** The arguments of the call whose opening parenthesis is at `open` in `source`, split at its top-level commas. */
+function callArguments(source: string, open: number): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let start = open + 1;
+  for (let at = open; at < source.length; at += 1) {
+    const char = source[at];
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) {
+      depth -= 1;
+      if (depth === 0) {
+        args.push(source.slice(start, at));
+        break;
+      }
+    } else if (char === ',' && depth === 1) {
+      args.push(source.slice(start, at));
+      start = at + 1;
+    }
+  }
+  return args.map((arg) => arg.trim()).filter((arg) => arg !== '');
+}
+
+/** The [admin.ui-primitives] session-table breaches in `source`, a module at `path` relative to src. */
+function sessionTableBreaches(path: string, source: string): string[] {
+  const local = !SESSION_TABLE_MODULES.has(path) && SESSION_ROW_MARK.test(source);
+  const listed = PAGE_LOCAL_SESSION_ROWS.has(path);
+  const budgetCalls = [...source.matchAll(SESSION_BUDGET_CALL)].flatMap((call) =>
+    callArguments(source, call.index + call[0].length - 1).length === 2
+      ? []
+      : [
+          `[admin.ui-primitives] ${path}:${lineAt(source, call.index)} calls sessionBudgetSeconds without the budgets - pass the stage budgets the agent reported`,
+        ],
+  );
+  return [
+    ...(local && !listed
+      ? [`[admin.ui-primitives] ${path} draws agent session rows itself - render them through SessionTable in components.tsx`]
+      : []),
+    ...(listed && !local
+      ? [`[admin.ui-primitives] ${path} no longer draws its own session rows - drop it from PAGE_LOCAL_SESSION_ROWS`]
+      : []),
+    ...budgetCalls,
+  ];
+}
+
+test('agent session rows are drawn only through SessionTable, always with the budgets', async () => {
+  const files = await sourceFiles();
+  const sources = await Promise.all(
+    files.map(async (file) => ({ path: relative(SRC_ROOT, file).split('\\').join('/'), source: await readFile(file, 'utf8') })),
+  );
+  const sessions = sources.find(({ path }) => path === 'pages/Sessions.tsx');
+  assert.ok(sessions, 'found no Sessions tab to check');
+  assert.match(sessions.source, /<SessionTable\b/, '[admin.ui-primitives] the Sessions tab renders its rows through SessionTable');
+  assert.deepEqual(sources.flatMap(({ path, source }) => sessionTableBreaches(path, source)), []);
+});
+
+test('a page-local session table, a budget call without budgets or a stale exception is caught', () => {
+  const pageRows = "<td>{s.article_title ?? (s.scout_run_id ? 'topic search' : '—')}</td>";
+  assert.match(sessionTableBreaches('pages/Sessions.tsx', pageRows).join('\n'), /^\[admin\.ui-primitives\] pages\/Sessions\.tsx draws agent session rows itself/);
+  const bareCalls = [
+    'budgetSeconds={sessionBudgetSeconds(s)}',
+    'budgetSeconds={sessionBudgetSeconds(\n  s,\n)}',
+    'const b = sessionBudgetSeconds(pick(s, 1));',
+  ];
+  for (const call of bareCalls) {
+    assert.match(
+      sessionTableBreaches('components.tsx', call).join('\n'),
+      /^\[admin\.ui-primitives\] components\.tsx:1 calls sessionBudgetSeconds without the budgets/,
+      call,
+    );
+  }
+  assert.match(
+    sessionTableBreaches('pages/Overview.tsx', '<SessionTable sessions={rows} />').join('\n'),
+    /^\[admin\.ui-primitives\] pages\/Overview\.tsx no longer draws its own session rows/,
+  );
+  // SessionTable itself, a listed page and a call with the budgets are all fine.
+  assert.deepEqual(sessionTableBreaches('components.tsx', 'budgetSeconds={sessionBudgetSeconds(session, budgets)}'), []);
+  assert.deepEqual(sessionTableBreaches('pages/Pipeline.tsx', 'sessionBudgetSeconds(s, budgets ?? null)'), []);
 });
 
 /** `css` with each comment blanked out, newlines kept so line numbers still hold. */
