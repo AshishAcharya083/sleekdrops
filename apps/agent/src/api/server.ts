@@ -24,6 +24,7 @@ import { listAdSlots } from '../db/adSlots.js';
 import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
+import { listSessions, sessionAgents, sessionsQuerySchema } from '../db/sessions.js';
 import {
   ChannelAdminError,
   channelQueue,
@@ -1770,15 +1771,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   // ── Sessions & usage ─────────────────────────────────────────────────────
   app.get('/api/sessions', async (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
-    const rows = await q(
-      `SELECT s.*, a.title article_title, a.slug article_slug
-       FROM agent_sessions s LEFT JOIN articles a ON a.id = s.article_id
-       WHERE s.platform_id = $2
-       ORDER BY s.started_at DESC LIMIT $1`,
-      [limit, c.get('platform').id],
-    );
-    return c.json({ sessions: rows });
+    const parsed = sessionsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    const platformId = c.get('platform').id;
+    const [list, agents] = await Promise.all([listSessions(platformId, parsed.data), sessionAgents(platformId)]);
+    return c.json({ sessions: list.sessions, budgets: budgets(), agents, has_more: list.has_more });
   });
 
   app.get('/api/usage', async (c) => {

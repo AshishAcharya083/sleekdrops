@@ -8,15 +8,25 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { elapsedSeconds, fmtCost, fmtTime, fmtTokens, type Session } from './api';
 import { describeApiError, type ApiError } from './api-error';
 import { FOCUSABLE, nextFocusIndex } from './dialog-focus';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
+import {
+  isTestRun,
+  SESSION_COLUMN_LABELS,
+  sessionArticleText,
+  sessionSummaryText,
+  type SessionColumn,
+} from './session-columns';
 import {
   budgetMinutes,
   elapsedBand,
   fmtSeconds,
   OUT_OF_DATE_LABEL,
+  sessionBudgetSeconds,
   type ElapsedBand,
+  type StageBudgets,
 } from './stages';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -533,20 +543,177 @@ export function EmptyState({
  * field name the card prints; the `stack-lead`, `stack-media` and
  * `stack-actions` classes mark the heading cell, a thumbnail beside it and the
  * row's buttons.
+ *
+ * `stackLayout` picks the card: `'flow'` wraps the cells in a row, `'grid'`
+ * lays them on a labelled grid, where `stack-lead` and `stack-end` cells share
+ * the head row and `stack-wide` cells take a full row.
  */
 export function ScrollTable({
   label,
   stack = false,
+  stackLayout = 'flow',
   children,
 }: {
   label: string;
   stack?: boolean;
+  stackLayout?: 'flow' | 'grid';
   children: ReactNode;
 }) {
+  const stackClass = stack ? ` table-stack${stackLayout === 'grid' ? ' stack-grid' : ''}` : '';
   return (
-    <div className={`card table-scroll${stack ? ' table-stack' : ''}`} tabIndex={0} role="region" aria-label={label}>
+    <div className={`card table-scroll${stackClass}`} tabIndex={0} role="region" aria-label={label}>
       {children}
     </div>
+  );
+}
+
+/** One choice of a ToggleGroup; `trailing` renders after its label, such as a count. */
+export interface ToggleOption<T extends string> {
+  value: T;
+  label: string;
+  trailing?: ReactNode;
+}
+
+/**
+ * A row of chips choosing one value, such as a list filter. The chosen chip is
+ * aria-pressed, so the selection is announced, not only drawn. The group is
+ * named by `label`, or by the visible element `labelledBy` points at.
+ */
+export function ToggleGroup<T extends string>({
+  label,
+  labelledBy,
+  options,
+  value,
+  onChange,
+}: ({ label: string; labelledBy?: never } | { labelledBy: string; label?: never }) & {
+  options: readonly ToggleOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="chips" role="group" aria-label={label} aria-labelledby={labelledBy}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className="chip"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+          {option.trailing !== undefined && <span className="chip-n">{option.trailing}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One session's cell for `column`: its class and its content. */
+function sessionCell(
+  column: SessionColumn,
+  session: Session,
+  budgets: StageBudgets | null,
+): { className?: string; content: ReactNode } {
+  switch (column) {
+    case 'agent':
+      return { className: 'mono stack-lead', content: session.agent };
+    case 'article':
+      return {
+        className: 'stack-wide',
+        content: (
+          <span className="article-cell">
+            {sessionArticleText(session)}
+            {isTestRun(session) && <span className="badge gray">Test run</span>}
+          </span>
+        ),
+      };
+    case 'status':
+      return { className: 'stack-end', content: <Badge value={session.status} /> };
+    case 'summary':
+      return { className: 'summary muted stack-wide', content: sessionSummaryText(session) };
+    case 'model':
+      return { className: 'mono muted', content: session.model ?? '—' };
+    case 'tokens':
+      return {
+        className: 'mono',
+        content: `${fmtTokens(session.tokens_input)} / ${fmtTokens(session.tokens_output)}`,
+      };
+    case 'cost':
+      return { className: 'mono', content: fmtCost(session.cost_usd) };
+    case 'elapsed':
+      return {
+        // Against the stage budget, so the run that sat at 2702 minutes reads
+        // as stopped rather than as a long one.
+        content: (
+          <Elapsed
+            seconds={elapsedSeconds(session.started_at, session.ended_at)}
+            budgetSeconds={sessionBudgetSeconds(session, budgets)}
+            status={session.status}
+          />
+        ),
+      };
+    case 'started':
+      return { className: 'muted', content: fmtTime(session.started_at) };
+    default: {
+      const unknown: never = column;
+      throw new Error(`no session cell for ${String(unknown)}`);
+    }
+  }
+}
+
+/**
+ * Agent sessions as one table on every tab: `columns` picks the tab's set from
+ * SESSION_COLUMN_SETS, and every elapsed time is measured against the stage
+ * budgets the agent reported. Below the tablet breakpoint each session is a
+ * stacked card. `empty` renders in place of the table when there are no
+ * sessions; the caller decides loading, and renders this only once it has a reply.
+ */
+export function SessionTable({
+  sessions,
+  budgets,
+  columns,
+  label,
+  empty,
+}: {
+  sessions: Session[];
+  budgets: StageBudgets | null;
+  columns: readonly SessionColumn[];
+  label: string;
+  empty: ReactNode;
+}) {
+  if (sessions.length === 0) return <>{empty}</>;
+  return (
+    <ScrollTable label={label} stack stackLayout="grid">
+      <table className="session-table">
+        <thead>
+          <tr>
+            {columns.map((column) => (
+              <th key={column} scope="col">
+                {SESSION_COLUMN_LABELS[column]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sessions.map((session) => (
+            <tr key={session.id}>
+              {columns.map((column) => {
+                const { className, content } = sessionCell(column, session, budgets);
+                return (
+                  <td
+                    key={column}
+                    className={className}
+                    data-label={SESSION_COLUMN_LABELS[column]}
+                  >
+                    {content}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollTable>
   );
 }
 

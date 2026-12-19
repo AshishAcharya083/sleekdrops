@@ -255,6 +255,21 @@ body {
   .card.table-scroll.table-stack .stack-actions .acts { flex-wrap: wrap; justify-content: flex-start; }
   .card.table-scroll.table-stack td.stack-actions .acts > :last-child { margin-left: auto; }
 }
+/* The grid card (<ScrollTable stack stackLayout="grid">): the labelled
+   fields flow in a grid, .stack-lead and .stack-end share the head row
+   without reordering the DOM, and .stack-wide takes a full row. Every field
+   keeps its label here, the lead one included. */
+@media (max-width: 900px) {
+  .card.table-scroll.table-stack.stack-grid tr {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 12px 16px; margin-bottom: 10px;
+  }
+  .card.table-scroll.table-stack.stack-grid td.stack-wide { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .card.table-scroll.table-stack.stack-grid td.stack-lead { grid-row: 1; grid-column: 1 / -2; flex-basis: auto; }
+  .card.table-scroll.table-stack.stack-grid td.stack-lead[data-label]::before { content: attr(data-label); }
+  .card.table-scroll.table-stack.stack-grid td.stack-end { grid-row: 1; grid-column: -2 / -1; }
+  .card.table-scroll.table-stack.stack-grid td.mono { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* Last known good, not fresh: rows striped under an error banner, text at
    full contrast (StaleNote says why). */
@@ -269,6 +284,28 @@ table.stale tbody tr:hover td { background: transparent; }
    scrolls, and it is focusable so the columns past the fold are reachable. */
 .scroll-hint { display: none; color: var(--muted); font-size: 13px; margin: 8px 2px 0; }
 @media (max-width: 1040px) { .scroll-hint { display: block; } }
+
+/* The shared session table (SessionTable in components.tsx). */
+.session-table .article-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; }
+@media (min-width: 901px) {
+  .session-table td.summary { min-width: 220px; max-width: 340px; overflow-wrap: anywhere; }
+}
+
+/* The Sessions tab's filters, on the page above the table. */
+.session-filters {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 28px; margin-bottom: 14px;
+}
+.session-filters .filter-status { flex: 0 1 auto; min-width: 0; }
+.session-filters .chips { margin-bottom: 0; }
+.session-filters .field { flex: 1 1 220px; max-width: 300px; margin: 0; }
+.session-filters .select { min-height: 44px; }
+.filter-label {
+  display: block; margin-bottom: 6px; color: var(--muted); font: 400 11.5px/1.3 var(--font-type);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.session-filters .select:disabled { color: var(--muted); background: var(--bg); cursor: not-allowed; }
+.more-note { margin: 10px 2px 0; color: var(--muted); font-size: 13px; }
+.more-note strong { color: var(--text); font-weight: 600; }
 
 .section { margin-top: 22px; }
 .section > h2 {
@@ -1116,8 +1153,8 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip {
   background: var(--panel); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
-  border-radius: 20px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; font-family: inherit;
-  min-height: 32px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 20px; padding: 8px 14px; font-size: 12.5px; font-weight: 600; font-family: inherit;
+  min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
 .chip:hover { color: var(--text); border-color: var(--border-strong); }
@@ -1215,7 +1252,6 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
   .chan-row { grid-template-columns: 36px minmax(0, 1fr); }
   .chan-actions { grid-column: 1 / -1; justify-content: flex-start; }
   /* Row controls are touch targets from tablet down. */
-  .chip { min-height: 44px; padding: 8px 14px; }
   .row-check { width: 20px; height: 20px; margin: 0; }
   .chk-hit { min-width: 44px; min-height: 44px; margin: -10px 0 0 -12px; }
   .queue-card th.chk, .queue-card td.chk { width: 48px; }
