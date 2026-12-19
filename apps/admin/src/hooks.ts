@@ -70,17 +70,26 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
 }
 
 /** What an operator action reports: its failure action, and the event its success tracks. */
-export interface ActionReport {
+export interface ActionReport<R = unknown> {
   action: ErrorAction;
   event: EventName;
-  props?: EventProps;
+  /** The success event's props, or a function of what the action returned. */
+  props?: EventProps | ((result: R) => EventProps);
+  /** Extra attributes a failure is reported with, such as the row it was for. */
+  context?: EventProps;
+}
+
+/** A finished action and what it returned. */
+export interface ActionDone<R> {
+  result: R;
 }
 
 /**
  * Run operator mutations one at a time. `busy` names the one in flight, and a
  * second run while it is in flight is ignored. A failure is reported once and
  * kept as `error` for the shared banner; a success is tracked and then
- * `onDone` (usually the page's refresh) runs. Resolves true on success.
+ * `onDone` (usually the page's refresh) runs. Resolves to what the action
+ * returned on success, and to null otherwise.
  *
  * `runExclusive` takes the same turn and busy key for a mutation that reports
  * its own outcomes, such as a save that writes several things and reports
@@ -89,7 +98,7 @@ export interface ActionReport {
 export function useAction(onDone: () => void): {
   busy: string | null;
   error: ApiError | null;
-  run: (key: string, fn: () => Promise<unknown>, report: ActionReport) => Promise<boolean>;
+  run: <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>) => Promise<ActionDone<R> | null>;
   runExclusive: (key: string, fn: () => Promise<void>) => Promise<boolean>;
   clearError: () => void;
 } {
@@ -112,21 +121,21 @@ export function useAction(onDone: () => void): {
   }, []);
 
   const run = useCallback(
-    async (key: string, fn: () => Promise<unknown>, report: ActionReport): Promise<boolean> => {
-      let succeeded = false;
+    async <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>): Promise<ActionDone<R> | null> => {
+      let done: ActionDone<R> | null = null;
       await runExclusive(key, async () => {
         setError(null);
         try {
-          await fn();
-          track(report.event, report.props);
+          const result = await fn();
+          track(report.event, typeof report.props === 'function' ? report.props(result) : report.props);
           onDone();
-          succeeded = true;
+          done = { result };
         } catch (e) {
-          captureError(e, { action: report.action });
+          captureError(e, { ...report.context, action: report.action });
           setError(toApiError(e));
         }
       });
-      return succeeded;
+      return done;
     },
     [onDone, runExclusive],
   );

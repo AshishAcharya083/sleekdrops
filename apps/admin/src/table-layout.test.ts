@@ -9,36 +9,32 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { BREAKPOINTS } from './breakpoints.ts';
+import { cssRule, mediaBlock, readSource } from './source-test.ts';
 
-const read = (path: string): string =>
-  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
-
-const styles = read('./styles.css');
+const styles = readSource('styles.css');
 const pageDir = fileURLToPath(new URL('./pages', import.meta.url));
 const pages = readdirSync(pageDir)
   .filter((f) => f.endsWith('.tsx'))
-  .map((f) => ({ name: f, source: readFileSync(`${pageDir}/${f}`, 'utf8') }));
+  .map((f) => ({ name: f, source: readSource(`pages/${f}`) }));
 /** The shared table card: a page that renders one gets the scrolling region above. */
-const components = { name: 'components.tsx', source: read('./components.tsx') };
+const components = { name: 'components.tsx', source: readSource('components.tsx') };
 
-function rule(selector: string): string {
-  const match = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(styles);
-  assert.ok(match, `styles.css no longer has a ${selector} rule`);
-  return match[1];
-}
+const rule = (selector: string): string => cssRule(styles, selector);
 
 test('a table card scrolls horizontally instead of widening the page', () => {
   const scroll = rule('.card.table-scroll');
   assert.match(scroll, /overflow-x:\s*auto/, 'the card must scroll its own overflow');
   assert.match(scroll, /padding:\s*0/, 'a table card keeps the flush edges the markup used to inline as padding: 0');
+  assert.match(scroll, /position:\s*relative/, 'a visually hidden header label is clipped by the card, not laid out on the page');
 });
 
 /** The scroll container every table in the panel sits in. */
 const SCROLLERS = ['card table-scroll'];
 const openingTag = (className: string): RegExp =>
-  new RegExp(`<div className="${className}"[^>]*>`, 'g');
+  new RegExp(`<div className=(?:"${className}"|\\{\`${className}[^\`]*\`\\})[^>]*>`, 'g');
 
 test('the scroll container is reachable and visible to keyboard users', () => {
   assert.match(rule('.card.table-scroll:focus-visible'), /outline:/, 'a focusable region needs a focus ring');
@@ -54,7 +50,10 @@ test('the scroll container is reachable and visible to keyboard users', () => {
 });
 
 test('every table sits in a scrolling container', () => {
-  assert.match(components.source, /<div className="card table-scroll" tabIndex=\{0\} role="region" aria-label=\{label\}>/);
+  assert.match(
+    components.source,
+    /<div className=\{`card table-scroll\$\{stack \? ' table-stack' : ''\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
+  );
   for (const { name, source } of pages) {
     for (const table of source.matchAll(/<table[\s>]/g)) {
       const before = source.slice(0, table.index);
@@ -71,4 +70,31 @@ test('every table sits in a scrolling container', () => {
       );
     }
   }
+});
+
+test('a stacked table stays an ordinary sideways-scrolling table above the tablet breakpoint', () => {
+  assert.match(components.source, /\bstack = false/, 'a table is stacked only when it asks to be');
+  assert.match(rule('.card.table-scroll table'), /min-width:\s*980px/, 'the dense floor still holds above 900px');
+  assert.doesNotMatch(
+    styles.replace(/@media[^{]+\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g, ''),
+    /\.card\.table-scroll\.table-stack\s*\{/,
+    'outside its media query the family leaves the card alone',
+  );
+});
+
+test('below the tablet breakpoint each stacked row is a labelled card with nothing scrolling sideways', () => {
+  const stack = mediaBlock(styles, BREAKPOINTS.tablet, '.table-stack');
+  const ruleIn = (selector: string): string => cssRule(stack, selector);
+  assert.match(ruleIn('.card.table-scroll.table-stack'), /overflow:\s*visible/, 'the card stops scrolling');
+  assert.match(ruleIn('.card.table-scroll.table-stack table'), /min-width:\s*0/, 'the 980px floor is lifted');
+  const thead = ruleIn('.table-stack thead');
+  assert.match(thead, /position:\s*absolute/, 'the header row is hidden visually');
+  assert.doesNotMatch(thead, /display:\s*none/, 'but stays in the accessibility tree');
+  assert.match(ruleIn('.card.table-scroll.table-stack tr'), /display:\s*flex;[^}]*flex-wrap:\s*wrap/, 'each row is a wrapping card');
+  assert.match(ruleIn('.card.table-scroll.table-stack td[data-label]::before'), /content:\s*attr\(data-label\)/, 'each cell prints its label');
+  assert.match(ruleIn('.card.table-scroll.table-stack td:empty'), /display:\s*none/, 'a blank cell drops out');
+  const actions = ruleIn('.card.table-scroll.table-stack td.stack-actions');
+  assert.match(actions, /flex:\s*1 1 100%/, 'the actions keep a full row of their own');
+  assert.doesNotMatch(actions, /display:\s*none/, 'and are never hidden');
+  assert.match(ruleIn('.card.table-scroll.table-stack table.stale tbody tr'), /repeating-linear-gradient/, 'a stale card keeps its stripes');
 });
