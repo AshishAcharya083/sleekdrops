@@ -1,7 +1,8 @@
 ---
 // The layout of every edition page: BaseLayout with the PunterGang header and
 // footer, the brand's styles, the expiry script that greys
-// previews whose event has started since the page was built, and - when the
+// previews whose event has started since the page was built (and drops their
+// rail offer through the offer boards' settling step), and - when the
 // build has analytics - the consent banner that alone can start them.
 import '@styles/global.css';
 import BaseLayout from '@layouts/BaseLayout.astro';
@@ -42,6 +43,8 @@ const hasAnalytics = hasHera || hasGoogle;
 
 <script>
   import { markExpired } from '~/scripts/expiry.ts';
+  import { settleOfferBoards } from '~/scripts/offer-boards.ts';
 
   markExpired(document, new Date());
+  settleOfferBoards(document);
 </script>

@@ -144,6 +144,11 @@ export function selectOffers({ links, advertising, editionId, placement, now }: 
   return { placement, editionId, capacity, offers, open: openSpaces(capacity - offers.length, advertising) };
 }
 
+/** Whether the space shows anything: an offer, or a 'Your brand here' card in an open place. */
+export function offerSpaceShows(space: Pick<OfferSpace, 'offers' | 'open'>): boolean {
+  return space.offers.length > 0 || (space.open.mode === 'house' && space.open.count > 0);
+}
+
 /** The link's offer in `edition`; none for a link without a partner, an offer line or a T&Cs line. */
 function offerOf(link: OfferLinkRow, edition: Edition): Offer[] {
   if (link.partner_name === null || link.offer_title === null || link.terms === null) return [];
