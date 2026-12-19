@@ -13,6 +13,13 @@ const pipeline = readSource('./pages/Pipeline.tsx');
 const components = readSource('./components.tsx');
 const rule = (selector: string): string => cssRule(styles, selector);
 
+/** The opening tag in `source` of the first `<tag ...>` that carries `marker`, attribute order aside. */
+function openingTag(source: string, tag: string, marker: string): string {
+  const found = [...source.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].find((match) => match[0].includes(marker));
+  assert.ok(found, `no <${tag}> carries ${marker}`);
+  return found[0];
+}
+
 test('the board shows four lanes, two by two at tablet width and one per row on a phone', () => {
   assert.match(rule('.board'), /grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
   assert.match(mediaBlock(styles, BREAKPOINTS.tablet, '.board'), /repeat\(2, minmax\(0, 1fr\)\)/);
@@ -24,19 +31,22 @@ test('the board shows four lanes, two by two at tablet width and one per row on 
 });
 
 test('each lane card is a keyboard button at least 44px tall that names its article', () => {
-  assert.match(pipeline, /<button type="button" className="cardlet" data-article-id=\{article\.id\} onClick=\{onOpen\}>/);
+  const card = openingTag(pipeline, 'button', 'className="cardlet"');
+  for (const attribute of ['type="button"', 'data-article-id={article.id}', 'onClick={onOpen}']) {
+    assert.ok(card.includes(attribute), attribute);
+  }
   assert.doesNotMatch(pipeline, /<div className="cardlet"/);
-  assert.match(rule('.cardlet'), /min-height:\s*44px/);
-  assert.match(pipeline, /<span className="cardlet-reason">\{reason\.slice\(0, 120\)\}<\/span>/);
+  assert.match(rule('.board .cardlet'), /min-height:\s*44px/);
+  assert.match(pipeline, /className="cardlet-reason">\s*\{reason\.slice\(0, 120\)\}/);
 });
 
 test('a lane card lifts on hover, and not when the operator asked for less motion', () => {
-  assert.match(rule('.cardlet:hover'), /transform:\s*translate\(-1px, -1px\)/);
-  assert.match(rule('.cardlet:hover'), /box-shadow:\s*3px 3px 0 var\(--ink\)/);
+  assert.match(rule('.board .cardlet:hover'), /transform:\s*translate\(-1px, -1px\)/);
+  assert.match(rule('.board .cardlet:hover'), /box-shadow:\s*3px 3px 0 var\(--ink\)/);
   const reduced = mediaBlocks(styles).find((block) => block.query.includes('prefers-reduced-motion'));
   assert.ok(reduced, 'the sheet has a reduced-motion block');
-  assert.match(reduced.body, /\.cardlet \{ transition: none; \}|\.cardlet\s*\{\s*transition:\s*none/);
-  assert.match(reduced.body, /\.cardlet:hover\s*\{\s*transform:\s*none/);
+  assert.match(reduced.body, /\.board \.cardlet\s*\{\s*transition:\s*none/);
+  assert.match(reduced.body, /\.board \.cardlet:hover\s*\{\s*transform:\s*none/);
 });
 
 test('the hero pill is plain text, and a Done card says done once', () => {
@@ -53,15 +63,17 @@ test('the per-stage controls in the attempt history name the stage they act on',
 test('the article panel is the shared wide Drawer, with its confirmations on ConfirmDialog', () => {
   assert.match(pipeline, /<Drawer\s+size="wide"/);
   assert.doesNotMatch(pipeline, /detail-overlay|detail-panel|confirm-overlay/, 'no hand-built overlay left');
-  assert.match(components, /className=\{`drawer\$\{size === 'wide' \? ' wide' : ''\}`\} role="dialog" aria-modal="true" aria-label=\{title\}/);
+  const drawer = openingTag(components, 'div', 'role="dialog"');
+  for (const attribute of ['aria-modal="true"', 'aria-label={title}', "size === 'wide' ? ' wide' : ''"]) {
+    assert.ok(drawer.includes(attribute), attribute);
+  }
   assert.match(components, /\{footer && <div className="drawer-foot">\{footer\}<\/div>\}/, 'no empty footer bar while loading');
   assert.match(rule('.drawer.wide'), /width:\s*min\(720px, 100%\)/);
   assert.match(rule('.drawer .close-x'), /width:\s*44px;\s*height:\s*44px/);
 });
 
 test('the shared overlays move focus in, keep Tab inside and give it back', () => {
-  assert.match(components, /useDialogFocus\(overlay, \{ initialFocus, returnFocus \}\)/, 'Drawer');
-  assert.match(components, /useDialogFocus\(overlay, \{ initialFocus \}\)/, 'ConfirmDialog');
+  assert.equal(components.match(/useDialogFocus\(overlay\b/g)?.length, 2, 'Drawer and ConfirmDialog');
   assert.match(components, /nextFocusIndex\(focusables\.length, current, e\.shiftKey\)/);
   assert.match(components, /useEscape\(onClose, busy\)/, 'Escape still closes the drawer');
   assert.match(components, /useEscape\(onCancel, busy\)/, 'and cancels the dialog');
@@ -69,7 +81,10 @@ test('the shared overlays move focus in, keep Tab inside and give it back', () =
 
 test('closing the panel returns focus to its lane card, or to the board when the card is gone', () => {
   assert.match(pipeline, /querySelector<HTMLElement>\(`\[data-article-id="\$\{CSS\.escape\(openId\)\}"\]`\) \?\?\s*boardRef\.current/);
-  assert.match(pipeline, /<div className="board" ref=\{boardRef\} tabIndex=\{-1\} role="region" aria-label="Pipeline board">/);
+  const board = openingTag(pipeline, 'div', 'className="board"');
+  for (const attribute of ['ref={boardRef}', 'tabIndex={-1}', 'aria-label="Pipeline board"']) {
+    assert.ok(board.includes(attribute), attribute);
+  }
 });
 
 test('a confirmation over the panel takes Escape without closing the panel', () => {
@@ -99,4 +114,17 @@ test('on a phone the panel footer action takes the full width', () => {
     mediaBlock(styles, BREAKPOINTS.phone, '.drawer.wide .drawer-foot'),
     /\.drawer\.wide \.drawer-foot \.action-group button\.btn \{ flex: 1 1 auto; \}/,
   );
+});
+
+test('the board styles only its own lanes, leaving the Offers context lane as it was', () => {
+  assert.match(rule('.board .lane'), /background:\s*var\(--well\)/);
+  assert.match(rule('.lane'), /background:\s*var\(--panel\)/);
+  assert.match(rule('.lane h4'), /var\(--font-type\)/);
+  assert.match(rule('.lane h4'), /text-transform:\s*uppercase/);
+  assert.match(rule('.cardlet'), /margin-bottom:\s*8px/);
+  assert.match(rule('.cardlet .meta'), /display:\s*flex/);
+});
+
+test('a text input in the article panel is at least 44px tall', () => {
+  assert.match(rule('.ap-group .input'), /min-height:\s*44px/);
 });

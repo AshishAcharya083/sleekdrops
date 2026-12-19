@@ -13,7 +13,7 @@ const article = (over: Record<string, unknown>) => ({
   attempt: 1, ...over,
 });
 const articles = [
-  article({}),
+  article({ hero_image_url: 'https://images.example/hero.jpg' }),
   article({ id: 'a2', title: 'Running article', slug: 'running-article', status: 'running', error: null, failure_class: null }),
 ];
 const detail = (a: ReturnType<typeof article>) => ({
@@ -29,6 +29,19 @@ const detail = (a: ReturnType<typeof article>) => ({
   }],
 });
 
+const offerRow = (goSlug: string, productName: string) => ({
+  goSlug, productName, provenance: 'none', label: 'No destination', destination: null, destinationNote: null,
+  price: null, asAt: null, stale: false, preorder: false, releaseDate: null, inBody: true, pending: false, offer: null,
+});
+const offers = {
+  article: { id: 'a1', title: 'Failed article', slug: 'failed-article', stage: 'write', status: 'failed' },
+  coverage: {
+    rows: [offerRow('kettle', 'Kettle'), offerRow('toaster', 'Toaster')],
+    counts: { editor: 0, resolved: 0, healed: 0, none: 2 }, covered: 0, total: 2,
+  },
+  history: {}, today: now.slice(0, 10),
+};
+
 async function mockAgent(page: Page): Promise<void> {
   await page.addInitScript(() => localStorage.setItem('sleekdrops_admin_token', 'test-token'));
   await page.route('**/api/**', async (route) => {
@@ -39,6 +52,7 @@ async function mockAgent(page: Page): Promise<void> {
         site_url: 'https://sleekdrops.example', categories: [], post_types: [], editions: [] }] });
     }
     if (pathname === '/api/articles') return json({ articles });
+    if (pathname === '/api/articles/a1/offers') return json(offers);
     const one = pathname.match(/^\/api\/articles\/(a\d)$/);
     if (one) return json(detail(articles.find((a) => a.id === one[1])!));
     if (route.request().method() === 'POST' && pathname.startsWith('/api/articles/')) {
@@ -108,4 +122,39 @@ test('long affiliate URLs wrap inside the links table', async ({ page }) => {
   const region = page.locator('.ap-links .table-scroll');
   const [tableWidth, regionWidth] = await region.evaluate((el) => [el.querySelector('table')!.scrollWidth, el.clientWidth]);
   expect(tableWidth).toBeLessThanOrEqual(regionWidth);
+});
+
+test('a press on the dimmed page closes the drawer and hands focus back to its lane card', async ({ page }) => {
+  await openArticle(page, 'Failed article');
+  await page.mouse.click(40, 400);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('button.cardlet', { hasText: 'Failed article' })).toBeFocused();
+});
+
+test('a press outside a confirmation cancels it and hands focus back to its opener', async ({ page }) => {
+  await openArticle(page, 'Failed article');
+  const rerun = page.getByRole('button', { name: 'Run whole pipeline again' });
+  await rerun.click();
+  await page.mouse.click(10, 10);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(rerun).toBeFocused();
+});
+
+test('the hero alt text field in the panel is a 44px target', async ({ page }) => {
+  await openArticle(page, 'Failed article');
+  const alt = page.locator('.drawer .hero-alt input');
+  const box = await alt.boundingBox();
+  expect(box?.height).toBeGreaterThanOrEqual(44);
+});
+
+test('the Offers screen keeps its own context lane look', async ({ page }) => {
+  await openArticle(page, 'Failed article');
+  await page.getByRole('button', { name: 'review offers' }).click();
+  const heading = page.locator('.board-behind .lane h4');
+  await expect(heading).toHaveCSS('text-transform', 'uppercase');
+  await expect(heading).toHaveCSS('font-size', '11.5px');
+  const cards = page.locator('.board-behind .cardlet');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toHaveCSS('margin-bottom', '8px');
+  await expect(page.locator('.board-behind .cardlet .meta').first()).toHaveCSS('display', 'flex');
 });
