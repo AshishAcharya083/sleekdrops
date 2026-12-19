@@ -1,13 +1,15 @@
 ---
 // The skip link, the edition's 18+ help strip, the logo, the AU / Global
 // edition switch and the Sections row. Picking an edition is remembered in the
-// edition cookie (lib/edition-choice.ts).
+// edition cookie (lib/edition-choice.ts). On an Advertise page the switch keeps
+// to the other edition's Advertise page.
 import Logo from '@components/ui/Logo.astro';
 import HelpStrip from '@components/layout/HelpStrip.astro';
 import SectionsNav from '@components/layout/SectionsNav.astro';
 import { EDITION_SHORT_NAMES, editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
+import { editionSwitchHref } from '@lib/advertise';
 import { pagePath } from '@lib/sections-nav';
 
 interface Props {
@@ -32,7 +34,7 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
           {
             EDITIONS.map((option) => (
               <a
-                href={editionHref(option.id)}
+                href={editionSwitchHref(edition.id, option.id, Astro.url.pathname)}
                 hreflang={option.locale}
                 aria-current={option.id === edition.id ? currentEditionAria : undefined}
                 data-edition-choice={option.id}

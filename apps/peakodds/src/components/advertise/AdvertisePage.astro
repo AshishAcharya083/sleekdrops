@@ -1,0 +1,50 @@
+---
+// An edition's Advertise page: the sunburst masthead with the 'Get in touch'
+// card beside it, then where an ad runs and what every ad carries. It draws no
+// partner offer and no paid link.
+import AdRules from '@components/advertise/AdRules.astro';
+import AdSpacesList from '@components/advertise/AdSpacesList.astro';
+import ContactCard from '@components/advertise/ContactCard.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { advertiseEditionsLine } from '@lib/advertise';
+
+interface Props {
+  edition: Edition;
+  /** The contact address, from the offers module's Advertising settings. */
+  email: string;
+}
+
+const { edition, email } = Astro.props;
+---
+
+<ListingPage>
+  <Masthead backdrop="sunburst" titleScale="round" eyebrow={['Advertise', advertiseEditionsLine()]} title={`Advertise on ${SITE_NAME}`}>
+    <Breadcrumbs slot="crumbs" parent={{ label: edition.name, href: editionHref(edition.id) }} current="Advertise" />
+    <p slot="lede" class="lede">Put your offer, link or promo code beside the previews punters read before the game.</p>
+    <ContactCard slot="aside" email={email} edition={edition} />
+  </Masthead>
+  <div class="wrap">
+    <AdSpacesList />
+    <AdRules />
+  </div>
+</ListingPage>
+
+<style>
+  .lede {
+    max-width: 52ch;
+    margin: 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-xl);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 640px) {
+    .lede {
+      font-size: var(--text-prose);
+    }
+  }
+</style>

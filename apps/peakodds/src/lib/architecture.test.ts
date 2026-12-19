@@ -877,3 +877,83 @@ test('a page-local sources parser, list or citation link is caught however it is
   assert.deepEqual(postSourcesBreaches(join(APP_ROOT, SOURCE_LIST), '{sources.map((source, index) => ('), []);
   assert.deepEqual(postSourcesBreaches(join(APP_ROOT, 'src/lib/markdown.ts'), 'return `source-${index}`;'), []);
 });
+
+// The Advertise page and the footer pill read the contact address only from
+// the offers module's Advertising settings ([peakodds.offer-slots]), so no
+// component, layout, page or script writes an address. The page draws no
+// partner offer: no offer card, ad space, /go/ link or rel="sponsored" link
+// ([peakodds.monetisation], [peakodds.offer-cards]).
+const ADDRESS_FREE_FOLDERS = ['src/components/', 'src/layouts/', 'src/pages/', 'src/scripts/'];
+const EMAIL_LITERAL = /[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
+const ADVERTISE_PAGE_FILES = ['src/components/advertise/', 'src/pages/[edition]/advertise.astro'];
+const PARTNER_OFFER_CODE = /\/go\/|\brel\s*=\s*\{?\s*(['"`])[^'"`]*\bsponsored\b|\b(?:OfferCard|AdSpace|OfferBoard|offersFor)\b/;
+// advertiseHref is the one builder of the page's path, because the admin's siteAdvertiseUrl mirrors it.
+const ADVERTISE_PATH_BUILDER = 'src/lib/advertise.ts';
+const ADVERTISE_PATH_BUILT_ELSEWHERE = /\beditionHref\([^)]*['"`]advertise['"`]/;
+
+/** The advertise breaches in `source`, a file at `file`: an email address written out, partner-offer code on the Advertise page, and the page's path built outside advertiseHref. */
+function advertiseBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  const addressFree = ADDRESS_FREE_FOLDERS.some((folder) => path.startsWith(folder)) && !path.endsWith('.test.ts');
+  const onAdvertisePage = ADVERTISE_PAGE_FILES.some((prefix) => path.startsWith(prefix));
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(addressFree && EMAIL_LITERAL.test(line)
+        ? [`[peakodds.offer-slots] ${at} writes an email address - read the advertising contact from the offers module`]
+        : []),
+      ...(onAdvertisePage && PARTNER_OFFER_CODE.test(line)
+        ? [`[peakodds.monetisation] ${at} draws a partner offer or paid link - the Advertise page shows none`]
+        : []),
+      ...(path !== ADVERTISE_PATH_BUILDER && ADVERTISE_PATH_BUILT_ELSEWHERE.test(line)
+        ? [`[peakodds.offer-slots] ${at} builds the Advertise path - link to it with advertiseHref from src/lib/advertise.ts`]
+        : []),
+    ];
+  });
+}
+
+test('no component, layout, page or script writes an email address or builds the Advertise path, and the Advertise page draws no partner offer', async () => {
+  const files = (await sourceFiles(join(APP_ROOT, 'src'))).filter((file) => file !== THIS_FILE);
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok(paths.includes('src/pages/[edition]/advertise.astro'), 'the Advertise page is walked');
+  assert.ok(paths.includes('src/components/advertise/ContactCard.astro'), 'the contact card is walked');
+  const breaches = (await Promise.all(files.map(async (file) => advertiseBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an email address or a partner offer on the Advertise page is caught however it is written', () => {
+  const card = join(APP_ROOT, 'src/components/advertise/ContactCard.astro');
+  assert.deepEqual(
+    advertiseBreaches(
+      card,
+      [
+        '<p class="address">ads@puntergang.com.au</p>',
+        "const email = 'Partners.Team+au@example.co';",
+        '<a href="/go/sportsbet-au">Bet</a>',
+        "<a href={href} rel='nofollow sponsored'>Go</a>",
+        "import OfferCard from '@components/offers/OfferCard.astro';",
+        '<AdSpace email={email} edition={edition} headingId="x" />',
+        '<p class="address" data-copy-source>{email}</p>',
+      ].join('\n'),
+    ),
+    [
+      '[peakodds.offer-slots] src/components/advertise/ContactCard.astro:1 writes an email address - read the advertising contact from the offers module',
+      '[peakodds.offer-slots] src/components/advertise/ContactCard.astro:2 writes an email address - read the advertising contact from the offers module',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:3 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:4 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:5 draws a partner offer or paid link - the Advertise page shows none',
+      '[peakodds.monetisation] src/components/advertise/ContactCard.astro:6 draws a partner offer or paid link - the Advertise page shows none',
+    ],
+  );
+  assert.deepEqual(
+    advertiseBreaches(join(APP_ROOT, 'src/scripts/advertise-clicks.ts'), "send(EVENTS.advertiseCopy, { email: 'ads@example.test' });"),
+    ['[peakodds.offer-slots] src/scripts/advertise-clicks.ts:1 writes an email address - read the advertising contact from the offers module'],
+  );
+  assert.deepEqual(
+    advertiseBreaches(join(APP_ROOT, 'src/components/offers/AdSpace.astro'), "<a href={editionHref(edition.id, 'advertise')}>Advertise with us</a>"),
+    ['[peakodds.offer-slots] src/components/offers/AdSpace.astro:1 builds the Advertise path - link to it with advertiseHref from src/lib/advertise.ts'],
+  );
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/advertise.ts'), 'return editionHref(editionId, "advertise");'), []);
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/scripts/advertise-clicks.test.ts'), "const email = 'ads@example.test';"), []);
+  assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/offers.test.ts'), "contact_email: 'ads@example.test'"), []);
+});

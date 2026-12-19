@@ -1,0 +1,38 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import AdvertisePage from '@components/advertise/AdvertisePage.astro';
+import { EDITIONS, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { advertiseContactEmail, advertiseHref, assertNoAdvertiseSlugClash } from '@lib/advertise';
+import { loadOfferData } from '@lib/offers';
+import { pageMeta } from '@lib/page-meta';
+import { getEditionPosts } from '@lib/posts';
+
+// Built for every edition only while the Advertising settings hold a contact address.
+export const getStaticPaths = (async () => {
+  const email = advertiseContactEmail((await loadOfferData()).advertising);
+  if (email === null) return [];
+  return Promise.all(
+    EDITIONS.map(async (edition) => {
+      assertNoAdvertiseSlugClash(edition.id, await getEditionPosts(edition.id));
+      return { params: { edition: edition.id }, props: { edition, email } };
+    }),
+  );
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  email: string;
+}
+
+const { edition, email } = Astro.props;
+const meta = pageMeta(edition, {
+  heading: `Advertise on ${SITE_NAME}`,
+  summary: `Where ads run on ${SITE_NAME}, what every ad carries and how to get in touch`,
+});
+---
+
+<SiteLayout {...meta} canonicalPath={advertiseHref(edition.id)} edition={edition}>
+  <AdvertisePage edition={edition} email={email} />
+</SiteLayout>

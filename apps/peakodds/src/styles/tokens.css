@@ -198,6 +198,7 @@
   --tilt-sticker-sm: -4deg;
   --tilt-sticker-md: -8deg;
   --tilt-sticker-lg: -12deg;
+  --tilt-card: 1deg; /* the Advertise contact card's lean */
   /* Focus */
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
@@ -218,6 +219,7 @@
   --width-trust-nav: 240px; /* trust pages' side navigation */
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
+  --width-contact-card: clamp(360px, 38vw, 472px); /* the Advertise contact card beside the hero text */
 
   /* The edition picker and the 404 page */
   --width-picker: 820px; /* the picker's centred column */

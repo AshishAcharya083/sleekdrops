@@ -5,9 +5,9 @@
 // [data-span="full"] slot that fills a two-column row it splits into text on
 // the left and the address and link on the right.
 import type { Edition } from '@data/editions';
-import { editionHref } from '@data/editions';
 import { SITE_NAME } from '@data/site';
 import AdSticker from '@components/offers/AdSticker.astro';
+import { advertiseHref } from '@lib/advertise';
 
 interface Props {
   /** The advertising contact address, from the offers module. */
@@ -34,7 +34,7 @@ const { email, edition, headingId } = Astro.props;
       </svg>
       {email}
     </span>
-    <a class="advertise" href={editionHref(edition.id, 'advertise')}>Advertise with us</a>
+    <a class="advertise" href={advertiseHref(edition.id)}>Advertise with us</a>
   </div>
 </aside>
 
