@@ -1,5 +1,7 @@
 ---
-// Helplines for readers outside the edition's country, one row each.
+// Helplines for readers outside the edition's country, one row each: place
+// and service beside the number, stacked on phones. Help copy is calm: ink on
+// paper, nothing tilts, moves or fades.
 import NoticeText from '@components/layout/NoticeText.astro';
 import type { HelpElsewhere as Place } from '@data/footers';
 
@@ -29,34 +31,51 @@ const { places } = Astro.props;
   .regions {
     margin: 0;
     padding: 0;
-    border-top: var(--border-width) solid var(--color-border);
+    overflow: hidden;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-lg);
+    background: var(--color-paper);
     list-style: none;
   }
 
   .regions li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-4);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-1) var(--space-5);
     margin: 0;
-    padding: var(--space-3-5) 0;
-    border-bottom: var(--border-width) solid var(--color-border);
+    padding: var(--space-2) var(--space-5);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink);
     font-size: var(--text-md);
+    line-height: 1.5;
+    --notice-link-color: var(--color-ink);
+    --notice-underline-width: var(--space-0-5);
+    --notice-underline-offset: var(--space-1);
+  }
+
+  .regions li:first-child {
+    border-top: 0;
   }
 
   b {
-    color: var(--color-text);
-    font-weight: 700;
+    min-width: 0;
+    font-weight: 800;
+    --notice-underline-color: var(--color-grape);
   }
 
   .number {
-    font: 500 var(--text-sm) var(--font-mono);
-    white-space: nowrap;
+    font: 700 var(--text-md) / 1 var(--font-mono);
+    --notice-underline-color: var(--color-flare);
+    --notice-phone-display: inline-flex;
+    --notice-phone-min-height: var(--tap-target);
   }
 
-  .number :global(a) {
-    color: var(--color-text);
-    text-decoration: none;
+  @media (max-width: 640px) {
+    .regions li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      padding: var(--space-2-5) var(--space-4);
+    }
   }
 </style>
