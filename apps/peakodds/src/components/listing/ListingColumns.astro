@@ -1,5 +1,5 @@
 ---
-// A listing beside its 300px rounds rail. Below 1021px the rail drops under
+// A listing beside its rounds rail. Below 1021px the rail drops under
 // the listing, or, on a sport page at tablet width, moves above it, where it
 // is the way into the sport's older rounds; on phones it stays below.
 interface Props {
@@ -28,7 +28,7 @@ const hasRail = Astro.slots.has('rail');
   }
 
   .columns[data-rail] {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) var(--width-rail);
     gap: var(--space-12);
     align-items: start;
   }

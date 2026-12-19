@@ -132,7 +132,7 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
   .masthead-disc {
     display: grid;
     place-items: center;
-    width: 196px;
+    width: var(--size-masthead-disc);
     aspect-ratio: 1;
     margin: 0;
     border: var(--border-heavy) solid var(--color-ink);
@@ -163,7 +163,7 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     }
 
     .masthead-disc {
-      width: 120px;
+      width: var(--size-masthead-disc-sm);
       border-width: var(--border-ink);
       box-shadow: var(--shadow-hard-sm);
     }
