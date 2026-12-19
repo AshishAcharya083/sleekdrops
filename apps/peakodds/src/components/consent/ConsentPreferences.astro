@@ -52,11 +52,12 @@ import Button from '@components/ui/Button.astro';
     box-shadow: var(--shadow-hard-md);
   }
 
+  /* Both rows share one grid, and every state label one width, so the two
+     switches line up: beside the text, or below it on phones. */
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2-5) var(--space-6);
     padding: var(--space-4) var(--space-5);
     border-bottom: var(--space-0-5) dashed var(--color-rule);
@@ -69,7 +70,7 @@ import Button from '@components/ui/Button.astro';
   }
 
   .row span:not([class]) {
-    color: var(--color-muted);
+    color: var(--color-ink-2);
     font-size: var(--text-md);
   }
 
@@ -81,7 +82,9 @@ import Button from '@components/ui/Button.astro';
   }
 
   .state {
+    min-width: 6.5em;
     color: var(--color-ink-2);
+    text-align: right;
     font: 700 var(--text-label) / 1 var(--font-mono);
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
@@ -175,9 +178,17 @@ import Button from '@components/ui/Button.astro';
   }
 
   @media (max-width: 640px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
     .row,
     .footer {
       padding: var(--space-4);
+    }
+
+    .state {
+      text-align: left;
     }
   }
 </style>

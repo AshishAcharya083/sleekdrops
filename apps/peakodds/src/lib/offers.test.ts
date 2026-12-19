@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ADVERTISING_COLUMNS,
+  advertisingContact,
   isOfferPlacement,
   isOpenSpacesMode,
   NO_ADVERTISING,
@@ -165,6 +166,25 @@ test('offersFor reads the offers the content fetch cached, and fails clearly whe
     });
 
     await assert.rejects(offersFor('au', 'home', BUILT, join(directory, 'missing.json')), /fetch-content/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('advertisingContact reads the address the content fetch cached, or null when none is set', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'puntergang-offers-'));
+  try {
+    const cacheFile = join(directory, 'offers.json');
+    await writeFile(cacheFile, JSON.stringify({ links: [], advertising: HOUSE }));
+    assert.equal(await advertisingContact(cacheFile), 'ads@puntergang.example');
+
+    await writeFile(cacheFile, JSON.stringify({ links: [], advertising: { contact_email: null, open_spaces: 'house' } }));
+    assert.equal(await advertisingContact(cacheFile), null);
+
+    await writeFile(cacheFile, JSON.stringify({ links: [], advertising: null }));
+    assert.equal(await advertisingContact(cacheFile), null);
+
+    await assert.rejects(advertisingContact(join(directory, 'missing.json')), /fetch-content/);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -90,6 +90,8 @@
   --text-display-sm: clamp(2rem, 3.4vw, 2.75rem); /* 32 floor */
   --text-display-md: clamp(2.125rem, 5.2vw, 4.375rem); /* 34 floor */
   --text-display-lg: clamp(2.5rem, 8vw, 7rem); /* 40 floor */
+  --text-display-trust: clamp(2rem, 6vw, 4.75rem); /* 32 floor, a trust page title */
+  --text-title-trust: clamp(1.375rem, 2.4vw, 1.625rem); /* 22-26, a trust page section */
   --text-odds: 2.75rem; /* 44, a price in an odds chip */
   --text-wordmark: 1.625rem; /* 26 */
   --text-tile-sm: var(--text-lg); /* 18 */
@@ -200,6 +202,7 @@
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
   --focus-offset: 3px;
+  --focus-offset-inline: 1px; /* an inline link's ring, clear of the next word */
   --focus-halo: 0 0 0 2px var(--color-cream); /* parts a ring from a fill it sits on */
 
   /* Layout */
@@ -209,6 +212,9 @@
   --header-height: 78px;
   --tap-target: 44px;
   --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
+  /* The block inset that grows a one-line box to a tap target; lh resolves
+     where it is used, so it suits any font size and line height. */
+  --tap-target-reach: calc((1lh - var(--tap-target)) / 2);
   --width-trust-nav: 240px; /* trust pages' side navigation */
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
