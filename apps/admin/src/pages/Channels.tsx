@@ -888,7 +888,7 @@ function ItemDrawer({
   const reason = item ? rowReason(item) : null;
   return (
     <div className="drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="drawer wide" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-head">
           <div className="htext">
             <h2>

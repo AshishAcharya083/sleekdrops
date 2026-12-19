@@ -55,6 +55,13 @@ test('the hero pill is plain text, and a Done card says done once', () => {
   assert.match(pipeline, /article\.stage !== article\.status && <Badge value=\{article\.stage\} \/>/);
 });
 
+test('the wide drawer rules stay on the article panel, leaving other drawers as they were', () => {
+  assert.equal(rule('.drawer-foot .foot-status').trim(), 'font-size: 12px;', 'other tabs keep their footer row');
+  assert.match(rule('.drawer.wide .drawer-foot .foot-status'), /flex:\s*1 1 260px/);
+  const channels = readSource('./pages/Channels.tsx');
+  assert.doesNotMatch(channels, /className="drawer wide"/, 'the queue-item drawer keeps its 580px width');
+});
+
 test('the per-stage controls in the attempt history name the stage they act on', () => {
   assert.match(pipeline, /aria-label=\{`Retry from this stage: \$\{group\.stage\}`\}/);
   assert.match(pipeline, /aria-label=\{`Test this step only: \$\{group\.stage\}`\}/);

@@ -529,7 +529,8 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
   border-top: 1px solid var(--border);
   position: sticky; bottom: 0; background: var(--panel); flex-wrap: wrap;
 }
-.drawer-foot .foot-status { flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.drawer-foot .foot-status { font-size: 12px; }
+.drawer.wide .drawer-foot .foot-status { flex: 1 1 260px; min-width: 0; color: var(--muted); line-height: 1.5; }
 .drawer-foot .action-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .drawer-foot .action-group.push-end { margin-left: auto; }
 
