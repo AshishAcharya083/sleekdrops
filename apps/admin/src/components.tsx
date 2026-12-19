@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { describeApiError, type ApiError } from './api-error';
 import { fmtEventTime, isEventExpired, type EditionInfo } from './platform';
 import {
@@ -43,6 +43,22 @@ export function Badge({ value }: { value: string }) {
     <span className={`badge ${STATUS_COLOR[value] ?? ''}`}>
       {glyph && <span aria-hidden="true">{glyph}</span>}
       {value.replace(/_/g, ' ')}
+    </span>
+  );
+}
+
+/** A pill whose colour its caller has already decided, with an optional glyph the words do not depend on. */
+export interface ToneBadgeValue {
+  tone: 'green' | 'amber' | 'red' | 'gray';
+  label: string;
+  glyph?: string;
+}
+
+export function ToneBadge({ value }: { value: ToneBadgeValue }) {
+  return (
+    <span className={`badge ${value.tone}`}>
+      {value.glyph && <span aria-hidden="true">{value.glyph}</span>}
+      {value.label}
     </span>
   );
 }
@@ -384,5 +400,66 @@ export function StaleNote({ stale }: { stale: boolean }) {
     <p className="muted stale-note" role="status">
       Showing the last list the agent returned - it could not be refreshed just now.
     </p>
+  );
+}
+
+/** The amber mark on a form section that holds edits not saved yet. */
+function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
+  return unsaved ? <span className="badge amber">Unsaved</span> : null;
+}
+
+/** One always-open section of a settings form, headed by its title and its unsaved mark. */
+export function Panel({
+  title,
+  unsaved = false,
+  children,
+}: {
+  title: string;
+  unsaved?: boolean;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section className="settings-panel" aria-labelledby={headingId}>
+      <div className="panel-head">
+        <h2 id={headingId}>{title}</h2>
+        <UnsavedBadge unsaved={unsaved} />
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * A settings section that opens and closes. Its summary carries the section's
+ * status, so closing it hides no state; whether it is open is the operator's
+ * choice alone and survives a save.
+ */
+export function DisclosurePanel({
+  title,
+  status,
+  unsaved = false,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  status?: ReactNode;
+  unsaved?: boolean;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details className="settings-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <h2>{title}</h2>
+        <UnsavedBadge unsaved={unsaved} />
+        {status}
+        <svg className="chev" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      {children}
+    </details>
   );
 }

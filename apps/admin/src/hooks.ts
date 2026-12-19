@@ -81,11 +81,16 @@ export interface ActionReport {
  * second run while it is in flight is ignored. A failure is reported once and
  * kept as `error` for the shared banner; a success is tracked and then
  * `onDone` (usually the page's refresh) runs. Resolves true on success.
+ *
+ * `runExclusive` takes the same turn and busy key for a mutation that reports
+ * its own outcomes, such as a save that writes several things and reports
+ * each one separately. It resolves false when another run was in flight.
  */
 export function useAction(onDone: () => void): {
   busy: string | null;
   error: ApiError | null;
   run: (key: string, fn: () => Promise<unknown>, report: ActionReport) => Promise<boolean>;
+  runExclusive: (key: string, fn: () => Promise<void>) => Promise<boolean>;
   clearError: () => void;
 } {
   const [busy, setBusy] = useState<string | null>(null);
@@ -93,29 +98,39 @@ export function useAction(onDone: () => void): {
   // State lags a render behind; a double-click lands before it does.
   const inFlight = useRef(false);
 
+  const runExclusive = useCallback(async (key: string, fn: () => Promise<void>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(key);
+    try {
+      await fn();
+      return true;
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  }, []);
+
   const run = useCallback(
     async (key: string, fn: () => Promise<unknown>, report: ActionReport): Promise<boolean> => {
-      if (inFlight.current) return false;
-      inFlight.current = true;
-      setBusy(key);
-      setError(null);
-      try {
-        await fn();
-        track(report.event, report.props);
-        onDone();
-        return true;
-      } catch (e) {
-        captureError(e, { action: report.action });
-        setError(toApiError(e));
-        return false;
-      } finally {
-        inFlight.current = false;
-        setBusy(null);
-      }
+      let succeeded = false;
+      await runExclusive(key, async () => {
+        setError(null);
+        try {
+          await fn();
+          track(report.event, report.props);
+          onDone();
+          succeeded = true;
+        } catch (e) {
+          captureError(e, { action: report.action });
+          setError(toApiError(e));
+        }
+      });
+      return succeeded;
     },
-    [onDone],
+    [onDone, runExclusive],
   );
 
   const clearError = useCallback(() => setError(null), []);
-  return { busy, error, run, clearError };
+  return { busy, error, run, runExclusive, clearError };
 }

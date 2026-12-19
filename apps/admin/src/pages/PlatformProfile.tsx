@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type { PlatformProfile, ProfileForm, ProfileVersion, ProfileVersionList } from '../api';
 import {
@@ -17,7 +17,7 @@ import {
   setProfileAuthor,
 } from '../api';
 import { ApiError, describeApiError, toApiError } from '../api-error';
-import { ApiErrorBanner } from '../components';
+import { ApiErrorBanner, BusyButton, DisclosurePanel, Field, Panel } from '../components';
 import { usePlatform } from '../hooks';
 
 /**
@@ -78,14 +78,17 @@ export function PlatformProfileEditor() {
 
   if (!current || !form) {
     return (
-      <div className="card profile-card">
-        <h2 className="profile-title">Platform profile</h2>
+      <Panel title="Platform profile">
         {loadError ? (
-          <ApiErrorBanner error={loadError} onRetry={load} />
+          <div className="panel-error">
+            <ApiErrorBanner error={loadError} onRetry={load} />
+          </div>
         ) : (
-          <p className="muted">Loading…</p>
+          <p className="muted panel-loading" role="status">
+            Loading…
+          </p>
         )}
-      </div>
+      </Panel>
     );
   }
 
@@ -145,138 +148,173 @@ export function PlatformProfileEditor() {
     );
   };
 
+  const savedAt = fmtTime(current.created_at);
+  const editionFields = (edition: ProfileForm['editions'][number]) => (
+    <div className="fields">
+      <Field
+        id={`pp-ed-queries-${edition.id}`}
+        label={
+          <>
+            Scout queries <span className="opt">ONE PER LINE</span>
+          </>
+        }
+      >
+        {(control) => (
+          <textarea
+            {...control}
+            className="textarea compact mono-input"
+            value={edition.scout_queries}
+            onChange={(e) => updateEdition(edition.id, { scout_queries: e.target.value })}
+          />
+        )}
+      </Field>
+      <Field
+        id={`pp-ed-footer-${edition.id}`}
+        label="Compliance footer"
+        hint="Markdown the assembler appends to every article in this edition - the model never writes it. Empty for no footer."
+      >
+        {(control) => (
+          <textarea
+            {...control}
+            className="textarea compact"
+            value={edition.compliance_footer}
+            onChange={(e) => updateEdition(edition.id, { compliance_footer: e.target.value })}
+          />
+        )}
+      </Field>
+    </div>
+  );
+
   return (
-    <div className="card profile-card">
-      <h2 className="profile-title">Platform profile - {platform.name}</h2>
-      <p className="muted" style={{ marginTop: 0 }}>
+    <DisclosurePanel
+      title={`Platform profile - ${platform.name}`}
+      unsaved={dirty}
+      status={
+        <span className="sum-meta">
+          Version {current.version} · {current.author} · {savedAt}
+        </span>
+      }
+    >
+      <p className="panel-help">
         What the agents are told about {platform.name}. Version {current.version}, saved by{' '}
-        <strong>{current.author}</strong> on {fmtTime(current.created_at)}. Categories, post types,
-        article layouts, monetisation, blocked links and topics, and where it publishes are set in
-        code and are not edited here.
+        <strong>{current.author}</strong> on {savedAt}. Categories, post types, article layouts,
+        monetisation, blocked links and topics, and where it publishes are set in code and are not
+        edited here.
       </p>
 
-      <div className="section">
-        <h2>Brand and audience</h2>
-        <div className="field">
-          <label htmlFor="pp-brand">Brand text</label>
-          <textarea
-            id="pp-brand"
-            className="textarea"
-            value={form.brand_text}
-            onChange={(e) => update({ brand_text: e.target.value })}
-          />
-          <p className="hint">The paragraph every prompt opens with: who {platform.name} is.</p>
-        </div>
-        <div className="field">
-          <label htmlFor="pp-audience">Audience</label>
-          <textarea
-            id="pp-audience"
-            className="textarea compact"
-            value={form.audience}
-            onChange={(e) => update({ audience: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="pp-rules">Editorial rules</label>
-          <textarea
-            id="pp-rules"
-            className="textarea tall"
-            value={form.editorial_rules}
-            onChange={(e) => update({ editorial_rules: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="pp-queries">
-            Scout queries <span className="opt">ONE PER LINE</span>
-          </label>
-          <textarea
-            id="pp-queries"
-            className="textarea mono-input"
-            value={form.scout_queries}
-            onChange={(e) => update({ scout_queries: e.target.value })}
-          />
-          <p className="hint">Searched for every edition, before that edition's own queries below.</p>
-        </div>
+      <h3 className="sub-h">Brand and audience</h3>
+      <div className="fields">
+        <Field id="pp-brand" label="Brand text" hint={`The paragraph every prompt opens with: who ${platform.name} is.`}>
+          {(control) => (
+            <textarea
+              {...control}
+              className="textarea"
+              value={form.brand_text}
+              onChange={(e) => update({ brand_text: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field id="pp-audience" label="Audience">
+          {(control) => (
+            <textarea
+              {...control}
+              className="textarea compact"
+              value={form.audience}
+              onChange={(e) => update({ audience: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field id="pp-rules" label="Editorial rules">
+          {(control) => (
+            <textarea
+              {...control}
+              className="textarea tall"
+              value={form.editorial_rules}
+              onChange={(e) => update({ editorial_rules: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field
+          id="pp-queries"
+          label={
+            <>
+              Scout queries <span className="opt">ONE PER LINE</span>
+            </>
+          }
+          hint="Searched for every edition, before that edition's own queries below."
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              className="textarea mono-input"
+              value={form.scout_queries}
+              onChange={(e) => update({ scout_queries: e.target.value })}
+            />
+          )}
+        </Field>
       </div>
 
-      <div className="section">
-        <h2>Agent goals</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          One goal per agent, added to that agent's prompt. Leave a goal empty for none.
-        </p>
+      <h3 className="sub-h">Agent goals</h3>
+      <p className="panel-help">One goal per agent, added to that agent's prompt. Leave a goal empty for none.</p>
+      <div className="fields">
         {AGENT_GOALS.map(({ id, label }) => (
-          <div className="field" key={id}>
-            <label htmlFor={`pp-goal-${id}`}>{label}</label>
-            <textarea
-              id={`pp-goal-${id}`}
-              className="textarea compact"
-              value={form.agent_goals[id]}
-              onChange={(e) => update({ agent_goals: { ...form.agent_goals, [id]: e.target.value } })}
-            />
-          </div>
+          <Field key={id} id={`pp-goal-${id}`} label={label}>
+            {(control) => (
+              <textarea
+                {...control}
+                className="textarea compact"
+                value={form.agent_goals[id]}
+                onChange={(e) => update({ agent_goals: { ...form.agent_goals, [id]: e.target.value } })}
+              />
+            )}
+          </Field>
         ))}
       </div>
 
       {form.editions.map((edition) => {
         const info = findEdition(platform, edition.id);
         return (
-          <div className="section" key={edition.id}>
-            <h2>Edition - {info?.name ?? edition.id}</h2>
+          <Fragment key={edition.id}>
+            <h3 className="sub-h">Edition - {info?.name ?? edition.id}</h3>
             {info && (
-              <p className="muted" style={{ marginTop: 0 }}>
+              <p className="panel-help">
                 {info.time_zone} · {info.locale} · {info.currency ?? 'no currency amounts'}
               </p>
             )}
-            <div className="field">
-              <label htmlFor={`pp-ed-queries-${edition.id}`}>
-                Scout queries <span className="opt">ONE PER LINE</span>
-              </label>
-              <textarea
-                id={`pp-ed-queries-${edition.id}`}
-                className="textarea compact mono-input"
-                value={edition.scout_queries}
-                onChange={(e) => updateEdition(edition.id, { scout_queries: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`pp-ed-footer-${edition.id}`}>Compliance footer</label>
-              <textarea
-                id={`pp-ed-footer-${edition.id}`}
-                className="textarea compact"
-                value={edition.compliance_footer}
-                onChange={(e) => updateEdition(edition.id, { compliance_footer: e.target.value })}
-              />
-              <p className="hint">
-                Markdown the assembler appends to every article in this edition - the model never
-                writes it. Empty for no footer.
-              </p>
-            </div>
-          </div>
+            {editionFields(edition)}
+          </Fragment>
         );
       })}
 
-      <div className="section">
-        <div className="field profile-author">
-          <label htmlFor="pp-author">
-            Your name <span className="req">REQUIRED</span>
-          </label>
-          <input
-            id="pp-author"
-            className={`input${authorTouched && authorError ? ' invalid' : ''}`}
-            maxLength={MAX_AUTHOR_LENGTH}
-            placeholder="Recorded with the version you save"
-            value={author}
-            onChange={(e) => setAuthor(e.target.value)}
-            onBlur={() => setAuthorTouched(true)}
-          />
-          {authorTouched && authorError && <div className="field-error">{authorError}</div>}
-        </div>
+      <div className="author-row">
+        <Field
+          id="pp-author"
+          label={
+            <>
+              Your name <span className="req">REQUIRED</span>
+            </>
+          }
+          error={authorTouched && authorError ? authorError : undefined}
+        >
+          {(control) => (
+            <input
+              {...control}
+              className={`input${authorTouched && authorError ? ' invalid' : ''}`}
+              maxLength={MAX_AUTHOR_LENGTH}
+              placeholder="Recorded with the version you save"
+              value={author}
+              onChange={(e) => setAuthor(e.target.value)}
+              onBlur={() => setAuthorTouched(true)}
+            />
+          )}
+        </Field>
         <div className="row">
-          <button className="btn" disabled={!canSave} onClick={save}>
-            {saving ? 'Saving…' : 'Save new version'}
-          </button>
+          <BusyButton busy={saving} busyLabel="Saving…" disabled={!canSave} onClick={save}>
+            Save new version
+          </BusyButton>
           {dirty && (
             <button
+              type="button"
               className="btn ghost"
               disabled={saving}
               onClick={() => {
@@ -288,62 +326,58 @@ export function PlatformProfileEditor() {
             </button>
           )}
           {!dirty && !notice && <span className="muted">No unsaved changes.</span>}
-          {notice && <span style={{ color: 'var(--green)' }}>{notice}</span>}
+          {notice && (
+            <span className="notice-ok" role="status">
+              {notice}
+            </span>
+          )}
         </div>
-        {saveError && <div className="error-banner" style={{ marginTop: 12 }}>{saveError}</div>}
+        {saveError && (
+          <div className="error-banner" role="alert">
+            <span className="banner-text">{saveError}</span>
+          </div>
+        )}
         {conflict && (
-          <div className="warn-banner" role="alert" style={{ marginTop: 12 }}>
-            <span>{conflict}</span>{' '}
-            <button className="btn secondary small" onClick={load}>
+          <div className="warn-banner" role="alert">
+            <span className="banner-text">{conflict}</span>
+            <button type="button" className="btn secondary" onClick={load}>
               Load the latest version
             </button>
           </div>
         )}
       </div>
 
-      <div className="section">
-        <h2>Version history</h2>
-        <div className="card table-scroll" tabIndex={0} role="region" aria-label="Profile version history">
-          <table>
-            <thead>
-              <tr>
-                <th>Version</th>
-                <th>Saved by</th>
-                <th>When</th>
-                <th>Changed</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((v) => (
-                <tr key={v.version}>
-                  <td className="mono">
-                    v{v.version}
-                    {v.version === current.version && <span className="badge green">current</span>}
-                  </td>
-                  <td>{v.author}</td>
-                  <td className="muted">{fmtTime(v.created_at)}</td>
-                  <td className="muted">{v.changes.length > 0 ? v.changes.join(', ') : 'No changes'}</td>
-                  <td>
-                    {v.version !== current.version && (
-                      <button className="btn secondary small" disabled={saving} onClick={() => restore(v)}>
-                        Load into form
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {history.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 24 }}>
-                    no saved versions yet
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+      <h3 className="sub-h">Version history</h3>
+      <ol className="versions" aria-label="Profile version history">
+        {history.map((v) => (
+          <li key={v.version}>
+            <span className="v">
+              v{v.version}
+              {v.version === current.version && <span className="badge green">current</span>}
+            </span>
+            <span className="who">
+              {v.author} <span>· {fmtTime(v.created_at)}</span>
+              <span className="what">{v.changes.length > 0 ? v.changes.join(', ') : 'No changes'}</span>
+            </span>
+            {v.version !== current.version && (
+              <button
+                type="button"
+                className="btn secondary"
+                aria-label={`Load into form - version ${v.version}`}
+                disabled={saving}
+                onClick={() => restore(v)}
+              >
+                Load into form
+              </button>
+            )}
+          </li>
+        ))}
+        {history.length === 0 && (
+          <li>
+            <span className="empty">No saved versions yet.</span>
+          </li>
+        )}
+      </ol>
+    </DisclosurePanel>
   );
 }

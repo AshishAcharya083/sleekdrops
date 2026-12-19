@@ -132,3 +132,12 @@ export function describeApiError(error: ApiError): string {
       return `Request failed: ${error.message}`;
   }
 }
+
+/**
+ * The agent's own sentence when it refused a request it understood - a value
+ * it will not store - so a form can show it beside the field it names; any
+ * other failure reads as the banner sentence.
+ */
+export function agentRefusalText(error: ApiError): string {
+  return error.kind === 'request' ? error.message : describeApiError(error);
+}

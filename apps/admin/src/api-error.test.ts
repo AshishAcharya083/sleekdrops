@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  agentRefusalText,
   ApiError,
   apiErrorFromResponse,
   describeApiError,
@@ -134,4 +135,13 @@ test('a missing or unknown platform is a refused request, worded by the agent', 
   const res = new Response(JSON.stringify({ error: 'X-Platform header is required' }), { status: 400 });
   const error = apiErrorFromResponse(res, await res.json(), TRACE_HEADER);
   assert.equal(describeApiError(error), 'Request failed: X-Platform header is required');
+});
+
+test("a refused value reads as the agent's own sentence, and any other failure as the banner sentence", () => {
+  const refused = new ApiError('contact_email: Invalid email', { kind: 'request', status: 400 });
+  assert.equal(agentRefusalText(refused), 'contact_email: Invalid email');
+  const down = new ApiError('Failed to fetch', { kind: 'unreachable' });
+  assert.equal(agentRefusalText(down), describeApiError(down));
+  const crashed = new ApiError('internal server error', { kind: 'server', status: 500 });
+  assert.equal(agentRefusalText(crashed), 'The agent server errored - check the agent logs.');
 });
