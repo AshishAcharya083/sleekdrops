@@ -14,9 +14,11 @@ interface Props {
   locale?: string;
   /** Keeps this page out of search results even on production, such as the 404 page. */
   noindex?: boolean;
+  /** 'halftone' runs the halftone texture over cream down the whole window and page, and keeps <main> at least as tall as the space the bands leave. */
+  backdrop?: 'plain' | 'halftone';
 }
 
-const { title, description, canonicalPath, locale = 'en-GB', noindex = false } = Astro.props;
+const { title, description, canonicalPath, locale = 'en-GB', noindex = false, backdrop = 'plain' } = Astro.props;
 
 if (!Astro.site) {
   throw new Error('PEAKODDS_SITE_URL is not set, so the page has no canonical URL. Set it in apps/peakodds/.env.');
@@ -26,7 +28,7 @@ const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
 ---
 
 <!doctype html>
-<html lang={locale}>
+<html lang={locale} data-backdrop={backdrop}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -55,5 +57,23 @@ const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
     max-width: var(--max-content);
     margin-inline: auto;
     padding: var(--space-10) var(--gutter) var(--space-section);
+  }
+
+  /* On <html>, the texture paints the whole canvas, however short or long the
+     page, so its shade never changes part way down. */
+  html[data-backdrop='halftone'] {
+    background: var(--texture-halftone), var(--color-cream);
+  }
+
+  html[data-backdrop='halftone'] body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    background: none;
+  }
+
+  html[data-backdrop='halftone'] main {
+    flex: 1 0 auto;
+    width: 100%;
   }
 </style>

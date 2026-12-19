@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOOTER_NOTICES, NOTICE_STRIPS, type NoticeBlock, type NoticeInline } from '../data/footers.ts';
+import { FOOTER_NOTICES, type NoticeBlock, type NoticeInline } from '../data/footers.ts';
 import { isHelplineNumber } from './notice-links.ts';
 
 function inlines(block: NoticeBlock): readonly NoticeInline[] {
@@ -22,7 +22,6 @@ test('every helpline number in the Global footer notice is drawn as a number, th
 
 test('the AU notices draw only the phone number as a number, not the website or the BetStop link', () => {
   assert.deepEqual(helplineNumbers(FOOTER_NOTICES.au.flatMap(inlines)), ['1800 858 858']);
-  assert.deepEqual(helplineNumbers(NOTICE_STRIPS.au), ['1800 858 858']);
 });
 
 test('a link whose words are a service name stays a word link', () => {

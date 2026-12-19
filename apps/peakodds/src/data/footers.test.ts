@@ -10,6 +10,7 @@ import {
   type NoticeBlock,
   type NoticeInline,
 } from './footers.ts';
+import { isHelplineNumber } from '../lib/notice-links.ts';
 
 // The same literals as apps/agent/src/platform/peakodds/footers.test.ts, so
 // the site's footer and the agent's appended footer cannot drift apart.
@@ -72,4 +73,9 @@ test('every helpline number the site links dials the number it shows', () => {
 
 test('every offer in either edition opens its fine print with 18+, and nothing else', () => {
   assert.deepEqual(OFFER_AGE_NOTICES, { au: [{ kind: 'text', text: '18+' }], global: [{ kind: 'text', text: '18+' }] });
+});
+
+test('the AU help strip draws only the phone number as a number, not the website', () => {
+  const numbers = NOTICE_STRIPS.au.filter((part) => part.kind !== 'text' && part.kind !== 'strong' && isHelplineNumber(part));
+  assert.deepEqual(numbers.map((part) => part.text), ['1800 858 858']);
 });
