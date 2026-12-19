@@ -7,8 +7,11 @@
 // platform's value or to a built-in default - a PeakOdds piece with no
 // PeakOdds site configured must fail, not rebuild SleekDrops'.
 import { q } from '../db/pool.js';
+import { baseUrl } from '../lib/baseUrl.js';
+import { platformEnvName } from './envName.js';
 import { PEAKODDS_PLATFORM_ID } from './peakodds/index.js';
 import { listPlatforms, loadPlatform } from './registry.js';
+import { DEVELOPMENT_BRANCH, PRODUCTION_BRANCH, type SiteBranch } from './siteBranches.js';
 import type { Platform } from './types.js';
 
 export interface ResolvedPublishTarget {
@@ -58,7 +61,7 @@ function httpUrl(value: string): URL | null {
 // resolvePublishTarget when its variable is missing.
 export function resolveSiteTarget(platform: TargetSource): Pick<ResolvedPublishTarget, 'siteUrl'> {
   const envName = platform.publishTarget.siteUrlEnv;
-  const siteUrl = required(platform, envName).replace(/\/+$/, '');
+  const siteUrl = baseUrl(required(platform, envName));
   if (!httpUrl(siteUrl)) throw new PublishTargetError(platform.id, `${envName} must be an http(s) URL`);
   return { siteUrl };
 }
@@ -75,6 +78,33 @@ export function configuredSiteUrl(platform: TargetSource): string | null {
     if (err instanceof PublishTargetError) return null;
     throw err;
   }
+}
+
+/** The variable holding the platform's development site origin, e.g. PEAKODDS_DEV_SITE_URL. */
+export const devSiteUrlEnv = (platformId: string): string => platformEnvName(platformId, 'DEV_SITE_URL');
+
+/**
+ * The origin of the platform's development copy (the site's develop deploy),
+ * or null while its variable is unset or not an http(s) URL. Only ever shown
+ * as a link: nothing publishes through it, and nothing guesses it.
+ */
+export function configuredDevSiteUrl(platform: Pick<Platform, 'id'>): string | null {
+  const value = baseUrl(process.env[devSiteUrlEnv(platform.id)] ?? '');
+  return httpUrl(value) ? value : null;
+}
+
+export interface SiteLink {
+  /** The copy's origin with no trailing slash, or null while it is not configured. */
+  url: string | null;
+  branch: SiteBranch;
+}
+
+/** The platform's production and development copies, each with the branch it deploys from. */
+export function siteLinks(platform: TargetSource): { production: SiteLink; development: SiteLink } {
+  return {
+    production: { url: configuredSiteUrl(platform), branch: PRODUCTION_BRANCH },
+    development: { url: configuredDevSiteUrl(platform), branch: DEVELOPMENT_BRANCH },
+  };
 }
 
 /** Read `platform`'s publish target from the environment. Throws PublishTargetError naming the first variable missing. */
@@ -135,7 +165,7 @@ export async function resolveIsolatedPublishTarget(platform: TargetSource): Prom
   for (const other of await listPlatforms()) {
     if (other.id === platform.id) continue;
     const otherRef = other.publishTarget;
-    const otherSite = process.env[otherRef.siteUrlEnv]?.trim().replace(/\/+$/, '');
+    const otherSite = baseUrl(process.env[otherRef.siteUrlEnv] ?? '');
     if (otherSite && otherSite === target.siteUrl) {
       throw new PublishTargetError(
         platform.id,

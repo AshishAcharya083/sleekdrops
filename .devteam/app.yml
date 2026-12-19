@@ -38,6 +38,8 @@ services:
       - SITE_URL
       - PEAKODDS_GITHUB_REPO
       - PEAKODDS_SITE_URL
+      - SLEEKDROPS_DEV_SITE_URL
+      - PEAKODDS_DEV_SITE_URL
       - SUPABASE_URL
       - SUPABASE_SERVICE_ROLE_KEY
       - SUPABASE_IMAGES_BUCKET
@@ -59,6 +61,8 @@ services:
       SITE_URL: https://sleekdrops.com
       PEAKODDS_GITHUB_REPO: AshishAcharya083/sleekdrops
       PEAKODDS_SITE_URL: https://puntergang.com
+      SLEEKDROPS_DEV_SITE_URL: https://develop.sleekdrops.pages.dev
+      PEAKODDS_DEV_SITE_URL: https://develop.puntergang.pages.dev
       SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
       SUPABASE_IMAGES_BUCKET: images
       SEARXNG_URL: http://searxng:8080
@@ -67,7 +71,8 @@ services:
     # and every web and image search fails closed without SEARXNG_URL. Engine
     # credentials can also be saved in admin Settings instead. The admin
     # panel's feedback widget stays hidden without the flags host and the
-    # identity secret.
+    # identity secret. Without a development site address the Overview shows
+    # that site's Development link as not configured.
     # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
     # it x 2 copies well under the Session pooler's pool_size of 15.
     optionalEnv:
@@ -85,6 +90,8 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
+      - SLEEKDROPS_DEV_SITE_URL
+      - PEAKODDS_DEV_SITE_URL
     buildEnv: []
   # The agent's private web and image search: upstream SearXNG with
   # apps/searxng/settings.yml. Only the agent reaches it, at SEARXNG_URL, and

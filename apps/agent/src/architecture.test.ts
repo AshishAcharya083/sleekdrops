@@ -8,6 +8,7 @@ import { dirname, extname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ciFilePaths, readRepoFile, repoFilePaths, repoFolders } from './lib/workflowSource.js';
+import { DEVELOPMENT_BRANCH, PRODUCTION_BRANCH } from './platform/siteBranches.js';
 
 const SOURCE_ROOT = dirname(fileURLToPath(import.meta.url));
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs']);
@@ -398,8 +399,8 @@ const PAGES_SITES = [
   { app: 'apps/peakodds', public: true },
 ] as const;
 const RELEASE_BRANCHES = [
-  { branch: 'develop', siteEnv: 'preview' },
-  { branch: 'main', siteEnv: 'production' },
+  { branch: DEVELOPMENT_BRANCH, siteEnv: 'preview' },
+  { branch: PRODUCTION_BRANCH, siteEnv: 'production' },
 ] as const;
 const PAGES_DEPLOY_ACTION = './.github/actions/pages-deploy';
 /** Where a workflow writes a folder of its own, outside the checkout. */

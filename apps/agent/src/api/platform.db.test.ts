@@ -19,6 +19,7 @@ const { removeCredential, resolveCredential, storeCredential } = await import(
 );
 const { registerProvider, unregisterProvider } = await import('../distribution/providers.js');
 const { createApp } = await import('./server.js');
+const { platformEnvName } = await import('../platform/envName.js');
 const { insertPost } = await import('../db/testFixtures.js');
 
 import type { SocialProvider } from '../distribution/types.js';
@@ -32,8 +33,18 @@ const app = createApp();
 interface ErrorReply {
   error: string;
 }
+interface SiteLinkReply {
+  url: string | null;
+  branch: string;
+}
 interface PlatformsReply {
-  platforms: Array<{ id: string; monetisation: string; distribution_enabled: boolean; site_url: string | null }>;
+  platforms: Array<{
+    id: string;
+    monetisation: string;
+    distribution_enabled: boolean;
+    site_url: string | null;
+    links: { production: SiteLinkReply; development: SiteLinkReply };
+  }>;
 }
 interface TopicReply {
   topic: { id: string; platform_id: string; edition_id: string; category: string; event_starts_at: string | null };
@@ -201,7 +212,8 @@ after(async () => {
 });
 
 test('GET /api/platforms lists every platform and its editions without X-Platform', { skip }, async () => {
-  await withEnv({ PEAKODDS_SITE_URL: 'https://peakodds.example/' }, async () => {
+  const devSiteUrl = { [platformEnvName(OTHER, 'DEV_SITE_URL')]: 'https://develop.peakodds.example/' };
+  await withEnv({ PEAKODDS_SITE_URL: 'https://peakodds.example/', ...devSiteUrl }, async () => {
     const { status, body } = await call<PlatformsReply>(app, null, '/api/platforms');
 
     assert.equal(status, 200);
@@ -213,6 +225,11 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
       name: 'PeakOdds Test',
       monetisation: 'betting',
       site_url: 'https://peakodds.example',
+      // Each copy of the site the panel links to, and the branch it deploys from.
+      links: {
+        production: { url: 'https://peakodds.example', branch: 'main' },
+        development: { url: 'https://develop.peakodds.example', branch: 'develop' },
+      },
       // No distribution_enabled row: off.
       distribution_enabled: false,
       categories: ['AFL', 'NRL'],
@@ -230,12 +247,16 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
 
 test('a platform whose site URL is unset or not http(s) is still listed, with no site_url', { skip }, async () => {
   for (const value of [undefined, '', 'peakodds.example']) {
-    await withEnv({ PEAKODDS_SITE_URL: value }, async () => {
+    await withEnv({ PEAKODDS_SITE_URL: value, [platformEnvName(OTHER, 'DEV_SITE_URL')]: value }, async () => {
       const { status, body } = await call<PlatformsReply>(app, null, '/api/platforms');
 
       assert.equal(status, 200, String(value));
       const other = body.platforms.find((p) => p.id === OTHER);
       assert.equal(other?.site_url, null, String(value));
+      assert.deepEqual(other?.links, {
+        production: { url: null, branch: 'main' },
+        development: { url: null, branch: 'develop' },
+      });
       assert.equal(other?.name, 'PeakOdds Test');
     });
   }
