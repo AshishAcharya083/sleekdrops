@@ -9,6 +9,7 @@ import type {
 import { api } from '../api';
 import type { ApiError } from '../api-error';
 import { ApiErrorBanner } from '../components';
+import { plural } from '../format';
 import { usePoll } from '../hooks';
 import {
   countErrors,
@@ -556,7 +557,6 @@ function CoverageScreen({
 
 function coverageLabel(data: OfferCoverageResponse): string {
   const { counts } = data.coverage;
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return [
     plural(counts.editor, 'editor-attached offer', 'editor-attached offers'),
     plural(counts.resolved, 'resolved ASIN', 'resolved ASINs'),
