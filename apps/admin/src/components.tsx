@@ -47,42 +47,29 @@ const STATUS_GLYPH: Record<string, string> = {
   cancelled: '⊘',
 };
 
-/** A pill colour the stylesheet defines, for a pill that is not a status. */
-export type BadgeTone = 'green' | 'amber' | 'red' | 'blue' | 'violet' | 'gray';
-
-/**
- * A pill. Given a status `value` it takes that status's colour, glyph and
- * wording; otherwise it shows its children in `tone` (neutral when omitted).
- */
-export function Badge(
-  props: { value: string } | { tone?: BadgeTone; title?: string; children: ReactNode },
-) {
-  if ('value' in props) {
-    const glyph = STATUS_GLYPH[props.value];
-    return (
-      <span className={`badge ${STATUS_COLOR[props.value] ?? ''}`}>
-        {glyph && <span aria-hidden="true">{glyph}</span>}
-        {props.value.replace(/_/g, ' ')}
-      </span>
-    );
-  }
+export function Badge({ value }: { value: string }) {
+  const glyph = STATUS_GLYPH[value];
   return (
-    <span className={`badge ${props.tone ?? ''}`} title={props.title}>
-      {props.children}
+    <span className={`badge ${STATUS_COLOR[value] ?? ''}`}>
+      {glyph && <span aria-hidden="true">{glyph}</span>}
+      {value.replace(/_/g, ' ')}
     </span>
   );
 }
 
 /** A pill whose colour its caller has already decided, with an optional glyph the words do not depend on. */
 export interface ToneBadgeValue {
-  tone: 'green' | 'amber' | 'red' | 'gray';
+  /** A badge colour class the stylesheet defines; 'neutral' is the plain pill. */
+  tone: 'green' | 'amber' | 'red' | 'blue' | 'violet' | 'gray' | 'neutral';
   label: string;
   glyph?: string;
+  /** Hover text explaining the pill. */
+  title?: string;
 }
 
 export function ToneBadge({ value }: { value: ToneBadgeValue }) {
   return (
-    <span className={`badge ${value.tone}`}>
+    <span className={`badge ${value.tone}`} title={value.title}>
       {value.glyph && <span aria-hidden="true">{value.glyph}</span>}
       {value.label}
     </span>

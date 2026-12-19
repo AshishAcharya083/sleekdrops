@@ -54,8 +54,9 @@ import {
   ExpiredBadge,
   OutOfDateBadge,
   ScrollTable,
+  ToneBadge,
 } from '../components';
-import { failureNote } from '../failure';
+import { failureBadge, failureNote } from '../failure';
 import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
 import { HeroImageField } from '../HeroImageField';
@@ -181,10 +182,10 @@ function LaneCard({
         {article.stage !== article.status && <Badge value={article.stage} />}
         <Badge value={article.status} />
         <FailureBadge article={article} />
-        {sentBack && <Badge tone="amber">{sentBack.badge}</Badge>}
+        {sentBack && <ToneBadge value={{ tone: 'amber', label: sentBack.badge }} />}
         {isEventExpired(article.event_starts_at) && <ExpiredBadge />}
-        {article.seo_score && <Badge>SEO {article.seo_score}</Badge>}
-        {article.hero_image_url && <Badge tone="violet">hero</Badge>}
+        {article.seo_score && <ToneBadge value={{ tone: 'neutral', label: `SEO ${article.seo_score}` }} />}
+        {article.hero_image_url && <ToneBadge value={{ tone: 'violet', label: 'hero' }} />}
       </span>
       {reason && <span className="cardlet-reason">{reason.slice(0, 120)}</span>}
     </button>
@@ -201,13 +202,8 @@ function FailureBadge({
 }: {
   article: Pick<ArticleSummary, 'status' | 'failure_class' | 'stage_attempts'>;
 }) {
-  const note = failureNote(article);
-  if (!note) return null;
-  return (
-    <Badge tone={note.tone} title={note.title}>
-      {note.badge}
-    </Badge>
-  );
+  const badge = failureBadge(article);
+  return badge && <ToneBadge value={badge} />;
 }
 
 
@@ -333,16 +329,15 @@ function EvidenceSection({ research }: { research: ResearchDetail }) {
     <PanelSection
       heading={
         <>
-          Evidence <Badge tone={gate.pass ? 'green' : 'red'}>{gate.pass ? 'sufficient' : 'too thin'}</Badge>
+          Evidence{' '}
+          <ToneBadge value={gate.pass ? { tone: 'green', label: 'sufficient' } : { tone: 'red', label: 'too thin' }} />
         </>
       }
     >
       <div className="ap-card">
         <div className="ap-chips">
           {EVIDENCE_COUNTS.filter(([key]) => gate.counts[key] !== undefined).map(([key, label]) => (
-            <Badge key={key}>
-              {label}: {gate.counts[key]}
-            </Badge>
+            <ToneBadge key={key} value={{ tone: 'neutral', label: `${label}: ${gate.counts[key]}` }} />
           ))}
         </div>
         <p className="note">
@@ -412,9 +407,7 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
           {chips
             .filter(([, value]) => value)
             .map(([label, value]) => (
-              <Badge key={label}>
-                {label}: {value}
-              </Badge>
+              <ToneBadge key={label} value={{ tone: 'neutral', label: `${label}: ${value}` }} />
             ))}
         </div>
         <p className="note">{plan.rationale}</p>
@@ -468,20 +461,27 @@ function EditorialAngleSection({ angle }: { angle: EditorialAngle }) {
       heading={
         <>
           Editorial angle{' '}
-          <Badge tone={angle.defensible ? 'green' : 'amber'}>
-            {angle.defensible ? 'has a take' : 'no defensible take'}
-          </Badge>
+          <ToneBadge
+            value={
+              angle.defensible
+                ? { tone: 'green', label: 'has a take' }
+                : { tone: 'amber', label: 'no defensible take' }
+            }
+          />
         </>
       }
     >
       <div className="ap-card">
         <p className="lede">{angle.thesis || '(no thesis recorded)'}</p>
         <div className="ap-chips">
-          <Badge>shape: {angle.shape}</Badge>
-          <Badge>beat: {angle.byline}</Badge>
-          <Badge>
-            {gain.length} claim{gain.length === 1 ? '' : 's'} the top results miss
-          </Badge>
+          <ToneBadge value={{ tone: 'neutral', label: `shape: ${angle.shape}` }} />
+          <ToneBadge value={{ tone: 'neutral', label: `beat: ${angle.byline}` }} />
+          <ToneBadge
+            value={{
+              tone: 'neutral',
+              label: `${gain.length} claim${gain.length === 1 ? '' : 's'} the top results miss`,
+            }}
+          />
         </div>
         {angle.reader && (
           <p className="note">
@@ -537,12 +537,15 @@ function StructureShapeSection({ shape }: { shape: StructureShape }) {
     <PanelSection heading="Structure">
       <div className="ap-card">
         <div className="ap-chips">
-          <Badge>{shape.name}</Badge>
-          <Badge>
-            {passages} extractable answer{passages === 1 ? '' : 's'} · {words.min}-{words.max} words
-          </Badge>
-          <Badge>FAQ: {shape.faq}</Badge>
-          {shape.selectedBy && <Badge>from the {shape.selectedBy}</Badge>}
+          <ToneBadge value={{ tone: 'neutral', label: shape.name }} />
+          <ToneBadge
+            value={{
+              tone: 'neutral',
+              label: `${passages} extractable answer${passages === 1 ? '' : 's'} · ${words.min}-${words.max} words`,
+            }}
+          />
+          <ToneBadge value={{ tone: 'neutral', label: `FAQ: ${shape.faq}` }} />
+          {shape.selectedBy && <ToneBadge value={{ tone: 'neutral', label: `from the ${shape.selectedBy}` }} />}
         </div>
         <p className="note keep-lines">
           <strong>Opening:</strong> {shape.openingStyle}
@@ -600,9 +603,14 @@ function SeoReviewSection({
         {review.dimensions && (
           <div className="ap-chips">
             {orderedDimensions(review.dimensions).map(([name, value]) => (
-              <Badge key={name} tone={value >= 80 ? 'green' : value >= 60 ? 'amber' : 'red'} title={DIMENSION_HELP[name] ?? name}>
-                {name} {value}
-              </Badge>
+              <ToneBadge
+                key={name}
+                value={{
+                  tone: value >= 80 ? 'green' : value >= 60 ? 'amber' : 'red',
+                  label: `${name} ${value}`,
+                  title: DIMENSION_HELP[name] ?? name,
+                }}
+              />
             ))}
           </div>
         )}
@@ -1077,7 +1085,7 @@ function RunStrip({ article }: { article: ArticleDetail['article'] }) {
       <FailureBadge article={article} />
       <span className="mono">{article.slug ?? 'no slug yet'}</span>
       <span className="rev">rev {article.revision_round}</span>
-      {(article.attempt ?? 1) > 1 && <Badge tone="gray">attempt {article.attempt}</Badge>}
+      {(article.attempt ?? 1) > 1 && <ToneBadge value={{ tone: 'gray', label: `attempt ${article.attempt}` }} />}
     </span>
   );
 }
@@ -1359,7 +1367,7 @@ function TestResultPanel({ result, onClose }: { result: TestStageResult; onClose
     <PanelSection heading={`Test run - ${result.stage}`}>
       <div className="test-result" role="status">
         <div className="trh">
-          <Badge tone="violet">wrote nothing</Badge>
+          <ToneBadge value={{ tone: 'violet', label: 'wrote nothing' }} />
           {result.agent && <span className="mono muted">{result.agent}</span>}
           {result.model && <span className="mono muted">{result.model}</span>}
           {result.cost_usd !== undefined && (
@@ -1459,11 +1467,11 @@ function StageTimeline({
                 {last ? (
                   <Badge value={last.status} />
                 ) : stale ? null : currentAt > at ? (
-                  <Badge tone="gray">no record</Badge>
+                  <ToneBadge value={{ tone: 'gray', label: 'no record' }} />
                 ) : (
                   <span className="notrun">not run yet</span>
                 )}
-                {current && <Badge tone="blue">current</Badge>}
+                {current && <ToneBadge value={{ tone: 'blue', label: 'current' }} />}
               </div>
               <div className="num">
                 {last ? (
@@ -1566,7 +1574,7 @@ function AttemptHistory({
                             {s.kind === 'test' && (
                               <>
                                 {' '}
-                                <Badge tone="violet">test</Badge>
+                                <ToneBadge value={{ tone: 'violet', label: 'test' }} />
                               </>
                             )}
                           </td>
@@ -1875,9 +1883,13 @@ function HeroImageSection({
         <>
           Hero image{' '}
           {attached && (
-            <Badge tone={fromOperator ? 'violet' : undefined}>
-              {fromOperator ? 'yours' : 'found by the image agent'}
-            </Badge>
+            <ToneBadge
+              value={
+                fromOperator
+                  ? { tone: 'violet', label: 'yours' }
+                  : { tone: 'neutral', label: 'found by the image agent' }
+              }
+            />
           )}
         </>
       }

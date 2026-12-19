@@ -50,7 +50,7 @@ test('a lane card lifts on hover, and not when the operator asked for less motio
 });
 
 test('the hero pill is plain text, and a Done card says done once', () => {
-  assert.match(pipeline, /<Badge tone="violet">hero<\/Badge>/);
+  assert.match(pipeline, /<ToneBadge value=\{\{ tone: 'violet', label: 'hero' \}\} \/>/);
   assert.doesNotMatch(pipeline, /🖼/);
   assert.match(pipeline, /article\.stage !== article\.status && <Badge value=\{article\.stage\} \/>/);
 });
