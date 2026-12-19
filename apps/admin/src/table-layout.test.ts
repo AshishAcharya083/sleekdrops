@@ -57,7 +57,7 @@ test('the scroll container is reachable and visible to keyboard users', () => {
 test('every table sits in a scrolling container', () => {
   assert.match(
     components.source,
-    /<div className=\{`card table-scroll\$\{stacked \? ' table-stack' : ''\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
+    /<div className=\{`card table-scroll\$\{stack \? ' table-stack' : ''\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
   );
   for (const { name, source } of pages) {
     for (const table of source.matchAll(/<table[\s>]/g)) {
@@ -78,7 +78,7 @@ test('every table sits in a scrolling container', () => {
 });
 
 test('a stacked table stays an ordinary sideways-scrolling table above the tablet breakpoint', () => {
-  assert.match(components.source, /stacked = false/, 'a table is stacked only when it asks to be');
+  assert.match(components.source, /\bstack = false/, 'a table is stacked only when it asks to be');
   assert.match(rule('.card.table-scroll table'), /min-width:\s*980px/, 'the dense floor still holds above 900px');
   assert.doesNotMatch(
     styles.replace(/@media[^{]+\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g, ''),
@@ -98,7 +98,7 @@ test('below the tablet breakpoint each stacked row is a labelled card with nothi
   assert.match(ruleIn('.card.table-scroll.table-stack tr'), /display:\s*flex;[^}]*flex-wrap:\s*wrap/, 'each row is a wrapping card');
   assert.match(ruleIn('.card.table-scroll.table-stack td[data-label]::before'), /content:\s*attr\(data-label\)/, 'each cell prints its label');
   assert.match(ruleIn('.card.table-scroll.table-stack td:empty'), /display:\s*none/, 'a blank cell drops out');
-  const actions = ruleIn(".card.table-scroll.table-stack td[data-cell='actions']");
+  const actions = ruleIn('.card.table-scroll.table-stack td.stack-actions');
   assert.match(actions, /flex:\s*1 1 100%/, 'the actions keep a full row of their own');
   assert.doesNotMatch(actions, /display:\s*none/, 'and are never hidden');
   assert.match(ruleIn('.card.table-scroll.table-stack table.stale tbody tr'), /repeating-linear-gradient/, 'a stale card keeps its stripes');

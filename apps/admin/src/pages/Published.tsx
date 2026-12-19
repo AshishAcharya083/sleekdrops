@@ -98,7 +98,7 @@ export function Published() {
 
       {posts.length > 0 && (
         <>
-          <ScrollTable label="Published posts" stacked>
+          <ScrollTable label="Published posts" stack>
             <table className={stale ? 'stale' : undefined}>
               <thead>
                 <tr>
@@ -118,7 +118,7 @@ export function Published() {
               <tbody>
                 {posts.map((p) => (
                   <tr key={p.slug}>
-                    <td data-cell="media" data-label="Hero">
+                    <td className="stack-media" data-label="Hero">
                       {p.hero_image ? (
                         <img className="hero-thumb" src={p.hero_image} alt="" loading="lazy" />
                       ) : (
@@ -127,7 +127,7 @@ export function Published() {
                         </span>
                       )}
                     </td>
-                    <td data-cell="primary" data-label="Title / slug">
+                    <td className="stack-lead" data-label="Title / slug">
                       <span className="post-title">{p.title}</span>
                       <span className="post-slug">
                         <PostLink url={siteArticleUrl(platform, p.slug, p.edition_id)} slug={p.slug} />
@@ -151,7 +151,7 @@ export function Published() {
                     <td data-label="Status">
                       <Badge value={p.status} />
                     </td>
-                    <td data-cell="actions" data-label="Actions">
+                    <td className="stack-actions" data-label="Actions">
                       <div className="acts">
                         <button
                           className="btn secondary small"

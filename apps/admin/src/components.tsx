@@ -384,23 +384,24 @@ export function EmptyState({
 /**
  * A table that scrolls sideways inside its own card, reachable and named for the keyboard.
  *
- * `stacked` turns each row into a card of its own below the tablet breakpoint
+ * `stack` turns each row into a card of its own below the tablet breakpoint
  * (the stacked-row family in styles.css), so a table that must stay readable
  * on a phone never scrolls sideways there. Its cells carry `data-label`, the
- * field name the card prints; `data-cell="primary"`, `"media"` and `"actions"`
- * mark the heading cell, a thumbnail beside it and the row's buttons.
+ * field name the card prints; the `stack-lead`, `stack-media` and
+ * `stack-actions` classes mark the heading cell, a thumbnail beside it and the
+ * row's buttons.
  */
 export function ScrollTable({
   label,
-  stacked = false,
+  stack = false,
   children,
 }: {
   label: string;
-  stacked?: boolean;
+  stack?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={`card table-scroll${stacked ? ' table-stack' : ''}`} tabIndex={0} role="region" aria-label={label}>
+    <div className={`card table-scroll${stack ? ' table-stack' : ''}`} tabIndex={0} role="region" aria-label={label}>
       {children}
     </div>
   );

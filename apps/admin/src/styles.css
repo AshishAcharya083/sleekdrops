@@ -194,15 +194,15 @@ body {
 .card.table-scroll td.mono { white-space: nowrap; }
 
 /* ── Stacked-row tables ([admin.stacked-rows]) ───────────────────────────
-   Switched on by <ScrollTable stacked> and nowhere else. Above the tablet
+   Switched on by <ScrollTable stack> and nowhere else. Above the tablet
    breakpoint it is the ordinary dense table; at 900px and below every row is
    a paper card of its own: the thead stays for assistive tech only, each cell
    prints its data-label above its value, an empty cell drops out, and the
-   actions keep a full-width row of their own. data-cell marks the cells that
-   print no label: "media" (a thumbnail), "primary" (the card's heading,
-   beside the media) and "actions". */
+   actions keep a full-width row of their own. Three cell classes print no
+   label: .stack-media (a thumbnail), .stack-lead (the card's heading, beside
+   the media) and .stack-actions. */
 .table-stack { --stack-media-width: 72px; --stack-gap-x: 22px; }
-.table-stack td[data-cell='actions'] .acts {
+.table-stack .stack-actions .acts {
   display: flex; gap: 8px; flex-wrap: nowrap; justify-content: flex-end;
 }
 @media (max-width: 900px) {
@@ -235,17 +235,19 @@ body {
     color: var(--muted); font: 400 11px/1.3 var(--font-type);
     text-transform: uppercase; letter-spacing: 0.1em;
   }
-  .card.table-scroll.table-stack td[data-cell]::before { content: none; }
-  .card.table-scroll.table-stack td[data-cell='media'] { flex: none; }
-  .card.table-scroll.table-stack td[data-cell='primary'] { flex: 1 1 100%; }
-  .card.table-scroll.table-stack td[data-cell='media'] + td[data-cell='primary'] {
+  .card.table-scroll.table-stack td.stack-media::before,
+  .card.table-scroll.table-stack td.stack-lead::before,
+  .card.table-scroll.table-stack td.stack-actions::before { content: none; }
+  .card.table-scroll.table-stack td.stack-media { flex: none; }
+  .card.table-scroll.table-stack td.stack-lead { flex: 1 1 100%; }
+  .card.table-scroll.table-stack td.stack-media + td.stack-lead {
     flex-basis: calc(100% - var(--stack-media-width) - var(--stack-gap-x));
   }
-  .card.table-scroll.table-stack td[data-cell='actions'] {
+  .card.table-scroll.table-stack td.stack-actions {
     flex: 1 1 100%; padding-top: 12px; border-top: 1px dashed var(--border-strong);
   }
-  .card.table-scroll.table-stack td[data-cell='actions'] .acts { flex-wrap: wrap; justify-content: flex-start; }
-  .card.table-scroll.table-stack td[data-cell='actions'] .acts > :last-child { margin-left: auto; }
+  .card.table-scroll.table-stack .stack-actions .acts { flex-wrap: wrap; justify-content: flex-start; }
+  .card.table-scroll.table-stack td.stack-actions .acts > :last-child { margin-left: auto; }
 }
 
 /* Last known good, not fresh: rows striped under an error banner, text at
@@ -1127,7 +1129,7 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
   stroke-linecap: round; stroke-linejoin: round;
 }
 .published td { vertical-align: middle; }
-.published td[data-cell='primary'] { width: 36%; }
+.published td.stack-lead { width: 36%; }
 .published .pub-date { white-space: nowrap; }
 .published .edition-event .event-time { white-space: normal; max-width: 170px; }
 .post-title { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }

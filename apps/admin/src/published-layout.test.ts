@@ -88,7 +88,7 @@ test('the tab loads, empties and goes stale through the shared states', () => {
   assert.match(page, /\{!data && !error && <EmptyState status="loading" \/>\}/, 'nothing says empty before the first answer');
   assert.match(page, /The published posts could not be loaded\. Nothing here has changed\./);
   assert.match(page, /\{data && posts\.length === 0 && <EmptyState status="empty" title=\{`No \$\{platform\.name\} posts published yet`\} \/>\}/);
-  assert.match(page, /<ScrollTable label="Published posts" stacked>\s*<table className=\{stale \? 'stale' : undefined\}>/);
+  assert.match(page, /<ScrollTable label="Published posts" stack>\s*<table className=\{stale \? 'stale' : undefined\}>/);
   assert.match(page, /<StaleNote stale=\{stale\} \/>/);
 });
 
