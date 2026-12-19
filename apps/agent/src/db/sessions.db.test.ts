@@ -5,18 +5,17 @@ import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { withEnv } from '../lib/testEnv.js';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
-
 const scratch = scratchDatabase('agent_sessions_list');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
-
-const { pool, q } = await import('./pool.js');
+if (reachable) await scratch.create();
+// config.ts reads both values when the pool first imports it, so the pool and
+// the server imported after it keep them once withEnv restores the environment.
+const { pool, q } = await withEnv(
+  { ADMIN_TOKEN: TEST_ADMIN_TOKEN, ...(reachable ? { DATABASE_URL: scratch.url } : {}) },
+  () => import('./pool.js'),
+);
 const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertArticle } = await import('./testFixtures.js');
