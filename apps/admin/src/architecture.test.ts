@@ -256,6 +256,8 @@ const STACKED_SCROLL_TABLE = /<ScrollTable\b[^>]*\bstacked\b/;
 const TABLE_CELL = /<td\b[^>]*>/g;
 const DATA_CELL_VALUE = /\bdata-cell=["']([^"']*)["']/g;
 const PUBLISHED_PAGE = 'pages/Published.tsx';
+/** The data-cell values the family always styles; later cards may add more in styles.css. */
+const BASE_CELL_VALUES = ['primary', 'media', 'actions'] as const;
 
 /** The data-cell values the .table-stack family in `css` styles. */
 const stackedCellValues = (css: string): Set<string> =>
@@ -318,7 +320,9 @@ test('stacked rows come only from the .table-stack family through ScrollTable', 
   assert.ok(styles && components, 'found no styles.css and components.tsx to check');
   assert.match(functionBody(components.source, 'ScrollTable'), /table-stack/, '[admin.stacked-rows] ScrollTable switches the family on');
   const cellValues = stackedCellValues(withoutComments(styles.source));
-  assert.deepEqual([...cellValues].sort(), ['actions', 'media', 'primary'], '[admin.stacked-rows] the family styles its data-cell values');
+  for (const value of BASE_CELL_VALUES) {
+    assert.ok(cellValues.has(value), `[admin.stacked-rows] the family styles data-cell="${value}"`);
+  }
   assert.ok(sources.some((file) => file.path === PUBLISHED_PAGE), 'found no Published page to check');
   assert.deepEqual(
     sources.flatMap((file) => stackedRowBreaches(file.path, file.source, cellValues)),
@@ -355,6 +359,9 @@ test('a stacked-row breach is caught however it is written', () => {
     stackedRowBreaches('pages/Sessions.tsx', '<ScrollTable label="Sessions" stacked>\n<td data-cell="primary" data-label="Agent">a</td>', cells),
     [],
   );
+  // The family grows by adding data-cell values to styles.css.
+  const extended = stackedCellValues(".table-stack td[data-cell='media'] { flex: none; }\n.table-stack td[data-cell='wide'] { grid-column: 1 / -1; }");
+  assert.deepEqual(stackedRowBreaches('pages/Sessions.tsx', '<ScrollTable label="Sessions" stacked>\n<td data-cell="wide" data-label="Summary">a</td>', extended), []);
   // A table that still scrolls sideways needs no labels.
   assert.deepEqual(stackedRowBreaches('pages/BettingLinks.tsx', '<ScrollTable label="Links">\n<td>a</td>', cells), []);
 });
