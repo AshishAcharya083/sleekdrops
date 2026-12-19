@@ -53,7 +53,11 @@ export interface EditionInfo {
 export interface SiteLink {
   /** The copy's origin with no trailing slash; null while the agent has none configured. */
   url: string | null;
-  /** The git branch the copy deploys from. */
+  /**
+   * The git branch the copy deploys from. A plain string on purpose: the agent
+   * types it as its SiteBranch union and owns the names, so the panel shows
+   * whatever branch the reply carries and never restates main or develop.
+   */
   branch: string;
 }
 
