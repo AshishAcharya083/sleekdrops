@@ -747,7 +747,8 @@ button.btn.danger[aria-disabled='true'] {
 .ap-kw { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
 .ap-card + .card.table-scroll, details.attempt > .card.table-scroll { margin-top: 8px; }
 .ap-short { color: var(--red); font-weight: 700; }
-.ap-links td.ap-url { white-space: normal; overflow-wrap: anywhere; }
+/* Beats the nowrap on .card.table-scroll td.mono so long URLs wrap. */
+.ap-links .card.table-scroll td.ap-url { white-space: normal; overflow-wrap: anywhere; }
 .ap-issue { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); font-size: 13.5px; }
 .ap-issue .fix { display: block; margin-top: 3px; color: var(--muted); }
 .drawer.wide pre {
