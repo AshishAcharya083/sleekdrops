@@ -8,6 +8,7 @@ One pnpm workspace for SleekDrops and PeakOdds. [README.md](README.md) explains 
 - `apps/peakodds` - the PeakOdds website (Astro on Cloudflare Pages). See [apps/peakodds/README.md](apps/peakodds/README.md).
 - `apps/agent` - the agent platform: the admin API, the pipeline worker and the scheduler that find topics, write articles and publish them. See [apps/agent/README.md](apps/agent/README.md).
 - `apps/admin` - the admin panel. The agent serves it; it is never deployed on its own.
+- `apps/searxng` - the agent's private SearXNG search service: a pinned upstream image and its settings, no package. See [apps/searxng/README.md](apps/searxng/README.md).
 
 ## Branches and releases
 

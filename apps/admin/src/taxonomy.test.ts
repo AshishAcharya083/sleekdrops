@@ -48,3 +48,7 @@ test('every surface is documented, and every documented surface has a constant',
   const documented = [...docSection('Surfaces').matchAll(/^- `([a-z-]+)`/gm)].map((match) => match[1]);
   assert.deepEqual(sorted(documented), sorted(mapValues('SURFACES')));
 });
+
+test('the doc describes app_source', () => {
+  assert.match(doc, /^## `app_source`$/m);
+});

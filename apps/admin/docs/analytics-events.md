@@ -1,6 +1,6 @@
 # Admin panel analytics events
 
-This is the canonical reference for the analytics events the agent-platform admin panel emits to DevTeam Analytics.
+This is the canonical reference for the analytics events the agent-platform admin panel emits to Hera Analytics.
 It is a sibling of the website's [`apps/sleekdrops/docs/analytics-events.md`](../../sleekdrops/docs/analytics-events.md): both apps report into the **same** DevTeam project, so both use the same Title Case naming convention and the same "detail lives in properties" rule.
 
 Keep this doc and the code in sync.
@@ -50,6 +50,22 @@ That is what keeps the admin bearer token, the Gemini API key, the Claude OAuth 
 Credential fields are reported as set/not-set booleans and prose as a length or a count, never as a value.
 Surviving strings still have emails redacted and query strings stripped, so an id or token smuggled onto a URL cannot escape either.
 `scrub.test.ts` asserts exactly this.
+
+## `app_source`
+
+Every event, log line and caught error the panel sends carries `app_source` = `admin`, `$session_start` included, so the panel's reports can be told apart from SleekDrops' (`sleekdrops`) and PunterGang's (`puntergang`) in one Hera environment (`[repo.analytics-app-source]`).
+The value is the one exported `APP_SOURCE` constant in [`src/analytics.ts`](../src/analytics.ts), set with the SDK's `setGlobalProperties()` as soon as the client is created, before anything is sent; no call site writes it.
+The SDK's `reset()` clears every global property, so clearing the admin token resets the client through `resetKeepingSource` in [`src/app-source.ts`](../src/app-source.ts), which sets the label again before the next event.
+`platform_id` stays as it is: it names the product the operator selected, not the app that reported, so it is never used to tell apps apart.
+`app_source` is allowlisted in [`src/scrub.ts`](../src/scrub.ts).
+`architecture.test.ts` fails if the constant or the global property goes missing, a value is written inline or the client is reset any other way, and `taxonomy.test.ts` fails if this section goes missing.
+
+To see the panel's events in Hera, open the **Events** tab and search for `admin`; the search matches property values as well as event names, so a property filter is the exact way.
+For a trend, funnel or breakdown, add a property filter `app_source = admin`, or break the chart down by `app_source`.
+The panel reports to Hera's Test environment through the agent; see [`apps/sleekdrops/docs/hera-analytics-production.md`](../../sleekdrops/docs/hera-analytics-production.md#where-each-environment-reports).
+
+SDK limits: `@getdevteam/analytics-web` 0.13 adds global properties to neither `$identify` nor feedback reports, so the operator identification under [Identity](#identity) and the feedback widget's submissions carry no `app_source`.
+`$identify` is still tied to the panel through its `session_id`, which it shares with the panel's other events.
 
 ## Identity
 
@@ -228,6 +244,7 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
 | `max_revision_rounds` | number | |
+| `max_assembly_rewrite_rounds` | number | How often assembly sends one article back to the writer. |
 | `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
 | `claude_auth` | string | How Claude signs in, as chosen in Settings. |
 | `codex_auth_mode` | string | How Codex signs in, as chosen in Settings. |

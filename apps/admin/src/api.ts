@@ -103,6 +103,10 @@ export interface ArticleSummary {
   failure_class: string | null;
   /** Attempts the last stage run took, the successful one included. */
   stage_attempts: number;
+  /** Times assembly has sent the article back to the edit stage. Absent from an older agent. */
+  assembly_rewrite_round?: number;
+  /** The first reason of a send-back assembly has not yet re-checked; null when none is pending. */
+  assembly_send_back_reason?: string | null;
   published_at: string | null;
   created_at: string;
   updated_at: string;
@@ -173,6 +177,8 @@ export interface Overview {
 export interface ArticleList {
   articles: ArticleSummary[];
   budgets?: StageBudgets;
+  /** This platform's max_assembly_rewrite_rounds. Absent from an older agent. */
+  max_assembly_rewrite_rounds?: number;
 }
 
 /** Keyword strategist output — mirrors KeywordPlan in the agent app. */
@@ -191,7 +197,6 @@ export interface KeywordPlan {
   competitors: Array<{ url: string; format: string; angle: string; strength: string }>;
   contentGaps: string[];
   snippetTarget: { question: string; format: string; answer: string };
-  currentAiAnswer: string;
   titleOptions: string[];
   metaDescription: string;
   rejected: Array<{ keyword: string; reason: string }>;
@@ -561,6 +566,8 @@ export interface Settings {
   models: Record<string, string>;
   publish_mode: string;
   max_revision_rounds: number;
+  /** How often assembly sends one article back to the writer before it needs a person. */
+  max_assembly_rewrite_rounds: number;
   worker_enabled: boolean;
   llm: LlmSettings;
   /** Derived server-side, read-only — the API ignores it on save. */

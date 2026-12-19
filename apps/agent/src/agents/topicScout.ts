@@ -1,5 +1,5 @@
 // Topic Scout — finds trending topics we have NOT covered yet. Sweeps the
-// live web via Tavily, cross-checks against published posts and every
+// live web through the agent's own search, cross-checks against published posts and every
 // previous suggestion, and writes new suggestions for the admin to approve.
 //
 // One run scouts one edition of one platform: the platform's own queries
@@ -7,7 +7,7 @@
 import { q } from '../db/pool.js';
 import { chatJson, type ChatOptions, requireKeys, UsageTracker } from '../llm/index.js';
 import { fetchPublishedPosts } from '../tools/contentStore.js';
-import { formatSearches, tavilySearchMany } from '../tools/tavily.js';
+import { formatSearches, webSearchMany } from '../tools/webSearch.js';
 import { parseOffsetTimestamp, slugify } from '../content/contract.js';
 import { getPostTypes } from '../content/catalogue.js';
 import {
@@ -15,7 +15,7 @@ import {
   editionMarket,
   moneyExample,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -31,6 +31,27 @@ export function scoutQueries(ctx: PromptContext): string[] {
   return [...ctx.platform.scoutQueries, ...ctx.edition.scoutQueries];
 }
 
+const SPORTS_SCOUT_RULES = `- Suggest a "preview" only when an odds-comparison or news source publishes
+  decimal odds for the same event, market and selection. Check the price on
+  that page. An outright tournament price cannot support a match pick.
+- Confirm the future start time against a dated official fixture. Set
+  eventStartsAt to that time with its UTC offset. For a round use the first
+  fixture covered. Include both the fixture and price URLs in sources.
+- Without verified odds or a confirmed start, suggest an "article" only if the
+  reporting supports a useful story without picks. Otherwise skip the topic.
+  Return fewer topics, even none, when the evidence is thin.`;
+
+function shoppingScoutRules({ edition }: PromptContext): string {
+  const market = editionMarket(edition);
+  const budget = moneyExample(edition, 500, 'narrowSymbol');
+  return `- Check before you propose. The sweep below is broad and a little stale by the
+  time you read it: search the products or trends you are about to suggest and
+  confirm they are current, ${market ? `actually on sale in ${market.place}` : 'still available'}, and not a rerun of
+  something that peaked last year. A topic built on a dead product wastes the
+  whole pipeline behind it.
+- Specific beats generic: "Best budget robot vacuums${budget ? ` under ${budget}` : ''} (2026)" beats "robot vacuums".`;
+}
+
 /** The scout's request to the model, without the model and the platform id. Pure, for the tests. */
 export function scoutRequest(
   ctx: PromptContext,
@@ -38,32 +59,27 @@ export function scoutRequest(
   evidence: string,
 ): Pick<ChatOptions, 'system' | 'temperature' | 'search' | 'prompt'> {
   const { platform } = ctx;
-  const market = editionMarket(ctx.edition);
-  const budget = moneyExample(ctx.edition, 500, 'narrowSymbol');
-  // The reply schema leaves out eventStartsAt so a platform without
-  // event-bound posts keeps its prompt; one with them asks for it in its
-  // scout goal, and the parser below accepts it either way.
+  const sports = platform.monetisation === 'betting';
   return {
     system: withAgentGoal(
       ctx,
       'scout',
-      `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${verificationRules(ctx.edition)}`,
+      [
+        siteContext(ctx),
+        SOURCE_DISCIPLINE_BY_MODE[platform.monetisation],
+        verificationRules(ctx.edition, platform),
+      ].join('\n\n'),
     ),
     temperature: 0.8,
     search: true,
-    prompt: `You are the Topic Scout. From the live search evidence below, propose 6-10 NEW
+    prompt: `You are the Topic Scout. From the live search evidence below, propose ${sports ? 'up to 10' : '6-10'} NEW
 content topics for ${platform.name} that are trending RIGHT NOW.
 
 Rules:
 - Every topic must be grounded in the evidence — cite the source URLs you used.
-- Check before you propose. The sweep below is broad and a little stale by the
-  time you read it: search the products or trends you are about to suggest and
-  confirm they are current, ${market ? `actually on sale in ${market.place}` : 'still available'}, and not a rerun of
-  something that peaked last year. A topic built on a dead product wastes the
-  whole pipeline behind it.
-- Specific beats generic: "Best budget robot vacuums${budget ? ` under ${budget}` : ''} (2026)" beats "robot vacuums".
+${sports ? SPORTS_SCOUT_RULES : shoppingScoutRules(ctx)}
 - postType must be one of: ${getPostTypes(platform).map((type) => type.id).join(', ')}. category one of: ${platform.categories.join(', ')}.
-- Spread across at least 3 categories.
+- ${sports ? 'Cover a mix of sports where the evidence allows.' : 'Spread across at least 3 categories.'}
 - DO NOT suggest anything overlapping these already-covered or already-suggested topics:
 ${avoid.length > 0 ? avoid.map((t) => `  - ${t}`).join('\n') : '  (none yet)'}
 
@@ -73,7 +89,8 @@ ${evidence}
 Return JSON: {"topics": [{"title": string, "category": string, "postType": string,
 "angle": string (the specific take/audience for the piece),
 "keywords": string[] (3-6 target search keywords),
-"whyTrending": string (1-2 sentences grounded in the evidence),
+"whyTrending": string (1-2 sentences grounded in the evidence),${sports ? `
+"eventStartsAt": string (ISO 8601 with UTC offset, required for previews, omit for non-event topics),` : ''}
 "sources": string[] (2-4 URLs from the evidence)}]}`,
   };
 }
@@ -100,7 +117,7 @@ export async function runTopicScout(
     ...previous.map((t) => t.title),
   ];
 
-  const searches = await tavilySearchMany(scoutQueries(ctx), 6);
+  const searches = await webSearchMany(scoutQueries(ctx), 6);
   const evidence = formatSearches(searches);
 
   const suggestions = await chatJson<{ topics: TopicSuggestion[] }>(

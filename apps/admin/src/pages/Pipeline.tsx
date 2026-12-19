@@ -46,6 +46,7 @@ import {
 import { toApiError, type ApiError } from '../api-error';
 import { ApiErrorBanner, Badge, Elapsed, ExpiredBadge, OutOfDateBadge } from '../components';
 import { failureNote } from '../failure';
+import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
 import { HeroImageField } from '../HeroImageField';
 import { usePlatform, usePoll } from '../hooks';
 import { Offers } from './Offers';
@@ -63,7 +64,7 @@ const ARTICLE_ERROR_ACTIONS: Record<ArticleActionPath, ErrorAction> = {
 
 const LANES: Array<{ title: string; stages: string[] }> = [
   { title: 'Research & Brief', stages: ['research', 'keyword', 'angle', 'outline'] },
-  { title: 'Write & Optimize', stages: ['write', 'seo_review', 'edit'] },
+  { title: 'Write & Optimize', stages: [...WRITE_LANE_STAGES] },
   { title: 'Assemble & Publish', stages: ['assemble', 'image', 'publish'] },
   { title: 'Done', stages: ['done'] },
 ];
@@ -111,24 +112,25 @@ export function Pipeline({
               <h4>
                 {lane.title} <span className="count">{items.length}</span>
               </h4>
-              {items.map((a) => (
-                <div className="cardlet" key={a.id} onClick={() => setOpenId(a.id)}>
-                  <div>{a.title}</div>
-                  <div className="meta">
-                    <Badge value={a.stage} />
-                    <Badge value={a.status} />
-                    <FailureBadge article={a} />
-                    {isEventExpired(a.event_starts_at) && <ExpiredBadge />}
-                    {a.seo_score && <span className="badge">SEO {a.seo_score}</span>}
-                    {a.hero_image_url && <span className="badge violet">🖼️ hero</span>}
-                  </div>
-                  {a.error && (
-                    <div className="muted" style={{ color: 'var(--red)', marginTop: 6, fontSize: 12 }}>
-                      {a.error.slice(0, 120)}
+              {items.map((a) => {
+                const sentBack = sentBackNote(a, data?.max_assembly_rewrite_rounds);
+                const reason = a.error ?? sentBack?.reason;
+                return (
+                  <div className="cardlet" key={a.id} onClick={() => setOpenId(a.id)}>
+                    <div>{a.title}</div>
+                    <div className="meta">
+                      <Badge value={a.stage} />
+                      <Badge value={a.status} />
+                      <FailureBadge article={a} />
+                      {sentBack && <span className="badge amber sent-back">{sentBack.badge}</span>}
+                      {isEventExpired(a.event_starts_at) && <ExpiredBadge />}
+                      {a.seo_score && <span className="badge">SEO {a.seo_score}</span>}
+                      {a.hero_image_url && <span className="badge violet">🖼️ hero</span>}
                     </div>
-                  )}
-                </div>
-              ))}
+                    {reason && <div className="cardlet-reason">{reason.slice(0, 120)}</div>}
+                  </div>
+                );
+              })}
               {items.length === 0 && <p className="muted" style={{ padding: '4px 6px', fontSize: 12 }}>empty</p>}
             </div>
           );
@@ -352,14 +354,6 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
                   <strong>{plan.snippetTarget.question}</strong>
                   <br />
                   <span className="muted">{plan.snippetTarget.answer}</span>
-                </p>
-              </>
-            )}
-            {plan.currentAiAnswer && (
-              <>
-                <h4 style={{ marginBottom: 4 }}>What AI answers today</h4>
-                <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-                  {plan.currentAiAnswer}
                 </p>
               </>
             )}

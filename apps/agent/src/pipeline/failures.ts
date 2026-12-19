@@ -17,6 +17,7 @@
 // hiccup for a content problem only costs what it costs today.
 import { EvidenceGateError } from '../content/evidence.js';
 import type { UnusableJsonError } from '../llm/index.js';
+import { MissingConfigError } from '../lib/missingConfigError.js';
 
 export type FailureClass = 'transient' | 'genuine';
 
@@ -116,7 +117,11 @@ function describe(err: unknown): string {
 }
 
 /** Errors named for a verdict on the article, matched by name for the same reason as the gate below. */
-const GENUINE_ERROR_NAMES = new Set(['AssemblyValidationError', 'ComplianceRepairExhaustedError']);
+const GENUINE_ERROR_NAMES = new Set([
+  'AssemblyValidationError',
+  'ComplianceRepairExhaustedError',
+  'AssemblyRewritesExhaustedError',
+]);
 
 export function classifyFailure(err: unknown): FailureVerdict {
   // The gate is a deterministic count of what the research stage gathered
@@ -131,8 +136,8 @@ export function classifyFailure(err: unknown): FailureVerdict {
     return { failureClass: 'genuine', signal: null };
   }
 
-  // Assembly's verdict on the content, with or without a compliance repair
-  // behind it: the same draft meets the same checks. Its message quotes the
+  // Assembly's verdict on the content, with or without a compliance repair or
+  // the writer's rewrite rounds behind it: the same draft meets the same checks. Its message quotes the
   // article's own sentences, which may say anything - "the match was aborted",
   // "a rate limit on entries" - so it must never reach the signatures below.
   if (err instanceof Error && GENUINE_ERROR_NAMES.has(err.name)) {
@@ -143,6 +148,11 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // Checked by name for the same reason as the gate above.
   if (err instanceof Error && err.name === 'UnusableJsonError') {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
+  }
+
+  // A setting the agent needs and does not have: no retry supplies it.
+  if (err instanceof MissingConfigError || (err instanceof Error && err.name === 'MissingConfigError')) {
+    return { failureClass: 'genuine', signal: null };
   }
 
   const text = describe(err);

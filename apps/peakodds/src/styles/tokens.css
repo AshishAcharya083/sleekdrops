@@ -1,61 +1,118 @@
-/* PeakOdds design tokens: summit topography.
-   The only file in apps/peakodds allowed to hold colour literals
+/* PunterGang design tokens: match-day fanzine, light only.
+   The only file in apps/peakodds holding colour literals
    ([peakodds.design-tokens]); every other stylesheet and component uses these
-   custom properties. Warm paper, near-black ink and one summit orange, which
-   marks the summit dot, pick numbers, links and the focus ring.
+   custom properties.
 
-   Contrast (WCAG 2.2 AA), light / dark:
-   text on bg 18.3 / 17.5, text-2 on bg 13.8 / 14.5, text-muted on surface-2
-   4.8 / 5.8, accent-text on bg 6.2 / 8.3. accent on bg is 4.5 / 6.7, used for
-   the focus ring and the summit dot. text-faint is decoration only, never text. */
+   Contrast (WCAG 2.2 AA). Ink #1b1530 is the only text colour on a fill:
+   ink on cream 15.6, paper 17.1, cream-2 14.3, flare 5.6, lime 13.4, sky 10.6,
+   yolk 12.2, yolk-2 14.2, grey 13.7, grey-2 11.3, basketball 10.2, AFL 9.1,
+   tennis 12.3, rugby union lilac 11.8, golf ice 14.4, NFL peach 12.5.
+   Muted #5a5170 on cream 6.6, paper 7.2, grey 5.8.
+   Grape on cream 6.3, paper 6.9: links and the focus ring, both >= 4.5.
+   Never put muted on flare (2.4) or ink-2 on flare (3.9): flare carries ink only.
+   ink-faint is decoration only, never text. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  /* Colour */
-  --color-bg: #fafaf7;
-  --color-surface: #ffffff;
-  --color-surface-2: #f4f3ee;
-  --color-border: #e8e7e1;
-  --color-border-strong: #d5d3cb;
-  --color-text: #0f0f0e;
-  --color-text-2: #2a2a28;
-  --color-text-muted: #6b6b66;
-  --color-text-faint: #9a9a93;
-  --color-accent: #c44f2a;
-  --color-accent-text: #a23e1f;
-  --color-accent-soft: #f7ebe3;
-  --color-focus: var(--color-accent);
-  --color-contour: #d5d3cb;
-  --color-contour-index: #8c8c85;
-  --color-expired: var(--color-text-2);
-  --color-strip-bg: #0f0f0e;
-  --color-strip-text: #fafaf7;
-  --shadow-sm: 0 1px 2px rgb(15 15 14 / 0.04), 0 1px 1px rgb(15 15 14 / 0.03); /* a switch's knob */
-  --shadow-lg: 0 24px 48px -28px rgb(15 15 14 / 0.18), 0 2px 4px rgb(15 15 14 / 0.04); /* the consent banner */
+  /* Palette */
+  --color-cream: #fff1c9; /* page base */
+  --color-cream-2: #ffe6a3;
+  --color-paper: #fffcf2; /* cards */
+  --color-ink: #1b1530; /* text, borders, hard shadows */
+  --color-ink-2: #3a3150;
+  --color-muted: #5a5170;
+  --color-flare: #ff5a1f; /* the primary action, ink text only */
+  --color-flare-2: #ff7c4b;
+  --color-flare-soft: #ffd3c0;
+  --color-lime: #c8f03c; /* 18+, pick badges, the footer Advertise pill */
+  --color-sky: #8fd0ff;
+  --color-sky-2: #b4e0ff;
+  --color-sky-soft: #d4f1ff;
+  --color-grape: #5b2ee6; /* links and focus */
+  --color-grey: #e9e3d3; /* expired */
+  --color-grey-2: #d6cfbd;
+  --color-yolk: #ffd23f; /* the ad-space sunburst */
+  --color-yolk-2: #ffe68a;
+  --color-pink: #ff9ccc;
+  --color-peach: #ffb58f;
+  --color-mint: #9be8c0;
+  --color-lilac: #d9ccff;
+  --color-rule: rgb(27 21 48 / 0.25);
+  --color-halftone: rgb(27 21 48 / 0.17);
+  --color-ink-faint: rgb(27 21 48 / 0.4);
+  /* Ball glyphs in the post artwork */
+  --color-ball-red: #e2363f;
+  --color-ball-orange: #ff8a2a;
+  --color-ball-afl: #e0532e;
+  --color-ball-optic: #d7f23a;
+  --color-ball-leather: #9a4a24;
+
+  /* Sport fills, chosen by sport id through SPORT_FILLS in lib/listing.ts
+     ([peakodds.sport-fills]). Ink text only. */
+  --sport-cricket: var(--color-sky);
+  --sport-football: var(--color-lime);
+  --sport-basketball: var(--color-peach);
+  --sport-afl: var(--color-pink);
+  --sport-nrl: var(--color-yolk);
+  --sport-tennis: var(--color-mint);
+  --sport-rugby-union: var(--color-lilac);
+  --sport-golf: var(--color-sky-soft);
+  --sport-nfl: var(--color-flare-soft);
+  --sport-combat-sports: var(--color-cream-2);
+  --sport-other: var(--color-paper);
+
+  /* Partner initial tiles */
+  --tile-1: var(--color-sky);
+  --tile-2: var(--color-lime);
+  --tile-3: var(--color-pink);
+  --tile-4: var(--color-mint);
+  --tile-5: var(--color-yolk);
+  --tile-6: var(--color-peach);
 
   /* Type */
-  --font-display: 'Lora Variable', 'Iowan Old Style', 'Apple Garamond', Georgia, serif;
-  --font-body: 'Manrope Variable', 'Helvetica Neue', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'Arial Black', 'Arial Bold', Gadget, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  --tracking-display: -0.035em;
+  --tracking-wordmark: -0.04em;
+  --tracking-price: -0.04em;
+  --tracking-label: 0.12em;
+  --leading-display: 0.9;
+  --leading-body: 1.65;
+  --text-label-sm: 0.6875rem; /* 11, as-at stamps and tags */
+  --text-label: 0.75rem; /* 12 */
+  --text-label-lg: 0.8125rem; /* 13, the pick badge */
+  --text-body: 1rem; /* 16 */
+  --text-body-lg: 1.125rem; /* 18 */
+  --text-display-xs: 1.25rem; /* 20, an implied chance */
+  --text-display-card: clamp(1.5rem, 2.6vw, 1.875rem); /* 24-30, a pick selection */
+  --text-display-sm: clamp(2rem, 3.4vw, 2.75rem); /* 32 floor */
+  --text-display-md: clamp(2.125rem, 5.2vw, 4.375rem); /* 34 floor */
+  --text-display-lg: clamp(2.5rem, 8vw, 7rem); /* 40 floor */
+  --text-odds: 2.75rem; /* 44, a price in an odds chip */
+  --text-wordmark: 1.625rem; /* 26 */
+  --text-tile-sm: var(--text-lg); /* 18 */
+  --text-tile-md: var(--text-display-xs); /* 20 */
+  --text-tile-lg: var(--text-3xl); /* 28 */
+  /* Sizes the screens not yet restyled still read */
   --text-xs: 0.75rem; /* 12, eyebrows and small caps */
   --text-caption: 0.8125rem; /* 13 */
   --text-sm: 0.875rem; /* 14 */
-  --text-md: 0.9375rem; /* 15, pick reasoning */
+  --text-md: 0.9375rem; /* 15 */
   --text-base: 1rem; /* 16 */
   --text-prose: 1.0625rem; /* 17, trust page prose */
   --text-lg: 1.125rem; /* 18 */
   --text-xl: 1.25rem; /* 20, lede */
-  --text-2xl: 1.375rem; /* 22, implied chance */
-  --text-title-sm: 1.5rem; /* 24, the wordmark, a pick selection on phones */
-  --text-3xl: 1.75rem; /* 28, pick selection */
+  --text-2xl: 1.375rem; /* 22 */
+  --text-title-sm: 1.5rem; /* 24 */
+  --text-3xl: 1.75rem; /* 28 */
   --text-4xl: 2.25rem; /* 36 */
   --text-5xl: 3rem; /* 48 */
   --text-6xl: 4rem; /* 64 */
   --text-display: 5.5rem; /* 88 */
-  --text-price: 2rem; /* 32, a price in an odds chip */
+  --text-price: 2rem; /* 32, the match preview title's floor */
   --text-as-at: 0.78125rem; /* 12.5, an as-at time */
-  --text-art-label: 0.6875rem; /* 11, team codes on artwork */
   --leading-badge: 18px; /* the 18+ badge's line box */
 
   /* Space: a 4px scale */
@@ -77,70 +134,135 @@
   --space-3-5: 14px;
   --space-4-5: 18px;
   --space-5-5: 22px;
-  /* Off-scale insets the header's pills are drawn to */
+  --space-section: var(--space-16); /* section rhythm: 48 at 1020, 40 at 640 */
+  /* Off-scale insets the stickers and the header's pills are drawn to */
+  --space-badge-block: 7px; /* the pick badge */
+  --space-badge-inline: 10px;
+  --space-sticker-block: 0.04em; /* the wordmark's Gang box */
+  --space-sticker-inline: 0.16em;
+  --space-sticker-gap: 0.05em; /* Punter to its Gang box */
   --space-strip-block: 9px; /* the 18+ strip owns this, so gutters cannot reset it */
-  --space-strip-link: 3px; /* clears a strip link's focus ring from the words beside it */
+  --space-strip-link: 6px; /* clears a strip link's focus ring from the words beside it */
   --space-age-badge: 7px;
+  --size-age-badge: 60px; /* the 18+ badge */
   --space-segment-inset: 3px; /* edition switcher track around its segments */
   --space-segment-gap: 7px; /* current-edition dot to its label */
 
   /* Shape */
-  --border-width: 1px;
+  --border-width: 1.5px; /* the hairlines of screens not yet restyled */
+  --border-tag: 2px;
+  --border-ink: 2.5px;
+  --border-heavy: 3px;
+  --rule-thin: var(--border-ink);
+  --rule-thick: var(--border-heavy);
   --radius-xs: 3px;
   --radius-sm: 6px;
-  --radius-md: 10px; /* notices */
-  --radius-chip: 12px; /* odds chips */
-  --radius-lg: 16px; /* cards and artwork */
-  --radius-full: 999px; /* pills */
+  --radius-tag: 6px;
+  --radius-sticker: 7px; /* the wordmark's Gang box */
+  --radius-badge: 8px; /* the pick badge */
+  --radius-md: 10px;
+  --radius-tile: 12px;
+  --radius-chip: 14px;
+  --radius-lg: 16px;
+  --radius-ticket: 16px;
+  --radius-card: 18px;
+  --radius-hero: 26px;
+  --radius-full: 999px;
+  /* Hard ink shadows; a pressed element moves into its shadow */
+  --shadow-offset-xs: 3px;
+  --shadow-offset-sm: 4px;
+  --shadow-offset-md: 6px;
+  --shadow-offset-lg: 8px;
+  --shadow-offset-xl: 10px;
+  --shadow-hard-xs: var(--shadow-offset-xs) var(--shadow-offset-xs) 0 var(--color-ink);
+  --shadow-hard-sm: var(--shadow-offset-sm) var(--shadow-offset-sm) 0 var(--color-ink); /* buttons, stubs */
+  --shadow-hard-md: var(--shadow-offset-md) var(--shadow-offset-md) 0 var(--color-ink); /* cards, picks */
+  --shadow-hard-lg: var(--shadow-offset-lg) var(--shadow-offset-lg) 0 var(--color-ink); /* hero art, consent */
+  --shadow-hard-xl: var(--shadow-offset-xl) var(--shadow-offset-xl) 0 var(--color-ink);
+  --shadow-expired: var(--shadow-offset-xs) var(--shadow-offset-xs) 0 var(--color-grey-2);
+  --shadow-mark: drop-shadow(var(--shadow-offset-xs) var(--shadow-offset-xs) 0 var(--color-ink)); /* the logo mark */
+  --press-hover: 2px;
+  --press-depth: 4px;
+  /* Tickets */
+  --ticket-notch: 22px;
+  --notch-bg: var(--color-cream);
+  --perforation: var(--border-ink) dashed var(--color-ink);
+  /* Textures, from token colours */
+  --texture-halftone: radial-gradient(var(--color-halftone) 1.2px, transparent 1.7px) 0 0 / 11px 11px;
+  --texture-sunburst: repeating-conic-gradient(from 0deg at 50% 50%, var(--color-yolk) 0 10deg, var(--color-yolk-2) 10deg 20deg);
+  --texture-chance: repeating-linear-gradient(-45deg, var(--color-flare) 0 6px, var(--color-flare-2) 6px 12px);
+  /* Stickers */
+  --tilt-sticker-xs: -3deg;
+  --tilt-sticker-sm: -4deg;
+  --tilt-sticker-md: -8deg;
+  --tilt-sticker-lg: -12deg;
+  /* Focus */
+  --focus-ring: 3px solid var(--color-grape);
+  --focus-ring-on-ink: 3px solid var(--color-lime);
+  --focus-offset: 3px;
+  --focus-halo: 0 0 0 2px var(--color-cream); /* parts a ring from a fill it sits on */
 
   /* Layout */
   --max-content: 1240px;
   --max-prose: 720px; /* trust pages' text column */
   --gutter: 40px;
-  --header-height: 72px;
+  --header-height: 78px;
   --tap-target: 44px;
   --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
   --width-trust-nav: 240px; /* trust pages' side navigation */
+  --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
 
   /* Controls */
-  --switch-width: 48px;
-  --switch-height: 28px;
+  --switch-width: 58px;
+  --switch-height: 32px;
   --switch-inset: 3px; /* track around the thumb */
+  --chance-bar-height: 16px;
+  --chance-bar-min-width: 64px;
 
-  /* Motion: quiet, and each happens once */
-  --motion-duration: 120ms; /* colour fades on hover and current state */
-  --motion-rise-duration: 400ms; /* a peak rises from its baseline */
-  --motion-draw-duration: 600ms; /* artwork contours reveal */
-  --motion-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
-}
+  /* Motion: values only. Every animation and transition that reads them sits
+     inside @media (prefers-reduced-motion: no-preference). */
+  --motion-press: 140ms; /* a button presses in */
+  --motion-lift: 180ms; /* the logo mark turns */
+  --motion-rise: 500ms; /* a pick rises */
+  --motion-fill: 800ms; /* a chance bar fills */
+  --motion-fill-delay: 200ms;
+  --motion-wiggle: 500ms; /* glyphs and partner tiles */
+  --rise-distance: 14px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-pop: cubic-bezier(0.3, 1.6, 0.5, 1);
+  /* Read by screens not yet restyled; the reduce block below zeroes them */
+  --motion-duration: 120ms;
+  --motion-rise-duration: 400ms;
+  --motion-ease: var(--ease-out);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0e0e0c;
-    --color-surface: #18181a;
-    --color-surface-2: #1f1f20;
-    --color-border: #2a2a28;
-    --color-border-strong: #3a3a38;
-    --color-text: #f5f4ee;
-    --color-text-2: #e0dfd8;
-    --color-text-muted: #9a9a93;
-    --color-text-faint: #6b6b66;
-    --color-accent: #e97757;
-    --color-accent-text: #f2906e;
-    --color-accent-soft: #2a1812;
-    --color-contour: #34342f;
-    --color-contour-index: #6b6b66;
-    --color-strip-bg: #1f1f20;
-    --color-strip-text: #f5f4ee;
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-lg: 0 24px 48px -28px rgb(0 0 0 / 0.8), 0 2px 4px rgb(0 0 0 / 0.4);
-  }
+  /* Legacy names, remapped until each screen card restyles its screen */
+  --color-bg: var(--color-cream);
+  --color-surface: var(--color-paper);
+  --color-surface-2: var(--color-cream-2);
+  --color-border: var(--color-rule);
+  --color-border-strong: var(--color-ink);
+  --color-text: var(--color-ink);
+  --color-text-2: var(--color-ink-2);
+  --color-text-muted: var(--color-muted);
+  --color-text-faint: var(--color-ink-faint);
+  --color-accent: var(--color-flare); /* dots, underlines and markers, never text */
+  --color-accent-text: var(--color-grape);
+  --color-accent-soft: var(--color-flare-soft);
+  --color-focus: var(--color-grape);
+  --color-contour: var(--color-rule);
+  --color-contour-index: var(--color-ink-2);
+  --color-expired: var(--color-ink);
+  --color-strip-bg: var(--color-ink);
+  --color-strip-text: var(--color-cream);
+  --shadow-sm: 2px 2px 0 var(--color-ink); /* a switch's knob */
+  --shadow-lg: var(--shadow-hard-lg); /* the consent banner */
 }
 
 @media (max-width: 1020px) {
   :root {
     --gutter: 28px;
+    --space-section: var(--space-12);
   }
 }
 
@@ -148,15 +270,17 @@
   :root {
     --gutter: var(--space-4);
     --header-height: 64px;
+    --space-section: var(--space-10);
+    --size-age-badge: 48px;
+    --text-odds: 2.25rem; /* 36 */
   }
 }
 
-/* Every element shows its final state at once. */
+/* The screens not yet restyled still transition outside no-preference. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-duration: 0ms;
     --motion-rise-duration: 0ms;
-    --motion-draw-duration: 0ms;
     --motion-ease: linear;
   }
 }

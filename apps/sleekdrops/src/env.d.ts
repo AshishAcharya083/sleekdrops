@@ -14,10 +14,20 @@ interface ImportMetaEnv {
    * sink silently after one warning.
    */
   readonly PUBLIC_GA4_ID?: string;
-  /** DevTeam Analytics public ingest key (dtp_...). Ignored by production builds. */
+  /**
+   * Hera Analytics public ingest key (dtp_...). Empty disables the Hera sink.
+   * A production build ignores it unless PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED
+   * is `true` and the host is set.
+   */
   readonly PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY?: string;
   /** DevTeam Analytics ingest host. Defaults to http://localhost:6080. */
   readonly PUBLIC_DEVTEAM_ANALYTICS_HOST?: string;
+  /**
+   * The Hera production switch: exactly `true` lets a production build keep its
+   * ingest key and host. Empty or anything else keeps Hera off in production.
+   * Previews ignore it.
+   */
+  readonly PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED?: string;
   /**
    * The release version (`git describe --tags` of the built commit) every
    * DevTeam event and log line is attributed to. Empty sends no version.

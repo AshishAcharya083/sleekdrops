@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { APP_SOURCE } from './analytics.ts';
 import {
   FUNCTION_ANALYTICS_MARKER,
   functionAnalyticsConfig,
@@ -28,6 +29,7 @@ test('a preview build with an ingest key gives the Functions its key, host and r
     key: 'dtp_develop',
     host: 'https://ingest.test',
     release: { version: 'v1.4.0-2-gabc1234', commit: COMMIT },
+    appSource: APP_SOURCE,
   });
 });
 
@@ -38,7 +40,7 @@ test('a production build gives an empty key and host whatever it is handed', () 
       PUBLIC_SITE_ENV: 'production',
       PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY: 'dtp_must_not_ship',
     }),
-    { key: '', host: '', release: { version: 'v1.4.0-2-gabc1234', commit: COMMIT } },
+    { key: '', host: '', release: { version: 'v1.4.0-2-gabc1234', commit: COMMIT }, appSource: APP_SOURCE },
   );
 });
 
@@ -47,13 +49,14 @@ test('a build with no ingest key gives an empty key and host', () => {
     key: '',
     host: '',
     release: { version: 'v1.4.0-2-gabc1234', commit: COMMIT },
+    appSource: APP_SOURCE,
   });
 });
 
 test('empty release values are left out rather than written as empty strings', () => {
   assert.deepEqual(
     functionAnalyticsConfig({ ...DEVELOP_BUILD, PUBLIC_DEVTEAM_RELEASE_VERSION: '', PUBLIC_DEVTEAM_COMMIT_SHA: ' ' }),
-    { key: 'dtp_develop', host: 'https://ingest.test' },
+    { key: 'dtp_develop', host: 'https://ingest.test', appSource: APP_SOURCE },
   );
   assert.deepEqual(functionAnalyticsConfig({ ...DEVELOP_BUILD, PUBLIC_DEVTEAM_RELEASE_VERSION: '' }).release, {
     commit: COMMIT,
@@ -72,7 +75,7 @@ test('an unconfigured build still writes a loadable module that sends nothing', 
   const generated = functionAnalyticsModule({});
 
   assert.equal(generated.sending, false);
-  assert.deepEqual(await load(generated.source), { key: '', host: '' });
+  assert.deepEqual(await load(generated.source), { key: '', host: '', appSource: APP_SOURCE });
 });
 
 test('a previous build’s module is replaced', () => {
@@ -90,4 +93,21 @@ test('a hand-placed module is never replaced', () => {
       ),
     /functions\/_data\/analytics-config\.mjs was not written by scripts\/generate-function-analytics\.mjs/,
   );
+});
+
+test('a production build gives the Functions no key even with the Hera production switch on', () => {
+  // The /go Function runs on the server, where the visitor's consent cannot be
+  // read, so turning Hera on in production must not turn it on there.
+  const production = {
+    ...DEVELOP_BUILD,
+    PUBLIC_SITE_ENV: 'production',
+    PUBLIC_DEVTEAM_ANALYTICS_PRODUCTION_ENABLED: 'true',
+  };
+  assert.deepEqual(functionAnalyticsConfig(production), {
+    key: '',
+    host: '',
+    release: { version: 'v1.4.0-2-gabc1234', commit: COMMIT },
+    appSource: APP_SOURCE,
+  });
+  assert.equal(functionAnalyticsModule(production).sending, false);
 });

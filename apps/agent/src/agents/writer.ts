@@ -20,22 +20,22 @@
 // would pull in sources nobody checked and reach for the competing articles
 // sitting at the top of every result page — which is exactly the material this
 // piece has to beat, not echo.
-import { chat, UsageTracker } from '../llm/index.js';
+import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { authorById, defaultAuthorFor } from '../content/contract.js';
 import { structureBrief } from '../content/shapes.js';
-import { articleSources, numberedSourceList } from '../content/sources.js';
+import { dossierSources, numberedSourceList } from '../content/sources.js';
+import { buildsAmazonLinks } from '../platform/types.js';
 import {
-  ANTI_SLOP_RULES,
+  antiSlopRules,
   authorVoiceBrief,
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
-  linkPlacementRules,
   operatorBrief,
+  priceAndLinkRules,
   type PromptContext,
-  SEO_RULES,
+  searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, TopicRow } from '../pipeline/types.js';
@@ -77,13 +77,23 @@ export async function runWriter(
   // the whole roster produces the average of four voices, which is the one
   // house voice every article on the site already has.
   const author = authorById(brief.author) ?? defaultAuthorFor(article.category);
-  // Every dossier product is linkable: verified ASINs get a product page, the
+  // On Amazon platforms each product is linkable. Verified ASINs get a product page, the
   // rest resolve to an Amazon search for the product — so no /go/ slug can 404.
+  const amazon = buildsAmazonLinks(ctx.platform.monetisation);
   const products = article.research?.products ?? [];
+  const productLinks = amazon
+    ? `Product link slugs — when you link a product, use EXACTLY these (markdown links
+to /go/<slug>, e.g. [Sony WH-1000XM6](/go/sony-wh-1000xm6)):
+${products.map((p) => `- ${p.name}: /go/${p.goSlug}`).join('\n') || '(no products — omit product links)'}
+
+Products NOT in that list must be mentioned WITHOUT any link (plain text only).
+
+`
+    : '';
   // The exact numbered list the published page will show under "Sources": the
   // assembler derives it from the same dossier with the same function, so a
   // marker the writer puts in the body points at the entry the reader sees.
-  const sources = articleSources(article.research?.facts ?? [], article.research?.claims ?? []);
+  const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
   const operator = operatorBrief(topic);
 
   const result = await chat({
@@ -95,11 +105,10 @@ export async function runWriter(
       [
         siteContext(ctx),
         ctx.platform.editorialRules,
-        SOURCE_DISCIPLINE,
-        ANTI_SLOP_RULES,
-        linkPlacementRules(ctx.edition),
-        SEO_RULES,
-        GEO_RULES,
+        SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+        antiSlopRules(ctx.edition),
+        priceAndLinkRules(ctx, article.post_type),
+        searchOptimisationRules(ctx.platform),
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
@@ -120,13 +129,7 @@ They are there so you can be better, not so you can borrow: no competing
 article gets named, quoted, linked or paraphrased in the body, and none of them
 decides your section order.
 
-Product link slugs — when you link a product, use EXACTLY these (markdown links
-to /go/<slug>, e.g. [Sony WH-1000XM6](/go/sony-wh-1000xm6)):
-${products.map((p) => `- ${p.name}: /go/${p.goSlug}`).join('\n') || '(no products — omit product links)'}
-
-Products NOT in that list must be mentioned WITHOUT any link (plain text only).
-
-${
+${productLinks}${
   sources.length > 0
     ? `Sources, numbered exactly as the published page lists them:
 ${numberedSourceList(sources)}
@@ -147,7 +150,7 @@ Requirements:
   substance. If you run out of things the dossier supports, stop short rather
   than pad — a tight 1,200 words beats a bloated 1,800.
 ${angle ? `- The piece argues the thesis above.
-${angle.defensible ? `- The take is a position, so hold it. Say which product loses and why, in the
+${!amazon ? '- Explain the evidence for your position and what could make it wrong.' : angle.defensible ? `- The take is a position, so hold it. Say which product loses and why, in the
   reader's own terms, and never retreat to "it depends on your needs".` : `- No defensible contrarian take was found for this piece. Do NOT invent one.
   Compete on evidence: the failure modes, the owner complaints with their
   denominators, the buyers this is wrong for, and what the dossier cannot say.`}` : ''}
@@ -165,20 +168,20 @@ ${
   Each one is a self-contained answer to a question a reader typed — quotable
   with nothing around it, sources and years inside the block. Every other
   section opens however that section needs to open, in prose.`
-    : LEGACY_STRUCTURE
+    : amazon ? LEGACY_STRUCTURE : '- Follow the outline and include the primary keyword in the first 100 words.'
 }
 ${plan?.snippetTarget?.question ? `- The snippet target is "${plan.snippetTarget.question}" as a ${plan.snippetTarget.format}. Write that block to be quoted verbatim.` : ''}
 ${plan?.paaQuestions?.length ? `- Answer these directly, as headings or FAQ entries: ${plan.paaQuestions.join(' / ')}` : ''}
 - Attribute every spec and claim to its source with a year, from the dossier.
-  Never print a marketplace price (see the editorial rules): if a figure is
-  essential, it is the manufacturer's RRP${ctx.edition.currency ? ` in ${ctx.edition.currency}` : ''}, labelled "RRP" with the year.
+${amazon && ctx.edition.currency ? `  Never print a marketplace price (see the editorial rules): if a figure is
+  essential, it is the manufacturer's RRP in ${ctx.edition.currency}, labelled "RRP" with the year.
   Point readers to the /go/ link for what it costs today.
-- GitHub-flavored markdown: ## H2 / ### H3, a comparison table for
+` : ''}${amazon ? `- GitHub-flavored markdown: ## H2 / ### H3, a comparison table for
   multi-product pieces, bold sparingly. No emoji.
 - Follow the affiliate link placement rules exactly: first mention per section,
   a link column in comparison tables, a one-line CTA closing each product's
   section, and links for each pick in the conclusion.
-- Include the honesty disclaimer (editorial synthesis, not lab-tested) early.
+- Include the honesty disclaimer (editorial synthesis, not lab-tested) early.` : '- Use GitHub-flavored markdown with ## H2 / ### H3, bold sparingly and no emoji.'}
 ${shape && brief.faq?.length ? `- The FAQ is "## FAQ", then one "### Question?" per brief entry with a
   ${shape?.passageBudget.words.min}-${shape?.passageBudget.words.max} word answer under each. Answer engines quote these pairs directly,
   so every heading is a real question ending in "?".` : ''}
@@ -192,10 +195,5 @@ Reply with the markdown body only.`,
   });
   tracker.add(result);
 
-  // Strip a leading H1 or accidental fences if the model added them anyway.
-  return result.text
-    .replace(/^```(?:markdown|md)?\s*\n/i, '')
-    .replace(/\n```\s*$/i, '')
-    .replace(/^#\s+.*\n+/, '')
-    .trim();
+  return cleanMarkdownReply(result.text);
 }

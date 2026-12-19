@@ -98,3 +98,12 @@ test('a missing key or host skips the install, build and upload with a warning, 
   assert.match(upload, /::warning::Hera Analytics source map upload failed: no response within/);
   assert.equal(workflowEnv(WORKFLOW_NAME, 'ERROR_BODY_CHARS'), '300');
 });
+
+test('the admin stays on Test: no production deploy builds it or reads its values, and its workflow never reads the Hera production switch', () => {
+  for (const name of ['deploy-production.yml', 'deploy-peakodds.yml']) {
+    assert.doesNotMatch(readWorkflow(name), /@hulaki\/admin|apps\/admin/, `${name} does not build or deploy the admin`);
+  }
+  const upload = readWorkflow('upload-admin-sourcemaps.yml');
+  assert.match(upload, /^ {4}environment: test$/m);
+  assert.doesNotMatch(upload, /DEVTEAM_ANALYTICS_PRODUCTION_ENABLED|analytics-production-switch|environment: production/);
+});

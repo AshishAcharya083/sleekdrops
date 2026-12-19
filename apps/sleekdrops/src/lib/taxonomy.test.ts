@@ -43,6 +43,7 @@ const SECTIONS_WITHOUT_A_CONSTANT = new Set([
   '$client_error',
   '$exp_<experimentKey> (sticky property)',
   'theme (state property)',
+  'app_source (state property)',
   'event_id (state property)',
   'visit_id (state property)',
 ]);
@@ -203,4 +204,8 @@ test('the dispatch scanner catches a hardcoded name in either spelling', () => {
     'EVENTS.heroCtaClick',
   ]);
   assert.equal(found.filter((site) => !EVENTS_REFERENCE.test(site.expression)).length, 2);
+});
+
+test('the taxonomy doc describes app_source', () => {
+  assert.match(taxonomyDoc(), /^### `app_source` \(state property\)$/m);
 });

@@ -84,7 +84,10 @@ test('the switcher is built from GET /api/platforms and nothing is hardcoded', (
 });
 
 test("the header names Hulaki, then the selected site's name once one is selected", () => {
-  assert.match(app, /<h1>\s*\{PLATFORM_NAME\} \{platform && <span>\{platform\.name\}<\/span>\}\s*<\/h1>/);
+  assert.match(
+    app,
+    /<h1 className="brand">[\s\S]*?\{PLATFORM_NAME\}\s*\{platform && <span className="site-pill">\{platform\.name\}<\/span>\}\s*<\/h1>/,
+  );
   assert.doesNotMatch(app, /Hulaki/, 'the platform name is written once, in platform.ts');
   assert.doesNotMatch(app, /Agent Platform/);
 });
@@ -97,8 +100,8 @@ test('every admin tab is titled Hulaki, whichever site is selected', () => {
 
 test('the shell has a loading, an error and an empty state of its own', () => {
   assert.match(app, /<ApiErrorBanner error=\{platformsError\} onRetry=\{loadPlatforms\} \/>/);
-  assert.match(app, /Loading platforms…/);
-  assert.match(app, /lists no platforms yet/);
+  assert.match(app, /Loading sites…/);
+  assert.match(app, /lists no sites yet/);
 });
 
 test('Channels and Offers follow the selected platform', () => {

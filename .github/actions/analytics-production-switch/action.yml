@@ -1,0 +1,43 @@
+name: Analytics production switch
+description: >-
+  Read the production deploy's Hera Analytics switch, the
+  DEVTEAM_ANALYTICS_PRODUCTION_ENABLED variable of the GitHub production
+  environment. Only the exact value 'true' turns Hera on; anything else, in
+  any case, keeps it off and writes one notice so the run says why. The
+  `enabled` output is always exactly 'true' or 'false', so later steps can
+  compare it safely - a GitHub expression compares strings case-insensitively,
+  so it must not test the variable itself.
+
+inputs:
+  switch:
+    description: The DEVTEAM_ANALYTICS_PRODUCTION_ENABLED variable as the workflow reads it.
+    required: false
+    default: ''
+  site:
+    description: The site this deploy builds, as the notice names it.
+    required: true
+
+outputs:
+  enabled:
+    description: "'true' when Hera Analytics is on for this build, otherwise 'false'."
+    value: ${{ steps.switch.outputs.enabled }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the Hera production switch
+      id: switch
+      shell: bash
+      # Passed through the environment, never interpolated into the script, so
+      # the value cannot change what the script runs.
+      env:
+        SWITCH: ${{ inputs.switch }}
+        SITE: ${{ inputs.site }}
+      run: |
+        if [ "$SWITCH" = 'true' ]; then
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "Hera Analytics is on in production for $SITE."
+        else
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Hera Analytics is off in production for $SITE: DEVTEAM_ANALYTICS_PRODUCTION_ENABLED is not 'true', so this build has no Hera client."
+        fi

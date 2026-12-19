@@ -9,8 +9,8 @@
   },
   "scripts": {
     "fetch-content": "node --experimental-strip-types scripts/fetch-content.mjs",
-    "dev": "node --experimental-strip-types scripts/fetch-content.mjs && astro dev",
-    "prebuild": "node --experimental-strip-types scripts/fetch-content.mjs",
+    "dev": "node --experimental-strip-types scripts/fetch-content.mjs && node --experimental-strip-types scripts/generate-function-analytics.mjs && astro dev",
+    "prebuild": "node --experimental-strip-types scripts/fetch-content.mjs && node --experimental-strip-types scripts/generate-function-analytics.mjs",
     "build": "astro check && astro build",
     "preview": "astro preview",
     "astro": "astro",
@@ -21,9 +21,6 @@
     "@astrojs/check": "catalog:",
     "@astrojs/markdown-remark": "5.3.0",
     "@astrojs/sitemap": "catalog:",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/lora": "5.3.0",
-    "@fontsource-variable/manrope": "5.3.0",
     "@getdevteam/analytics-web": "catalog:",
     "astro": "catalog:",
     "typescript": "catalog:"

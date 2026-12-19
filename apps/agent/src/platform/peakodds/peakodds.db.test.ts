@@ -12,6 +12,7 @@ if (reachable) {
 }
 
 const { getSetting, pool, setSetting } = await import('../../db/pool.js');
+const { getAdvertising, saveAdvertising } = await import('../../db/advertising.js');
 const { migrate } = await import('../../db/migrate.js');
 const { getEdition, loadPlatform } = await import('../registry.js');
 const { seedPlatforms } = await import('../profiles.js');
@@ -60,5 +61,22 @@ test('a re-seed leaves an operator who turned PeakOdds distribution on alone', {
     assert.equal(await getSetting(PEAKODDS_PLATFORM_ID, 'distribution_enabled', 'missing'), true);
   } finally {
     await setSetting(PEAKODDS_PLATFORM_ID, 'distribution_enabled', false);
+  }
+});
+
+test('PunterGang starts with house open spaces and its advertise address; SleekDrops has no settings', { skip }, async () => {
+  assert.deepEqual(await getAdvertising(PEAKODDS_PLATFORM_ID), { contact_email: 'imashish083@gmail.com', open_spaces: 'house' });
+  const { rows } = await pool.query("SELECT 1 FROM site_advertising WHERE platform_id = 'sleekdrops'");
+  assert.equal(rows.length, 0);
+});
+
+test('a re-seed leaves the Advertising settings an operator saved alone', { skip }, async () => {
+  const seeded = await getAdvertising(PEAKODDS_PLATFORM_ID);
+  await saveAdvertising(PEAKODDS_PLATFORM_ID, { contact_email: null, open_spaces: 'hide' });
+  try {
+    await seedPlatforms();
+    assert.deepEqual(await getAdvertising(PEAKODDS_PLATFORM_ID), { contact_email: null, open_spaces: 'hide' });
+  } finally {
+    await saveAdvertising(PEAKODDS_PLATFORM_ID, seeded);
   }
 });

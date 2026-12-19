@@ -3,6 +3,7 @@
 // carries none of that data, so its output must come through untouched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { normaliseDossier } from '../content/evidence.js';
 import { runAssembler } from './assembler.js';
 import { promptContextFromSeed } from './context.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
@@ -67,6 +68,7 @@ function article(overrides: Partial<ArticleRow> = {}): ArticleRow {
     stage: 'assemble',
     status: 'running',
     revision_round: 0,
+    assembly_rewrite_round: 0,
     research: null,
     outline: brief,
     draft_md: previewBody(),
@@ -176,4 +178,38 @@ test('SleekDrops output is unchanged: no footer, no odds_as_at, no blocked domai
   );
   assert.equal(assembled.body, draft);
   assert.equal('oddsAsAt' in assembled, false);
+});
+
+test('a preview cannot mix a real price with another observation time or invent odds after an edit', async () => {
+  const source = {
+    sourceUrl: 'https://news.example/match', dateChecked: '2026-10-01',
+    product: 'Swans v Lions', retailer: 'Sports News', currency: 'unknown',
+  };
+  const research = normaliseDossier({
+    priceObservations: [
+      { ...source, value: 1.90, observedAt: '2026-10-01T04:00:58Z' },
+      { ...source, value: 1.65, observedAt: '2026-10-01T12:30:00+10:00' },
+    ],
+    eventStart: {
+      startsAt: '2026-10-04T09:30:00Z', sourceUrl: 'https://league.example/fixture', observedAt: '2026-10-01T04:00Z',
+    },
+  });
+  const assembled = await runAssembler(au, article({ research }));
+  assert.deepEqual(assembled.frontmatter.sources, [
+    { url: source.sourceUrl, publisher: 'news.example' },
+    { url: 'https://league.example/fixture', publisher: 'league.example' },
+  ]);
+  for (const odds of ['1.65', '1.85']) {
+    await assert.rejects(runAssembler(au, article({ research, draft_md: previewBody(PICKS.replace('1.90', odds)) })),
+      /row 1: no matching price and observation time/);
+  }
+  await assert.rejects(runAssembler(au, article({ research: { ...research, priceObservations: [] } })),
+    /no matching price and observation time/);
+
+  // A stored draft with only a day can be rechecked against its recorded price and date.
+  const legacy = { ...research, priceObservations: research.priceObservations.map(({ observedAt, ...p }) => p) };
+  await runAssembler(au, article({ research: legacy }));
+  await assert.rejects(runAssembler(au, article({
+    research: legacy, draft_md: previewBody(PICKS.replace('2026-10-01', '2026-09-30')),
+  })), /row 1: no matching price/);
 });

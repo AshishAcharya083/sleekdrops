@@ -249,4 +249,5 @@ them.`,
       complianceFooter: GLOBAL_FOOTER,
     },
   ],
+  advertising: { contact_email: 'imashish083@gmail.com', open_spaces: 'house' },
 };

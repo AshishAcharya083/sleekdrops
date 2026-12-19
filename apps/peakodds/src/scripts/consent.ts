@@ -1,14 +1,17 @@
 // The page's analytics consent ([peakodds.consent]): the one place anything
 // non-essential is started, through onConsent, and only after the reader
 // accepts. It shows the consent banner until they choose, and runs the
-// preferences form on the cookies page.
+// preferences form on the cookies page. Under a GPC or Do-Not-Track signal
+// the banner stays hidden and the form shows analytics locked off.
 import { EVENTS, trackEvent, type AnalyticsEnabledSource } from '../lib/analytics-events.ts';
 import { guardedStore } from '../lib/browser-store.ts';
 import { createConsent, type AnalyticsChoice } from '../lib/consent.ts';
+import { hasPrivacySignal } from '../lib/privacy-signal.ts';
 
 export const localStore = guardedStore(() => window.localStorage);
 
-const consent = createConsent(localStore, () => new Date());
+const privacySignal = hasPrivacySignal();
+const consent = createConsent(localStore, () => new Date(), privacySignal);
 
 /** Starts `start` once the reader accepts analytics; the function it returns runs if they withdraw. */
 export const onConsent = consent.onConsent;
@@ -56,5 +59,6 @@ if (preferences) {
     decide(toggle.getAttribute('aria-checked') === 'true' ? 'granted' : 'denied', 'preferences');
     status.textContent = 'Choices saved.';
   });
-  for (const control of preferences.querySelectorAll<HTMLButtonElement>('button')) control.disabled = false;
+  if (privacySignal) status.textContent = "Your browser's privacy signal keeps analytics off.";
+  else for (const control of preferences.querySelectorAll<HTMLButtonElement>('button')) control.disabled = false;
 }

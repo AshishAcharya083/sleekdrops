@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 // Otherwise the scout's published posts would be whatever other suites running
 // beside this one had just written. The table reads that remain, the scout's
 // topics and the review stages' published corpus, are answered by stubs below.
-delete process.env.TAVILY_API_KEY;
+delete process.env.SEARXNG_URL;
 process.env.DATABASE_URL = '';
 process.env.SUPABASE_URL = 'https://prompt-snapshot.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'prompt-snapshot-key';
@@ -178,7 +178,6 @@ const plan: KeywordPlan = {
     format: 'paragraph',
     answer: 'The Shark Detect Pro for most homes.',
   },
-  currentAiAnswer: 'Dyson V15 is usually recommended.',
   titleOptions: ['Best cordless stick vacuums in Australia (2026)'],
   metaDescription: 'Which cordless stick vacuum lasts.',
   rejected: [{ keyword: 'dyson v15', reason: 'brand-only query' }],
@@ -214,6 +213,7 @@ const article = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
     stage: 'research',
     status: 'running',
     revision_round: 0,
+    assembly_rewrite_round: 0,
     research: dossier,
     keyword_plan: plan,
     editorial_angle: angle,
@@ -465,7 +465,19 @@ test('edit', async () => {
             score: 72,
             pass: false,
             dimensions: { evidence: 70 },
-            issues: [{ severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' }],
+            issues: [
+              { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
+              {
+                severity: 'high',
+                issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
+                fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
+              },
+              {
+                severity: 'high',
+                issue: 'Assembly - a table carries a forbidden column: "Rating"',
+                fix: 'Change the draft so it meets what this names.',
+              },
+            ],
           } as never,
         }),
         MODEL,

@@ -41,8 +41,16 @@ export interface QueuedEvent<Name extends string = string> {
 }
 
 export interface AnalyticsScope<Client, Name extends string = string> {
-  /** The one DevTeam client this document has, or null before consent. */
+  /** The one Hera client this document has, or null before the visitor saved analytics on. */
   client: Client | null;
+  /** What that client was handed to store in, cut off when the visitor withdraws. */
+  clientStorage: { withdraw(): void } | null;
+  /**
+   * The page view this document sent while it had no Hera client, so a client
+   * started later in the document - an explicit save in Privacy preferences -
+   * still records the page the visitor is on, once.
+   */
+  pageViewAwaitingHera: QueuedEvent<Name> | null;
   decision: Decision;
   /** Events recorded while consent was unknown, flushed on grant. */
   buffer: QueuedEvent<Name>[];
@@ -82,6 +90,8 @@ export function analyticsScope<Client, Name extends string = string>(
   if (existing) return existing;
   const created: AnalyticsScope<Client, Name> = {
     client: null,
+    clientStorage: null,
+    pageViewAwaitingHera: null,
     decision: 'unknown',
     buffer: [],
     gaReady: false,

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { baseUrl } from './lib/baseUrl.js';
 
 const configEnvKeys = new Set<string>();
 
@@ -62,6 +63,11 @@ export const config = {
   // resolve PGHOST/PGPORT/... itself" - see db/pool.ts.
   databaseUrl: env('DATABASE_URL'),
 
+  // Each open client holds one of the shared Supabase Session pooler's 15
+  // slots. DATABASE_POOL_MAX overrides the figure Hera passes from
+  // `databaseConnections` in .devteam/app.yml as DEVTEAM_DB_POOL_MAX.
+  databasePoolMax: positiveNumber('DATABASE_POOL_MAX', positiveNumber('DEVTEAM_DB_POOL_MAX', 4)),
+
   // Google AI Studio key — bills the Google project it belongs to. Vertex ADC
   // (below) replaces the key entirely where a GCP service account is available.
   geminiApiKey: env('GEMINI_API_KEY'),
@@ -99,7 +105,12 @@ export const config = {
     modelDefault: env('CODEX_MODEL', 'gpt-6.2-sol'),
   },
 
-  tavilyApiKey: env('TAVILY_API_KEY'),
+  /**
+   * The agent's own SearXNG service, the one search index every stage and
+   * Claude's web_search tool read (tools/webSearch.ts). Without it every web
+   * and image search fails closed and comes back empty.
+   */
+  searxngUrl: baseUrl(env('SEARXNG_URL')),
 
   /**
    * Hero-image storage: the public bucket of the SleekDrops Supabase project.
@@ -113,7 +124,7 @@ export const config = {
    * platform/publishTarget.ts.
    */
   supabase: {
-    url: env('SUPABASE_URL').replace(/\/+$/, ''),
+    url: baseUrl(env('SUPABASE_URL')),
     // The service_role key, or a new-style sb_secret_… key. A credential.
     serviceRoleKey: env('SUPABASE_SERVICE_ROLE_KEY'),
     imagesBucket: env('SUPABASE_IMAGES_BUCKET', 'images'),

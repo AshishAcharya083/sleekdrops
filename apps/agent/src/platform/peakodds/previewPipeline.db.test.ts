@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../../db/scratchDatabase.js';
+import { DAY_MS, HOUR_MS } from '../../lib/timeUnits.js';
 
 const scratch = scratchDatabase('agent_peakodds_preview');
 if (reachable) {
@@ -27,6 +28,7 @@ const { AU_FOOTER, GLOBAL_FOOTER } = await import('./footers.js');
 const { withModelStub } = await import('../../llm/modelStub.js');
 const { COMPLIANCE_REPAIR_ROUNDS } = await import('../../pipeline/complianceRepair.js');
 const { insertArticle } = await import('../../db/testFixtures.js');
+const { ISSUE_PREFIX } = await import('../../agents/seoReviewer.js');
 
 import type { ArticleRow, ContentBrief } from '../../pipeline/types.js';
 
@@ -46,11 +48,11 @@ function asAtUtc(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-const olderPrice = new Date(Date.now() - 3 * 3_600_000);
-const newerPrice = new Date(Date.now() - 3_600_000);
+const olderPrice = new Date(Date.now() - 3 * HOUR_MS);
+const newerPrice = new Date(Date.now() - HOUR_MS);
 olderPrice.setUTCSeconds(0, 0);
 newerPrice.setUTCSeconds(0, 0);
-const kickOff = new Date(Date.now() + 3 * 86_400_000);
+const kickOff = new Date(Date.now() + 3 * DAY_MS);
 
 function draft(extra = ''): string {
   return `- Swans v Lions at the SCG, ${kickOff.toISOString().slice(0, 16).replace('T', ' ')} UTC.
@@ -157,8 +159,36 @@ test('a bookmaker link in the copy is reworded, stored, and the preview moves on
   assert.equal(session.llm_calls, 1, 'the repair call is billed to the assemble session');
 });
 
-test('wording the repair cannot clear fails assembly with the rounds and the sentence on the card', { skip }, async () => {
+test('wording the repair cannot clear goes back to the writer while rewrite rounds are left', { skip }, async () => {
   const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`));
+  await withModelStub(rewordingLink(BOOKMAKER_LINK.replace('Compare prices', 'Compare')), async () =>
+    runStage(await reload(article.id)),
+  );
+
+  const sentBack = await reload(article.id);
+  assert.equal(sentBack.stage, 'edit');
+  assert.equal(sentBack.status, 'queued', sentBack.error ?? '');
+  assert.equal(sentBack.error, null);
+  assert.equal(sentBack.failure_class, null);
+  assert.equal(sentBack.assembly_rewrite_round, 1);
+  const assemblyIssues = (sentBack.seo_review?.issues ?? []).filter((issue) => issue.issue.startsWith(ISSUE_PREFIX.assembly));
+  assert.equal(assemblyIssues.length, 1);
+  assert.match(assemblyIssues[0].issue, /^Assembly - links or names a blocked domain on PunterGang: sportsbet\.com\.au/);
+  assert.equal(assemblyIssues[0].severity, 'high');
+  assert.ok(!sentBack.draft_md?.includes(AU_FOOTER), 'nothing from the failed pass is stored');
+  const [session] = await q<{ summary: string }>(
+    "SELECT summary FROM agent_sessions WHERE article_id = $1 AND agent = 'assembler'",
+    [article.id],
+  );
+  assert.equal(
+    session.summary,
+    `assembly failed -> sent back to writer (round 1 of 2): ${assemblyIssues[0].issue.slice(ISSUE_PREFIX.assembly.length)}`,
+  );
+});
+
+test('wording the repair cannot clear fails assembly with the rounds and the sentence on the card', { skip }, async () => {
+  // Its rewrite rounds with the writer already spent, so the failure stops for a person.
+  const article = await insertPreview('au', draft(` ${BOOKMAKER_LINK}`), { assembly_rewrite_round: 2 });
   await withModelStub(rewordingLink(BOOKMAKER_LINK.replace('Compare prices', 'Compare')), async () =>
     runStage(await reload(article.id)),
   );
@@ -169,6 +199,7 @@ test('wording the repair cannot clear fails assembly with the rounds and the sen
   assert.equal(failed.failure_class, 'genuine');
   assert.ok(failed.error?.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran`), failed.error ?? '');
   assert.match(failed.error ?? '', /blocked domain[\s\S]*sportsbet\.com\.au/);
+  assert.match(failed.error ?? '', /\n2 rewrite rounds with the writer did not fix it\.$/);
   assert.equal(failed.odds_as_at, null);
   assert.ok(!failed.draft_md?.includes(AU_FOOTER), 'nothing from the failed pass is stored');
 });

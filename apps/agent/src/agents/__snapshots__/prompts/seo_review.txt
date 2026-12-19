@@ -512,8 +512,6 @@ Top results to beat:
   - https://example.com/best-stick-vacuums (listicle) - spec roundup. Strong at: breadth
 Snippet/citation target - "What is the best cordless stick vacuum in Australia?" as a paragraph. Draft answer to beat:
   The Shark Detect Pro for most homes.
-What a generative engine says about this query TODAY (beat it, and be the better-sourced version):
-  Dyson V15 is usually recommended.
 
 STRUCTURE - this piece takes the "Decision tree by use case" shape (segmented-buyers). It is a
 decision recorded on the article, not a default, and it is what stops two

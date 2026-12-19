@@ -343,3 +343,28 @@ test('the handled-error attributes survive alongside the diagnostic fields', () 
   };
   assert.deepEqual(scrub(props, CLIENT_ERROR_EVENT), props);
 });
+
+test('keeps the app source and reduces a page-view path to its pathname', () => {
+  assert.deepEqual(
+    scrub(
+      { app_source: 'sleekdrops', path: 'https://sleekdrops.com/guides/refund-rights?email=a%40b.co#faq' },
+      'Page Viewed',
+    ),
+    { app_source: 'sleekdrops', path: '/guides/refund-rights' },
+  );
+});
+
+// [repo.mirrored-code]: apps/peakodds/src/lib/analytics-events.test.ts pins the
+// PunterGang copies to these same examples, so a change to either side fails
+// until both agree. Apps never import each other, even in tests.
+const REDACTION_EXAMPLES: readonly [string, string][] = [
+  ['GET https://site.test/au?token=abc#top failed', 'GET https://site.test/au failed'],
+  ['at https://site.test/_astro/odds.js?v=3:1:20', 'at https://site.test/_astro/odds.js'],
+  ['"https://site.test/a?b=c" and http://other.test/x#y', '"https://site.test/a" and http://other.test/x'],
+  ['mail reader@example.com or a.b+c@mail.example.co.uk', 'mail [redacted] or [redacted]'],
+  ['no url or email here', 'no url or email here'],
+];
+
+test('free text loses URL query strings, fragments and emails as the PunterGang copy does', () => {
+  for (const [text, redacted] of REDACTION_EXAMPLES) assert.equal(redactEmails(stripUrlQueries(text)), redacted, text);
+});

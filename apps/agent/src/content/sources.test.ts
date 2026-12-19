@@ -301,3 +301,14 @@ test('a cited page with no measurement behind it is placed as unknown, never pro
   assert.equal(source.tier, 'unknown', 'being cited is not the same as having published a figure');
   assert.equal(source.measured, undefined);
 });
+
+test('a price-only page gets its own citation without renumbering or duplicating existing sources', () => {
+  const observedAt = '2026-12-13T11:32:00+11:00';
+  const sources = articleSources([{ fact: 'Fixture confirmed', sourceUrl: 'https://league.example' }], [], [
+    { sourceUrl: 'https://league.example/', observedAt },
+    { sourceUrl: 'https://www.odds.example/fixture', observedAt },
+    { sourceUrl: 'https://www.odds.example/fixture', observedAt },
+    { sourceUrl: 'javascript:alert(1)', observedAt },
+  ]);
+  assert.deepEqual(sources.map(({ publisher }) => publisher), ['league.example', 'odds.example']);
+});

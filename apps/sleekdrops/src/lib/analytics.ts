@@ -2,11 +2,13 @@
  * Analytics - the single entry point for product tracking, and the wiring that
  * gates it behind the visitor's consent choice.
  *
- * Anonymous analytics is on by default on every deployment and can be switched
- * off from the footer's Privacy preferences; production keeps the DevTeam sink
- * disabled and reports to GA4 alone. `boot()` reads the decision in force - the
- * stored record, or the site default when there is none - and applies it
- * without opening a prompt. Every event is queued in an in-memory buffer until
+ * Anonymous GA4 analytics is on by default on every deployment and can be
+ * switched off from the footer's Privacy preferences. Hera Analytics is opt-in:
+ * its client starts only for a visitor who saved analytics on there under the
+ * current consent version (`./consent` `heraConsented`), never on the default,
+ * and only in a build that has the Hera sink (`./analytics-env`). `boot()` reads
+ * the decision in force - the stored record, or the site default when there is
+ * none - and applies it without opening a prompt. Every event is queued in an in-memory buffer until
  * that has happened; on grant the buffer flushes and subsequent events send
  * live, while a stored opt-out or a GPC/DNT signal drops the buffer and sends
  * nothing. Every outgoing payload -
@@ -26,15 +28,19 @@
  * advertising decision.
  *
  * Two sinks hang off that one gate and off one payload. `send()` scrubs an event
- * once and hands the result to the DevTeam client and, through the `./ga`
- * chokepoint, to GA4 - so the two never disagree about what was sent, and neither
- * depends on the other being configured. Which GA4 property receives it is
+ * once and hands the result to the Hera client, when the visitor opted in to it,
+ * and, through the `./ga` chokepoint, to GA4 - so the two never disagree about
+ * what was sent, and neither depends on the other being configured. Every Hera
+ * event and log line also carries `app_source` (`APP_SOURCE`), set once as an SDK
+ * global property so the SDK's own `$session_start` carries it too; GA4 is not
+ * sent it. Which GA4 property receives it is
  * per-environment build configuration (`./ga-env`), never a constant: develop and
  * production report into their own properties and a local `pnpm dev`, which has
  * no measurement id, reports into nothing.
  *
  * A/B testing hangs off the same gate at both ends: `./experiments` is started
- * from the grant path with the DevTeam SDK's own distinct id and stopped from the
+ * when the Hera client starts on a build that allows it (previews only, see
+ * `./analytics-env`), with that SDK's own distinct id, and stopped from the
  * withdrawal path, and the sticky `$exp_*` stamps it hands back are merged into
  * every outgoing payload at the send() / serverLog() chokepoint, where the GA4
  * payload is built too, so both sinks carry them. The `theme`, `visit_id` and
@@ -51,6 +57,8 @@
  */
 
 import { createAnalytics, type AnalyticsClient } from '@getdevteam/analytics-web';
+
+import { heraStorage } from './hera-storage.ts';
 
 // Explicit .ts extensions: this module is loaded directly by the node --test
 // runner (see analytics.test.ts), which needs real specifiers.
@@ -70,6 +78,7 @@ import {
   CONSENT_KEY,
   DEFAULT_GRANTS,
   POLICY_VERSION,
+  heraConsented,
   parseConsent,
   resolveConsent,
   uniformGrants,
@@ -97,6 +106,13 @@ import {
 } from './experiments.ts';
 
 export type { EventProps };
+
+/**
+ * The `app_source` every Hera event and log line from this site carries, so a
+ * Hera environment the admin panel and PunterGang also report to can tell the
+ * three apart ([repo.analytics-app-source]).
+ */
+export const APP_SOURCE = 'sleekdrops';
 
 /**
  * The product event taxonomy. Every track call uses one of these names so the
@@ -245,23 +261,30 @@ function ensureGa(): void {
 const FEEDBACK_TITLE = 'Send feedback by drawing or describing';
 
 /**
- * The document's DevTeam client, created on the first call and shared by every
- * later one. Creating a client is what opens a DevTeam session and so emits
- * `$session_start`, which is why the guard is document-scoped rather than
- * module-scoped: two copies of this module must still produce one session.
+ * Start the document's Hera client, once. Creating a client is what opens a Hera
+ * session and so emits `$session_start`, which is why the guard is
+ * document-scoped rather than module-scoped: two copies of this module must still
+ * produce one session.
+ *
+ * Called only for a visitor who saved analytics on under the current consent
+ * version. A page view this document already sent to GA4 alone - the visitor
+ * opted in from the footer after the page loaded - is sent to the new client
+ * too, so the page they are on lands in Hera exactly once.
  */
-function ensureDevteam(): void {
+function startHera(): void {
   const s = scope();
   if (s.client) return;
-  const { key, host, release, feedbackControl } = analyticsEnv();
+  const { key, host, release, feedbackControl, experiments } = analyticsEnv();
   if (!key) {
-    serverLog('warn', 'DevTeam analytics NOT configured - PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY is empty');
+    serverLog('info', 'Hera analytics is not configured for this build');
     return;
   }
-  ensureClient(s, () =>
-    createAnalytics({
+  const storage = heraStorage(() => (typeof localStorage === 'undefined' ? null : localStorage));
+  ensureClient(s, () => {
+    const client = createAnalytics({
       key,
       host,
+      storage,
       // Page views are emitted explicitly (EVENTS.pageView), so the SDK's own
       // auto-pageview stays off to avoid double-counting.
       trackPageviews: false,
@@ -274,14 +297,22 @@ function ensureDevteam(): void {
       // In-app feedback: a floating button that screenshots the page, lets the
       // visitor circle what is wrong and sends it to the analytics project. The
       // environment's feedback audience decides who sees it, read through the
-      // flags host; it appears only while analytics is enabled, because this is
-      // the only place a client is created and the grant path is the only caller.
+      // flags host, which only a preview build has (`./analytics-env`).
       ...(feedbackControl === undefined ? {} : { feedbackControl }),
       feedback: { title: FEEDBACK_TITLE },
-      onError: (error) => console.error('[analytics] DevTeam SDK error:', error),
-    }),
-  );
-  serverLog('info', 'DevTeam analytics initialized -> ' + host);
+      onError: (error) => console.error('[analytics] Hera SDK error:', error),
+    });
+    // Before anything is tracked: the SDK applies globals in call order, and
+    // `$session_start` takes them from the first event.
+    client.setGlobalProperties({ app_source: APP_SOURCE });
+    return client;
+  });
+  s.clientStorage = storage;
+  serverLog('info', 'Hera analytics initialized -> ' + host);
+  const pageView = s.pageViewAwaitingHera;
+  s.pageViewAwaitingHera = null;
+  if (pageView) scope().client?.track(pageView.event, pageView.props);
+  if (experiments) startExperimentsForVisitor();
 }
 
 /**
@@ -348,19 +379,22 @@ function send(item: QueuedEvent<TrackableEvent>): void {
   // reading it as "send nothing anywhere" is what would leave a correctly
   // configured GA4 property receiving page views and not one funnel event.
   sendGa(item.event, props, serverLog);
-  const client = scope().client;
-  if (!client) return;
-  client.track(item.event, props);
+  const s = scope();
+  if (!s.client) {
+    if (item.event === EVENTS.pageView) s.pageViewAwaitingHera = { event: item.event, props };
+    return;
+  }
+  s.client.track(item.event, props);
   console.info('[analytics] event sent:', item.event, props);
 }
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 /**
- * Log to the browser console (prefixed [analytics]) and, once the DevTeam client
+ * Log to the browser console (prefixed [analytics]) and, once the Hera client
  * exists, forward the same line to the analytics platform as a server-side log so
- * it lands in the platform's Logs view. Decision-gated: the client is only
- * created while analytics is enabled. Exported so any script can emit a
+ * it lands in the platform's Logs view. Consent-gated: the client is only
+ * created for a visitor who opted in to Hera. Exported so any script can emit a
  * server-visible log.
  *
  * Carries the sticky experiment stamps and the theme state stamp, so a log line
@@ -383,8 +417,8 @@ export function serverLog(level: LogLevel, message: string, attributes?: EventPr
  * `./distinct-id`); reading it in the same tick the client is created would
  * bucket a returning visitor on a throwaway id.
  *
- * Called only from the grant path, so nothing is fetched, bucketed or tracked
- * while analytics is disabled.
+ * Called only when the Hera client starts, so nothing is fetched, bucketed or
+ * tracked for a visitor who has not opted in to it.
  */
 function startExperimentsForVisitor(): void {
   const client = scope().client;
@@ -405,37 +439,37 @@ function startExperimentsForVisitor(): void {
 }
 
 /**
- * Load the analytics SDKs and flush anything queued while consent was pending.
+ * Load GA4, start Hera when `withHera` says the visitor opted in to it, and flush
+ * anything queued while consent was pending.
  *
  * Idempotent per document: a second grant - a second copy of this module, or a
  * visitor re-saving their preferences with analytics still on - must not open a
  * second session, inject a second GA4 tag, start a second experiment client or
- * re-flush a buffer.
+ * re-flush a buffer. A visitor who already had GA4 on and now saves analytics on
+ * gets Hera started, and nothing else repeated.
  */
-function applyGrant(): void {
+function applyGrant(withHera: boolean): void {
   const s = scope();
+  // Hera before the GA4 tag, so that `serverLog` has somewhere to forward to by
+  // the time the tag reports whether it came up. Which property a build tagged
+  // the document with - or that it had no measurement id to tag it with at all -
+  // is the first thing worth knowing when a GA4 report reads empty, and the Logs
+  // view is where it is reachable after the fact.
+  if (withHera) startHera();
   if (s.decision === 'granted') return;
   s.decision = 'granted';
-  // First, so every event and log this page emits - the buffered ones included -
-  // is attributed to the variants this visitor was bucketed into on an earlier
-  // page load.
+  // So every event and log this page emits - the buffered ones included - is
+  // attributed to the variants this visitor was bucketed into on an earlier page
+  // load.
   restoreStickyProps();
-  // The DevTeam client before the GA4 tag, so that `serverLog` has somewhere to
-  // forward to by the time the tag reports whether it came up. Which property a
-  // build tagged the document with - or that it had no measurement id to tag it
-  // with at all - is the first thing worth knowing when a GA4 report reads empty,
-  // and the Logs view is where it is reachable after the fact; console-only, it
-  // is gone the moment the visitor closes the tab.
-  ensureDevteam();
   setGaOptOut(false);
   ensureGa();
   serverLog('info', 'analytics enabled - events will be sent');
   drainBuffer(s).forEach(send);
-  startExperimentsForVisitor();
 }
 
 /**
- * The DevTeam SDK's own storage keys, restated here because analytics-core is a
+ * The Hera SDK's own storage keys, restated here because analytics-core is a
  * transitive dependency (the same reason distinct-id.test.ts restates one). A
  * rename upstream makes the withdrawal path stop clearing them, which the
  * consent test asserts against rather than letting it pass silently.
@@ -448,15 +482,8 @@ const SDK_STORAGE_KEYS = [
   'devteam_analytics.shake_hint_shown',
 ];
 
-/**
- * Everything the analytics purpose stores in the browser, gone: this site's visit
- * id, and the SDK's device id, any batch it had not yet delivered and where the
- * visitor last left the feedback button. Withdrawal
- * has to leave nothing behind for a later page load to restore, which is also
- * what keeps the visit id inside the consent the visitor actually gave.
- */
-function forgetAnalyticsStorage(): void {
-  clearVisit(visitStorage());
+/** Everything Hera stores in the browser, gone: its device id, its undelivered queue, its globals. */
+function forgetHeraStorage(): void {
   try {
     SDK_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
   } catch {
@@ -465,36 +492,42 @@ function forgetAnalyticsStorage(): void {
 }
 
 /**
- * Take the client off this document, stop it, and leave no analytics storage
- * behind.
+ * Everything the analytics purpose stores in the browser, gone: this site's visit
+ * id, and Hera's storage. Withdrawal has to leave nothing behind for a later page
+ * load to restore, which is also what keeps the visit id inside the consent the
+ * visitor actually gave.
+ */
+function forgetAnalyticsStorage(): void {
+  clearVisit(visitStorage());
+  forgetHeraStorage();
+}
+
+/**
+ * Take the client off this document, cut off its storage, clear it, and only then
+ * stop it.
  *
- * The order is the whole point. The SDK re-persists its queue on every enqueue,
- * so a client still reachable from the scope writes the storage straight back -
- * the deny path's own `serverLog()` line is enough to do it, which would restore
- * the granted-period events and the device id one statement after they were
- * cleared. Detaching first closes that route for everything downstream, and
- * `shutdown()` stops the flush timer so the SDK cannot write them back later
- * either. That shutdown flushes what was already queued under consent and then
- * settles asynchronously, re-persisting anything it could not deliver, so the
- * storage is cleared once more when it does - unless the visitor has opted back
- * in by then, because that second clear would take the new client's device id and
- * queue with it.
+ * The order is the whole point. The SDK re-persists its queue on every enqueue and
+ * again around its final flush, so a client that could still write would put
+ * back the device id and the queue one statement after they were cleared - the
+ * deny path's own `serverLog()` line is enough to do it. Detaching the client and
+ * withdrawing its storage first means nothing it does afterwards lands, so the
+ * storage is empty before any network flush starts. The flush itself delivers
+ * only what was queued while the visitor had opted in.
  *
  * Detaching also means a visitor who withdraws and later opts in again gets a
- * fresh client rather than the stopped one, which accepts no further events.
+ * fresh client, with storage of its own, rather than the stopped one, which
+ * accepts no further events.
  */
 function stopAnalytics(s: Scope): void {
   const client = s.client;
   s.client = null;
+  s.clientStorage?.withdraw();
+  s.clientStorage = null;
+  s.pageViewAwaitingHera = null;
   forgetAnalyticsStorage();
-  void client
-    ?.shutdown()
-    .catch(() => {
-      /* a failed final flush must not stop the storage from being cleared */
-    })
-    .then(() => {
-      if (s.decision === 'denied') forgetAnalyticsStorage();
-    });
+  void client?.shutdown().catch(() => {
+    /* a failed final flush has nothing left on disk to restore */
+  });
 }
 
 function applyDeny(): void {
@@ -502,7 +535,7 @@ function applyDeny(): void {
   if (s.decision === 'denied') return;
   s.decision = 'denied';
   dropBuffer(s);
-  // Everything the grant started, not just the DevTeam sink: withdrawal is
+  // Everything the grant started, not just the Hera sink: withdrawal is
   // reachable from the footer control long after a grant, so the GA4 tag can be
   // running when it happens and A/B testing can be holding an open subscription
   // to the flag host - one whose next payload would bucket the visitor and stamp
@@ -576,12 +609,17 @@ export function consentStatus(): ConsentStatus | null {
  *
  * The record is the only place a category is decided, so this is the one writer:
  * the legacy advertising field has no runtime effect here and stays denied;
- * Google's certified CMP owns that separate decision.
+ * Google's certified CMP owns that separate decision. Saving analytics on is also
+ * what starts Hera - unless the browser sends a GPC/DNT signal.
  */
 export function setConsent(grants: ConsentGrants): void {
   writeConsent(grants);
-  if (grants.analytics === 'granted') applyGrant();
-  else applyDeny();
+  if (grants.analytics !== 'granted') {
+    applyDeny();
+    return;
+  }
+  const saved = { v: POLICY_VERSION, grants, ts: Date.now() };
+  applyGrant(heraConsented(saved, hasPrivacySignal()));
 }
 
 /** Persist an explicit opt-in to analytics - and to analytics only - and start sending. */
@@ -596,11 +634,12 @@ export function denyConsent(): void {
 
 /**
  * Resolve the decision in force on page load - the stored record, the site
- * default (analytics on) when there is none, or a blanket denial for a GPC/DNT
- * signal - and apply it. The page-view event and any funnel
- * events are dispatched by chrome.ts through the same buffered, consent-gated
- * track() pipeline, so they flush on a grant and are dropped on any denial
- * regardless of which script ran first. Nothing is shown to the visitor.
+ * default (GA4 on) when there is none, or a blanket denial for a GPC/DNT signal -
+ * and apply it, starting Hera only for a record saved with analytics on under the
+ * current consent version. The page-view event and any funnel events are
+ * dispatched by chrome.ts through the same buffered, consent-gated track()
+ * pipeline, so they flush on a grant and are dropped on any denial regardless of
+ * which script ran first. Nothing is shown to the visitor.
  *
  * Safe to call more than once per document: the effect it applies is idempotent,
  * so a second entry point calling boot() re-reads the decision without opening a
@@ -609,9 +648,18 @@ export function denyConsent(): void {
 export function boot(): void {
   const { defaultConsent } = analyticsEnv();
   const defaults = { ...DEFAULT_GRANTS, analytics: defaultConsent };
-  const { effects } = resolveConsent(readConsent(), hasPrivacySignal(), defaults);
-  if (effects.analytics === 'grant') applyGrant();
-  else applyDeny();
+  const record = readConsent();
+  const privacySignal = hasPrivacySignal();
+  const { effects } = resolveConsent(record, privacySignal, defaults);
+  if (effects.analytics !== 'grant') {
+    applyDeny();
+    return;
+  }
+  const withHera = heraConsented(record, privacySignal);
+  // A device id or queue left by a build that started Hera without an explicit
+  // save is not covered by this visitor's consent.
+  if (!withHera && !scope().client) forgetHeraStorage();
+  applyGrant(withHera);
 }
 
 const deduper = new ErrorDeduper();

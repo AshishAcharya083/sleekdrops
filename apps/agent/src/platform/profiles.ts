@@ -25,8 +25,8 @@ function editableProfile({ platform, editions }: PlatformSeed) {
 }
 
 /**
- * Insert each seeded platform the database does not have, with its editions
- * and version 1 of its profile (author 'seed'). A platform that already exists
+ * Insert each seeded platform the database does not have, with its editions,
+ * version 1 of its profile (author 'seed') and its Advertising settings. A platform that already exists
  * is left alone: from then on the database copy is the one operators edit, and
  * a deploy must not put the code copy back over it.
  */
@@ -87,6 +87,13 @@ export async function seedPlatforms(): Promise<void> {
          ON CONFLICT (platform_id, key) DO NOTHING`,
         [p.id],
       );
+      if (seed.advertising) {
+        await client.query(
+          `INSERT INTO site_advertising (platform_id, contact_email, open_spaces) VALUES ($1, $2, $3)
+           ON CONFLICT (platform_id) DO NOTHING`,
+          [p.id, seed.advertising.contact_email, seed.advertising.open_spaces],
+        );
+      }
     }
     await client.query('COMMIT');
   } catch (err) {

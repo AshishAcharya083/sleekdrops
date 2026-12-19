@@ -8,7 +8,8 @@
 // responsible-gambling footer appended to every article. The one bookmaker name
 // it lets through is the link text of a /go/ link editors attached to that
 // bookmaker, and never one that sends the reader offshore.
-import type { AffiliateLink } from './contract.js';
+import { type AffiliateLink, isWebUrl, parseOffsetTimestamp } from './contract.js';
+import type { PriceObservation } from '../pipeline/types.js';
 import { excerpt } from '../lib/excerpt.js';
 import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
@@ -25,6 +26,8 @@ export interface ComplianceContext {
 export interface ComplianceOptions {
   /** The article's post type. A `preview` must carry a valid picks table. */
   postType?: string;
+  /** When assembling a researched preview, check every price against its own observation. */
+  priceObservations?: readonly PriceObservation[];
   /** URLs in the article's sources list; a bookmaker page is no source either. */
   sourceUrls?: readonly string[];
   /** The clock an "As at" time is judged against. */
@@ -285,13 +288,23 @@ interface MarkdownTable {
   rows: string[][];
 }
 
+/** Consume escaped pipes and backslashes in pairs, as in apps/peakodds/src/lib/picks.ts. */
 function cells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim());
+  const row = line.trim().replace(/^\|/, '');
+  const result: string[] = [];
+  let cell = '';
+  for (let i = 0; i < row.length; i++) {
+    if (row[i] === '\\' && (row[i + 1] === '|' || row[i + 1] === '\\')) {
+      cell += row[++i];
+    } else if (row[i] === '|') {
+      result.push(cell.trim());
+      cell = '';
+    } else {
+      cell += row[i];
+    }
+  }
+  if (cell) result.push(cell.trim());
+  return result;
 }
 
 const SEPARATOR_ROW = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
@@ -327,6 +340,10 @@ const FORBIDDEN_COLUMN = /bookmaker|bookie|\bbook\b|operator|stake|units?\b|wage
 
 /** A bare decimal price: 1.85, 2.10, 15. Never fractional, American or with a currency sign. */
 const DECIMAL_ODDS = /^\d{1,4}(?:\.\d{1,2})?$/;
+
+export function isDecimalOdds(value: string): boolean {
+  return DECIMAL_ODDS.test(value) && Number(value) >= 1.01;
+}
 
 const ZONE_OFFSETS_MINUTES: Readonly<Record<string, number>> = {
   Z: 0,
@@ -372,7 +389,10 @@ export function parseAsAt(cell: string): Date | null {
 /** Allowance for a clock that runs a little ahead of the source that stamped the price. */
 const FUTURE_TOLERANCE_MS = 10 * 60_000;
 
-function picksTableProblems(body: string, now: Date): string[] {
+function picksTableProblems(body: string, now: Date, prices?: readonly PriceObservation[]): string[] {
+  // Older dossiers only recorded dateChecked. Never fall back to a date-only
+  // match when the dossier has timed observations, even on another row.
+  const datedOnly = prices?.every((price) => !price.observedAt);
   const tables = tablesIn(body);
   const problems: string[] = [];
   for (const table of tables) {
@@ -404,7 +424,7 @@ function picksTableProblems(body: string, now: Date): string[] {
       }
       const [market, selection, odds, asAt] = row;
       if (!market || !selection) problems.push(`picks table row ${n} is missing its market or selection`);
-      if (!DECIMAL_ODDS.test(odds) || Number(odds) < 1.01) {
+      if (!isDecimalOdds(odds)) {
         problems.push(`picks table row ${n}: "${odds}" is not a decimal price (e.g. 1.85)`);
       }
       const seen = parseAsAt(asAt);
@@ -414,6 +434,14 @@ function picksTableProblems(body: string, now: Date): string[] {
         );
       } else if (seen.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
         problems.push(`picks table row ${n}: the As at time "${asAt}" is in the future`);
+      } else if (prices && isDecimalOdds(odds)) {
+        const matched = prices.some((price) => {
+          if (price.value !== Number(odds) || !isWebUrl(price.sourceUrl)) return false;
+          if (datedOnly) return price.dateChecked === asAt.slice(0, 10);
+          const at = parseOffsetTimestamp(price.observedAt);
+          return at && Math.floor(at.getTime() / 60_000) === Math.floor(seen.getTime() / 60_000);
+        });
+        if (!matched) problems.push(`picks table row ${n}: no matching price and observation time in the research`);
       }
     }
   }
@@ -580,7 +608,7 @@ export function complianceReport(
 
   if (options.postType === 'preview') {
     problems.push(
-      ...picksTableProblems(text, options.now ?? new Date()).map((message): ComplianceProblem => ({
+      ...picksTableProblems(text, options.now ?? new Date(), options.priceObservations).map((message): ComplianceProblem => ({
         rule: 'picks table',
         message,
         repairable: false,

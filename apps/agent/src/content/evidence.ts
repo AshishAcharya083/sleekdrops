@@ -7,7 +7,8 @@
 // actually worth, in code, the same way every time. Nothing here calls an LLM
 // or the network, which is also what makes it testable.
 import { claimTier, isUs } from './claims.js';
-import { isWebUrl, parseAmazonUrl, slugify } from './contract.js';
+import { blockedDomainsIn, isDecimalOdds } from './compliance.js';
+import { isWebUrl, parseAmazonUrl, parseOffsetTimestamp, slugify } from './contract.js';
 import { DAY_MS } from '../lib/timeUnits.js';
 import type {
   BuyerExclusion,
@@ -116,6 +117,15 @@ export const STRATUM_FIX: Record<string, string> = {
     '(JB Hi-Fi, The Good Guys) count only when verified-purchase, unincentivised and unsyndicated',
   price: 'a named retailer listing, dated the day you actually saw the price - not the publish date',
   competing: 'read the pages currently ranking and say what they cover and where they are thin',
+};
+
+/** A preview needs evidence the writer can put straight into a picks table. */
+export const SPORT_SOURCES: Record<string, string> = {
+  primary: "the organiser's official schedule, competition rules, team sheets or governing body's match reports",
+  expert: 'independent sports analysis or original reporting with dated statistics, named sources and a stated sample',
+  price: 'decimal odds for this event from a news or odds-comparison page with its URL and the time read including zone. ' +
+    'If markets are closed, retry research when prices are published or commission an article without picks',
+  competing: STRATUM_FIX.competing,
 };
 
 /**
@@ -281,7 +291,9 @@ export function inLaunchWindow(
  * for. The relaxation says "no lab has run this yet", not "nobody has looked".
  */
 export function barFor(postType: string, category?: string, launchWindow = false): EvidenceBar {
-  const base = EVIDENCE_BAR[postType] ?? EVIDENCE_BAR.article;
+  const base = postType === 'preview'
+    ? { ...EVIDENCE_BAR.article, datedPriceObservations: 1 }
+    : EVIDENCE_BAR[postType] ?? EVIDENCE_BAR.article;
   const bar =
     category !== undefined && THIN_OWNER_CORPUS.has(category)
       ? {
@@ -392,6 +404,37 @@ const asRecord = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
+export interface SportsEvidence {
+  blockedLinkDomains: readonly string[];
+}
+
+/** A price read on a named page, at a stated moment. Allow five minutes of clock skew. */
+export function isCitedObservation(observation: Partial<PriceObservation>, now = Date.now()): boolean {
+  const observedAt = parseOffsetTimestamp(observation.observedAt);
+  return isWebUrl(observation.sourceUrl ?? '') && observedAt !== null && observedAt.getTime() <= now + 5 * 60_000;
+}
+
+function isObservedOdds(
+  row: Partial<Record<keyof PriceObservation, unknown>>,
+  sports: SportsEvidence,
+  now = Date.now(),
+): boolean {
+  const sourceUrl = text(row.sourceUrl);
+  const observedAt = text(row.observedAt);
+  if (!isCitedObservation({ sourceUrl, observedAt }, now)) return false;
+  // Date rolls an impossible local date or 24:00 into the next day.
+  const day = observedAt.slice(0, 10);
+  const localDay = new Date(day);
+  return (
+    typeof row.value === 'number' && isDecimalOdds(String(row.value)) &&
+    text(row.product) !== '' && text(row.retailer) !== '' &&
+    text(row.currency) === 'unknown' &&
+    Number(observedAt.slice(11, 13)) < 24 && localDay.toISOString().slice(0, 10) === day &&
+    normaliseDate(row.dateChecked) === day &&
+    blockedDomainsIn(new URL(sourceUrl).hostname, sports.blockedLinkDomains).length === 0
+  );
+}
+
 /**
  * Turn whatever the model returned into a dossier the rest of the pipeline can
  * rely on: every stratum an array, every fact tiered and dated (or explicitly
@@ -403,7 +446,7 @@ const asRecord = (value: unknown): Record<string, unknown> =>
  * with a note on the product saying so - that is the gate keeping non-Amazon
  * links out of the affiliate table, and it behaves exactly as it always has.
  */
-export function normaliseDossier(raw: unknown): ResearchDossier {
+export function normaliseDossier(raw: unknown, sports?: SportsEvidence): ResearchDossier {
   const d = asRecord(raw);
 
   const facts: DossierFact[] = asArray(d.facts)
@@ -478,6 +521,9 @@ export function normaliseDossier(raw: unknown): ResearchDossier {
     .filter((c) => c.complaint !== '');
 
   const priceObservations: PriceObservation[] = asArray(d.priceObservations)
+    // The retail parser extracts the first number from a string. Never turn
+    // a ticket price, American line or fractional odds into a decimal pick.
+    .filter((entry) => !sports || isObservedOdds(asRecord(entry), sports))
     .map((entry) => {
       const o = asRecord(entry);
       return {
@@ -487,7 +533,7 @@ export function normaliseDossier(raw: unknown): ResearchDossier {
         retailer: text(o.retailer),
         dateChecked: normaliseDate(o.dateChecked),
         sourceUrl: text(o.sourceUrl),
-        // Only an event-bound piece asks for the time a price was read.
+        // Sports prices need this even when the topic has no scheduled start.
         ...(text(o.observedAt) ? { observedAt: text(o.observedAt) } : {}),
       };
     })
@@ -738,13 +784,21 @@ export function checkEvidence(
   postType: string,
   category?: string,
   now: Date = new Date(),
+  sports?: SportsEvidence,
 ): EvidenceSufficiency {
   // Read off the dossier rather than passed in, so every caller - the gate,
   // the re-sweep and the operator API alike - applies the same window to the
   // same piece without having to remember to.
-  const launchWindow = inLaunchWindow(dossier.launch, now);
+  const preview = postType === 'preview';
+  const sport = preview || !!sports;
+  const launchWindow = !sport && inLaunchWindow(dossier.launch, now);
   const bar = barFor(postType, category, launchWindow);
   const counts = countEvidence(dossier);
+  if (preview) {
+    const policy = sports ?? { blockedLinkDomains: [] };
+    counts.datedPriceObservations = (dossier.priceObservations ?? [])
+      .filter((price) => isObservedOdds(price, policy, now.getTime())).length;
+  }
 
   const shortfalls: EvidenceShortfall[] = (
     Object.entries(bar) as Array<[keyof EvidenceBar, number]>
@@ -757,7 +811,10 @@ export function checkEvidence(
     )
     .map(([measure, need]) => {
       const { stratum, label } = STRATUM_OF[measure];
-      return { stratum, label, have: counts[measure] ?? 0, need, fix: STRATUM_FIX[stratum] };
+      return {
+        stratum, label: preview && stratum === 'price' ? 'sourced decimal odds with an observation time' : label,
+        have: counts[measure] ?? 0, need, fix: sport ? SPORT_SOURCES[stratum] : STRATUM_FIX[stratum],
+      };
     });
 
   return {
@@ -765,7 +822,7 @@ export function checkEvidence(
     postType,
     counts,
     shortfalls,
-    message: describe(postType, counts, shortfalls, launchWindow),
+    message: describe(postType, counts, shortfalls, launchWindow, sport),
     checkedAt: new Date().toISOString(),
   };
 }
@@ -781,17 +838,24 @@ function describe(
   counts: Record<string, number>,
   shortfalls: EvidenceShortfall[],
   launchWindow: boolean,
+  sport: boolean,
 ): string {
   const window = launchWindow
     ? ` Inside the ${LAUNCH_WINDOW_DAYS}-day launch window, so the tested-claim floor is relaxed - no protocol-publishing outlet has necessarily reported yet.`
     : '';
   if (shortfalls.length === 0) {
+    if (sport) {
+      return `Evidence sufficient for this ${postType} with ${counts.primaryFacts} primary facts, ${counts.expertFacts} independent facts and ${counts.datedPriceObservations} timed odds observations.`;
+    }
     return `Evidence sufficient for a ${postType}: ${counts.primaryFacts} primary, ${counts.expertFacts} expert and ${counts.ownerFacts} owner facts, ${counts.attributedOwnerComplaints} attributed owner complaint(s), ${counts.failureModes} failure mode(s), ${counts.datedPriceObservations} dated price observation(s).${window}`;
   }
   const missing = shortfalls.map((s) => `${s.label} ${s.have}/${s.need}`).join(', ');
-  const byStratum = [...new Set(shortfalls.map((s) => s.stratum))]
-    .map((stratum) => `  - ${stratum}: ${STRATUM_FIX[stratum]}`)
+  const byStratum = [...new Map(shortfalls.map((s) => [s.stratum, s.fix]))]
+    .map(([stratum, fix]) => `  - ${stratum}: ${fix}`)
     .join('\n');
+  if (sport) {
+    return [`Evidence is too thin for this ${postType} - ${missing}.`, 'Re-run research with these sources:', byStratum].join('\n');
+  }
   return [
     `Evidence is too thin to write a ${postType} from - ${missing}.${window}`,
     `Written from this the piece could only recite specs, which is the reading that got the site flagged, so it stops here instead of spending the writing stages on it.`,
@@ -809,11 +873,18 @@ function describe(
  * reads. A stage that fails a count nobody mentioned is a stage that fails
  * twice for the same reason.
  */
-export function describeBar(postType: string, category?: string): string {
+export function describeBar(postType: string, category?: string, sport = false): string {
   const bar = barFor(postType, category);
   const needs = (Object.entries(bar) as Array<[keyof EvidenceBar, number]>)
     .filter(([, need]) => need > 0)
-    .map(([measure, need]) => `${STRATUM_OF[measure].label} (${need})`);
+    .map(([measure, need]) => {
+      const label = postType === 'preview' && measure === 'datedPriceObservations'
+        ? 'sourced decimal odds with an observation time' : STRATUM_OF[measure].label;
+      return `${label} (${need})`;
+    });
+  if (sport || postType === 'preview') {
+    return `The evidence check for this ${postType} requires at least ${needs.join(', ')}. Leave gaps explicit. Never invent evidence.`;
+  }
   const relaxed = (Object.keys(LAUNCH_WINDOW_BAR) as Array<keyof EvidenceBar>)
     .filter((measure) => bar[measure] > LAUNCH_WINDOW_BAR[measure as 'testedClaims'])
     .map((measure) => STRATUM_OF[measure].label);
@@ -858,8 +929,9 @@ export function assertEvidenceSufficient(
   dossier: ResearchDossier,
   postType: string,
   category?: string,
+  sports?: SportsEvidence,
 ): ResearchDossier {
-  dossier.sufficiency = checkEvidence(dossier, postType, category);
+  dossier.sufficiency = checkEvidence(dossier, postType, category, new Date(), sports);
   if (!dossier.sufficiency.pass) throw new EvidenceGateError(dossier.sufficiency);
   return dossier;
 }

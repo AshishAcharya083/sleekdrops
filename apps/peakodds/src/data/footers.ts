@@ -123,6 +123,12 @@ export const NOTICE_STRIPS: Readonly<Record<EditionId, readonly NoticeInline[]>>
   ],
 };
 
+/** The age line that opens every offer's fine print ('18+ · T&Cs apply · Ends 31 Jan 2027'). Site copy. */
+export const OFFER_AGE_NOTICES: Readonly<Record<EditionId, readonly NoticeInline[]>> = {
+  au: [text('18+')],
+  global: [text('18+')],
+};
+
 /** A service on the responsible-gambling page's 'Get help now' panels. */
 export interface HelpPanel {
   readonly service: string;

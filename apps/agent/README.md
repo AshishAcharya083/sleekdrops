@@ -9,19 +9,19 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 
 | # | Agent | Stage | What it does |
 | - | ----- | ----- | ------------ |
-| 1 | `topic_scout` | (out of band) | Sweeps the live web (Tavily) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
-| 2 | `researcher` | research | Plans and runs its searches in five strata (primary/manufacturer, independent expert, owner reviews and long-term complaints, price and availability, competing coverage) and fills each dossier field from its own stratum: tiered and dated facts, failure modes, who should not buy, attributed owner complaints, dated price observations, tested claims, products (non-Amazon "amazonUrl"s are dropped deterministically), keywords, competitor gap. **Every price and spec is checked against a primary source** before it is filed, and a **deterministic evidence gate** fails the article here rather than letting a spec-sheet dossier reach the writer |
+| 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own SearXNG) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
+| 2 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang articles and previews use official fixtures, original reporting, published odds and competing coverage. |
 | 3 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
 | 4 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
 | 5 | `outliner` | outline | SEO content brief executing that plan: ≤60-char title, dek, slug, H2/H3 outline, mandatory FAQ |
 | 6 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
-| 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
+| 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
-| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds, before failing |
-| 10 | `image_agent` | image | Hero image: Tavily image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
+| 10 | `image_agent` | image | Hero image: SearXNG image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
-Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`.
+Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`, with `assemble → edit` when assembly sends a draft back.
 
 An article that fails the evidence gate stops at `research` with `status =
 'failed'` and a message naming each thin stratum, what it found against what
@@ -30,6 +30,18 @@ per post type (a guide carries the full owner set, a trend article is held to
 sourcing depth) and eases for categories with no Australian owner corpus.
 Widen the topic brief or re-run research; there is nothing to fix in the draft,
 because there is no draft.
+
+**PunterGang previews** need at least one sourced decimal price with a zoned
+observation time, even if the topic has no recorded event start. Research
+searches once more for missing evidence. When no market is open, wait for a
+published line before re-running research. An informational article can proceed
+without picks. Global copy excludes monetary amounts, including ticket prices.
+
+Assembly checks the four picks columns and matches the price and observation
+minute against the same research record. Older dossiers that recorded dates
+only can be checked against the price and day. A literal pipe in a market name
+must be escaped in Markdown, as in `BBL\|16`. Failed jobs stay stopped on
+deployment. Retrying a job under automatic publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
@@ -358,11 +370,11 @@ right rather than to be readable:
 | `seo_reviewer` | the three or four claims in the draft that would do the most damage if wrong — a contradiction is a high-severity issue with the right figure in the fix |
 
 On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
-`web_search` over the pipeline's own Tavily index, and `read_page` to read a
+`web_search` over the pipeline's own SearXNG index, and `read_page` to read a
 source rather than a snippet. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
 and lean on `extractJson`, which already handles a fenced reply. On Codex it is
-the CLI's own web search: the Tavily tools are in-process, and the Codex CLI
+the CLI's own web search: the SearXNG tools are in-process, and the Codex CLI
 cannot be handed them.
 
 **The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
@@ -686,12 +698,23 @@ Amazon rows have no partner name and are not listed or editable there.
 - `GET /api/betting-links` - the platform's betting links, by edition, partner
   name and slug: `{ betting_links }`
 - `POST /api/betting-links` - add one from `{ slug, partner_name, default_url,
-  edition_id }`: `{ betting_link }`. 409 when the platform already has a `/go/`
-  link with that slug, a pipeline-authored one included
+  edition_id }` and, optionally, its offer: `{ betting_link, rebuild }`. 409
+  when the platform already has a `/go/` link with that slug, a
+  pipeline-authored one included
 - `PUT /api/betting-links/:slug` - change its partner name, destination and
-  edition (the slug never changes): `{ betting_link }`
-- `DELETE /api/betting-links/:slug` - 204. 409, naming the posts, while any
-  published post of the platform still links `/go/<slug>`
+  edition (the slug never changes), and any offer field it sends:
+  `{ betting_link, rebuild }`
+- `DELETE /api/betting-links/:slug` - the removed link as
+  `{ betting_link, rebuild }`. 409, naming the posts, while any published post
+  of the platform still links `/go/<slug>`
+- `GET /api/betting-links/ad-slots` - how full each offer space of each
+  edition is: `{ ad_slots }`
+
+A betting link can carry an offer for the site's offer spaces, and each site
+has Advertising settings (`GET`/`PUT /api/advertising`); see
+[docs/betting-links.md](docs/betting-links.md). Every write asks for the site's
+rebuild and reports it as `rebuild: { dispatched, dispatch_error }`; a failed
+request never undoes the write.
 
 The destination must be an https address with no Associates `tag=` that is not
 itself a `/go/` link, and the edition one of the platform's own. Invalid input
@@ -760,7 +783,8 @@ cp apps/agent/.env.example apps/agent/.env  # fill in keys
 pnpm dev:agent                              # migrate + API + worker + admin UI on :8787
 ```
 
-Required env: `GEMINI_API_KEY` (or Vertex on GCP) and `TAVILY_API_KEY`; add
+Required env: `GEMINI_API_KEY` (or Vertex on GCP) and `SEARXNG_URL` (a local
+SearXNG, see [apps/searxng/README.md](../searxng/README.md)); add
 `CLAUDE_CODE_OAUTH_TOKEN` to write prose on your Claude plan (or one of the
 other engine credentials, see [the engines](#three-engines-routed-by-model-id)). For publishing,
 each platform's publish target - for SleekDrops `DATABASE_URL` (the Supabase
@@ -814,6 +838,10 @@ On Hera Cloud the last three are set by Hera when the container runs (see
 [Hosting on Hera Cloud](#hosting-on-hera-cloud)); nothing about a release is
 baked into the image.
 
+The same host and server key carry the agent's product events, such as an
+assembly send-back, through `src/lib/productEvents.ts` to `<host>/v1/ingest/events`;
+[docs/analytics-events.md](docs/analytics-events.md) lists them.
+
 Every span and record carries `service.name = hulaki-agent`.
 A request whose `X-Devteam-Trace-Id` header is exactly 32 hex characters - the
 admin panel's analytics session - has it recorded as `session_id` on its span
@@ -854,9 +882,12 @@ SIGTERM and SIGINT flush what is pending inside the shutdown deadline.
 
 ## Hosting on Hera Cloud
 
-`.devteam/app.yml` declares one hosted service, `agent`: the admin API, the
+`.devteam/app.yml` declares two hosted services. `agent` is the admin API, the
 worker, the scheduler and the admin panel in one container, built from the
-repository's root `Dockerfile`.
+repository's root `Dockerfile`. `searxng` is the agent's private web and image
+search, built from `apps/searxng/Dockerfile` (upstream SearXNG, pinned by
+digest, running as its user 977); only the agent reaches it, at `SEARXNG_URL`,
+and it needs `SEARXNG_SECRET` to start (see [apps/searxng/README.md](../searxng/README.md)).
 The image builds from a clean checkout - the admin panel is built in its own
 stage and only its `dist` is copied in - and runs as the unprivileged user 1000.
 It installs the system CA bundle (`ca-certificates`): the slim base image has
@@ -877,6 +908,17 @@ scheduler would scout twice.
 Development never gets it - it builds and tests branches, and the agent's tests
 refuse any database that is not on the machine running them.
 
+The Session pooler allows 15 clients in total, shared with both websites' builds
+and operator tools, and the agent can run 2 copies.
+`databaseConnections` (4) x the most copies (2) must stay well under 15; Hera
+passes it to each copy as `DEVTEAM_DB_POOL_MAX`, which sets the pool's maximum
+size.
+`DATABASE_POOL_MAX` overrides it without a code change, and the pool holds 4
+connections when neither is set, as on a laptop.
+A connection idle for 10 seconds is closed so it hands its pooler slot back, and
+a query finding every connection busy waits up to 10 seconds for one before it
+fails.
+
 | Setting | Why |
 | --- | --- |
 | `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
@@ -889,8 +931,9 @@ refuse any database that is not on the machine running them.
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
-| `TAVILY_API_KEY` | optional: without it research and verification tools fail closed |
+| `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search fails closed |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 | `CLAUDE_USAGE_HOLD_AT`, `CLAUDE_USAGE_FRESH_MINUTES` | optional: when the Claude subscription token's usage pauses Claude work (default 0.95 of a window) and how old a usage reading may be before it is checked again (default 5 minutes) |
 

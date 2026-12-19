@@ -1,0 +1,66 @@
+---
+// A partner's initial on a pastel tile, tilted like a sticker: no logos. The
+// partner's name is always written beside it, so the tile is hidden from
+// assistive tech. It wiggles when its host card is hovered.
+import { partnerTile } from '@lib/artwork';
+
+interface Props {
+  name: string;
+  size?: 'sm' | 'md' | 'lg';
+}
+
+const { name, size = 'md' } = Astro.props;
+const tile = partnerTile(name);
+---
+
+<span class="tile" data-size={size} style={`--tile: var(${tile.fill})`} aria-hidden="true">{tile.initial}</span>
+
+<style>
+  .tile {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--tile, var(--tile-1));
+    color: var(--color-ink);
+    font: 900 var(--text-tile-md) / 1 var(--font-display);
+    text-transform: uppercase;
+    transform: rotate(var(--tilt-sticker-sm));
+  }
+
+  .tile[data-size='sm'] {
+    width: 40px;
+    height: 40px;
+    border-width: var(--border-tag);
+    font-size: var(--text-tile-sm);
+  }
+
+  .tile[data-size='lg'] {
+    width: 64px;
+    height: 64px;
+    font-size: var(--text-tile-lg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :global(:is(article, a, li):hover) .tile,
+    .tile:hover {
+      animation: tile-wiggle var(--motion-wiggle) ease;
+    }
+
+    @keyframes tile-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+      30% {
+        rotate: -12deg;
+      }
+      65% {
+        rotate: 9deg;
+      }
+    }
+  }
+</style>

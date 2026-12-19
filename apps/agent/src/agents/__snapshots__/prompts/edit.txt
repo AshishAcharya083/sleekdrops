@@ -256,13 +256,32 @@ Top results to beat:
   - https://example.com/best-stick-vacuums (listicle) - spec roundup. Strong at: breadth
 Snippet/citation target - "What is the best cordless stick vacuum in Australia?" as a paragraph. Draft answer to beat:
   The Shark Detect Pro for most homes.
-What a generative engine says about this query TODAY (beat it, and be the better-sourced version):
-  Dyson V15 is usually recommended.
 
 Issues to resolve (from the SEO review, most severe first):
 - [high] Battery cost is missing
   Fix: Add the A$129 battery
+- [high] Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph
+  Fix: Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.
+- [high] Assembly - a table carries a forbidden column: "Rating"
+  Fix: Change the draft so it meets what this names.
 
+
+These issue classes are not fixed the same way as an ordinary editorial note:
+- "Keyword - " - a keyword the plan targets is missing from where
+  the issue says it belongs. Work that exact keyword in there, in a sentence or
+  heading that reads naturally and says something true from the dossier. Never
+  add a claim, a figure or a section just to make room for it, and never repeat
+  it where it already appears.
+- "Assembly - " - the publishing check rejected the draft for
+  this, and it runs again after your edit. Fix exactly what it names, at its
+  source: rebuild a table row, replace a price that is not a decimal, take out a
+  currency amount, reword a phrase it quotes. Change nothing else to do it.
+
+The SEO title is: Best cordless stick vacuums in Australia (2026)
+It lives in the brief, not the body. Only if an issue above is about the SEO
+title, start your reply with one line "SEO title: <the revised title>" and a
+blank line, then the body. Keep the revised title as close to the current one
+as the fix allows.
 
 Voice scan: clean. Do not introduce banned vocabulary, phrases or structures while editing.
 

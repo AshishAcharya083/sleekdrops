@@ -1,0 +1,113 @@
+---
+// The one Copy control ([peakodds.copy-button]): a compact Button and its
+// polite live status, placed inside a [data-copy-scope] that also holds the
+// copied text marked [data-copy-source]. scripts/copy-text.ts reveals the button,
+// copies on a click and selects the text when the clipboard is unavailable.
+// Without scripts the button stays hidden and the text stays selectable.
+// The status sits on its own full-width line in a wrapping flex parent.
+import Button from '@components/ui/Button.astro';
+import type { OfferPlacement } from '@lib/offers';
+
+interface Base {
+  /** The exact text to copy. */
+  text: string;
+  /** The accessible name, saying what it copies: 'Copy promo code PGANG26'. */
+  label: string;
+}
+
+/** A promo code reports promo_copy for its offer; any other text reports nothing. */
+type Props = Base & ({ kind: 'promo'; offer: { slug: string; placement: OfferPlacement } } | { kind: 'text' });
+
+const props = Astro.props;
+const offer = props.kind === 'promo' ? props.offer : undefined;
+---
+
+<span class="copy">
+  <Button
+    type="button"
+    compact
+    data-copy-text={props.text}
+    data-copy-kind={props.kind}
+    data-offer-slug={offer?.slug}
+    data-offer-placement={offer?.placement}
+    aria-label={props.label}
+    hidden
+  >
+    <span class="label" data-when="idle">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+      </svg>
+      Copy
+    </span>
+    <span class="label" data-when="copied">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M20 6 9 17l-5-5"></path>
+      </svg>
+      Copied
+    </span>
+  </Button>
+</span>
+<p class="status" data-copy-status role="status" aria-live="polite"></p>
+
+<script>
+  import { wireCopyButtons } from '~/scripts/copy-text.ts';
+
+  wireCopyButtons(document);
+</script>
+
+<style>
+  /* Layout-free, so the button and status stay items of the host's flex row. */
+  .copy {
+    display: contents;
+    --button-min-width: 96px;
+  }
+
+  .copy:has([data-copy-state='copied']) {
+    --button-fill: var(--color-lime);
+    --button-hover-fill: var(--color-lime);
+  }
+
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .label[data-when='copied'],
+  .copy:has([data-copy-state='copied']) .label[data-when='idle'] {
+    display: none;
+  }
+
+  .copy:has([data-copy-state='copied']) .label[data-when='copied'] {
+    display: inline-flex;
+  }
+
+  .icon {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .status {
+    flex: 1 0 100%;
+    margin: 0;
+    color: var(--color-ink);
+    font: 700 var(--text-label) / 1.35 var(--font-mono);
+  }
+
+  /* 'Copied' already shows on the button, so only screen readers hear it.
+     The region stays rendered while idle so its first message is announced. */
+  .status:not([data-copy-state='fallback']) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

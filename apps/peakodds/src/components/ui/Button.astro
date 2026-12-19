@@ -1,59 +1,99 @@
 ---
-// A pill button, outlined or filled with ink. Any other attribute (type,
-// disabled, data-*) passes through to the <button>.
+// A pill button with a hard ink shadow it presses into: paper, or flare for
+// the one primary action in a group. Any other attribute (type, disabled,
+// hidden, data-*) passes through to the <button>.
+//
+// A host may set --button-fill and --button-hover-fill (paper and cream-2
+// unless set) to show a state, and --button-min-width to keep the width steady
+// while the label changes.
 import type { HTMLAttributes } from 'astro/types';
 
 type Props = HTMLAttributes<'button'> & {
-  /** Filled with ink, for the one primary action in a group. */
+  /** Filled with flare, for the one primary action in a group. */
   solid?: boolean;
+  /** Smaller type, padding and shadow, for a control set inside another element. */
+  compact?: boolean;
 };
 
-const { solid = false, class: className, ...attributes } = Astro.props;
+const { solid = false, compact = false, class: className, ...attributes } = Astro.props;
 ---
 
-<button class:list={['button', className]} data-solid={solid ? '' : undefined} {...attributes}>
+<button
+  class:list={['button', className]}
+  data-solid={solid ? '' : undefined}
+  data-compact={compact ? '' : undefined}
+  {...attributes}
+>
   <slot />
 </button>
 
 <style>
   .button {
+    --button-shadow-offset: var(--shadow-offset-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: var(--space-2);
+    min-width: var(--button-min-width, auto);
     min-height: var(--tap-target);
     padding: 0 var(--space-5);
-    border: 1.5px solid var(--color-text);
+    border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-full);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font: 700 var(--text-sm) / 1 var(--font-body);
+    background: var(--button-fill, var(--color-paper));
+    color: var(--color-ink);
+    font: 800 var(--text-body) / 1.1 var(--font-body);
     text-decoration: none;
     cursor: pointer;
-    transition:
-      background-color var(--motion-duration) var(--motion-ease),
-      color var(--motion-duration) var(--motion-ease);
+    box-shadow: var(--button-shadow-offset) var(--button-shadow-offset) 0 var(--color-ink);
   }
 
-  .button:hover {
-    background: var(--color-surface-2);
+  .button[hidden] {
+    display: none;
+  }
+
+  .button[data-compact] {
+    --button-shadow-offset: var(--shadow-offset-xs);
+    padding: 0 var(--space-4);
+    font-size: var(--text-sm);
+    line-height: 1;
   }
 
   .button[data-solid] {
-    background: var(--color-text);
-    color: var(--color-bg);
+    background: var(--color-flare);
   }
 
-  .button[data-solid]:hover {
-    background: var(--color-text-2);
+  /* Pressed positions are states, so they hold under reduced motion too.
+     Only an enabled button presses, so a disabled one never turns flare. */
+  .button:enabled:hover {
+    background: var(--button-hover-fill, var(--color-cream-2));
+    transform: translate(var(--press-hover), var(--press-hover));
+    box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
   }
 
-  .button:active {
-    transform: translateY(1px);
+  .button[data-solid]:enabled:hover {
+    background: var(--color-flare);
+  }
+
+  .button:enabled:active {
+    transform: translate(var(--button-shadow-offset), var(--button-shadow-offset));
+    box-shadow: none;
   }
 
   .button:disabled {
-    cursor: default;
-    opacity: 0.55;
+    border-color: var(--color-grey-2);
+    background: var(--color-grey);
+    color: var(--color-muted);
+    box-shadow: none;
     transform: none;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .button {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
   }
 </style>

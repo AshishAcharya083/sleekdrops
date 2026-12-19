@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poolSkip } from '../db/testProbe.js';
 
-delete process.env.TAVILY_API_KEY;
+delete process.env.SEARXNG_URL;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');

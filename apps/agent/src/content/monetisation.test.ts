@@ -10,7 +10,6 @@ import { normalizePlan } from '../agents/keywordStrategist.js';
 test('the intent the strategist falls back to is one the gates recognise', () => {
   const plan = normalizePlan({} as never, {
     fallbackKeyword: 'air fryer',
-    aiAnswer: '',
     postType: 'guide',
   });
   assert.ok(
@@ -21,7 +20,7 @@ test('the intent the strategist falls back to is one the gates recognise', () =>
 
 test('an informational plan is not treated as monetised', () => {
   const plan = normalizePlan({ intent: 'Informational' } as never, {
-    fallbackKeyword: 'k', aiAnswer: '', postType: 'article',
+    fallbackKeyword: 'k', postType: 'article',
   });
   assert.equal(MONETISED_INTENTS.has(plan.intent), false);
 });

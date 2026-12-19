@@ -434,3 +434,24 @@ test('a junk position reply reads as no stance', () => {
   assert.equal(normalised.takesStance, false);
   assert.deepEqual(normalised.picks, []);
 });
+
+test('planned keywords the draft misses are filed as Keyword issues that name the keyword and where it belongs', () => {
+  const review = finalizeReview(verdict(), detectSlop(CLEAN), {
+    ...passingAudits(),
+    keywords: {
+      plan: { primaryKeyword: 'cordless stick vacuum', secondaryKeywords: ['dyson v15 battery life'] },
+      draft: { seoTitle: 'Best stick vacuums', body: `${CLEAN}\n\n## Cordless stick vacuum picks\n\nThe Dyson wins.` },
+    },
+  });
+  const keywordIssues = review.issues.filter((issue) => issue.issue.startsWith(ISSUE_PREFIX.keyword));
+  assert.deepEqual(
+    keywordIssues.map((issue) => [issue.severity, issue.issue]),
+    [
+      ['high', `${ISSUE_PREFIX.keyword}primary keyword "cordless stick vacuum" is missing from the SEO title`],
+      ['high', `${ISSUE_PREFIX.keyword}primary keyword "cordless stick vacuum" is missing from the first paragraph`],
+      ['medium', `${ISSUE_PREFIX.keyword}secondary keyword "dyson v15 battery life" is missing from the body`],
+    ],
+  );
+  assert.match(keywordIssues[0].fix, /^Work "cordless stick vacuum" into the SEO title .* strongest signal/);
+  assert.equal(review.pass, false, 'a missing primary keyword is high severity, so the review fails');
+});

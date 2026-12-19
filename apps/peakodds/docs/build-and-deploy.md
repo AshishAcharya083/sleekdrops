@@ -39,6 +39,9 @@ The build runs in three steps:
    It writes the posts to `.content-cache/posts.json` and the links to `functions/_data/affiliate-links.mjs`, both ignored by git.
    Each request gives up after `FETCH_TIMEOUT_MS` (30 seconds).
    The links module starts with a marker line, and the script replaces or removes a file at that path only when it carries the marker.
+   Then `prebuild` runs `scripts/generate-function-analytics.mjs`, which writes `functions/_data/analytics-config.mjs`, also ignored by git: the ingest key, host and release the Pages Functions report with.
+   Only a preview build with both `PUBLIC_DEVTEAM_ANALYTICS_INGEST_KEY` and `PUBLIC_DEVTEAM_ANALYTICS_HOST` gets them; a production build, or one without them, gets an empty key and host, so its Functions load and send nothing.
+   The rule is `src/lib/function-analytics-config.ts`, and the script replaces a file at that path only when it carries its marker line.
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
@@ -49,11 +52,11 @@ The build stops with a message naming the problem when:
 - Supabase refuses the posts or affiliate links query (the message gives the HTTP status and at most 300 characters of Supabase's answer);
 - a post has no `edition_id`, or one that is not `au` or `global` (the message names the post's slug);
 - a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
-- a file not written by the script sits at `functions/_data/affiliate-links.mjs`;
+- a file not written by the scripts sits at `functions/_data/affiliate-links.mjs` or `functions/_data/analytics-config.mjs`;
 - `PEAKODDS_SITE_URL` is not set;
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
 
-`pnpm --filter @hulaki/peakodds dev` fetches the content the same way, then starts the dev server.
+`pnpm --filter @hulaki/peakodds dev` fetches the content and generates the Functions' analytics settings the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
 
 ## What the deployed site serves
@@ -61,10 +64,12 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - `/` is answered by the Pages Function in `functions/index.js`, which wrangler bundles from the same folder as `dist/`.
   It redirects to the edition the reader picked (the `peakodds_edition` cookie), or else to `/au` for visitors in Australia and `/global` for everyone else.
   The rule is `src/lib/edition-redirect.ts`.
+  On the develop site it logs one line per redirect to Hera Analytics as `puntergang-web-edition`.
 - `/go/<slug>` is answered by `functions/go/[slug].js`, over the links the build generated.
   A GET or HEAD for a PeakOdds slug whose row has not expired and whose `default_url` is https gets a 302 to that `default_url`, with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
   Any other slug gets a plain 404, and any other method a 405.
   The rule is `src/lib/go-redirect.ts`.
+  On the develop site it logs one line per request to Hera Analytics as `puntergang-web-go`, and sends `go_link_followed` for each GET it redirects ([`analytics-events.md`](analytics-events.md)).
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
   Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
@@ -107,7 +112,10 @@ It does not listen for the content dispatch, so a PeakOdds publish rebuilds only
 The develop deploy takes its analytics values from the GitHub `develop` environment: the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, the same ones the SleekDrops develop deploy reads.
 Before it builds, it names the release with `.github/actions/release-values` and passes it to the build as `PUBLIC_DEVTEAM_RELEASE_VERSION` and `PUBLIC_DEVTEAM_COMMIT_SHA`.
 It then runs `.github/actions/require-analytics`, which fails the deploy, naming each missing secret or variable, when the ingest key, host or flags host is empty.
-The live deploy has neither step: its analytics stay optional, from the `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable.
+The live deploy runs in the GitHub `production` environment and reports to Hera only while that environment's `DEVTEAM_ANALYTICS_PRODUCTION_ENABLED` variable is exactly `true`.
+Then it runs both steps, with `environment: production`, and builds with the production environment's `DEVTEAM_ANALYTICS_INGEST_KEY` secret and `DEVTEAM_ANALYTICS_HOST` variable; otherwise it builds with no Hera values and writes one notice saying Hera is off.
+It never passes a flags host, so the feedback control stays off on the live site.
+The switch, the values and the rollout are described in [`apps/sleekdrops/docs/hera-analytics-production.md`](../../sleekdrops/docs/hera-analytics-production.md).
 
 Until every value below is set, both workflows fail with a message naming what is missing and deploy nothing; the develop deploy then skips the analytics check too.
 
@@ -120,8 +128,7 @@ A person with access to Cloudflare and the GitHub repository does this once.
      The first deploy creates it for direct upload, in the account that owns `puntergang.com`, with `main` as its production branch (`.github/actions/pages-production-branch`).
      Every other branch, such as `develop`, is a preview deployment.
    - `PEAKODDS_SITE_URL`: `https://puntergang.com`, also set on the single Hera Test agent.
-   - Optionally, `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY`: the ingest key of the DevTeam analytics project the live site reports to.
-     The live deploy pairs it with the `DEVTEAM_ANALYTICS_HOST` variable the SleekDrops deploys already use.
+   The live deploy no longer reads a `PEAKODDS_DEVTEAM_ANALYTICS_INGEST_KEY` variable; delete it if it is still set.
 2. Check the `develop` environment holds the `DEVTEAM_ANALYTICS_INGEST_KEY` secret and the `DEVTEAM_ANALYTICS_HOST` and `DEVTEAM_FLAGS_HOST` variables, which the SleekDrops develop deploy already uses.
    Once the hosting values are set, the develop deploy fails without them.
 3. Check the repository variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, which the SleekDrops deploys already use.

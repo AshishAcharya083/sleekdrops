@@ -1,0 +1,160 @@
+---
+// One offer space laid out ([peakodds.offer-cards]): the edition home's
+// Offers board (3, 2, then 1 column), a match preview's one-card rail or the
+// 2-up block at the end of a guide. Its offers and open spaces come only from
+// offersFor, in that order and up to that capacity ([peakodds.offer-slots]).
+// With nothing to show it renders nothing, heading included.
+//
+// In the browser, offers that end after the build are hidden, the lone-card
+// span is worked out again and a board left empty is hidden (scripts/offer-boards.ts).
+import type { Edition } from '@data/editions';
+import { buildNow } from '@lib/build-clock';
+import { sportFill } from '@lib/listing';
+import { offerAgeNotice, spanFor, type OfferLayout } from '@lib/offer-card';
+import { offersFor, type Offer, type OfferPlacement } from '@lib/offers';
+import AdSpace from '@components/offers/AdSpace.astro';
+import MonoLabel from '@components/offers/MonoLabel.astro';
+import OfferCard from '@components/offers/OfferCard.astro';
+
+interface Props {
+  layout: OfferLayout;
+  placement: OfferPlacement;
+  edition: Edition;
+  /** The page's sport, which colours the offer stubs; the home board covers every sport and leaves them neutral. */
+  sport?: string;
+}
+
+type Slot = { readonly kind: 'offer'; readonly offer: Offer } | { readonly kind: 'open'; readonly email: string };
+
+const { layout, placement, edition, sport } = Astro.props;
+const space = await offersFor(edition.id, placement, buildNow());
+const open = space.open;
+const openSlots: Slot[] = open.mode === 'house' ? Array.from({ length: open.count }, () => ({ kind: 'open', email: open.email })) : [];
+const slots: Slot[] = [...space.offers.map((offer): Slot => ({ kind: 'offer', offer })), ...openSlots];
+const headingId = `offers-${placement}`;
+const titled = layout !== 'rail';
+const Board = titled ? 'section' : 'div';
+---
+
+{
+  slots.length > 0 && (
+    <Board class="board" data-offer-board={layout} aria-labelledby={titled ? headingId : undefined}>
+      {titled && (
+        <div class="heading">
+          <h2 id={headingId}>Offers</h2>
+          <MonoLabel parts={['Paid partners', offerAgeNotice(edition)]} />
+        </div>
+      )}
+      <ul class="slots" role="list" data-layout={layout} style={sport ? `--offer-stub-fill: ${sportFill(sport)}` : undefined}>
+        {slots.map((slot, index) => (
+          <li class="slot" data-offer-slot data-span={spanFor(layout, slots.length, index)}>
+            {slot.kind === 'offer' ? (
+              <OfferCard offer={slot.offer} placement={placement} edition={edition} headingId={`offer-${placement}-${slot.offer.slug}`} />
+            ) : (
+              <AdSpace email={slot.email} edition={edition} headingId={`offer-${placement}-open-${index + 1}`} />
+            )}
+          </li>
+        ))}
+      </ul>
+    </Board>
+  )
+}
+
+<script>
+  import { markEndedOffers } from '~/scripts/expiry.ts';
+  import { settleOfferBoards, wireOfferClicks } from '~/scripts/offer-boards.ts';
+
+  markEndedOffers(document, new Date());
+  settleOfferBoards(document);
+  wireOfferClicks(document);
+</script>
+
+<style>
+  .board[data-offer-board='home'] {
+    padding-top: clamp(var(--space-10), 5vw, var(--space-16));
+  }
+
+  .board[data-offer-board='guide_end'] {
+    max-width: 72ch;
+    margin-top: calc(var(--space-10) + var(--space-1));
+  }
+
+  .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-5);
+    margin-bottom: var(--space-5-5);
+    padding-bottom: var(--space-3-5);
+    border-bottom: var(--rule-thick) solid var(--color-ink);
+  }
+
+  h2 {
+    margin: 0;
+    font: 900 clamp(1.75rem, 3.6vw, 2.75rem) / 0.95 var(--font-display);
+    letter-spacing: -0.03em;
+    text-transform: uppercase;
+  }
+
+  [data-offer-board='guide_end'] h2 {
+    font-size: clamp(1.5rem, 2.6vw, 1.875rem);
+  }
+
+  .slots {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: clamp(18px, 2vw, 26px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .slots[data-layout='home'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .slots[data-layout='guide_end'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .slots[data-layout='rail'] {
+    --offer-line-size: var(--text-display-xs);
+  }
+
+  .slot {
+    display: flex;
+    min-width: 0;
+  }
+
+  .slot[hidden] {
+    display: none;
+  }
+
+  @media (max-width: 1020px) {
+    .slots[data-layout='home'] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* The lone last card of a two-column row fills it. */
+  @media (min-width: 641px) and (max-width: 1020px) {
+    .slots[data-layout='home'] > .slot[data-span='full'] {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (min-width: 641px) {
+    .slots[data-layout='guide_end'] > .slot[data-span='full'] {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .slots[data-layout='home'],
+    .slots[data-layout='guide_end'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

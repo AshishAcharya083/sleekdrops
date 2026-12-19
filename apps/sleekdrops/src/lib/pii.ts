@@ -20,6 +20,9 @@ export type EventProps = Record<string, unknown>;
  * comment, message, email, ...) without having to enumerate them.
  */
 const ALLOWED_PROPS = new Set<string>([
+  // Which app sent the event (`APP_SOURCE` in ./analytics), set as a Hera global
+  // property and allowed here so a payload that carries it keeps it.
+  'app_source',
   'path',
   'url',
   'href',
@@ -143,6 +146,8 @@ const ERROR_NUMBER_PROPS = new Set<string>(['lineno', 'colno']);
 /** Boolean error flags kept only for CLIENT_ERROR_EVENT. */
 const ERROR_BOOL_PROPS = new Set<string>(['handled']);
 
+// Mirrors apps/peakodds/src/lib/analytics-events.ts (stripUrlQueries / redactEmails); pii.test.ts and
+// apps/peakodds/src/lib/analytics-events.test.ts pin both copies to the same examples.
 const URL_WITH_TAIL_RE = /(https?:\/\/[^\s?#'")]+)[^\s'")]*/gi;
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;

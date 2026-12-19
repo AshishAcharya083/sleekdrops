@@ -75,6 +75,15 @@ test('a picks table becomes numbered picks, each carrying its matching Why secti
   assert.doesNotMatch(markdown, /\| Market \|/);
 });
 
+test('a literal pipe in a market is unescaped without shifting the price', () => {
+  const row = '| BBL\\|16 outright winner | Melbourne Stars | 7.00 | 2026-12-13 11:32 AEDT |';
+  const picks = (line: string) => picksIn(splitPreviewBody({ body: picksTable(line), oddsAsAt: ODDS_AS_AT }));
+  assert.deepEqual(picks(row), [
+    { number: 1, market: 'BBL|16 outright winner', selection: 'Melbourne Stars', odds: 7, reasoning: null },
+  ]);
+  assert.deepEqual(picks(row.replace('\\|', '\\\\|')), []);
+});
+
 test('a Why heading matches its selection whatever its case', () => {
   const segments = splitPreviewBody({
     body: [picksTable('| Total goals | Under 2.5 | 1.85 | 2026-11-18 22:40 AEDT |'), '', '## WHY under 2.5', '', 'Low scoring.'].join('\n'),

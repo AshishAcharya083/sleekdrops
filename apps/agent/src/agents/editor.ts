@@ -17,22 +17,21 @@
 // No web access here either. When the reviewer's issue is "this figure is
 // unverified", the fix is to cut or hedge it — not to go and find a number
 // nobody reviewed and slide it into a draft on its way out.
-import { chat, UsageTracker } from '../llm/index.js';
+import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { authorById, defaultAuthorFor } from '../content/contract.js';
 import { detectSlop, formatSlopReport } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { ISSUE_PREFIX, SCAN_ISSUE_PATTERN } from './seoReviewer.js';
 import {
-  ANTI_SLOP_RULES,
+  antiSlopRules,
   authorVoiceBrief,
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
-  linkPlacementRules,
+  priceAndLinkRules,
   type PromptContext,
-  SEO_RULES,
+  searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { CorpusDocument } from '../content/corpus.js';
@@ -46,13 +45,16 @@ const severityRank = (severity: string): number => {
   return at === -1 ? SEVERITY_ORDER.length : at;
 };
 
+/** Every issue class the editor's list keeps: the scan's are dropped, and the voice scan brief covers them. */
+type EditorIssuePrefix = Exclude<(typeof ISSUE_PREFIX)[keyof typeof ISSUE_PREFIX], typeof ISSUE_PREFIX.scan>;
+
 /**
  * How each class of reviewer issue is fixed. The classes exist because they
  * are not interchangeable: a fabricated price is cut, a missing position is
  * argued, and "adds nothing" is only fixed with evidence the top results lack
  * - never with a better sentence.
  */
-const ISSUE_CLASS_GUIDE: Record<string, string> = {
+const ISSUE_CLASS_GUIDE: Record<EditorIssuePrefix, string> = {
   [ISSUE_PREFIX.claim]: `- "${ISSUE_PREFIX.claim}" - the dossier does not carry that specific. Cut it, or
   restate it in words the dossier does support. Never swap in another number.`,
   [ISSUE_PREFIX.delta]: `- "${ISSUE_PREFIX.delta}" - the piece says nothing the pages already ranking do
@@ -62,7 +64,28 @@ const ISSUE_CLASS_GUIDE: Record<string, string> = {
   [ISSUE_PREFIX.position]: `- "${ISSUE_PREFIX.position}" - the piece will not commit. Say which option
   loses and what it costs the buyer. Every pick keeps a concrete con drawn from
   the dossier; "may not suit everyone" is not a con.`,
+  [ISSUE_PREFIX.keyword]: `- "${ISSUE_PREFIX.keyword}" - a keyword the plan targets is missing from where
+  the issue says it belongs. Work that exact keyword in there, in a sentence or
+  heading that reads naturally and says something true from the dossier. Never
+  add a claim, a figure or a section just to make room for it, and never repeat
+  it where it already appears.`,
+  [ISSUE_PREFIX.assembly]: `- "${ISSUE_PREFIX.assembly}" - the publishing check rejected the draft for
+  this, and it runs again after your edit. Fix exactly what it names, at its
+  source: rebuild a table row, replace a price that is not a decimal, take out a
+  currency amount, reword a phrase it quotes. Change nothing else to do it.`,
 };
+
+/** The first line an edit reply carries when it revises the SEO title. */
+const SEO_TITLE_LINE = /^SEO title:[ \t]*(.+)\n+/i;
+
+/** Issue classes that can be about the SEO title, which lives in the brief rather than the body. */
+const TITLE_ISSUE_PREFIXES: readonly string[] = [ISSUE_PREFIX.keyword, ISSUE_PREFIX.assembly];
+
+/** What an edit pass hands back: the revised body, and a revised SEO title when an issue called for one. */
+export interface EditedDraft {
+  body: string;
+  seoTitle: string | null;
+}
 
 /**
  * The issue list this stage actually works from, off whatever review the row
@@ -97,7 +120,7 @@ export async function runEditor(
   article: ArticleRow,
   model: string,
   tracker: UsageTracker,
-): Promise<string> {
+): Promise<EditedDraft> {
   const draft = article.draft_md ?? '';
   const feedback = article.feedback?.trim();
   const planBrief = keywordPlanBrief(article.keyword_plan);
@@ -117,10 +140,11 @@ export async function runEditor(
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
   // that are not in the list is prompt the model has to read past.
-  const classGuide = Object.values(ISSUE_PREFIX)
-    .filter((prefix) => issues.some((i) => i.issue.startsWith(prefix)))
-    .map((prefix) => ISSUE_CLASS_GUIDE[prefix])
-    .filter(Boolean);
+  const classGuide = Object.entries(ISSUE_CLASS_GUIDE)
+    .filter(([prefix]) => issues.some((i) => i.issue.startsWith(prefix)))
+    .map(([, guide]) => guide);
+  const seoTitle = article.outline?.seoTitle ?? article.title;
+  const titleMayChange = issues.some((i) => TITLE_ISSUE_PREFIXES.some((prefix) => i.issue.startsWith(prefix)));
 
   const result = await chat({
     platformId: ctx.platform.id,
@@ -131,11 +155,10 @@ export async function runEditor(
       [
         siteContext(ctx),
         ctx.platform.editorialRules,
-        SOURCE_DISCIPLINE,
-        ANTI_SLOP_RULES,
-        linkPlacementRules(ctx.edition),
-        SEO_RULES,
-        GEO_RULES,
+        SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+        antiSlopRules(ctx.edition),
+        priceAndLinkRules(ctx, article.post_type),
+        searchOptimisationRules(ctx.platform),
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
@@ -160,6 +183,16 @@ ${
     ? `
 These issue classes are not fixed the same way as an ordinary editorial note:
 ${classGuide.join('\n')}
+`
+    : ''
+}${
+  titleMayChange
+    ? `
+The SEO title is: ${seoTitle}
+It lives in the brief, not the body. Only if an issue above is about the SEO
+title, start your reply with one line "SEO title: <the revised title>" and a
+blank line, then the body. Keep the revised title as close to the current one
+as the fix allows.
 `
     : ''
 }${
@@ -193,9 +226,19 @@ Reply with the complete revised markdown body only — no frontmatter, no H1, no
   });
   tracker.add(result);
 
-  return result.text
-    .replace(/^```(?:markdown|md)?\s*\n/i, '')
-    .replace(/\n```\s*$/i, '')
-    .replace(/^#\s+.*\n+/, '')
-    .trim();
+  return parseEditReply(result.text, titleMayChange);
+}
+
+/**
+ * The body and, when the pass was allowed to revise it, the SEO title of an
+ * edit reply. A title line in a reply that was not asked for one is dropped
+ * with the rest of anything that is not the body.
+ */
+export function parseEditReply(reply: string, titleMayChange: boolean): EditedDraft {
+  const text = cleanMarkdownReply(reply);
+  const titleLine = SEO_TITLE_LINE.exec(text);
+  const seoTitle = titleMayChange && titleLine ? titleLine[1].trim() : null;
+  // Cleaned again: an H1 after the title line was not leading the first time.
+  const body = titleLine ? cleanMarkdownReply(text.slice(titleLine[0].length)) : text;
+  return { body, seoTitle: seoTitle || null };
 }

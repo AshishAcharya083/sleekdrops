@@ -28,19 +28,19 @@
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
+import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
 import { structureBrief } from '../content/shapes.js';
 import {
-  ANTI_SLOP_RULES,
+  antiSlopRules,
   editionMarket,
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
-  linkPlacementRules,
   moneyExample,
-  SEO_RULES,
+  priceAndLinkRules,
+  searchOptimisationRules,
   type PromptContext,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -74,14 +74,19 @@ const MIN_WORDS_FOR_SPECIFICS = 400;
 
 /**
  * Issue prefixes. Every issue this stage files carries one, because the editor
- * treats the four classes differently: a fabricated price is cut, a missing
- * position is argued, a scan hit is rewritten at its source.
+ * treats the classes differently: a fabricated price is cut, a missing
+ * position is argued, a scan hit is rewritten at its source, a missing keyword
+ * is worked in where it belongs. Assembly issues are filed by the assemble
+ * stage when it sends an article back (pipeline/assemblyRewrite.ts), onto the
+ * same list the editor reads.
  */
 export const ISSUE_PREFIX = {
   scan: 'Voice scan - ',
   claim: 'Unsupported specific - ',
   delta: 'Competitor delta - ',
   position: 'Position - ',
+  keyword: 'Keyword - ',
+  assembly: 'Assembly - ',
 } as const;
 
 /**
@@ -124,11 +129,15 @@ export interface PositionCheck {
   notes: string;
 }
 
-/** The three graded passes finalizeReview folds in. Any of them may be absent. */
+/**
+ * The three graded passes finalizeReview folds in, and the draft the keyword
+ * check reads against its plan. Any of them may be absent.
+ */
 export interface ReviewAudits {
   competitors?: CompetitorDelta | null;
   claims?: ClaimAudit | null;
   position?: PositionCheck | null;
+  keywords?: { plan: KeywordCoveragePlan | null; draft: KeywordCoverageDraft } | null;
 }
 
 const CLAIM_KINDS = new Set(['number', 'price', 'spec', 'date', 'attribution']);
@@ -249,7 +258,7 @@ export async function auditCompetitorDelta(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}`),
+      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
       temperature: 0.2,
       maxTokens: 4000,
       search: true,
@@ -324,7 +333,7 @@ export async function auditClaims(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}`),
+      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
       temperature: 0,
       maxTokens: 8000,
       prompt: `Audit every specific in this draft against the research dossier. The dossier
@@ -334,17 +343,19 @@ and you must not fill a gap from memory.
 
 A specific is any of:
 - a number or measurement ("5.7 litres", "30 hours", "62 dB")
-- a price or a price movement${priceExamples(ctx.edition)}
+- a price or a price movement${ctx.platform.monetisation === 'betting' ? ' (including its observation time and time zone)' : priceExamples(ctx.edition)}
 - a spec, model number or standard ("Bluetooth 5.4", "LDAC", "IP67")
 - a date, year or recency claim ("the 2026 model", "released in March")
 - an attributed statement ("Choice found...", "owners report...", "Sony says...")
 
 For each one, find the dossier entry that carries it: a fact, a tested claim,
 an owner complaint, a failure mode, a price observation, a product record.
-Loose matching counts - the dossier says "about 30 hours", the draft says "30
+${ctx.platform.monetisation === 'betting' ? `For odds, match the exact fixture, market, selection, decimal price, source
+and observation time against the same priceObservation. Flag a mismatch or
+missing detail as unsupported. Never infer a price from a probability.` : `Loose matching counts - the dossier says "about 30 hours", the draft says "30
 hours". A rounded or restated figure is supported. A figure nobody wrote down
 is not, and neither is a statement attributed to a source the dossier does not
-name, however plausible that source is.
+name, however plausible that source is.`}
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
 that carry no specific.
@@ -417,6 +428,7 @@ export async function runSeoReviewer(
   const angleBrief = editorialAngleBrief(angle, ctx.platform);
   const shape = article.structure_shape ?? article.outline?.structureShape ?? null;
   const shapeBrief = structureBrief(shape, ctx.platform);
+  const sports = ctx.platform.monetisation === 'betting';
 
   // Deterministic first, so the model reviews prose we have already measured.
   // The scan reads the published corpus too, so repetition is measured against
@@ -442,7 +454,14 @@ export async function runSeoReviewer(
       system: withAgentGoal(
         ctx,
         'seo_review',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${linkPlacementRules(ctx.edition)}\n\n${SEO_RULES}\n\n${GEO_RULES}\n\n${ANTI_SLOP_RULES}\n\n${verificationRules(ctx.edition)}`,
+        [
+          siteContext(ctx),
+          SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+          priceAndLinkRules(ctx, article.post_type),
+          searchOptimisationRules(ctx.platform),
+          antiSlopRules(ctx.edition),
+          verificationRules(ctx.edition, ctx.platform),
+        ].join('\n\n'),
       ),
       temperature: 0.2,
       maxTokens: 6000,
@@ -469,7 +488,10 @@ ${slopReport}`
 ${auditBrief({ competitors, claims })}
 
 Score these dimensions 0-100 each:
-1. evidence - is every specific traceable to the dossier, sourced by name and
+1. evidence - ${sports ? `check every price and observation time against the claim
+   audit. Treat missing evidence or a violation of the price and link rules
+   as high severity. Verify the event date, start time and key claims against
+   official sources using web_search / read_page. Report any discrepancies.` : `is every specific traceable to the dossier, sourced by name and
    dated where recency matters, and drawn from more than a spec sheet? The
    claim audit above already graded support: score what it means. A piece
    leaning entirely on manufacturer copy, with no owner evidence, no failure
@@ -480,17 +502,18 @@ Score these dimensions 0-100 each:
    with web_search / read_page. A claim the search contradicts is a
    high-severity issue with the correct figure in the fix. Say in the summary
    what you checked and what came back, and deduct nothing for claims you did
-   not have the budget to check.${
+   not have the budget to check.`}${
      article.revision_round > 0
        ? `\n   This is revision round ${article.revision_round}: the facts were already
    checked on an earlier pass and the editor may not add new ones. Re-check only
    figures that have changed since.`
        : ''
    }
-2. position - does the piece argue something, and does it pay for it? A stance
+2. position - ${sports ? `does the draft give its reasoning and the case against
+   each pick? A selection must acknowledge how it could lose.` : `does the piece argue something, and does it pay for it? A stance
    costs the writer a reader: it says which option loses, who should not buy,
    what to skip. "Both have merits", a cons list of one soft caveat, or a
-   ranking where every entry wins at something are all the same failure.${
+   ranking where every entry wins at something are all the same failure.`}${
      angle
        ? angle.defensible
          ? `\n   The angle commissioned this thesis: "${angle.thesis}". Does the draft argue
@@ -521,19 +544,22 @@ Score these dimensions 0-100 each:
    headings and 40-60 word answers (the site builds FAQPage schema by parsing
    it, so a missing or malformed one is a high-severity issue)? Are recency
    signals present? Does it beat the snippet target above?
-5. links - every product link is /go/<slug> form, no raw merchant URLs, and the
+5. links - ${sports ? `only existing editor-attached /go/ links are allowed.
+   No links are required. Reject any direct bookmaker links.` : ctx.platform.monetisation === 'none' ? 'no affiliate links are allowed.' : `every product link is /go/<slug> form, no raw merchant URLs, and the
    placement rules are followed: first mention per section, a link column in
-   comparison tables, per-product CTA lines, linked conclusion picks.
+   comparison tables, per-product CTA lines, linked conclusion picks.`}
 
 Also report the position check, read off the draft rather than inferred:
 - takesStance: does the piece say which option loses, and why?
 - stance: that stance in one sentence, in the draft's own words.
 - recommendsEverythingEqually: true when every pick is praised and none is
   argued against - a roundup where each entry "excels" at something.
-- picks: one entry per recommended product, with the cons the draft actually
+- picks: ${sports ? `one entry per selection. Report what could make it lose.
+  Mark vague risks as hedged. An honest acknowledgement of uncertainty is
+  appropriate when the reason is specific.` : `one entry per recommended product, with the cons the draft actually
   states for it. hedged is true when those cons are non-committal - "may not
   suit everyone", "slightly pricier", "could be better" - rather than a
-  concrete cost to the buyer.
+  concrete cost to the buyer.`}
 
 Return JSON:
 {"dimensions": {"evidence": number, "position": number, "structure": number, "citability": number, "links": number},
@@ -552,6 +578,7 @@ Return JSON:
     competitors,
     claims,
     position: normalisePosition(review?.position),
+    keywords: { plan, draft: { seoTitle: article.outline?.seoTitle ?? article.title, body: draft } },
   });
 }
 
@@ -632,6 +659,17 @@ export function finalizeReview(
       severity: 'high',
       issue: `${ISSUE_PREFIX.position}${problem}.`,
       fix: 'Say which option loses and what it costs the buyer, in a sentence someone could disagree with. Every pick carries a concrete cost - a real fault, a real exclusion - drawn from the dossier.',
+    });
+  }
+
+  // --- Keyword coverage. Measured, not judged, so the editor is told exactly
+  // which planned keyword is missing and where it belongs.
+  const keywords = audits.keywords ?? null;
+  for (const gap of keywords ? keywordGaps(keywords.plan, keywords.draft) : []) {
+    issues.push({
+      severity: gap.severity,
+      issue: `${ISSUE_PREFIX.keyword}${gap.kind} keyword "${gap.keyword}" is missing from ${gap.missingFrom}`,
+      fix: `Work "${gap.keyword}" into ${gap.belongsIn} where it reads naturally - ${gap.reason}. Do not add a fact to make room for it.`,
     });
   }
 

@@ -1,0 +1,36 @@
+---
+// A small monospace caps label in muted ink, its parts joined by a muted dot:
+// the coupon's 'Promo code' and the Offers heading's 'Paid partners · 18+'.
+interface Props {
+  parts: readonly string[];
+  /** The 11px size, for a label set inside a card. */
+  small?: boolean;
+}
+
+const { parts, small = false } = Astro.props;
+---
+
+<span class="label" data-small={small ? '' : undefined}>
+  {
+    parts.map((part, index) => (
+      <>
+        {index > 0 && <span aria-hidden="true">{' · '}</span>}
+        {part}
+      </>
+    ))
+  }
+</span>
+
+<style>
+  .label {
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .label[data-small] {
+    font-size: var(--text-label-sm);
+    line-height: 1.2;
+  }
+</style>
