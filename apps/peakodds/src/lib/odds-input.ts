@@ -38,6 +38,8 @@ const SHOWN_INPUT_LENGTH = 12;
 const LADDER_DENOMINATOR = 16;
 /** Half a hundredth, with room for float error: 13/8 (2.625) still writes 2.62 and 2.63. */
 const SAME_TWO_PLACE_PRICE = 0.0051;
+/** The prices bookmakers write unreduced. */
+const BOOKMAKER_FORM: Readonly<Record<string, string>> = { '3/2': '6/4', '2/3': '4/6' };
 
 const EMPTY: OddsRefusal = { code: 'empty', reason: 'Enter odds' };
 
@@ -106,8 +108,8 @@ function unreadable(text: string): ParsedOdds {
 /**
  * The price as bookmakers write it: the simplest fraction with a denominator
  * up to 16 that shows as the same two-place decimal (2.10 is 11/10, 1.91 is
- * 10/11, 2.00 is 'Evens'), else the two-place price as an exact fraction
- * (1.01 is 1/100).
+ * 10/11, 2.00 is 'Evens', 2.50 is 6/4 rather than 3/2), else the two-place
+ * price as an exact fraction (1.01 is 1/100).
  */
 function fractionalOdds(decimal: number): string {
   const winnings = decimal - 1;
@@ -123,7 +125,9 @@ function fractionalOdds(decimal: number): string {
 }
 
 function fraction(numerator: number, denominator: number): string {
-  return numerator === denominator ? 'Evens' : `${numerator}/${denominator}`;
+  if (numerator === denominator) return 'Evens';
+  const reduced = `${numerator}/${denominator}`;
+  return BOOKMAKER_FORM[reduced] ?? reduced;
 }
 
 function greatestCommonDivisor(a: number, b: number): number {

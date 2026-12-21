@@ -66,6 +66,8 @@ test('a price is written in every format with its implied chance', () => {
 test('fractional prices use the fractions bookmakers write', () => {
   const cases: [number, string][] = [
     [2.1, '11/10'],
+    [2.5, '6/4'],
+    [1.67, '4/6'],
     [1.91, '10/11'],
     [1.36, '4/11'],
     [4.33, '10/3'],
