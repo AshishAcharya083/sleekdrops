@@ -45,13 +45,6 @@
 .bl-offer-fields { margin-top: 4px; padding-top: 18px; border-top: 1px dashed var(--border-strong); }
 .input.promo-input { max-width: 260px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em; }
 .input.date-input { max-width: 220px; }
-fieldset.space-field { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
-/* The legend reads like every other field's label. */
-.space-field > legend {
-  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; padding: 0;
-  color: var(--muted); font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
 .space-option { min-height: 44px; align-items: center; color: var(--ink); font-size: 14px; font-weight: 600; }
 .space-option input { width: 20px; height: 20px; margin: 0; }
 .space-option:hover { border-color: var(--border-strong); }

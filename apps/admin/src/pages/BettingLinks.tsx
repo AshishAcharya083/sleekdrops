@@ -48,6 +48,7 @@ import {
   Drawer,
   EmptyState,
   Field,
+  FieldGroup,
   ScrollTable,
   StaleNote,
   ToneBadge,
@@ -381,7 +382,7 @@ function AdSlots({
         <EmptyState status="failed">
           <div className="slots-failed">
             <p className="muted">The ad slots could not be loaded. The links above are unaffected.</p>
-            <button className="btn secondary small" onClick={onRetry}>
+            <button className="btn secondary" onClick={onRetry}>
               Retry
             </button>
           </div>
@@ -605,11 +606,7 @@ function LinkDrawer({
         <Field id="betting-link-ends" label={<>Ends {optional}</>} error={fieldError('ends_on')}>
           {(props) => <input {...props} {...control('ends_on', 'input date-input')} type="date" max={LATEST_ENDS_ON} />}
         </Field>
-        <fieldset
-          className="field space-field"
-          aria-describedby={placementsError ? 'betting-link-spaces-error' : undefined}
-        >
-          <legend>Shows on {optional}</legend>
+        <FieldGroup id="betting-link-spaces" legend={<>Shows on {optional}</>} error={placementsError}>
           <div className="placement-options">
             {OFFER_PLACEMENTS.map((placement) => (
               <PlacementOption
@@ -621,12 +618,7 @@ function LinkDrawer({
               />
             ))}
           </div>
-          {placementsError && (
-            <p className="field-error" id="betting-link-spaces-error" role="alert">
-              {placementsError}
-            </p>
-          )}
-        </fieldset>
+        </FieldGroup>
       </div>
     </Drawer>
   );
