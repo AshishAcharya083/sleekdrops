@@ -310,6 +310,8 @@ test('every system bet returns the sum of its winning lines, each its legs\' pri
       returns: 345,
       why: 'doubles 6 + 8 + 10 + 12 + 15 + 20, trebles 24 + 30 + 40 + 60, 4-fold 120',
     },
+    // Every line is 2 to the power of its winners, so the 31 lines return 3^5 less the 1 empty line.
+    { type: 'lucky-31', selections: won('2.00', '2.00', '2.00', '2.00', '2.00'), staked: 31, returns: 242, why: '3^5 - 1' },
     // Every line with the loser returns nothing, leaving the yankee on the other four.
     { type: 'super-yankee', selections: [...won('2.00', '3.00', '4.00', '5.00'), lost], staked: 26, returns: 345, why: 'the yankee 345' },
     // With five legs at 2.00 and one void at 1.00, every line is 2 to the power of its winners: 3^5 × 2 - 1 - 11.
