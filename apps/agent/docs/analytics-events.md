@@ -16,10 +16,11 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
 - **Hosted agent only.** The agent is hosted only in Hera's Test environment, so these events arrive in Test's Analytics tab, never Development's.
   A local agent sends them only to the host its own `.env` names.
 - **Never in a stage's way.** An event is sent once the stage's move has been committed, started without being awaited, with one request bounded by `EVENTS_INGEST_TIMEOUT_MS` (2 seconds).
-  A timeout, an error or a refused answer is one `analytics event dropped` warn line (`operation`, `outcome`, `event`, `article_id`, `duration_ms`, and the `status_code` of a refusal) and the event is lost; nothing is retried.
+  A timeout, an error or a refused answer is one `analytics event dropped` warn line (`operation`, `outcome`, `event`, `article_id` where the event has one, `platform_id`, `duration_ms`, and the `status_code` of a refusal) and the event is lost; nothing is retried.
 - **Release.** Every event carries the release the agent's spans report: `context.app_version` is the release version, or the commit's first 7 characters when there is none, and `context.commit_sha` the full commit.
 - **Ids, counts and enums only.** No draft text, title, keyword or validator message is ever a property.
-  `distinct_id` is the article's id, so the events of one article join as one person in a funnel.
+  The assembly events count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
+  The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
 
 ## `app_source`
 
@@ -55,4 +56,44 @@ With `assembly_sent_back` it makes a per-article funnel: sent back, then assembl
 | `article_id` | The article's id, also its `distinct_id`. |
 | `platform_id` | The platform it is written for. |
 | `send_back_rounds` | How many send-back rounds it took before assembly passed. |
+| `app_source` | `agent`. |
+
+### `daily_auto_topic_enabled`
+
+Fires when a save of `PUT /api/settings` turns daily publishing on for a site ([`src/api/server.ts`](../src/api/server.ts)).
+Daily publishing is on when `daily_auto_topic` is true and `publish_mode` is `auto`, the rule the scheduler commissions by (`dailyPublishingOn` in [`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
+It is sent once the save has been written, and only on a save that switches it from off to on: a save that leaves it on, leaves it off or turns it off sends nothing.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site it was switched on for, also its `distinct_id`. |
+| `scout_interval_hours` | The site's scout interval after the save, `0` when scouting is off. |
+| `worker_enabled` | Whether the site's pipeline worker runs after the save. |
+| `app_source` | `agent`. |
+
+### `daily_article_scheduled`
+
+Fires when the scheduler commissions a site's daily article from a fresh scouted topic, once its transaction has committed (`scheduleArticle` in [`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
+A tick that picks no topic sends nothing.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site, also its `distinct_id`. |
+| `article_id` | The daily article it created. |
+| `edition_id` | The edition the article is written for. |
+| `post_type` | The article's post type, such as `guide` or `preview`. |
+| `app_source` | `agent`. |
+
+### `daily_article_published`
+
+Fires when a daily article goes live on its site for the first time: the publish stage wrote it as `published` (not as a draft), it had never been published before, and the stage's move to done has been committed ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts)).
+A republish, a retry from the publish stage and the editorial feedback loop send nothing, and neither does an article an editor commissioned.
+With `daily_article_scheduled` it says whether a site with daily publishing on gets a fresh article live each day.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site, also its `distinct_id`. |
+| `article_id` | The daily article that went live. |
+| `edition_id` | The edition it was written for. |
+| `post_type` | The article's post type. |
 | `app_source` | `agent`. |
