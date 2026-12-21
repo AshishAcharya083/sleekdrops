@@ -77,10 +77,15 @@ export interface ToneBadgeValue {
   title?: string;
 }
 
-export function ToneBadge({ value }: { value: ToneBadgeValue }) {
+/** `live` swaps the glyph for the pulsing dot of something happening right now, such as a post being sent. */
+export function ToneBadge({ value, live = false }: { value: ToneBadgeValue; live?: boolean }) {
   return (
     <span className={`badge ${value.tone}`} title={value.title}>
-      {value.glyph && <span aria-hidden="true">{value.glyph}</span>}
+      {live ? (
+        <span className="live" aria-hidden="true" />
+      ) : (
+        value.glyph && <span aria-hidden="true">{value.glyph}</span>
+      )}
       {value.label}
     </span>
   );
@@ -527,11 +532,27 @@ export type NoticeTone = 'ok' | 'warn';
 
 const NOTICE_CLASS: Record<NoticeTone, string> = { ok: 'notice-banner', warn: 'warn-banner' };
 
-/** How an operator action went: ok when it fully landed, warn when part of it did not. */
-export function Notice({ tone, children }: { tone: NoticeTone; children: ReactNode }) {
+/**
+ * How an operator action went: ok when it fully landed, warn when part of it
+ * did not. `onDismiss` adds a Dismiss button for a notice that stays until read.
+ */
+export function Notice({
+  tone,
+  onDismiss,
+  children,
+}: {
+  tone: NoticeTone;
+  onDismiss?: () => void;
+  children: ReactNode;
+}) {
   return (
     <div className={NOTICE_CLASS[tone]} role="status">
       <span className="banner-text">{children}</span>
+      {onDismiss && (
+        <button type="button" className="btn ghost small" onClick={onDismiss}>
+          Dismiss
+        </button>
+      )}
     </div>
   );
 }
@@ -549,6 +570,7 @@ export function ConfirmDialog({
   actions,
   wide = false,
   initialFocus,
+  returnFocus,
 }: {
   title: string;
   busy: boolean;
@@ -558,10 +580,12 @@ export function ConfirmDialog({
   wide?: boolean;
   /** The control to focus on open; the first focusable one when omitted. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close when the element that opened the dialog is gone. */
+  returnFocus?: () => HTMLElement | null;
 }) {
   const overlay = useRef<HTMLDivElement>(null);
   useEscape(onCancel, busy);
-  useDialogFocus(overlay, { initialFocus });
+  useDialogFocus(overlay, { initialFocus, returnFocus });
   return (
     <div
       ref={overlay}
@@ -599,6 +623,26 @@ export function EmptyState({
     <div className="card empty-state">
       {title && <h3>{title}</h3>}
       {children}
+    </div>
+  );
+}
+
+/**
+ * Placeholder bars where content is still loading, one per width. With a
+ * `label` it announces itself as a status; without one it is decoration
+ * inside something that already does.
+ */
+export function Skeleton({ widths, label }: { widths: readonly string[]; label?: string }) {
+  return (
+    <div
+      className="skeleton"
+      role={label ? 'status' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
+      {widths.map((width, index) => (
+        <span key={`${index}-${width}`} className="skel" style={{ width }} />
+      ))}
     </div>
   );
 }

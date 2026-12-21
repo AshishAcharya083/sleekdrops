@@ -9,18 +9,23 @@ import assert from 'node:assert/strict';
 
 import {
   bulkOutcomeMessage,
+  BULK_OUTCOME_TONE,
   channelBadge,
+  channelTitle,
+  credentialBadge,
   credentialLine,
   disconnectQueueNote,
   expiryPhrase,
   pruneSelection,
   queueStatusBadge,
   recoveryAction,
+  recoveryItems,
   rowReason,
   selectableIds,
   stalenessBanner,
   stalenessBanners,
   summariseSelection,
+  tokenBadge,
   tokenLeft,
 } from './channels.ts';
 import type { Channel, QueueItem } from './api.ts';
@@ -254,4 +259,60 @@ test('the disconnect note does not promise that a held item posts on reconnect',
   assert.match(both, /2 held items stay in the queue, but reconnecting releases nothing/);
   assert.doesNotMatch(disconnectQueueNote({ pending: 0, held: 1 }), /post/);
   assert.equal(disconnectQueueNote({ pending: 0, held: 0 }), '');
+});
+
+const isoDay = (iso: string): string => iso.slice(0, 10);
+
+test('the expiry badge carries the tier in its colour and glyph, calm while there is time', () => {
+  const ok = tokenBadge(expiring(2000, 'ok'), isoDay);
+  assert.deepEqual({ tone: ok?.tone, glyph: ok?.glyph, label: ok?.label }, { tone: 'neutral', glyph: undefined, label: '84d left' });
+  assert.deepEqual(tokenBadge(channel(), isoDay), { tone: 'neutral', label: 'never expires', title: 'no expiry reported' });
+  const ladder = (['notice', 'warning', 'critical', 'expired'] as const).map((tier) => {
+    const badge = tokenBadge(expiring(tier === 'expired' ? -5 : 100, tier), isoDay);
+    return [badge?.tone, badge?.glyph];
+  });
+  assert.deepEqual(ladder, [
+    ['blue', 'ⓘ'],
+    ['amber', '▲'],
+    ['red', '⏱'],
+    ['red', '✕'],
+  ]);
+});
+
+test('the expiry badge names the exact expiry on hover', () => {
+  const soon = expiring(20, 'critical');
+  assert.equal(tokenBadge(soon, isoDay)?.title, `expires ${isoDay(soon.token.expiresAt ?? '')}`);
+  assert.equal(tokenBadge(soon, isoDay)?.label, '20h left');
+});
+
+test('only an active channel shows an expiry badge', () => {
+  assert.equal(tokenBadge(channel({ status: 'disabled' }), isoDay), null);
+  assert.equal(tokenBadge(channel({ status: 'needs_reauth', tokenTier: 'warning' }), isoDay), null);
+});
+
+test('a stored token earns the green tick only while the network accepts it', () => {
+  assert.deepEqual(credentialBadge(channel()), { tone: 'green', glyph: '✓', label: 'token stored' });
+  assert.deepEqual(credentialBadge(channel({ status: 'needs_reauth' })), { tone: 'gray', label: 'token stored' });
+  assert.deepEqual(credentialBadge(expiring(-5, 'expired')), { tone: 'gray', label: 'token stored' });
+  assert.deepEqual(credentialBadge(channel({ credential: { stored: false, source: null } })), {
+    tone: 'red',
+    glyph: '✕',
+    label: 'no token stored',
+  });
+});
+
+test('a partial bulk move reads as a warning, a full one as ok', () => {
+  const tone = (skipped: string[]) => BULK_OUTCOME_TONE[bulkOutcomeMessage('retry', { updated: ['a'], skipped }).tone];
+  assert.equal(tone([]), 'ok');
+  assert.equal(tone(['b']), 'warn');
+});
+
+test('a bulk confirmation counts what it moves in the words of the action', () => {
+  assert.equal(recoveryItems('retry', 1), '1 failed item');
+  assert.equal(recoveryItems('release', 2), '2 held items');
+});
+
+test('a channel is named by its network and its account name, or its account id without one', () => {
+  assert.equal(channelTitle(channel()), 'Facebook · SleekDrops');
+  assert.equal(channelTitle(channel({ displayName: '  ' })), 'Facebook · 104857600123');
 });
