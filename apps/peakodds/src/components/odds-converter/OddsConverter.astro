@@ -1,0 +1,56 @@
+---
+// The odds converter's field: a price in any format, then the chance it
+// implies on a ChanceBar once it reads. Its figures show in ConverterResults;
+// scripts/odds-converter.ts follows the field.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import OddsField from '@components/calculator/OddsField.astro';
+import ChanceBar from '@components/ui/ChanceBar.astro';
+import type { Edition } from '@data/editions';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+---
+
+<div class="converter" data-odds-converter data-edition={edition.id}>
+  <div class="step" data-converter-odds>
+    <OddsField name="odds" label="Price" edition={edition} />
+  </div>
+  <div class="step chance" data-converter-chance hidden>
+    <Eyebrow parts={['Implied chance']} />
+    <ChanceBar chance={0} />
+  </div>
+</div>
+
+<script>
+  import { wireOddsConverter } from '~/scripts/odds-converter.ts';
+
+  wireOddsConverter(document);
+</script>
+
+<style>
+  .converter {
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .step {
+    padding: var(--space-4) var(--space-5) var(--space-4-5);
+  }
+
+  .step + .step {
+    border-top: var(--rule-thin) dashed var(--color-rule);
+  }
+
+  .chance:not([hidden]) {
+    display: grid;
+    gap: var(--space-2-5);
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+  }
+</style>
