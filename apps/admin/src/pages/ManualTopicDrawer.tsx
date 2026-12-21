@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
-import type { ManualTopicPayload, ReferenceMaterial, Topic } from '../api';
-import { api, apiUpload, findEdition, isoToZonedInput, zonedInputToIso } from '../api';
+import type { ManualTopicPayload, ReferenceMaterial, Topic, TopicReply } from '../api';
+import {
+  MANUAL_TOPIC_PATH,
+  api,
+  apiUpload,
+  findEdition,
+  isoToZonedInput,
+  topicApprovePath,
+  topicHeroImagePath,
+  zonedInputToIso,
+} from '../api';
 import { toApiError, type ApiError } from '../api-error';
 import {
   ApiErrorBanner,
@@ -205,13 +214,13 @@ export function ManualTopicDrawer({
   const syncHeroImage = async (topicId: string): Promise<void> => {
     try {
       if (heroFile) {
-        const { topic } = await apiUpload<{ topic: Topic }>(`/api/topics/${topicId}/hero-image`, {
+        const { topic } = await apiUpload<TopicReply>(topicHeroImagePath(topicId), {
           file: heroFile,
         });
         setHeroUrl(topic.hero_image_url);
         setHeroFile(null);
       } else if (heroRemoved) {
-        await api(`/api/topics/${topicId}/hero-image`, { method: 'DELETE' });
+        await api(topicHeroImagePath(topicId), { method: 'DELETE' });
         setHeroRemoved(false);
       }
     } catch (e) {
@@ -232,7 +241,7 @@ export function ManualTopicDrawer({
       hero_alt: heroAlt.trim(),
       references: buildReferences(),
     };
-    const { topic } = await api<{ topic: Topic }>('/api/topics/manual', {
+    const { topic } = await api<TopicReply>(MANUAL_TOPIC_PATH, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -269,7 +278,7 @@ export function ManualTopicDrawer({
       try {
         const id = savedAsDraft && savedId ? savedId : await saveDraft();
         track(EVENTS.manualTopicSaved, { ...shape, action: 'approve', topic_id: id });
-        await api(`/api/topics/${id}/approve`, { method: 'POST' });
+        await api(topicApprovePath(id), { method: 'POST' });
         track(EVENTS.topicApproved, {
           count: 1,
           source: 'manual',

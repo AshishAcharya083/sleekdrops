@@ -1,7 +1,17 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { ACTIONS, EVENTS, SURFACES, type ErrorAction } from '../analytics';
-import type { ScoutQueueStatus, Topic } from '../api';
-import { api, findEdition, fmtTime } from '../api';
+import type { ScoutQueueStatus, Topic, TopicList } from '../api';
+import {
+  SCOUT_PATH,
+  SCOUT_QUEUE_PATH,
+  TOPICS_APPROVE_PATH,
+  TOPICS_PATH,
+  TOPICS_REJECT_PATH,
+  api,
+  findEdition,
+  fmtTime,
+  topicApprovePath,
+} from '../api';
 import {
   ApiErrorBanner,
   Badge,
@@ -30,8 +40,8 @@ const FAILURE_CONTEXT = { surface: SURFACES.topics };
 
 export function Topics() {
   const platform = usePlatform();
-  const { data, error, refresh } = usePoll<{ topics: Topic[] }>('/api/topics');
-  const { data: queue, refresh: refreshQueue } = usePoll<ScoutQueueStatus>('/api/scout/queue');
+  const { data, error, refresh } = usePoll<TopicList>(TOPICS_PATH);
+  const { data: queue, refresh: refreshQueue } = usePoll<ScoutQueueStatus>(SCOUT_QUEUE_PATH);
   const refreshAll = useCallback(() => {
     refresh();
     refreshQueue();
@@ -58,7 +68,7 @@ export function Topics() {
   };
 
   const findTopics = async () => {
-    const done = await action.run('scout', () => api('/api/scout', { method: 'POST' }), {
+    const done = await action.run('scout', () => api(SCOUT_PATH, { method: 'POST' }), {
       event: EVENTS.scoutRunQueued,
       props: { surface: SURFACES.topics },
       action: TOPIC_ERROR_ACTIONS.scout,
@@ -71,7 +81,7 @@ export function Topics() {
 
   const decideSelected = async (decision: 'approve' | 'reject') => {
     const ids = [...selected];
-    const path = decision === 'approve' ? '/api/topics/approve' : '/api/topics/reject';
+    const path = decision === 'approve' ? TOPICS_APPROVE_PATH : TOPICS_REJECT_PATH;
     const done = await action.run(
       decision,
       () => api(path, { method: 'POST', body: JSON.stringify({ ids }) }),
@@ -96,7 +106,7 @@ export function Topics() {
   const approveDraft = async (topic: Topic) => {
     const done = await action.run(
       'approve-draft',
-      () => api(`/api/topics/${topic.id}/approve`, { method: 'POST' }),
+      () => api(topicApprovePath(topic.id), { method: 'POST' }),
       {
         event: EVENTS.topicApproved,
         props: { count: 1, source: 'manual', surface: SURFACES.draftRow, topic_id: topic.id },

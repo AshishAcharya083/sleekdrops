@@ -56,6 +56,30 @@ export interface Topic {
   created_at: string;
 }
 
+/** GET /api/topics: the selected platform's topics, newest first. */
+export interface TopicList {
+  topics: Topic[];
+}
+
+/** POST /api/topics/manual and the topic hero-image upload answer with the saved row. */
+export interface TopicReply {
+  topic: Topic;
+}
+
+export const TOPICS_PATH = '/api/topics';
+
+/** POST `{ ids }` approves or rejects a batch of suggestions. */
+export const TOPICS_APPROVE_PATH = `${TOPICS_PATH}/approve`;
+export const TOPICS_REJECT_PATH = `${TOPICS_PATH}/reject`;
+
+export const MANUAL_TOPIC_PATH = `${TOPICS_PATH}/manual`;
+
+/** POST approves one topic, such as a manual draft, and starts its generation run. */
+export const topicApprovePath = (id: string): string => `${TOPICS_PATH}/${encodeURIComponent(id)}/approve`;
+
+/** POST uploads a topic's hero image; DELETE removes it. */
+export const topicHeroImagePath = (id: string): string => `${TOPICS_PATH}/${encodeURIComponent(id)}/hero-image`;
+
 /** Payload for POST /api/topics/manual (create when `id` absent, else edit). */
 export interface ManualTopicPayload {
   id?: string;
@@ -77,6 +101,11 @@ export interface ScoutQueueStatus {
   queued: number;
   running: number;
 }
+
+/** POST queues a topic search. */
+export const SCOUT_PATH = '/api/scout';
+
+export const SCOUT_QUEUE_PATH = `${SCOUT_PATH}/queue`;
 
 export interface ArticleSummary {
   id: string;
