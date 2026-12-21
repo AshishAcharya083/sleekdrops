@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addCalendarDays,
   calendarDay,
   formatAsAt,
   formatDayHeading,
@@ -109,6 +110,12 @@ test('a calendar day is the day the instant falls on in the zone', () => {
   assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), SYDNEY), '2026-11-20');
   assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), UTC), '2026-11-19');
   assert.equal(calendarDay(new Date('2027-01-01T00:00:00Z'), UTC), '2027-01-01');
+});
+
+test('a calendar day moves by whole days across the end of a month and a year', () => {
+  assert.equal(addCalendarDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addCalendarDays('2027-03-01', -1), '2027-02-28');
+  assert.equal(addCalendarDays('2028-02-28', 1), '2028-02-29');
 });
 
 test('the full zone names its city and offset in effect that day, and UTC is just UTC', () => {

@@ -143,6 +143,13 @@ export function calendarDay(at: Date, zone: Pick<Edition, 'timeZone'>): string {
   return `${year}-${month}-${day}`;
 }
 
+/** The calendar day `days` after (or, when negative, before) the 'YYYY-MM-DD' `day`, as calendarDay writes it. */
+export function addCalendarDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, date + days));
+  return calendarDay(shifted, { timeZone: 'UTC' });
+}
+
 /** The short zone name in effect at that instant: 'AEDT' or 'AEST' for Australia/Sydney, 'UTC' for UTC. */
 export function formatZoneName(at: Date, edition: Zone): string {
   return parts(at, edition, { timeZoneName: 'short' }).timeZoneName;

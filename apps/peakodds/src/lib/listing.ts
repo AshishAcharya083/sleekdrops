@@ -5,7 +5,7 @@
 import type { Edition, EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
-import { calendarDay, formatDayHeading, formatKickOff, plural, type DayHeading } from './format.ts';
+import { addCalendarDays, calendarDay, formatDayHeading, formatKickOff, plural, type DayHeading } from './format.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export interface RoundRef {
@@ -220,9 +220,7 @@ export type DayMarker = 'Today' | 'Tomorrow';
 export function dayMarker(key: string, now: Date, zone: Pick<Edition, 'timeZone'>): DayMarker | null {
   const today = calendarDay(now, zone);
   if (key === today) return 'Today';
-  const [year, month, day] = today.split('-').map(Number);
-  const tomorrow = calendarDay(new Date(Date.UTC(year, month - 1, day + 1)), { timeZone: 'UTC' });
-  return key === tomorrow ? 'Tomorrow' : null;
+  return key === addCalendarDays(today, 1) ? 'Tomorrow' : null;
 }
 
 /**
