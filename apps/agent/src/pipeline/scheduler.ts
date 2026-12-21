@@ -5,6 +5,7 @@ import { createLogger, type Logger } from '../lib/log.js';
 import { startTicker } from '../lib/ticker.js';
 import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type DailyArticleProperties } from '../lib/productEvents.js';
 import { stageMayStartSql } from './eventWindow.js';
+import type { PublishMode } from './publishMode.js';
 import type { Platform } from '../platform/types.js';
 import type { ArticleRow } from './types.js';
 import { activePlatforms } from './platforms.js';
@@ -31,7 +32,7 @@ const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 /** Daily publishing: the scheduler commissions one article a day and it publishes without approval. */
 export async function dailyPublishingOn(platformId: string): Promise<boolean> {
   return (await getSetting(platformId, 'daily_auto_topic', false)) === true &&
-    (await getSetting<string>(platformId, 'publish_mode', 'approval')) === 'auto';
+    (await getSetting<PublishMode>(platformId, 'publish_mode', 'approval')) === 'auto';
 }
 
 /** The event a save that switched daily publishing on reports, from the settings it left behind. */

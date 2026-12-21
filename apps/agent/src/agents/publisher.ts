@@ -18,6 +18,7 @@ import { createLogger } from '../lib/log.js';
 import { dispatchContentUpdated } from '../tools/github.js';
 import { claimHeld, LeaseLostError, updateClaimed } from '../pipeline/lease.js';
 import { isReviewStale, PUBLISHER_REVIEW_STALE_ERROR } from '../pipeline/retry.js';
+import type { PublishMode } from '../pipeline/publishMode.js';
 import type { ArticleRow } from '../pipeline/types.js';
 import { resolveIsolatedPublishTarget } from '../platform/publishTarget.js';
 import { loadPlatform } from '../platform/registry.js';
@@ -31,7 +32,7 @@ export interface PublishOptions {
    * so a suite that flipped it to drive the draft path would be flipping it
    * under every other suite running against the same database at the time.
    */
-  publishMode?: string;
+  publishMode?: PublishMode;
   /** The clock the kick-off check reads. Only a test passes it. */
   now?: () => Date;
 }
@@ -196,7 +197,7 @@ export async function runPublisher(
   await abandonIfTaken();
 
   const publishMode =
-    options.publishMode ?? (await getSetting<string>(platform.id, 'publish_mode', 'approval'));
+    options.publishMode ?? (await getSetting<PublishMode>(platform.id, 'publish_mode', 'approval'));
   // "draft" mode parks the row unpublished; anything else goes live.
   const postStatus = publishMode === 'draft' ? 'draft' : 'published';
 

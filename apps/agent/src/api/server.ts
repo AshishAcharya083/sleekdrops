@@ -75,6 +75,7 @@ import {
   maxAssemblyRewriteRoundsSchema,
 } from '../pipeline/assemblyRewrite.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
+import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
 import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
 import {
@@ -1851,8 +1852,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
       }
     }
-    if ('publish_mode' in body && !['approval', 'auto', 'draft'].includes(String(body.publish_mode))) {
-      return c.json({ error: 'publish_mode must be approval | auto | draft' }, 400);
+    if ('publish_mode' in body && !isPublishMode(body.publish_mode)) {
+      return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
     }
     const allowed = [
       'daily_auto_topic',

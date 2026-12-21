@@ -71,6 +71,7 @@ import {
   updateClaimed,
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
+import type { PublishMode } from './publishMode.js';
 import { StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
@@ -483,7 +484,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         }
         summary = image.summary;
       }
-      const publishMode = await getSetting<string>(article.platform_id, 'publish_mode', 'approval');
+      const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
       next =
         publishMode === 'approval'
           ? { stage: 'publish', status: 'waiting_approval' }
