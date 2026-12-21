@@ -9,6 +9,7 @@
 // In the browser (scripts/games-board.ts) games that start after the build
 // hide, a column left with none hides with them, the markers are decided again
 // and a board left empty gives way to the empty slot.
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import PostCard from '@components/listing/PostCard.astro';
 import type { Edition } from '@data/editions';
 import { dayMarker, groupByDay, type EditionListing } from '@lib/listing';
@@ -44,7 +45,9 @@ const hasGames = days.length > 0;
                 {day ? (
                   <>
                     <span class="weekday">{day.weekday}</span>
-                    <span class="date">{day.shortDate}</span>
+                    <span class="date">
+                      <Eyebrow parts={[day.shortDate]} />
+                    </span>
                     <span class="marker" data-day-marker hidden={marker === null}>
                       {marker}
                     </span>
@@ -133,10 +136,6 @@ const hasGames = days.length > 0;
   }
 
   .date {
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
     white-space: nowrap;
   }
 

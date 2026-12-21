@@ -3,6 +3,7 @@
 // sport-fill tile, its name and what its page lists, in three or four columns
 // so no card sits alone on the last row; then chips to the sports with nothing
 // published yet.
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import SportChips from '@components/listing/SportChips.astro';
 import { editionHref, type Edition } from '@data/editions';
@@ -46,8 +47,8 @@ const { published, unpublished, edition } = Astro.props;
 {
   unpublished.length > 0 && (
     <div class="unpublished" data-alone={published.length === 0 ? '' : undefined}>
-      <span class="unpublished-label" id="sports-unpublished">
-        Nothing published yet
+      <span id="sports-unpublished">
+        <Eyebrow parts={['Nothing published yet']} />
       </span>
       <SportChips sports={unpublished} edition={edition} labelledBy="sports-unpublished" />
     </div>
@@ -171,13 +172,6 @@ const { published, unpublished, edition } = Astro.props;
     margin-top: 0;
     padding-top: 0;
     border-top: 0;
-  }
-
-  .unpublished-label {
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.3 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   @media (max-width: 1020px) {
