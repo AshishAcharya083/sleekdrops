@@ -203,7 +203,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     faq: [
       {
         question: 'How much does an each way bet cost?',
-        answer: 'Twice your stake, because it is two bets: one to win and one to place. 10.00 each way is 20.00 in all.',
+        answer: 'Twice your stake, because it is two bets: one to win and one to place. £10.00 each way is £20.00 in all.',
       },
       {
         question: 'How is the place part worked out?',
