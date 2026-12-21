@@ -1,11 +1,13 @@
 ---
-// The home page's sports: a card per sport with posts, counting what its page
-// lists, then chips to the sports with nothing published yet.
-import PostArtwork from '@components/ui/PostArtwork.astro';
+// The home page's sports: a paper card per sport with posts, its ball on a
+// sport-fill tile, its name and what its page lists, in three or four columns
+// so no card sits alone on the last row; then chips to the sports with nothing
+// published yet.
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import SportChips from '@components/listing/SportChips.astro';
 import { editionHref, type Edition } from '@data/editions';
-import { sportCounts, type SportListing } from '@lib/listing';
+import { sportGlyph } from '@lib/artwork';
+import { sportCounts, sportFill, sportsColumns, type SportListing } from '@lib/listing';
 
 interface Props {
   published: readonly SportListing[];
@@ -19,24 +21,26 @@ const { published, unpublished, edition } = Astro.props;
 <SectionHeading title="Sports" id="sports" />
 {
   published.length > 0 && (
-    <div class="sports">
+    <ul class="sports" role="list" data-columns={sportsColumns(published.length)}>
       {published.map((sport) => (
-        <article class="sport">
-          <PostArtwork post={{ sport: sport.name, title: sport.name, slug: `sport-${sport.slug}` }} />
-          <h3 class="name">
-            <a href={editionHref(edition.id, sport.slug)}>{sport.name}</a>
-          </h3>
-          <p class="counts">
-            {sportCounts(sport).map((count, index) => (
-              <>
-                {index > 0 && ' '}
-                <span>{count}</span>
-              </>
-            ))}
-          </p>
-        </article>
+        <li class="sport" style={`--sport-fill: ${sportFill(sport.name)}`}>
+          <span class="tile" aria-hidden="true" set:html={sportGlyph(sport.name)} />
+          <span class="text">
+            <a class="name" href={editionHref(edition.id, sport.slug)}>
+              {sport.name}
+            </a>
+            <span class="counts">
+              {sportCounts(sport).map((count, index) => (
+                <>
+                  {index > 0 && ' '}
+                  <span>{count}</span>
+                </>
+              ))}
+            </span>
+          </span>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 {
@@ -53,66 +57,95 @@ const { published, unpublished, edition } = Astro.props;
 <style>
   .sports {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--space-6);
+    grid-template-columns: repeat(var(--sports-columns), minmax(0, 1fr));
+    gap: var(--space-4) var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sports[data-columns='4'] {
+    --sports-columns: 4;
+  }
+
+  .sports[data-columns='3'] {
+    --sports-columns: 3;
   }
 
   .sport {
     position: relative;
     display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-lg);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--texture-halftone), var(--sport-fill, var(--sport-other));
+  }
+
+  .tile :global(svg) {
+    width: 34px;
+    height: 34px;
+  }
+
+  .text {
+    display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-1-5);
     min-width: 0;
   }
 
-  .sport :global(.art) {
-    aspect-ratio: 2 / 1;
-    transition: border-color var(--motion-duration) var(--motion-ease);
-  }
-
-  .sport:hover :global(.art) {
-    border-color: var(--color-contour-index);
-  }
-
+  /* A long name moves to its own line whole, never broken inside a word. */
   .name {
-    margin: var(--space-1) 0 0;
-    font: 600 var(--text-2xl) / 1.2 var(--font-display);
-    letter-spacing: -0.01em;
-  }
-
-  .name a {
-    color: var(--color-text);
+    color: var(--color-ink);
+    font: 900 var(--text-display-xs) / 1 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
     text-decoration: none;
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
   }
 
-  .name a::after {
+  /* The whole card is the link's target; the focus ring is drawn around the card. */
+  .name::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: var(--radius-lg);
   }
 
-  .name a:focus-visible {
+  .name:focus-visible {
     outline: none;
   }
 
-  .sport:has(a:focus-visible) {
-    border-radius: var(--radius-lg);
-    outline: 2px solid var(--color-focus);
-    outline-offset: 6px;
+  .sport:has(.name:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
   }
 
-  .sport:hover .name a {
+  .sport:hover .name {
     text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 4px;
+    text-decoration-thickness: var(--border-tag);
+    text-underline-offset: 3px;
   }
 
   .counts {
-    margin: 0;
-    font: 500 var(--text-caption) var(--font-mono);
-    color: var(--color-text-muted);
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
   }
 
   /* Each count stays whole, and the separator stays with the count before it. */
@@ -129,9 +162,9 @@ const { published, unpublished, edition } = Astro.props;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3) var(--space-4);
-    margin-top: var(--space-8);
+    margin-top: var(--space-6);
     padding-top: var(--space-5);
-    border-top: var(--border-width) solid var(--color-border);
+    border-top: var(--border-tag) dashed var(--color-rule);
   }
 
   .unpublished[data-alone] {
@@ -141,23 +174,61 @@ const { published, unpublished, edition } = Astro.props;
   }
 
   .unpublished-label {
-    font: 600 var(--text-caption) var(--font-body);
-    color: var(--color-text-muted);
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
   }
 
   @media (max-width: 1020px) {
-    .sports {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .sports[data-columns] {
+      --sports-columns: 2;
+    }
+  }
+
+  /* On tablets a lone last card spans the row. */
+  @media (min-width: 641px) and (max-width: 1020px) {
+    .sport:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
     }
   }
 
   @media (max-width: 640px) {
-    .sports {
-      gap: var(--space-5) var(--space-4);
+    .sports[data-columns] {
+      --sports-columns: 1;
+      gap: var(--space-3);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sport {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
     }
 
-    .name {
-      font-size: var(--text-lg);
+    .sport:hover {
+      transform: translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1));
+      box-shadow: var(--shadow-hard-md);
+    }
+
+    .sport:hover .tile :global(.art-wiggle) {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: sport-wiggle var(--motion-wiggle) ease;
+    }
+
+    @keyframes sport-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+      30% {
+        rotate: -12deg;
+      }
+      65% {
+        rotate: 9deg;
+      }
     }
   }
 </style>

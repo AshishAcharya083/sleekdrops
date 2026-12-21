@@ -1,0 +1,196 @@
+---
+// The edition home's upcoming previews as a games board: a column per day in
+// the edition's zone, three, two or one across, each headed by its weekday,
+// date and a Today or Tomorrow marker that sits inside the heading row, so
+// every column's first ticket lines up. Previews without a confirmed start get
+// the last column. Each preview is a compact ticket stub. The empty slot (the
+// empty upcoming panel) shows in place of the board when it has no games.
+//
+// In the browser (scripts/games-board.ts) games that start after the build
+// hide, a column left with none hides with them, the markers are decided again
+// and a board left empty gives way to the empty slot.
+import PostCard from '@components/listing/PostCard.astro';
+import type { Edition } from '@data/editions';
+import { dayMarker, groupByDay, type EditionListing } from '@lib/listing';
+
+interface Props {
+  listing: EditionListing;
+  edition: Edition;
+  /** The build time the markers are first decided at. */
+  now: Date;
+}
+
+const { listing, edition, now } = Astro.props;
+const days = groupByDay(listing.upcoming, edition);
+const hasGames = days.length > 0;
+---
+
+<div data-games>
+  {
+    hasGames && (
+      <div class="board" data-games-board data-time-zone={edition.timeZone}>
+        {days.map(({ day, previews }, index) => {
+          const headingId = `games-${day?.key ?? 'unconfirmed'}`;
+          const marker = day ? dayMarker(day.key, now, edition) : null;
+          return (
+            <section
+              class="day"
+              aria-labelledby={headingId}
+              data-day-column
+              data-day={day?.key}
+              style={`--rise-index: ${index}`}
+            >
+              <h3 class="day-head" id={headingId}>
+                {day ? (
+                  <>
+                    <span class="weekday">{day.weekday}</span>
+                    <span class="date">{day.shortDate}</span>
+                    <span class="marker" data-day-marker hidden={marker === null}>
+                      {marker}
+                    </span>
+                  </>
+                ) : (
+                  <span class="weekday" data-unconfirmed>
+                    Start to be confirmed
+                  </span>
+                )}
+              </h3>
+              <ul class="tickets" role="list">
+                {previews.map((post) => (
+                  <li data-games-ticket>
+                    <PostCard
+                      post={post}
+                      edition={edition}
+                      round={listing.roundOf.get(post.slug)?.name ?? null}
+                      expired={listing.expiredSlugs.has(post.slug)}
+                      size="compact"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+    )
+  }
+  <div data-games-empty hidden={hasGames}>
+    <slot name="empty" />
+  </div>
+</div>
+
+<script>
+  import { markExpired } from '~/scripts/expiry.ts';
+  import { settleGamesBoard } from '~/scripts/games-board.ts';
+
+  markExpired(document, new Date());
+  settleGamesBoard(document, new Date());
+</script>
+
+<style>
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 28px var(--space-6);
+    align-items: start;
+  }
+
+  .board[hidden],
+  .day[hidden],
+  .tickets > li[hidden],
+  .marker[hidden] {
+    display: none;
+  }
+
+  .day {
+    min-width: 0;
+  }
+
+  /* One row over the rule whose content holds the marker, so no column's first ticket drops. */
+  .day-head {
+    box-sizing: content-box;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2) var(--space-2-5);
+    min-height: 24px;
+    margin: 0 0 var(--space-3-5);
+    padding-bottom: var(--space-2-5);
+    border-bottom: var(--rule-thick) solid var(--color-ink);
+  }
+
+  .weekday {
+    font: 900 var(--text-display-xs) / 1 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  /* Wraps only between words. */
+  .weekday[data-unconfirmed] {
+    line-height: 1.05;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .date {
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .marker {
+    margin-left: auto;
+    padding: 3px 7px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    background: var(--color-lime);
+    color: var(--color-ink);
+    font: 800 var(--text-label-sm) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+    transform: rotate(var(--tilt-sticker-xs));
+  }
+
+  .tickets {
+    display: grid;
+    gap: var(--space-3-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tickets > li {
+    display: grid;
+    min-width: 0;
+  }
+
+  @media (max-width: 1020px) {
+    .board {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .board {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-8);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tickets > li {
+      animation: games-rise var(--motion-rise) var(--ease-out) both;
+      animation-delay: calc(var(--rise-index) * var(--motion-rise-stagger));
+    }
+
+    @keyframes games-rise {
+      from {
+        opacity: 0;
+        translate: 0 var(--rise-distance);
+      }
+    }
+  }
+</style>
