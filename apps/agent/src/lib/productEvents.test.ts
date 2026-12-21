@@ -111,6 +111,7 @@ test('a refused event is one warn line with the status and is dropped, never thr
         operation: 'track_event',
         event: 'assembly_sent_back',
         article_id: 'article-1',
+        platform_id: 'peakodds',
         duration_ms: 0,
         outcome: 'refused',
         status_code: 503,
@@ -179,6 +180,9 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.articleAssembledAfterSendBack]: ['article_id', 'platform_id', 'send_back_rounds', 'app_source'],
+  [AGENT_EVENTS.dailyAutoTopicEnabled]: ['platform_id', 'scout_interval_hours', 'worker_enabled', 'app_source'],
+  [AGENT_EVENTS.dailyArticleScheduled]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
@@ -212,7 +216,10 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
     '## Elsewhere',
     '### `article_assembled_after_send_back`',
   ].join('\n');
-  assert.deepEqual(taxonomyDrift(doc), [
+  // Only the drift about the events this sample doc covers; the map's other events are missing from it too.
+  const covered = ['assembly_sent_back', 'article_published', 'article_assembled_after_send_back'];
+  const drift = taxonomyDrift(doc).filter((line) => covered.includes(line.split(' ')[0]));
+  assert.deepEqual(drift, [
     'article_assembled_after_send_back is in AGENT_EVENTS but has no section in the doc',
     'article_published is documented but not in AGENT_EVENTS',
     'assembly_sent_back documents properties [article_id], not [app_source, article_id, failed_rules, max_rounds, platform_id, problem_count, round]',

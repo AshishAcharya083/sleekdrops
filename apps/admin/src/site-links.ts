@@ -1,6 +1,6 @@
 /**
  * The words on the Overview's site card: its editions line and its Production
- * and Development links. Pure, so platform.test.ts-style unit tests pin them
+ * and Development links, and what opening one reports. Pure, so platform.test.ts-style unit tests pin them
  * (see site-links.test.ts).
  */
 import type { EditionInfo, SiteLink, SiteLinks } from './platform';
@@ -38,3 +38,15 @@ export function siteLinkLabel(siteName: string, environment: SiteEnvironment, ur
 /** The site's copies in card order, each with its environment. */
 export const siteLinkList = (links: SiteLinks): Array<SiteLink & { environment: SiteEnvironment }> =>
   SITE_ENVIRONMENTS.map((environment) => ({ environment, ...links[environment] }));
+
+/** The Live Link Opened `target` for each copy of the site. */
+export const SITE_LINK_TARGET = {
+  production: 'site_production',
+  development: 'site_development',
+} as const satisfies Record<SiteEnvironment, string>;
+
+/** What opening one copy of the site reports, as Live Link Opened properties. */
+export const siteLinkOpenedProps = (platformId: string, environment: SiteEnvironment) => ({
+  target: SITE_LINK_TARGET[environment],
+  platform_id: platformId,
+});

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bareHost, editionsLine, siteLinkLabel, siteLinkList } from './site-links.ts';
+import { bareHost, editionsLine, siteLinkLabel, siteLinkList, siteLinkOpenedProps } from './site-links.ts';
+import { scrubProps } from './scrub.ts';
 
 const AU = { id: 'au', name: 'Australia' };
 const GLOBAL = { id: 'global', name: 'Global' };
@@ -42,4 +43,15 @@ test('the card lists production before development, keeping a missing address mi
       { environment: 'development', url: null, branch: 'develop' },
     ],
   );
+});
+
+test('opening a copy of the site reports which copy and which site, and both survive the scrub', () => {
+  assert.deepEqual(scrubProps(siteLinkOpenedProps('peakodds', 'production')), {
+    target: 'site_production',
+    platform_id: 'peakodds',
+  });
+  assert.deepEqual(scrubProps(siteLinkOpenedProps('sleekdrops', 'development')), {
+    target: 'site_development',
+    platform_id: 'sleekdrops',
+  });
 });

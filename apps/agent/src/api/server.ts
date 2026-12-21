@@ -54,6 +54,7 @@ import { isLinkPlacement } from '../distribution/types.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
 import { OperatorSignatureError, operatorSignatureRequestSchema, signOperator } from '../lib/operatorSignature.js';
+import { trackAgentEvent, type AgentEvent } from '../lib/productEvents.js';
 import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
@@ -74,7 +75,9 @@ import {
   maxAssemblyRewriteRoundsSchema,
 } from '../pipeline/assemblyRewrite.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
+import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
+import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -587,10 +590,13 @@ export interface AppOptions {
   loadPlatform?: PlatformLoader;
   /** Where the built admin panel is - apps/admin/dist unless a test supplies one. */
   adminDist?: string;
+  /** Where product events go - Hera Analytics unless a test supplies a recorder. */
+  trackEvent?: (event: AgentEvent) => void;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
+  const trackEvent = options.trackEvent ?? ((event: AgentEvent) => void trackAgentEvent(event));
   app.use('*', routeSpanMiddleware());
   // The one admin portal is the panel this server serves, which calls its own
   // origin and needs no CORS. Only a panel run by Vite on this machine, built
@@ -1846,6 +1852,9 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
       }
     }
+    if ('publish_mode' in body && !isPublishMode(body.publish_mode)) {
+      return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
+    }
     const allowed = [
       'daily_auto_topic',
       'models',
@@ -1857,15 +1866,15 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       'distribution_enabled',
       ...placementKeys,
     ];
+    const dailyWasOn = await dailyPublishingOn(platformId);
     for (const key of allowed) {
-      if (!(key in body)) continue;
-      if (key === 'publish_mode' && !['approval', 'auto', 'draft'].includes(String(body[key]))) {
-        return c.json({ error: 'publish_mode must be approval | auto | draft' }, 400);
-      }
-      await setSetting(platformId, key, body[key]);
+      if (key in body) await setSetting(platformId, key, body[key]);
     }
     if (llm) await saveLlmSettings(platformId, llm);
     clearSettingsCaches();
+    if (!dailyWasOn && (await dailyPublishingOn(platformId))) {
+      trackEvent(await dailyAutoTopicEnabledEvent(platformId));
+    }
     // Same shape as the GET: saving a token must refresh the readiness the
     // panel just warned about, without a reload.
     return c.json(await settingsReply(platformId));

@@ -43,6 +43,7 @@ import {
 import { useAction, usePlatform, usePoll } from '../hooks';
 import { IMAGE_MODEL_LABELS, IMAGE_MODELS, isImageModel, shownImageModel } from '../image-models';
 import { authFromChoice, codexLoginProblem, engineBadge, engineReady, shownAuth } from '../settings-engines';
+import { settingsSavedProps } from '../settings-saved';
 import {
   distributionBadge,
   isPanelDirty,
@@ -220,25 +221,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       setPending({});
       setSaves((n) => n + 1);
       onSaved?.();
-      // Shape only: which engines and sign-ins are chosen, and which
-      // credentials are set. Never a credential value.
-      const status = next.llm_credentials;
-      track(EVENTS.settingsSaved, {
-        publish_mode: next.publish_mode,
-        worker_enabled: next.worker_enabled,
-        scout_interval_hours: next.scout_interval_hours,
-        max_revision_rounds: next.max_revision_rounds,
-        max_assembly_rewrite_rounds: next.max_assembly_rewrite_rounds,
-        prose_engine: next.llm?.prose_engine,
-        claude_auth: next.llm?.claude_auth,
-        codex_auth_mode: next.llm?.codex_auth_mode,
-        models_configured: Object.keys(next.models ?? {}).length,
-        gemini_key_set: Boolean(status?.gemini_api_key?.set),
-        claude_token_set: Boolean(status?.claude_token?.set),
-        anthropic_key_set: Boolean(status?.anthropic_api_key?.set),
-        codex_login_set: Boolean(status?.codex_auth?.set),
-        openai_key_set: Boolean(status?.openai_api_key?.set),
-      });
+      track(EVENTS.settingsSaved, settingsSavedProps(next));
       lines.push({ key: 'settings', tone: 'ok', subject: 'Settings', text: 'saved.' });
     } else {
       captureError(settingsResult.reason, { action: ACTIONS.settingsSave, surface: SURFACES.settings });

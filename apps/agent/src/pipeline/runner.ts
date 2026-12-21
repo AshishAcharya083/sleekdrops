@@ -71,6 +71,7 @@ import {
   updateClaimed,
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
+import type { PublishMode } from './publishMode.js';
 import { StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
@@ -318,6 +319,7 @@ export type StageExecutor = (
 export const executeStage: StageExecutor = async (article, stage, model, tracker, ctx) => {
   let next: { stage: Stage; status: string } = { stage: 'done', status: 'done' };
   let summary = '';
+  let onCommitted: StageOutcome['onCommitted'];
 
   switch (stage) {
     case 'research': {
@@ -482,7 +484,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         }
         summary = image.summary;
       }
-      const publishMode = await getSetting<string>(article.platform_id, 'publish_mode', 'approval');
+      const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
       next =
         publishMode === 'approval'
           ? { stage: 'publish', status: 'waiting_approval' }
@@ -490,6 +492,9 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'publish': {
+      // Read before this pass stamps it: a republish, a retry and the
+      // editorial feedback loop all come back here with it set.
+      const firstPublish = article.published_at === null;
       const result = await runPublisher(article);
       await updateArticle(article, { published_at: new Date().toISOString() });
       if (article.topic_id) {
@@ -508,11 +513,24 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
       summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`;
       next = { stage: 'done', status: 'done' };
+      if (article.daily_auto === true && firstPublish && result.postStatus === 'published') {
+        onCommitted = (trackEvent) =>
+          trackEvent({
+            name: AGENT_EVENTS.dailyArticlePublished,
+            distinctId: article.platform_id,
+            properties: {
+              platform_id: article.platform_id,
+              article_id: article.id,
+              edition_id: article.edition_id,
+              post_type: article.post_type,
+            },
+          });
+      }
       break;
     }
   }
 
-  return { next, summary };
+  return { next, summary, onCommitted };
 };
 
 /**
