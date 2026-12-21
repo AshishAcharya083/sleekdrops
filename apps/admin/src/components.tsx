@@ -462,22 +462,28 @@ function useDialogFocus(
  */
 export function Drawer({
   title,
+  badge,
   intro,
   busy,
   onClose,
   children,
   footer,
   size = 'default',
+  className,
   initialFocus,
   returnFocus,
 }: {
   title: string;
+  /** A pill after the title, inside the heading; the dialog stays named by the title alone. */
+  badge?: ReactNode;
   intro?: ReactNode;
   busy: boolean;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   size?: 'default' | 'wide';
+  /** A class for the sheet itself, so one drawer can be styled apart from the others. */
+  className?: string;
   /** The control to focus on open; the first focusable one when omitted. */
   initialFocus?: RefObject<HTMLElement | null>;
   /** Where focus goes on close when the element that opened the drawer is gone. */
@@ -492,10 +498,18 @@ export function Drawer({
       className="drawer-overlay"
       onMouseDown={(e) => closeOnOverlayPress(e, busy, onClose)}
     >
-      <div className={`drawer${size === 'wide' ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div
+        className={`drawer${size === 'wide' ? ' wide' : ''}${className ? ` ${className}` : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
         <div className="drawer-head">
           <div className="htext">
-            <h2>{title}</h2>
+            <h2>
+              {title}
+              {badge}
+            </h2>
             {intro && <p>{intro}</p>}
           </div>
           <button className="close-x" aria-label="Close" onClick={onClose} disabled={busy}>
@@ -598,7 +612,8 @@ export type StackLayout = keyof typeof STACK_LAYOUT_CLASS;
  *
  * `stack` turns each row into a card of its own below the tablet breakpoint
  * (the stacked-row family in styles.css), so a table that must stay readable
- * on a phone never scrolls sideways there. Its cells carry `data-label`, the
+ * on a phone never scrolls sideways there; `stack="wide"` stacks from the wide
+ * breakpoint down instead, for a table whose columns stop fitting sooner. Its cells carry `data-label`, the
  * field name the card prints; the `stack-lead`, `stack-media` and
  * `stack-actions` classes mark the heading cell, a thumbnail beside it and the
  * row's buttons.
@@ -617,11 +632,13 @@ export function ScrollTable({
   children,
 }: {
   label: string;
-  stack?: boolean;
+  stack?: boolean | 'wide';
   stackLayout?: StackLayout;
   children: ReactNode;
 }) {
-  const stackClass = stack ? ` table-stack${STACK_LAYOUT_CLASS[stackLayout]}` : '';
+  const stackClass = stack
+    ? ` table-stack${stack === 'wide' ? ' stack-from-wide' : ''}${STACK_LAYOUT_CLASS[stackLayout]}`
+    : '';
   return (
     <div className={`card table-scroll${stackClass}`} tabIndex={0} role="region" aria-label={label}>
       {children}

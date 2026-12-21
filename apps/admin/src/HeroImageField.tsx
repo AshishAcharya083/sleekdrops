@@ -11,6 +11,7 @@ import { HERO_IMAGE_ACCEPT, formatBytes, validateHeroImage } from './hero-image'
  * the drag state, and nothing else.
  */
 export function HeroImageField({
+  id,
   url,
   file = null,
   alt,
@@ -23,6 +24,8 @@ export function HeroImageField({
   hint,
   label = 'Hero image',
 }: {
+  /** The id of the field's control; its hint and error ids derive from it. */
+  id?: string;
   /** The image attached on the server, if any. */
   url: string | null;
   /** A file picked in the browser and not uploaded yet. */
@@ -44,7 +47,12 @@ export function HeroImageField({
   const [dragging, setDragging] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const altId = useId();
+  const generatedId = useId();
+  const controlId = id ?? generatedId;
+  const labelId = `${controlId}-label`;
+  const hintId = `${controlId}-hint`;
+  const errorId = `${controlId}-error`;
+  const altId = `${controlId}-alt`;
 
   // A picked file previews straight from memory - no round trip, and no
   // dangling blob URL once it has been uploaded (or dropped).
@@ -80,6 +88,14 @@ export function HeroImageField({
 
   const src = previewUrl ?? url;
   const problem = localError ?? error;
+  // The control keeps its own words after the field label, so "Replace image"
+  // and the dropzone's instructions are not lost to the label.
+  const control = {
+    id: controlId,
+    'aria-labelledby': label ? `${labelId} ${controlId}` : undefined,
+    'aria-describedby': problem ? `${hintId} ${errorId}` : hintId,
+    'aria-invalid': problem ? true : undefined,
+  };
 
   return (
     <div
@@ -89,8 +105,8 @@ export function HeroImageField({
       onDrop={onDrop}
     >
       {label && (
-        <label>
-          {label} <span className="opt">OPTIONAL</span>
+        <label id={labelId} htmlFor={controlId}>
+          {label} <span className="opt">OPTIONAL</span>{' '}
           {src && <span className="count">{file ? 'ready to upload' : 'attached'}</span>}
         </label>
       )}
@@ -108,6 +124,7 @@ export function HeroImageField({
           <img className="hero-preview" src={src} alt={alt || 'Hero image preview'} />
           <div className="hero-actions">
             <button
+              {...control}
               type="button"
               className="btn ghost small"
               disabled={busy}
@@ -140,6 +157,7 @@ export function HeroImageField({
         </div>
       ) : (
         <button
+          {...control}
           type="button"
           className={`dropzone${dragging ? ' dragging' : ''}${problem ? ' invalid' : ''}`}
           disabled={busy}
@@ -155,9 +173,15 @@ export function HeroImageField({
         </button>
       )}
 
-      {problem && <div className="field-error">{problem}</div>}
+      {problem && (
+        <div className="field-error" id={errorId} role="alert">
+          {problem}
+        </div>
+      )}
       {!problem && !src && status && <div className="hint">{status}</div>}
-      <p className="hint">{hint}</p>
+      <p className="hint" id={hintId}>
+        {hint}
+      </p>
     </div>
   );
 }
