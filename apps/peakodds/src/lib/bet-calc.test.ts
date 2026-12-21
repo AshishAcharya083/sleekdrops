@@ -275,6 +275,58 @@ test('a total stake is shared across every line and part', () => {
   assert.equal(result.stake.total, 30);
 });
 
+test('a total stake that does not split into whole pence a bet is refused with the nearest totals that do', () => {
+  const fourAtEvens = [pick('2.00'), pick('2.00'), pick('2.00'), pick('2.00')];
+  const uneven = calculateBet(bet({ type: 'lucky-15', stake: '1', stakeIs: 'total', selections: fourAtEvens }));
+  assert.equal(uneven.status, 'incomplete');
+  assert.equal(uneven.stake, null);
+  assert.deepEqual(uneven.issues, [
+    { field: 'stake', selection: null, refusal: { code: 'invalid', reason: "£1.00 doesn't split evenly over 15 bets. Try £0.90 or £1.05" } },
+  ]);
+
+  const eachWay = calculateBet(
+    bet({ edition: 'au', type: 'lucky-15', stake: '0.20', stakeIs: 'total', eachWay: true, placeTerms: QUARTER, selections: fourAtEvens }),
+  );
+  assert.equal(eachWay.issues[0].refusal.reason, "$0.20 doesn't split evenly over 15 bets each way. Try $0.30");
+
+  const even = settled(calculateBet(bet({ type: 'lucky-15', stake: '0.90', stakeIs: 'total', selections: fourAtEvens })));
+  assert.equal(even.stake.unitStake, 0.06);
+  assert.equal(even.stake.text, '15 bets × £0.06 = £0.90 total stake');
+});
+
+test('every system bet returns the sum of its winning lines, each its legs\' prices multiplied', () => {
+  const won = (...prices: string[]): Selection[] => prices.map((price) => pick(price));
+  const lost = pick('2.00', { outcome: 'lost' });
+  const voided = pick('', { outcome: 'void' });
+  const examples: { type: Bet['type']; selections: Selection[]; staked: number; returns: number; why: string }[] = [
+    // Only 2 × 3 × 4 of the 4 trebles has no lost leg.
+    { type: 'trebles', selections: [...won('2.00', '3.00', '4.00'), lost], staked: 4, returns: 24, why: '2 × 3 × 4' },
+    { type: 'trixie', selections: won('2.00', '3.00', '4.00'), staked: 4, returns: 50, why: 'doubles 6 + 8 + 12, treble 24' },
+    { type: 'patent', selections: won('2.00', '3.00', '4.00'), staked: 7, returns: 59, why: 'singles 2 + 3 + 4 and the trixie 50' },
+    {
+      type: 'yankee',
+      selections: won('2.00', '3.00', '4.00', '5.00'),
+      staked: 11,
+      returns: 345,
+      why: 'doubles 6 + 8 + 10 + 12 + 15 + 20, trebles 24 + 30 + 40 + 60, 4-fold 120',
+    },
+    // Every line with the loser returns nothing, leaving the yankee on the other four.
+    { type: 'super-yankee', selections: [...won('2.00', '3.00', '4.00', '5.00'), lost], staked: 26, returns: 345, why: 'the yankee 345' },
+    // With five legs at 2.00 and one void at 1.00, every line is 2 to the power of its winners: 3^5 × 2 - 1 - 11.
+    { type: 'heinz', selections: [...won('2.00', '2.00', '2.00', '2.00', '2.00'), voided], staked: 57, returns: 474, why: '486 less the 1 empty and 11 single lines' },
+    // Four winners at 2.00 make 3^4 - 1 = 80 across the lines of the four, and every other line has a loser.
+    { type: 'lucky-63', selections: [...won('2.00', '2.00', '2.00', '2.00'), lost, lost], staked: 63, returns: 80, why: '3^4 - 1' },
+    { type: 'super-heinz', selections: won('2.00', '2.00', '2.00', '2.00', '2.00', '2.00', '2.00'), staked: 120, returns: 2172, why: '3^7 - 1 - 14' },
+    { type: 'goliath', selections: won('2.00', '2.00', '2.00', '2.00', '2.00', '2.00', '2.00', '2.00'), staked: 247, returns: 6544, why: '3^8 - 1 - 16' },
+  ];
+  for (const { type, selections, staked, returns, why } of examples) {
+    const result = settled(calculateBet(bet({ type, stake: '1', selections })));
+    assert.equal(result.stake.total, staked, `${type} stake`);
+    assertMoney(result.totalReturn, returns, `${type} (${why})`);
+    assertMoney(result.profit, returns - staked, `${type} profit`);
+  }
+});
+
 test('a round robin is 3 doubles, a treble and 3 pairs of single stakes about', () => {
   const allWon = settled(
     calculateBet(bet({ type: 'round-robin', stake: '1', selections: [pick('2.00'), pick('3.00'), pick('4.00')] })),
