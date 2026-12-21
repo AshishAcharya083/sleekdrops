@@ -52,7 +52,7 @@ test('the scroll container is reachable and visible to keyboard users', () => {
 test('every table sits in a scrolling container', () => {
   assert.match(
     components.source,
-    /const stackClass = stack \? ` table-stack\$\{STACK_LAYOUT_CLASS\[stackLayout\]\}` : '';\s*return \(\s*<div className=\{`card table-scroll\$\{stackClass\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
+    /const stackClass = stack\s*\? ` table-stack\$\{stack === 'wide' \? ' stack-wide' : ''\}\$\{STACK_LAYOUT_CLASS\[stackLayout\]\}`\s*: '';\s*return \(\s*<div className=\{`card table-scroll\$\{stackClass\}`\} tabIndex=\{0\} role="region" aria-label=\{label\}>/,
   );
   for (const { name, source } of pages) {
     for (const table of source.matchAll(/<table[\s>]/g)) {
