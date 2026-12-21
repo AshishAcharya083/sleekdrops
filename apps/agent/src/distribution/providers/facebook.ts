@@ -36,6 +36,7 @@
 // token endpoints below - so a paid placement cannot be reached by accident.
 import { config } from '../../config.js';
 import { getSetting, q, setSetting } from '../../db/pool.js';
+import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
 import { siteTargetFor } from '../../platform/publishTarget.js';
 import {
@@ -912,7 +913,7 @@ function signInFailure(err: unknown, subject: string, secrets: string[]): Error 
   if (err instanceof GraphCallError) {
     return new PermanentProviderError(`Meta refused ${subject} (${redactToken(err.detail, ...secrets)})`);
   }
-  return new Error(redactToken(err instanceof Error ? err.message : String(err), ...secrets));
+  return new Error(redactToken(errorText(err), ...secrets), { cause: err });
 }
 
 async function signInCall<T>(subject: string, secrets: string[], call: () => Promise<T>): Promise<T> {
