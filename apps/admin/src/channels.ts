@@ -15,7 +15,9 @@ import type {
   QueueFilter,
   QueueItem,
   QueueRecovery,
+  MetaSignInConnection,
   RecoveryOutcome,
+  SignInCandidate,
   TokenTier,
 } from './api';
 import type { NoticeTone, ToneBadgeValue } from './components.tsx';
@@ -445,3 +447,104 @@ export function disconnectQueueNote(counts: { pending: number; held: number }): 
   }
   return notes.join(' ');
 }
+
+// ── Continue with Facebook ──────────────────────────────────────────────────
+
+/**
+ * Where Meta sends the operator back to, on the panel's own origin.
+ * Mirrors apps/agent/src/distribution/metaSignIn.ts (META_CALLBACK_PATH);
+ * both copies are pinned to the same literal by their tests.
+ */
+export const META_CALLBACK_PATH = '/channels/meta-callback';
+
+/** The networks a Meta sign-in connects. */
+const META_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['facebook']);
+
+export function offersMetaSignIn(provider: string): boolean {
+  return META_SIGN_IN_PROVIDERS.has(provider);
+}
+
+/** What Meta sent the operator back with. */
+export type MetaCallback =
+  | { kind: 'code'; code: string; state: string }
+  | { kind: 'cancelled' }
+  | { kind: 'failed'; message: string };
+
+/** Meta's answer when the operator closed the dialog or said no. */
+const META_CANCELLED_ERROR = 'access_denied';
+
+export const SIGN_IN_CANCELLED = 'Sign-in cancelled';
+
+/** The sign-in Meta sent the operator back with, or null when this page is not its callback. */
+export function readMetaCallback(location: Pick<Location, 'pathname' | 'search'>): MetaCallback | null {
+  if (location.pathname !== META_CALLBACK_PATH) return null;
+  const params = new URLSearchParams(location.search);
+  const error = params.get('error');
+  if (error === META_CANCELLED_ERROR) return { kind: 'cancelled' };
+  if (error) {
+    return { kind: 'failed', message: params.get('error_description') || params.get('error_reason') || error };
+  }
+  const code = params.get('code');
+  const state = params.get('state');
+  if (code && state) return { kind: 'code', code, state };
+  return { kind: 'failed', message: 'Meta sent you back without a sign-in code.' };
+}
+
+/** "Not set on the agent: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. Set both, then restart it." */
+export function metaMissingNote(missing: readonly string[]): string {
+  return `Not set on the agent: ${missing.join(' and ')}. Set ${missing.length > 1 ? 'both' : 'it'}, then restart it.`;
+}
+
+/** Where a listed account stands: already posting, back for a reconnect, new, or not one the operator may post to. */
+export type CandidateState = 'connected' | 'reconnect' | 'available' | 'cannot_post';
+
+export function candidateState(candidate: SignInCandidate): CandidateState {
+  if (candidate.channel?.status === 'active') return 'connected';
+  if (!candidate.canPost) return 'cannot_post';
+  return candidate.channel ? 'reconnect' : 'available';
+}
+
+/** Whether the picker lets the operator tick this account. */
+export function candidatePickable(candidate: SignInCandidate): boolean {
+  const state = candidateState(candidate);
+  return state === 'available' || state === 'reconnect';
+}
+
+/** The pill beside a listed account; a new one has none. */
+export function candidateBadge(candidate: SignInCandidate): ToneBadgeValue | null {
+  switch (candidateState(candidate)) {
+    case 'connected':
+      return { tone: 'green', glyph: '✓', label: 'Connected' };
+    case 'reconnect':
+      return candidate.channel?.status === 'needs_reauth'
+        ? { tone: 'amber', glyph: '▲', label: 'Needs new token' }
+        : { tone: 'gray', glyph: '⊘', label: 'Disconnected' };
+    case 'cannot_post':
+      return { tone: 'gray', label: 'Cannot post', title: 'You do not have the task that creates content on this Page' };
+    case 'available':
+      return null;
+  }
+}
+
+/** The accounts ticked when the picker opens: the ones whose token Meta stopped accepting. */
+export function initialPicks(candidates: readonly SignInCandidate[]): Set<string> {
+  return new Set(
+    candidates
+      .filter((candidate) => candidate.channel?.status === 'needs_reauth' && candidate.canPost)
+      .map((candidate) => candidate.id),
+  );
+}
+
+/** "A, B and C". */
+function listed(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** The notice after connecting what a sign-in listed: what connected, and what did not and why. */
+export function signInConnectedNotice(outcome: MetaSignInConnection): { tone: NoticeTone; text: string } {
+  const connected = outcome.channels.length > 0 ? `Connected ${listed(outcome.channels.map(channelTitle))}.` : 'Nothing was connected.';
+  if (outcome.failures.length === 0) return { tone: 'ok', text: connected };
+  const failed = outcome.failures.map((failure) => `${failure.displayName}: ${failure.error}`).join(' ');
+  return { tone: 'warn', text: `${connected} Not connected - ${failed}` };
+}
+

@@ -1385,6 +1385,36 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
 .chan-note { margin: 8px 0 0; color: var(--text-2); font-size: 13px; }
 .chan-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
+/* Continue with Facebook: the sign-in above the paste form, and the Pages it lists. */
+.meta-signin { margin-bottom: 4px; }
+.btn-meta { width: 100%; }
+.btn-meta svg { width: 20px; height: 20px; flex: none; }
+.btn-meta .fb-f { fill: var(--panel); }
+.btn-meta:disabled .fb-f { fill: var(--bg); }
+.signin-note { margin: 10px 0 0; font-size: 12.5px; display: flex; gap: 6px; align-items: baseline; }
+.signin-note .mono { overflow-wrap: anywhere; }
+.signin-failure { margin-top: 0; }
+.or-rule {
+  display: flex; align-items: center; gap: 12px; margin: 20px 0 18px; color: var(--muted);
+  font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase; letter-spacing: 0.1em;
+}
+.or-rule::before, .or-rule::after { content: ''; flex: 1 1 auto; height: 1px; background: var(--border-strong); }
+.pick-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pick-page { border: 1.5px solid var(--border-strong); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.pick-line {
+  display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px 14px; min-height: 64px; cursor: pointer;
+}
+.pick-line.off { cursor: not-allowed; }
+.pick-line.off .pick-name { color: var(--muted); }
+.pick-line input { accent-color: var(--ink); width: 20px; height: 20px; margin: 0; }
+.pick-name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.pick-id { display: block; color: var(--muted); font: 12px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .pick-line { grid-template-columns: 24px 36px minmax(0, 1fr); }
+  .pick-line .badge { grid-column: 3; justify-self: start; }
+}
+
 /* Distribution settings. */
 .settings-label {
   color: var(--muted); font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;

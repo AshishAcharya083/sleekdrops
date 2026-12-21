@@ -285,6 +285,39 @@ A social channel was connected, reconnected, disconnected, had its token replace
 
 Owning screen: `pages/Channels.tsx`.
 
+### Meta Sign-In Started
+
+The operator pressed Continue with Facebook in the Connect or Replace token drawer, and the agent issued a sign-in.
+**Counts and enums only** - never a token, the sign-in code or state, or a Page name.
+
+| Property | Type | Notes |
+|---|---|---|
+| `provider` | string | The network the drawer was for, e.g. `facebook`. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Sign-In Completed
+
+The operator came back from Meta's dialog: the agent listed the Pages they can connect, Meta reported the sign-in cancelled, or it was refused (a declined permission, an expired or reused sign-in, or a code Meta would not exchange).
+
+| Property | Type | Notes |
+|---|---|---|
+| `outcome` | string | `listed`, `cancelled` or `refused`, from `META_SIGN_IN_OUTCOMES`. |
+| `count` | number | `listed` only: how many accounts the sign-in listed; 0 otherwise. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Accounts Connected
+
+The operator connected the accounts they ticked after a Meta sign-in.
+
+| Property | Type | Notes |
+|---|---|---|
+| `count` | number | Accounts connected or reconnected. |
+| `failed_count` | number | Ticked accounts the agent could not connect. |
+
+Owning screen: `pages/Channels.tsx`.
+
 ### Distribution Item Actioned
 
 An operator moved a queue item: a manual retry of a failed item, a manual release of a held one, or a per-item placement override.
@@ -484,6 +517,9 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
 - `operator_identify` - a signature reply from the agent that carries no signature.
+- `meta_sign_in_start` - starting a Continue with Facebook sign-in.
+- `meta_sign_in_exchange` - handing the agent the code Meta sent the operator back with.
+- `meta_accounts_connect` - connecting the accounts ticked after a Meta sign-in.
 
 ## Logs
 

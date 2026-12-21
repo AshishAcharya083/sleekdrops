@@ -10,25 +10,35 @@ import assert from 'node:assert/strict';
 import {
   bulkOutcomeMessage,
   BULK_OUTCOME_TONE,
+  candidateBadge,
+  candidatePickable,
+  candidateState,
   channelBadge,
   channelTitle,
   credentialBadge,
   credentialLine,
   disconnectQueueNote,
   expiryPhrase,
+  initialPicks,
+  META_CALLBACK_PATH,
+  metaMissingNote,
+  offersMetaSignIn,
   pruneSelection,
+  readMetaCallback,
   queueStatusBadge,
   recoveryAction,
   recoveryItems,
   rowReason,
   selectableIds,
+  SIGN_IN_CANCELLED,
+  signInConnectedNotice,
   stalenessBanner,
   stalenessBanners,
   summariseSelection,
   tokenBadge,
   tokenLeft,
 } from './channels.ts';
-import type { Channel, QueueItem } from './api.ts';
+import type { Channel, QueueItem, SignInCandidate } from './api.ts';
 
 function channel(overrides: Partial<Channel> = {}): Channel {
   return {
@@ -316,3 +326,107 @@ test('a channel is named by its network and its account name, or its account id 
   assert.equal(channelTitle(channel()), 'Facebook · SleekDrops');
   assert.equal(channelTitle(channel({ displayName: '  ' })), 'Facebook · 104857600123');
 });
+
+// ── Continue with Facebook ──────────────────────────────────────────────────
+
+test('the callback path is the one the agent registers with Meta', () => {
+  // Mirrors apps/agent/src/distribution/metaSignIn.ts, whose test pins the same literal.
+  assert.equal(META_CALLBACK_PATH, '/channels/meta-callback');
+  assert.equal(offersMetaSignIn('facebook'), true);
+  assert.equal(offersMetaSignIn('x'), false);
+});
+
+test('a callback with a code and state is a sign-in to finish', () => {
+  assert.deepEqual(readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?code=abc&state=xyz' }), {
+    kind: 'code',
+    code: 'abc',
+    state: 'xyz',
+  });
+});
+
+test('access_denied is a cancelled sign-in, any other error carries Meta\'s words', () => {
+  assert.deepEqual(
+    readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?error=access_denied&error_reason=user_denied&state=x' }),
+    { kind: 'cancelled' },
+  );
+  assert.equal(SIGN_IN_CANCELLED, 'Sign-in cancelled');
+  assert.deepEqual(
+    readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?error=server_error&error_description=Try+later' }),
+    { kind: 'failed', message: 'Try later' },
+  );
+  assert.equal(readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?state=only' })?.kind, 'failed');
+});
+
+test('any other page is not a callback, whatever its query says', () => {
+  assert.equal(readMetaCallback({ pathname: '/', search: '?code=abc&state=xyz' }), null);
+  assert.equal(readMetaCallback({ pathname: '/channels', search: '' }), null);
+});
+
+test('the keys-missing note names exactly what is missing', () => {
+  assert.equal(
+    metaMissingNote(['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']),
+    'Not set on the agent: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. Set both, then restart it.',
+  );
+  assert.equal(metaMissingNote(['FACEBOOK_APP_SECRET']), 'Not set on the agent: FACEBOOK_APP_SECRET. Set it, then restart it.');
+});
+
+function candidate(overrides: Partial<SignInCandidate> = {}): SignInCandidate {
+  return {
+    id: 'facebook:104857600123',
+    provider: 'facebook',
+    externalAccountId: '104857600123',
+    displayName: 'SleekDrops',
+    canPost: true,
+    channel: null,
+    ...overrides,
+  };
+}
+
+test('a listed Page is new, connected, back for a reconnect or one the operator cannot post to', () => {
+  const fresh = candidate();
+  const live = candidate({ channel: { id: 'c1', status: 'active' } });
+  const stale = candidate({ channel: { id: 'c2', status: 'needs_reauth' } });
+  const gone = candidate({ channel: { id: 'c3', status: 'disabled' } });
+  const readOnly = candidate({ canPost: false });
+
+  assert.equal(candidateState(fresh), 'available');
+  assert.equal(candidateState(live), 'connected');
+  assert.equal(candidateState(stale), 'reconnect');
+  assert.equal(candidateState(gone), 'reconnect');
+  assert.equal(candidateState(readOnly), 'cannot_post');
+
+  assert.deepEqual(
+    [fresh, live, stale, gone, readOnly].map(candidatePickable),
+    [true, false, true, true, false],
+  );
+  assert.equal(candidateBadge(fresh), null);
+  assert.equal(candidateBadge(live)?.label, 'Connected');
+  assert.equal(candidateBadge(stale)?.label, 'Needs new token');
+  assert.equal(candidateBadge(gone)?.label, 'Disconnected');
+  assert.equal(candidateBadge(readOnly)?.label, 'Cannot post');
+});
+
+test('the picker opens with the Pages whose token Meta stopped accepting already ticked', () => {
+  const picks = initialPicks([
+    candidate({ id: 'a' }),
+    candidate({ id: 'b', channel: { id: 'c2', status: 'needs_reauth' } }),
+    candidate({ id: 'c', canPost: false, channel: { id: 'c3', status: 'needs_reauth' } }),
+    candidate({ id: 'd', channel: { id: 'c4', status: 'active' } }),
+  ]);
+  assert.deepEqual([...picks], ['b']);
+});
+
+test('the connected notice warns when some Pages did not connect', () => {
+  assert.deepEqual(signInConnectedNotice({ id: 's1', channels: [channel()], failures: [] }), {
+    tone: 'ok',
+    text: `Connected ${channelTitle(channel())}.`,
+  });
+  const partial = signInConnectedNotice({
+    id: 's1',
+    channels: [],
+    failures: [{ id: 'facebook:1', displayName: 'Deals', error: 'Meta refused the token.' }],
+  });
+  assert.equal(partial.tone, 'warn');
+  assert.equal(partial.text, 'Nothing was connected. Not connected - Deals: Meta refused the token.');
+});
+
