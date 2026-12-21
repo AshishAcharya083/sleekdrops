@@ -33,7 +33,11 @@ const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
 /** The pill that marks an operator-authored topic wherever it is listed. */
 export const MANUAL_BADGE: ToneBadgeValue = { tone: 'violet', label: 'Manual' };
 
-/** The drawer's own requests report their outcomes themselves; nothing to refresh after them. */
+/**
+ * The drawer reports its own outcomes - a save can fail on its hero image alone
+ * and an approval tracks two events - so it takes only useAction's one-at-a-time
+ * turn (runExclusive), and has nothing to refresh after it.
+ */
 const NO_REFRESH = (): void => undefined;
 
 interface FileRef {
@@ -640,27 +644,27 @@ export function ManualTopicDrawer({
         )}
       </Drawer>
 
-        {confirmOpen && (
-          <ConfirmDialog
-            title="Start a generation run?"
-            busy={busy}
-            onCancel={() => setConfirmOpen(false)}
-            actions={
-              <>
-                <button type="button" className="btn secondary" onClick={() => setConfirmOpen(false)}>
-                  Cancel
-                </button>
-                <button type="button" className="btn" onClick={onConfirmApprove}>
-                  Approve &amp; start now
-                </button>
-              </>
-            }
-          >
-            <p className="muted">This approves the topic and immediately starts research and writing for:</p>
-            <p className="confirm-topic">“{title.trim()}”</p>
-            <p className="muted">Generation runs cost tokens - approve only when the brief is ready.</p>
-          </ConfirmDialog>
-        )}
+      {confirmOpen && (
+        <ConfirmDialog
+          title="Start a generation run?"
+          busy={busy}
+          onCancel={() => setConfirmOpen(false)}
+          actions={
+            <>
+              <button type="button" className="btn secondary" onClick={() => setConfirmOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn" onClick={onConfirmApprove}>
+                Approve &amp; start now
+              </button>
+            </>
+          }
+        >
+          <p className="muted">This approves the topic and immediately starts research and writing for:</p>
+          <p className="confirm-topic">“{title.trim()}”</p>
+          <p className="muted">Generation runs cost tokens - approve only when the brief is ready.</p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }
