@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BET_TYPES } from '../lib/bet-calc.ts';
-import { CALCULATOR_PAGES, calculatorPage, calculatorPagesFor } from './calculators.ts';
+import { CALCULATOR_PAGES, UnknownCalculatorPageError, calculatorPage, calculatorPagesFor } from './calculators.ts';
 import { EDITIONS } from './editions.ts';
 
 const RESERVED_SLUGS = ['odds-calculator', 'lay-calculator', 'flexi-calculator'];
@@ -98,7 +98,15 @@ test('the flexi calculator calls its return an estimate', () => {
 });
 
 test('asking for a page an edition does not have throws', () => {
-  assert.throws(() => calculatorPage('au', 'flexi-calculator-x'), /no 'flexi-calculator-x' calculator on the au edition/);
-  assert.throws(() => calculatorPage('global', 'flexi-calculator'), /no 'flexi-calculator' calculator on the global edition/);
+  assert.throws(() => calculatorPage('au', 'flexi-calculator-x'), {
+    name: 'UnknownCalculatorPageError',
+    message: "PunterGang has no 'flexi-calculator-x' calculator on the au edition",
+  });
+  assert.throws(() => calculatorPage('global', 'flexi-calculator'), (error) => {
+    assert.ok(error instanceof UnknownCalculatorPageError);
+    assert.equal(error.edition, 'global');
+    assert.equal(error.slug, 'flexi-calculator');
+    return true;
+  });
   assert.equal(calculatorPage('global', 'lay-calculator').kind, 'lay');
 });

@@ -424,9 +424,21 @@ export function calculatorPagesFor(edition: EditionId): readonly CalculatorPage[
   return CALCULATOR_PAGES.filter((candidate) => candidate.editions.includes(edition));
 }
 
-/** The edition's page with that slug. Throws when the edition has none. */
+export class UnknownCalculatorPageError extends Error {
+  override readonly name = 'UnknownCalculatorPageError';
+  readonly edition: EditionId;
+  readonly slug: string;
+
+  constructor(edition: EditionId, slug: string) {
+    super(`PunterGang has no '${slug}' calculator on the ${edition} edition`);
+    this.edition = edition;
+    this.slug = slug;
+  }
+}
+
+/** The edition's page with that slug. Throws UnknownCalculatorPageError when the edition has none. */
 export function calculatorPage(edition: EditionId, slug: string): CalculatorPage {
   const found = CALCULATOR_PAGES.find((candidate) => candidate.slug === slug && candidate.editions.includes(edition));
-  if (!found) throw new Error(`PunterGang has no '${slug}' calculator on the ${edition} edition`);
+  if (!found) throw new UnknownCalculatorPageError(edition, slug);
   return found;
 }
