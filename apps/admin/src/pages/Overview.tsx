@@ -29,6 +29,7 @@ import {
   SITE_ENVIRONMENT_LABEL,
   siteLinkLabel,
   siteLinkList,
+  siteLinkOpenedProps,
   type SiteEnvironment,
 } from '../site-links';
 import { siteMark } from '../site-mark';
@@ -574,7 +575,7 @@ function SiteCard({ platform }: { platform: PlatformInfo }) {
       </div>
       <div className="env-links">
         {siteLinkList(platform.links).map((link) => (
-          <EnvLink key={link.environment} siteName={platform.name} {...link} />
+          <EnvLink key={link.environment} platformId={platform.id} siteName={platform.name} {...link} />
         ))}
       </div>
     </section>
@@ -586,11 +587,12 @@ function SiteCard({ platform }: { platform: PlatformInfo }) {
  * box saying so - never a dead or guessed link.
  */
 function EnvLink({
+  platformId,
   siteName,
   environment,
   url,
   branch,
-}: SiteLink & { siteName: string; environment: SiteEnvironment }) {
+}: SiteLink & { platformId: string; siteName: string; environment: SiteEnvironment }) {
   const tag = (
     <span className="env-tag">
       <i aria-hidden="true" />
@@ -614,6 +616,7 @@ function EnvLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={siteLinkLabel(siteName, environment, url)}
+      onClick={() => track(EVENTS.liveLinkOpened, siteLinkOpenedProps(platformId, environment))}
     >
       <span className="env-top">
         {tag}

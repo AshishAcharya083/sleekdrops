@@ -243,6 +243,7 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `publish_mode` | string | `approval`, `auto` or `draft`. |
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
+| `daily_auto_topic` | boolean | Whether the site commissions one article a day from its scouted topics. It publishes on its own only with `publish_mode` `auto`. |
 | `max_revision_rounds` | number | |
 | `max_assembly_rewrite_rounds` | number | How often assembly sends one article back to the writer. |
 | `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
@@ -358,16 +359,18 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Live Link Opened
 
-The operator followed a link out of the panel to something live: a published article on the site, or the social post a channel published.
+The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, or one of the site's two deployed copies from the Overview's site card.
+A copy with no address configured is not a link and reports nothing.
 
 | Property | Type | Notes |
 |---|---|---|
-| `target` | string | `site_article` or `social_post`. |
+| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy) or `site_development` (its development copy). |
 | `slug` | string | `site_article` only: the article's slug. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
-| `surface` | string | `published` or `channels`. |
+| `platform_id` | string | `site_production` and `site_development` only: the site whose copy was opened. Never the copy's address. |
+| `surface` | string | `published` or `channels`; absent for `site_production` and `site_development`, which only the Overview's site card offers. |
 
-Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`.
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`.
 
 ### Betting Link Removed
 
