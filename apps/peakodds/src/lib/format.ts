@@ -176,9 +176,8 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /**
- * An amount of money to the cent, in the edition's way: '$1,234.50' on the
- * AU edition, '1,234.50' on Global, where a punter may stake in any currency.
- * A loss keeps its sign: '-$5.00'.
+ * An amount of money to the cent, in the edition's currency: '$1,234.50' on
+ * the AU edition, '£1,234.50' on Global. A loss keeps its sign: '-$5.00'.
  */
 export function formatMoney(amount: number, edition: EditionId): string {
   if (!Number.isFinite(amount)) throw new RangeError(`${amount} is not an amount of money`);
@@ -194,7 +193,7 @@ export function formatPercent(value: number): string {
   return `${Number(value.toFixed(2))}%`;
 }
 
-const MONEY_SYMBOL: Readonly<Record<EditionId, string>> = { au: '$', global: '' };
+const MONEY_SYMBOL: Readonly<Record<EditionId, string>> = { au: '$', global: '£' };
 const moneyFormatters = new Map<EditionId, Intl.NumberFormat>();
 
 function moneyFormatter(edition: EditionId): Intl.NumberFormat {

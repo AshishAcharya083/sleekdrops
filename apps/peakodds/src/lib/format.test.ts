@@ -149,15 +149,17 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
 });
 
-test('money is shown to the cent with a dollar sign on AU and none on Global', () => {
+test('money is shown to the cent in dollars on AU and pounds on Global', () => {
   assert.equal(formatMoney(10, 'au'), '$10.00');
   assert.equal(formatMoney(1234.5, 'au'), '$1,234.50');
-  assert.equal(formatMoney(328.125, 'global'), '328.13');
-  assert.equal(formatMoney(0, 'global'), '0.00');
+  assert.equal(formatMoney(1234.5, 'global'), '£1,234.50');
+  assert.equal(formatMoney(328.125, 'global'), '£328.13');
+  assert.equal(formatMoney(0, 'global'), '£0.00');
 });
 
 test('a loss keeps its sign, and an amount that rounds to nothing has none', () => {
   assert.equal(formatMoney(-5, 'au'), '-$5.00');
+  assert.equal(formatMoney(-5, 'global'), '-£5.00');
   assert.equal(formatMoney(-0.004, 'au'), '$0.00');
   assert.throws(() => formatMoney(Number.NaN, 'au'), RangeError);
 });

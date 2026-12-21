@@ -70,7 +70,7 @@ test('a won single returns its stake times the price', () => {
   const result = settled(calculateBet(bet({ selections: [pick('2/1')] })));
   assert.equal(result.totalReturn, 30);
   assert.equal(result.profit, 20);
-  assert.equal(result.lines[0].parts[0].text, '10.00 × 3.00 = 30.00');
+  assert.equal(result.lines[0].parts[0].text, '£10.00 × 3.00 = £30.00');
 });
 
 test('a multi multiplies every leg, and the working shows each leg and the product', () => {
@@ -81,7 +81,7 @@ test('a multi multiplies every leg, and the working shows each leg and the produ
   assert.equal(result.lines.length, 1);
   assert.equal(result.lines[0].label, '1 + 2 + 3');
   assert.equal(result.lines[0].group, 'Trebles');
-  assert.equal(result.lines[0].parts[0].text, '3.50 × 3.75 × 2.50 = 32.8125, 10.00 × 32.8125 = 328.13');
+  assert.equal(result.lines[0].parts[0].text, '3.50 × 3.75 × 2.50 = 32.8125, £10.00 × 32.8125 = £328.13');
 });
 
 test('a long multi of big prices still shows its product in the working', () => {
@@ -142,7 +142,7 @@ test('each way doubles the stake into a win part and a place part at the place f
     calculateBet(bet({ eachWay: true, placeTerms: { kind: 'fraction', fraction: '1/5' }, selections: [pick('10/1')] })),
   );
   assert.equal(result.stake.total, 20);
-  assert.equal(result.stake.text, '1 bet × 10.00 × 2 (each way) = 20.00 total stake');
+  assert.equal(result.stake.text, '1 bet × £10.00 × 2 (each way) = £20.00 total stake');
   // Win 11.00 × 10 = 110, place 1 + 10/5 = 3.00 × 10 = 30.
   assert.equal(result.totalReturn, 140);
   assert.equal(result.lines[0].stake, 20);
@@ -243,7 +243,7 @@ test('a Global Lucky 15 each way with Rule 4 settles every line as the bookmaker
       }),
     ),
   );
-  assert.equal(result.stake.text, '15 bets × 1.00 × 2 (each way) = 30.00 total stake');
+  assert.equal(result.stake.text, '15 bets × £1.00 × 2 (each way) = £30.00 total stake');
   assert.equal(result.lines.length, 15);
   const byGroup = (group: string): number =>
     result.lines.filter((line) => line.group === group).reduce((total, line) => total + line.return, 0);
@@ -333,7 +333,7 @@ test('a Lucky 15 bonus boosts a lone winner\'s single', () => {
   );
   // The single returns 5.00; double the odds adds its 4.00 winnings again.
   assert.equal(result.bonus?.amount, 4);
-  assert.equal(result.bonus?.text, '1 winner: its single pays 2 × the odds, adding 4.00');
+  assert.equal(result.bonus?.text, '1 winner: its single pays 2 × the odds, adding £4.00');
   assert.equal(result.totalReturn, 9);
 });
 
@@ -366,7 +366,7 @@ test('an all-winners bonus paid on winnings leaves the stakes out of its base', 
   );
   // The 15 lines return 2,400.00 on 15.00 staked, so the winnings are 2,385.00.
   assert.equal(result.bonus?.amount, 238.5);
-  assert.equal(result.bonus?.text, 'All 4 won: 10% of the win-part winnings 2,385.00 adds 238.50');
+  assert.equal(result.bonus?.text, 'All 4 won: 10% of the win-part winnings £2,385.00 adds £238.50');
   assert.equal(result.totalReturn, 2638.5);
 });
 
