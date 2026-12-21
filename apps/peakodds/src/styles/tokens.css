@@ -241,6 +241,12 @@
   --size-masthead-disc-sm: 120px; /* the disc on tablets */
   --width-rail: 300px; /* the rounds rail */
 
+  /* Edition home */
+  --motion-slap: 420ms; /* the masthead highlight slaps in */
+  --motion-slap-delay: 200ms;
+  --motion-rise-stagger: 70ms; /* each games column rises this long after the one before */
+  --tilt-mark: -2deg; /* the masthead highlight's lean */
+
   /* Advertise page */
   --size-rule-tick: 14px; /* the tick box before each 'Every ad carries' line */
   --size-count-sticker: 28px; /* an ad space's offer-count sticker */

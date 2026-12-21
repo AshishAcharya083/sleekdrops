@@ -4,12 +4,14 @@ interface Props {
   title: string;
   note?: string;
   id?: string;
+  /** The page's first section, pulled up closer to the masthead. */
+  lead?: boolean;
 }
 
-const { title, note, id } = Astro.props;
+const { title, note, id, lead = false } = Astro.props;
 ---
 
-<div class="section-heading">
+<div class="section-heading" data-lead={lead ? '' : undefined}>
   <h2 id={id}>{title}</h2>
   {note && <span class="note">{note}</span>}
 </div>
@@ -24,6 +26,10 @@ const { title, note, id } = Astro.props;
     margin: clamp(40px, 5vw, 64px) 0 var(--space-6);
     padding-bottom: var(--space-3-5);
     border-bottom: var(--rule-thick) solid var(--color-ink);
+  }
+
+  .section-heading[data-lead] {
+    margin-top: clamp(24px, 3vw, 36px);
   }
 
   h2 {
