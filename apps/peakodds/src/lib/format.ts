@@ -1,8 +1,9 @@
 // The site's one display-date formatter ([repo.date-format]), its one
-// plural helper ([code.plurals]) and the short form of a source's address.
+// plural helper ([code.plurals]), the short form of a source's address and
+// the money and percent formatters every calculator figure is written with.
 // Every date is shown in the edition's locale and time zone, and every time
 // names its zone: no relative times, no countdowns.
-import type { Edition } from '../data/editions.ts';
+import { getEdition, type Edition, type EditionId } from '../data/editions.ts';
 
 type Zone = Pick<Edition, 'locale' | 'timeZone'>;
 
@@ -172,4 +173,41 @@ export function formatYear(at: Date, edition: Zone): string {
 /** `${n} ${n === 1 ? one : many}`; many defaults to one + 's'. '14 expired previews', '1 guide'. */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/**
+ * An amount of money to the cent, in the edition's currency: '$1,234.50' on
+ * the AU edition, '£1,234.50' on Global. A loss keeps its sign: '-$5.00'.
+ */
+export function formatMoney(amount: number, edition: EditionId): string {
+  if (!Number.isFinite(amount)) throw new RangeError(`${amount} is not an amount of money`);
+  const cents = Math.round(Math.abs(amount) * 100);
+  const sign = amount < 0 && cents > 0 ? '-' : '';
+  const shown = moneyFormatter(edition).format(cents / 100);
+  return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
+}
+
+/** A value already in percent units, to at most two places: 37.5 is '37.5%', 66.666 is '66.67%'. */
+export function formatPercent(value: number): string {
+  if (!Number.isFinite(value)) throw new RangeError(`${value} is not a percentage`);
+  return `${Number(value.toFixed(2))}%`;
+}
+
+/** A whole number with thousands grouped, as a limit reads in a message: 1000000 is '1,000,000'. */
+export function formatCount(value: number): string {
+  if (!Number.isInteger(value)) throw new RangeError(`${value} is not a whole number`);
+  return COUNT_FORMATTER.format(value);
+}
+
+const COUNT_FORMATTER = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
+const MONEY_SYMBOL: Readonly<Record<EditionId, string>> = { au: '$', global: '£' };
+const moneyFormatters = new Map<EditionId, Intl.NumberFormat>();
+
+function moneyFormatter(edition: EditionId): Intl.NumberFormat {
+  let cached = moneyFormatters.get(edition);
+  if (!cached) {
+    cached = new Intl.NumberFormat(getEdition(edition).locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    moneyFormatters.set(edition, cached);
+  }
+  return cached;
 }
