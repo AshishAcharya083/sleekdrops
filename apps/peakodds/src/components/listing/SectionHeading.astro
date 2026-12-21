@@ -1,5 +1,6 @@
 ---
-// A section's caps title over a thick ink rule, with an optional monospace note on the right.
+// A section's caps title over a thick ink rule, with an optional monospace note
+// on the right: the note prop, or the note slot for one a script keeps current.
 interface Props {
   title: string;
   note?: string;
@@ -9,11 +10,22 @@ interface Props {
 }
 
 const { title, note, id, lead = false } = Astro.props;
+const hasNoteSlot = Astro.slots.has('note');
 ---
 
 <div class="section-heading" data-lead={lead ? '' : undefined}>
   <h2 id={id}>{title}</h2>
-  {note && <span class="note">{note}</span>}
+  {
+    note ? (
+      <span class="note">{note}</span>
+    ) : (
+      hasNoteSlot && (
+        <span class="note">
+          <slot name="note" />
+        </span>
+      )
+    )
+  }
 </div>
 
 <style>

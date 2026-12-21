@@ -14,7 +14,7 @@ import OfferBoard from '@components/offers/OfferBoard.astro';
 import { EDITION_SHORT_NAMES } from '@data/edition-labels';
 import type { Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
-import { formatZoneDetail, plural } from '@lib/format';
+import { formatZoneDetail } from '@lib/format';
 import { editionListing, hasPosts } from '@lib/listing';
 import type { PeakOddsPost } from '@lib/posts';
 
@@ -33,13 +33,12 @@ const listing = editionListing(posts, now);
 const published = listing.sports.filter(hasPosts);
 const unpublished = listing.sports.filter((sport) => !hasPosts(sport));
 const reading = listing.reading.slice(0, RECENT_READING_COUNT);
-const upcomingCount = listing.upcoming.length;
 const emptyActions = [
   ...(listing.sports.length > 0 ? [{ label: 'Browse sports', href: '#sports' }] : []),
   ...(reading.length > 0 ? [{ label: 'Read the guides', href: '#guides' }] : []),
 ];
 // The board's games can all start after the build, so its previews count as earlier ones too.
-const hadPreviews = upcomingCount > 0 || listing.expiredSlugs.size > 0;
+const hadPreviews = listing.upcoming.length > 0 || listing.expiredSlugs.size > 0;
 ---
 
 <ListingPage>
@@ -52,12 +51,6 @@ const hadPreviews = upcomingCount > 0 || listing.expiredSlugs.size > 0;
     <Fact slot="facts" term="Times">{formatZoneDetail(now, edition)}</Fact>
   </Masthead>
   <div class="wrap">
-    <SectionHeading
-      title="Upcoming previews"
-      id="games"
-      lead
-      note={upcomingCount > 0 ? `${plural(upcomingCount, 'preview')} · by start time` : undefined}
-    />
     <GamesBoard listing={listing} edition={edition} now={now}>
       <EmptyPanel slot="empty" title="No upcoming previews right now" actions={emptyActions} headingLevel={3} compact>
         {

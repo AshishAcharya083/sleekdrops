@@ -28,10 +28,24 @@ function column(day: string | null, tickets: FakeElement[], builtMarker: string 
   ]);
 }
 
-function games(columns: FakeElement[]): { readonly page: FakeElement; readonly board: FakeElement; readonly empty: FakeElement } {
+interface Games {
+  readonly page: FakeElement;
+  readonly board: FakeElement;
+  readonly empty: FakeElement;
+  /** The heading's note, 'n previews · by start time', and the count inside it. */
+  readonly note: FakeElement;
+  readonly count: FakeElement;
+}
+
+function games(columns: FakeElement[]): Games {
+  const builtCount = columns.flatMap((day) => day.querySelectorAll('[data-games-ticket]')).length;
+  const count = new FakeElement(document, { 'data-games-count': '' });
+  count.textContent = `${builtCount} previews`;
+  const note = new FakeElement(document, { 'data-games-note': '' }, [count]);
   const board = new FakeElement(document, { 'data-games-board': '', 'data-time-zone': SYDNEY }, columns);
   const empty = new FakeElement(document, { 'data-games-empty': '', hidden: '' });
-  return { page: new FakeElement(document, {}, [new FakeElement(document, { 'data-games': '' }, [board, empty])]), board, empty };
+  const page = new FakeElement(document, {}, [new FakeElement(document, { 'data-games': '' }, [new FakeElement(document, {}, [note]), board, empty])]);
+  return { page, board, empty, note, count };
 }
 
 function settle(page: FakeElement, now: Date): void {
@@ -90,11 +104,20 @@ test('games without a confirmed start never hide', () => {
   assert.equal(board.hidden, false);
 });
 
-test('a board whose games have all started hides and the empty panel shows in its place', () => {
-  const { page, board, empty } = games([column('2026-12-19', [ticket('2026-12-19T06:30:00Z')], 'Today')]);
+test('the heading counts only the games still to start', () => {
+  const saturday = column('2026-12-19', [ticket('2026-12-19T06:30:00Z'), ticket('2026-12-19T11:15:00Z')]);
+  const { page, note, count } = games([saturday, column('2026-12-20', [ticket('2026-12-20T04:00:00Z')]), column(null, [ticket(null)])]);
+  settle(page, SATURDAY_NIGHT);
+  assert.equal(count.textContent, '3 previews');
+  assert.equal(note.hidden, false);
+});
+
+test('a board whose games have all started hides, the empty panel shows in its place and the heading drops its count', () => {
+  const { page, board, empty, note } = games([column('2026-12-19', [ticket('2026-12-19T06:30:00Z')], 'Today')]);
   settle(page, SATURDAY_NIGHT);
   assert.equal(board.hidden, true);
   assert.equal(empty.hidden, false);
+  assert.equal(note.hidden, true);
 });
 
 test('with no board built the empty panel is left showing', () => {

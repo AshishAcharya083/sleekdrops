@@ -1,11 +1,14 @@
 // Keeps the edition home's games board true after the build. Run after
 // markExpired, which marks each started game's ticket stub [data-expired]:
 // settleGamesBoard hides that game's [data-games-ticket], hides a
-// [data-day-column] left with no games, decides each column's
+// [data-day-column] left with no games, recounts the games still showing in
+// the heading's [data-games-count] (hiding its [data-games-note] at none),
+// decides each column's
 // [data-day-marker] again (Today or Tomorrow in the board's
 // [data-time-zone]), and once every column is gone hides the
 // [data-games-board] and shows the [data-games-empty] panel beside it, both
 // inside one [data-games]. Safe to run again.
+import { plural } from '../lib/format.ts';
 import { dayMarker } from '../lib/listing.ts';
 
 export function settleGamesBoard(root: ParentNode, now: Date): void {
@@ -21,6 +24,7 @@ function settleGames(games: HTMLElement, now: Date): void {
   const columns = [...board.querySelectorAll<HTMLElement>('[data-day-column]')];
   for (const column of columns) settleColumn(column, now, timeZone);
   board.hidden = columns.every((column) => column.hidden);
+  settleCount(games, [...board.querySelectorAll<HTMLElement>('[data-games-ticket]')].filter((ticket) => !ticket.hidden).length);
 
   const empty = games.querySelector<HTMLElement>('[data-games-empty]');
   if (empty) empty.hidden = !board.hidden;
@@ -37,4 +41,12 @@ function settleColumn(column: HTMLElement, now: Date, timeZone: string): void {
   const label = dayMarker(day, now, { timeZone });
   marker.textContent = label ?? '';
   marker.hidden = label === null;
+}
+
+function settleCount(games: HTMLElement, showing: number): void {
+  const note = games.querySelector<HTMLElement>('[data-games-note]');
+  const count = note?.querySelector<HTMLElement>('[data-games-count]');
+  if (!note || !count) return;
+  count.textContent = plural(showing, 'preview');
+  note.hidden = showing === 0;
 }

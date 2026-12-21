@@ -9,17 +9,26 @@ import assert from 'node:assert/strict';
 import { componentStyles, cssRule, mediaBlock, readSource, withoutMotionBlocks } from '../../lib/source-test.ts';
 
 const home = readSource('../components/listing/EditionHome.astro');
-const board = componentStyles(readSource('../components/listing/GamesBoard.astro'));
+const boardSource = readSource('../components/listing/GamesBoard.astro');
+const board = componentStyles(boardSource);
 const sports = componentStyles(readSource('../components/listing/SportsIndex.astro'));
 const masthead = componentStyles(readSource('../components/listing/Masthead.astro'));
 const postCard = componentStyles(readSource('../components/listing/PostCard.astro'));
 
 test('the home runs masthead, games board, Offers, Guides and articles, then Sports', () => {
-  const sections = ['<Masthead', 'id="games"', '<GamesBoard', '<OfferBoard layout="home" placement="home"', 'id="guides"', '<SportsIndex'];
+  const sections = ['<Masthead', '<GamesBoard', '<OfferBoard layout="home" placement="home"', 'id="guides"', '<SportsIndex'];
   const positions = sections.map((section) => home.indexOf(section, home.indexOf('<ListingPage>')));
   assert.ok(positions.every((position) => position > 0), `every section is on the home: ${sections.join(', ')}`);
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
   assert.doesNotMatch(home, /<OfferBoard[^>]*\bsport=/, 'the home board covers every sport, so its stubs stay neutral');
+  assert.ok(
+    boardSource.indexOf('id="games"') < boardSource.indexOf('data-games-board'),
+    'the games board opens with its Upcoming previews heading',
+  );
+});
+
+test('the masthead band never widens the page, even while its highlight slaps in', () => {
+  assert.match(withoutMotionBlocks(masthead), /overflow-x:\s*clip/);
 });
 
 test('the games board runs three day columns, two on tablets and one on phones', () => {
