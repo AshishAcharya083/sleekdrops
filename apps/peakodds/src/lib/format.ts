@@ -13,6 +13,9 @@ interface DayParts {
   year: string;
 }
 
+/** Any locale that writes Latin digits; calendarDay only reads the numeric parts. */
+const CALENDAR_DAY_LOCALE = 'en-AU';
+
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 function formatter(zone: Zone, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
@@ -111,15 +114,40 @@ export function formatDayRange(from: Date, to: Date, edition: Zone, now?: Date):
   return endText;
 }
 
-/** A day in the edition's zone as a heading, its full weekday apart from its date: 'Thursday' and '19 Nov 2026'. */
-export function formatDayHeading(at: Date, edition: Zone): { weekday: string; date: string } {
+export interface DayHeading {
+  readonly weekday: string;
+  readonly date: string;
+  readonly shortDate: string;
+  /** '2026-11-19', as calendarDay gives it. */
+  readonly key: string;
+}
+
+/** A day's heading in the edition's zone: 'Thursday', '19 Nov 2026', the short date '19 Nov' and its calendarDay key. */
+export function formatDayHeading(at: Date, edition: Zone): DayHeading {
   const { weekday, day, month, year } = parts(at, edition, {
     weekday: 'long',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
-  return { weekday, date: `${day} ${month} ${year}` };
+  return { weekday, date: `${day} ${month} ${year}`, shortDate: `${day} ${month}`, key: calendarDay(at, edition) };
+}
+
+/** The calendar day of an instant in a time zone, as 'YYYY-MM-DD': a key to compare days by, never display text. */
+export function calendarDay(at: Date, zone: Pick<Edition, 'timeZone'>): string {
+  const { year, month, day } = parts(at, { locale: CALENDAR_DAY_LOCALE, timeZone: zone.timeZone }, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return `${year}-${month}-${day}`;
+}
+
+/** The calendar day `days` after (or, when negative, before) the 'YYYY-MM-DD' `day`, as calendarDay writes it. */
+export function addCalendarDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, date + days));
+  return calendarDay(shifted, { timeZone: 'UTC' });
 }
 
 /** The short zone name in effect at that instant: 'AEDT' or 'AEST' for Australia/Sydney, 'UTC' for UTC. */
@@ -127,13 +155,13 @@ export function formatZoneName(at: Date, edition: Zone): string {
   return parts(at, edition, { timeZoneName: 'short' }).timeZoneName;
 }
 
-/** The zone named in full, with its city and offset at that instant: 'AEDT, Sydney (UTC+11)'; UTC is just 'UTC'. */
+/** The zone named in full, with its city and offset at that instant: 'AEDT, Sydney time (UTC+11)'; UTC is just 'UTC'. */
 export function formatZoneDetail(at: Date, edition: Zone): string {
   const name = formatZoneName(at, edition);
   if (edition.timeZone === 'UTC') return name;
   const city = edition.timeZone.slice(edition.timeZone.lastIndexOf('/') + 1).replaceAll('_', ' ');
   const offset = parts(at, edition, { timeZoneName: 'shortOffset' }).timeZoneName.replace(/^GMT/, 'UTC');
-  return `${name}, ${city} (${offset})`;
+  return `${name}, ${city} time (${offset})`;
 }
 
 /** The year in the edition's zone, for a copyright line: '2026'. */

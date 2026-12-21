@@ -203,6 +203,38 @@ export function fmtEventTime(iso: string, edition: Pick<EditionInfo, 'time_zone'
   }
 }
 
+// Same reading as apps/agent/src/agents/context.ts (editionToday), which the
+// agent's earliestEndsOn dates an offer against: both tests pin the same
+// literals (apps/agent/src/db/bettingLinks.test.ts and platform.test.ts).
+/** Today in the edition's zone, as 'YYYY-MM-DD'. */
+export function editionToday(edition: Pick<EditionInfo, 'time_zone'>, now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: edition.time_zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A stored calendar day ('YYYY-MM-DD') as the edition's readers write it, such
+ * as '31 Jan 2027'. The day is a date, not an instant, so it is read and
+ * formatted in UTC: no zone can move it to the day before.
+ */
+export function fmtCalendarDay(day: string, edition: Pick<EditionInfo, 'locale'> | null): string {
+  const m = CALENDAR_DAY.exec(day);
+  if (!m) return day;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return new Intl.DateTimeFormat(edition?.locale ?? 'en-AU', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
 const WALL_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 /** Minutes east of UTC that `timeZone` is at the instant `ms`. */
@@ -279,4 +311,16 @@ export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'> & { id?:
     return edition === 'au' || edition === 'global' ? `${platform.site_url}/${edition}/${slug}` : null;
   }
   return `${platform.site_url}/blog/${slug}`;
+}
+
+// Mirrors apps/peakodds/src/lib/advertise.ts (advertiseHref): the site builds
+// its Advertise page at /<edition>/advertise. Both sides' tests pin the same literals.
+/**
+ * The first edition's Advertise page on the site's live address, or null when
+ * the agent has no site URL for it, the site is not PunterGang, or it has no editions.
+ */
+export function siteAdvertiseUrl(platform: Pick<PlatformInfo, 'site_url' | 'editions'> & { id?: string }): string | null {
+  const edition = platform.editions[0];
+  if (!platform.site_url || platform.id !== 'peakodds' || !edition) return null;
+  return `${platform.site_url}/${edition.id}/advertise`;
 }

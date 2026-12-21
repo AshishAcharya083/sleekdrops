@@ -24,10 +24,11 @@
 // breakpoints.ts (the older ad-hoc widths elsewhere move onto it later).
 //
 // [admin.stacked-rows]: a dense table reflows into stacked cards below the
-// tablet breakpoint only through the .table-stack family, declared in
-// styles.css and switched on only by ScrollTable's stack option. Every cell
-// of a stacked ScrollTable carries data-label; the Published tab keeps no
-// media query or browser confirm box of its own.
+// tablet breakpoint (or the wide one, with stack="wide") only through the
+// .table-stack family, declared in styles.css and switched on only by
+// ScrollTable's stack option. Every cell of a stacked ScrollTable carries
+// data-label; the Published and Topics tabs keep no media query or browser
+// confirm box of their own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -341,6 +342,9 @@ const STACK_COMPONENTS = 'components.tsx';
 const STACKED_SCROLL_TABLE = /<ScrollTable\b[^>]*\sstack(?=[\s=/>])[^>]*>/g;
 const TABLE_CELL = /<td\b[^>]*>/g;
 const PUBLISHED_PAGE = 'pages/Published.tsx';
+const TOPICS_PAGE = 'pages/Topics.tsx';
+/** The tabs whose tables stack, which reflow only through the family. */
+const STACKED_PAGES = new Set([PUBLISHED_PAGE, TOPICS_PAGE]);
 
 /** The body of the function `name` in `source`, from its declaration to the next top-level declaration. */
 function functionBody(source: string, name: string): string {
@@ -375,7 +379,7 @@ function stackedRowBreaches(path: string, source: string): string[] {
       }
     }
   }
-  if (path === PUBLISHED_PAGE) {
+  if (STACKED_PAGES.has(path)) {
     if (/@media\b/.test(text)) breaches.push(`[admin.stacked-rows] ${path} writes its own @media query - the table reflows through .${STACK_CLASS}`);
     if (/\bwindow\.confirm\(/.test(text)) breaches.push(`[admin.stacked-rows] ${path} asks with window.confirm - use ConfirmDialog`);
   }
@@ -389,7 +393,9 @@ test('stacked rows come only from the .table-stack family through ScrollTable', 
   const components = sources.find((file) => file.path === STACK_COMPONENTS);
   assert.ok(components, 'found no components.tsx to check');
   assert.match(functionBody(components.source, 'ScrollTable'), /table-stack/, '[admin.stacked-rows] ScrollTable switches the family on');
-  assert.ok(sources.some((file) => file.path === PUBLISHED_PAGE), 'found no Published page to check');
+  for (const page of STACKED_PAGES) {
+    assert.ok(sources.some((file) => file.path === page), `found no ${page} to check`);
+  }
   assert.deepEqual(
     sources.flatMap((file) => stackedRowBreaches(file.path, file.source)),
     [],
@@ -405,6 +411,9 @@ test('a stacked-row breach is caught however it is written', () => {
     ['components.tsx', "export function SessionTable() {\n  return <div className={'table-stack'} />;\n}"],
     [PUBLISHED_PAGE, "if (!window.confirm('Delete?')) return;"],
     [PUBLISHED_PAGE, 'const css = `@media (max-width: 900px) { td { display: block; } }`;'],
+    [TOPICS_PAGE, '<ScrollTable label="Decided topics" stack="wide">\n<td data-label="Topic">a</td><td>b</td>\n</ScrollTable>'],
+    [TOPICS_PAGE, 'const css = `@media (max-width: 1040px) { td { display: block; } }`;'],
+    [TOPICS_PAGE, "if (!window.confirm('Approve?')) return;"],
   ];
   for (const [path, source] of bad) {
     assert.match(stackedRowBreaches(path, source).join('\n'), /^\[admin\.stacked-rows\] /, `${path}: ${source}`);
@@ -421,6 +430,10 @@ test('a stacked-row breach is caught however it is written', () => {
   );
   assert.deepEqual(
     stackedRowBreaches('components.tsx', '<ScrollTable label={label} stack stackLayout="grid">\n<td className="mono stack-lead" data-label="Agent">a</td>\n</ScrollTable>'),
+    [],
+  );
+  assert.deepEqual(
+    stackedRowBreaches(TOPICS_PAGE, '<ScrollTable label="Decided topics" stack="wide">\n<td className="stack-lead" data-label="Topic">a</td>\n</ScrollTable>'),
     [],
   );
   // A table that still scrolls sideways needs no labels, even beside a stacked one.

@@ -10,6 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { EDITIONS, getEdition, isEditionId, type Edition, type EditionId } from '../data/editions.ts';
+import { addCalendarDays } from './format.ts';
 import { goPath, type GoLinkRow } from './go-redirect.ts';
 import { OFFER_PLACEMENTS, isOfferPlacement, type OfferPlacement } from './offer-placements.ts';
 import { isRecord } from './posts.ts';
@@ -161,7 +162,7 @@ function offerOf(link: OfferLinkRow, edition: Edition): Offer[] {
       offerTitle: link.offer_title,
       promoCode: link.promo_code,
       terms: link.terms,
-      endsOn: dayAfter === null ? null : addDays(dayAfter, -1),
+      endsOn: dayAfter === null ? null : addCalendarDays(dayAfter, -1),
       endsAt: dayAfter === null ? null : startOfDayIn(dayAfter, edition.timeZone),
       href: goPath(link.slug),
     },
@@ -187,13 +188,6 @@ function calendarDayOf(expiresAt: string): string {
   const match = CALENDAR_DAY.exec(expiresAt);
   if (!match) throw new Error(`'${expiresAt}' does not start with a calendar day`);
   return match[0];
-}
-
-function addDays(day: string, days: number): string {
-  const [year, month, date] = day.split('-').map(Number);
-  const shifted = new Date(Date.UTC(year, month - 1, date + days));
-  const pad = (n: number, width: number) => String(n).padStart(width, '0');
-  return `${pad(shifted.getUTCFullYear(), 4)}-${pad(shifted.getUTCMonth() + 1, 2)}-${pad(shifted.getUTCDate(), 2)}`;
 }
 
 /** The instant `day` starts in `timeZone`. */

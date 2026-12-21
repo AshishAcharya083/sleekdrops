@@ -348,7 +348,7 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Betting Link Edited
 
-A betting-app link's partner name, destination or edition was changed.
+A betting-app link's partner name, destination, edition or offer was changed.
 
 | Property | Type | Notes |
 |---|---|---|

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addCalendarDays,
+  calendarDay,
   formatAsAt,
   formatDayHeading,
   formatDayRange,
@@ -94,16 +96,31 @@ test('a day range in the current year leaves the year out, and one in another ye
   );
 });
 
-test('a day heading is the full weekday and the date of the edition day', () => {
+test('a day heading is the full weekday, the date, the short date and the key of the edition day', () => {
   assert.deepEqual(formatDayHeading(new Date('2026-11-18T14:00:00Z'), SYDNEY), {
     weekday: 'Thursday',
     date: '19 Nov 2026',
+    shortDate: '19 Nov',
+    key: '2026-11-19',
   });
 });
 
+test('a calendar day is the day the instant falls on in the zone', () => {
+  // 10:30 on Friday in Sydney is still Thursday in UTC.
+  assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), SYDNEY), '2026-11-20');
+  assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), UTC), '2026-11-19');
+  assert.equal(calendarDay(new Date('2027-01-01T00:00:00Z'), UTC), '2027-01-01');
+});
+
+test('a calendar day moves by whole days across the end of a month and a year', () => {
+  assert.equal(addCalendarDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addCalendarDays('2027-03-01', -1), '2027-02-28');
+  assert.equal(addCalendarDays('2028-02-28', 1), '2028-02-29');
+});
+
 test('the full zone names its city and offset in effect that day, and UTC is just UTC', () => {
-  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney (UTC+11)');
-  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney (UTC+10)');
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney time (UTC+11)');
+  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney time (UTC+10)');
   assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), UTC), 'UTC');
 });
 
