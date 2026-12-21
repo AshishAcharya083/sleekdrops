@@ -2,6 +2,7 @@
 // selection remains the default, even for a site with auto publish enabled.
 import { getSetting, lockAdvisoryXact, q, withTransaction } from '../db/pool.js';
 import { createLogger, type Logger } from '../lib/log.js';
+import { startTicker } from '../lib/ticker.js';
 import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type DailyArticleProperties } from '../lib/productEvents.js';
 import { stageMayStartSql } from './eventWindow.js';
 import type { Platform } from '../platform/types.js';
@@ -158,8 +159,9 @@ export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   }
 }
 
-export function startScheduler(): void {
-  const interval = setInterval(() => void schedulerTick(), TICK_INTERVAL_MS);
-  interval.unref();
+/** Run a scheduler tick every minute. Returns the function that stops it. */
+export function startScheduler(): () => void {
+  const stop = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
   defaultLog.info('scheduler started', { interval_ms: TICK_INTERVAL_MS });
+  return stop;
 }

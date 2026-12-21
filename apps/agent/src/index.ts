@@ -47,6 +47,7 @@ const BOOT_SHUTDOWN_FLUSH_MS = 500;
 
 let shuttingDown = false;
 let working = false;
+let stopScheduler: (() => void) | undefined;
 
 async function releaseClaims(): Promise<void> {
   try {
@@ -77,6 +78,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     process.exit(1);
   }, SHUTDOWN_DEADLINE_MS).unref();
 
+  stopScheduler?.();
   stopScoutWorker();
   stopDistributionWorker();
   stopInsightsCollector();
@@ -128,7 +130,7 @@ async function main(): Promise<void> {
   }
   startWorker();
   startScoutWorker();
-  startScheduler();
+  stopScheduler = startScheduler();
   // Bound here rather than by an import side effect: the registry is what the
   // distribution worker's claim filter reads, so which adapters exist is a
   // decision this file makes out loud.
