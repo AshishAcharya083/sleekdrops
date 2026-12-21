@@ -4,7 +4,9 @@
 // title, the facts as dashed chips and the default slot (a hub's sport chips)
 // inside the page container. Beside the text sits the aside slot, or the
 // sport's ball on a tilted paper disc that shrinks on tablets and is hidden on
-// phones, so nothing reaches past the gutter.
+// phones, so nothing reaches past the gutter. The slim size, the edition
+// home's, keeps its facts at the right of the title and can end the title on a
+// highlight.
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import { sportGlyph } from '@lib/artwork';
 import { sportFill } from '@lib/listing';
@@ -27,9 +29,16 @@ interface Props {
   titleScale?: 'hub' | 'round';
   /** Wide contour art from sportMastheadArtwork, drawn beside the text where there is no sport disc. */
   artwork?: string;
+  /** The words the title ends with, drawn on a tilted flare box that slaps in where motion is allowed. */
+  highlight?: string;
 }
 
-const { title, eyebrow, eyebrowLabel, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork } = Astro.props;
+const { title, eyebrow, eyebrowLabel, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork, highlight } =
+  Astro.props;
+if (highlight !== undefined && !title.endsWith(highlight)) {
+  throw new Error(`The masthead highlight '${highlight}' is not the end of its title '${title}'`);
+}
+const titleLead = highlight === undefined ? title : title.slice(0, title.length - highlight.length);
 const hasAside = Astro.slots.has('aside');
 const hasFacts = Astro.slots.has('facts');
 const hasLedeSlot = Astro.slots.has('lede');
@@ -48,7 +57,7 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     <div class="masthead-text">
       <slot name="crumbs" />
       {eyebrow && eyebrow.length > 0 && <Eyebrow parts={eyebrow} look="pills" label={eyebrowLabel} />}
-      <h1 class="masthead-title">{title}</h1>
+      <h1 class="masthead-title">{titleLead}{highlight && <span class="masthead-mark">{highlight}</span>}</h1>
       {
         lede ? (
           <p class="masthead-lede">{lede}</p>
@@ -82,7 +91,9 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 </section>
 
 <style>
+  /* The band is the window's width: the highlight's slap-in and tilted art stay inside it, never widening the page. */
   .masthead {
+    overflow-x: clip;
     border-bottom: var(--rule-thick) solid var(--color-ink);
     background: var(--texture-halftone), var(--masthead-fill, var(--color-cream));
   }
@@ -131,6 +142,49 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 
   .masthead[data-size='slim'] .masthead-title {
     font-size: var(--text-display-sm);
+  }
+
+  .masthead-mark {
+    position: relative;
+    z-index: 0;
+    display: inline-block;
+    padding: 0 0.1em;
+    white-space: nowrap;
+  }
+
+  .masthead-mark::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0.08em -0.04em 0;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 0.14em;
+    background: var(--color-flare);
+    box-shadow: var(--shadow-hard-sm);
+    transform: rotate(var(--tilt-mark));
+  }
+
+  /* Slim: the eyebrow and title on the left, the facts at the bottom right. */
+  .masthead[data-size='slim'] .masthead-grid {
+    padding-block: clamp(20px, 2.6vw, 32px);
+  }
+
+  .masthead[data-size='slim'] .masthead-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-10);
+    align-items: end;
+  }
+
+  .masthead[data-size='slim'] .masthead-title {
+    margin: var(--space-3-5) 0 0;
+  }
+
+  /* Placed first, so the eyebrow, title and the rest flow down the column beside it. */
+  .masthead[data-size='slim'] .masthead-facts {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: flex-end;
   }
 
   .masthead-text > .masthead-title:first-child {
@@ -197,6 +251,17 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     .masthead-aside {
       grid-column: 1 / -1;
     }
+
+    .masthead[data-size='slim'] .masthead-text {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .masthead[data-size='slim'] .masthead-facts {
+      grid-column: 1;
+      grid-row: auto;
+      justify-content: flex-start;
+      margin-top: var(--space-4);
+    }
   }
 
   @media (max-width: 640px) {
@@ -215,6 +280,23 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     .masthead-disc,
     .masthead-art {
       display: none;
+    }
+
+    .masthead[data-size='slim'] .masthead-title {
+      margin-top: var(--space-3);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .masthead-mark::before {
+      animation: masthead-slap var(--motion-slap) var(--ease-pop) var(--motion-slap-delay) both;
+    }
+
+    @keyframes masthead-slap {
+      from {
+        opacity: 0;
+        transform: rotate(var(--tilt-sticker-lg)) scale(1.5);
+      }
     }
   }
 </style>

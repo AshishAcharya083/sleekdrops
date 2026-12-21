@@ -20,9 +20,11 @@ interface Props {
   /** The round the post is listed under, for the eyebrow. */
   round: string | null;
   expired: boolean;
+  /** 'compact': the smaller stub the edition home's games board lists in its day columns. */
+  size?: 'default' | 'compact';
 }
 
-const { post, edition, round, expired } = Astro.props;
+const { post, edition, round, expired, size = 'default' } = Astro.props;
 const isPreview = post.postType === 'preview';
 const startsAt = isPreview ? post.eventStartsAt : null;
 const isExpired = startsAt !== null && expired;
@@ -34,6 +36,7 @@ const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
 
 <article
   class="post-card"
+  data-size={size}
   data-event-starts-at={startsAt?.toISOString()}
   data-expired={isExpired ? '' : undefined}
   style={`--sport-fill: ${sportFill(post.sport)}`}
@@ -280,25 +283,74 @@ const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
     border-top-color: var(--color-grey-2);
   }
 
+  .post-card[data-size='compact'] {
+    --post-card-stub: 78px;
+    --post-card-notch: 20px;
+    --post-card-radius: var(--radius-chip);
+    --post-card-shadow: var(--shadow-offset-sm);
+  }
+
+  .post-card[data-size='compact'] .post-card-stub {
+    gap: 5px;
+    padding: var(--space-2-5) var(--space-1);
+  }
+
+  .post-card[data-size='compact'] .post-card-glyph {
+    width: 28px;
+    height: 28px;
+  }
+
+  .post-card[data-size='compact'] .post-card-time {
+    font-size: 15.5px;
+  }
+
+  .post-card[data-size='compact'] .post-card-day {
+    font-size: 10px;
+  }
+
+  .post-card[data-size='compact'] .post-card-body {
+    gap: 5px;
+    padding: 11px 14px 12px var(--space-4-5);
+  }
+
+  .post-card[data-size='compact'] .post-card-meta {
+    min-height: 0;
+  }
+
+  .post-card[data-size='compact'] .post-card-title {
+    font-size: var(--text-base);
+    line-height: 1.25;
+  }
+
+  .post-card[data-size='compact'] .post-card-when {
+    padding-top: var(--space-2);
+  }
+
+  .post-card[data-size='compact'] .post-card-when,
+  .post-card[data-size='compact'] .post-card-when time {
+    font-size: var(--text-label);
+  }
+
+  /* The compact stub keeps its sizes on phones. */
   @media (max-width: 640px) {
-    .post-card {
+    .post-card[data-size='default'] {
       --post-card-stub: 84px;
     }
 
-    .post-card-glyph {
+    .post-card[data-size='default'] .post-card-glyph {
       width: 34px;
       height: 34px;
     }
 
-    .post-card-time {
+    .post-card[data-size='default'] .post-card-time {
       font-size: 17px;
     }
 
-    .post-card-body {
+    .post-card[data-size='default'] .post-card-body {
       padding: 14px 14px 14px var(--space-4-5);
     }
 
-    .post-card-title {
+    .post-card[data-size='default'] .post-card-title {
       font-size: var(--text-lg);
     }
   }
@@ -314,6 +366,10 @@ const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
     .post-card:not([data-expired]):hover {
       transform: translate(-2px, -2px);
       box-shadow: var(--shadow-hard-lg);
+    }
+
+    .post-card[data-size='compact']:not([data-expired]):hover {
+      box-shadow: 7px 7px 0 var(--color-ink);
     }
 
     .post-card:not([data-expired]):hover .post-card-glyph :global(.art-wiggle) {
