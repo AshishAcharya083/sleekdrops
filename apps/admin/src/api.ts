@@ -471,16 +471,36 @@ export interface BettingLink {
   default_url: string;
   /** Null only on a row edited outside the panel to serve every edition. */
   edition_id: string | null;
+  /** The offer line, or null for a link with no offer. */
+  offer_title: string | null;
+  promo_code: string | null;
+  /** The T&Cs line every offer carries. */
+  terms: string | null;
+  /** The offer spaces it shows in, in OFFER_PLACEMENTS order; empty for a link used only in articles. */
+  placements: OfferPlacement[];
+  /** The offer's last day, inclusive, as 'YYYY-MM-DD' in the link's edition; null when it never ends. */
+  ends_on: string | null;
   created_at: string;
   updated_at: string;
 }
 
-/** POST body; a PUT sends the same fields without the slug, which never changes. */
+/** A betting site's offer spaces: Home offers board, Match preview rail, End of guides. Mirrors apps/agent/src/db/bettingLinks.ts (OfferPlacement). */
+export type OfferPlacement = 'home' | 'preview_rail' | 'guide_end';
+
+/**
+ * POST body; a PUT sends the same fields without the slug, which never changes.
+ * A null offer field, or no placements, clears it.
+ */
 export interface BettingLinkPayload {
   slug: string;
   partner_name: string;
   default_url: string;
   edition_id: string;
+  offer_title: string | null;
+  promo_code: string | null;
+  terms: string | null;
+  ends_on: string | null;
+  placements: OfferPlacement[];
 }
 
 /** GET /api/betting-links */
@@ -496,6 +516,27 @@ export interface BettingLinkReply {
 export const BETTING_LINKS_PATH = '/api/betting-links';
 
 export const bettingLinkPath = (slug: string): string => `${BETTING_LINKS_PATH}/${encodeURIComponent(slug)}`;
+
+/** GET: how full each offer space of each edition is today. */
+export const AD_SLOTS_PATH = '/api/betting-links/ad-slots';
+
+/** One offer space of one edition, as apps/agent/src/db/adSlots.ts (AdSlot) replies it. */
+export interface AdSlot {
+  placement: OfferPlacement;
+  edition_id: string;
+  capacity: number;
+  /** Places taken: the live links, up to the capacity. */
+  filled: number;
+  /** Live links the space has no room for. */
+  waiting: number;
+  /** The partners showing, in the order the space shows them. */
+  partners: string[];
+}
+
+/** GET /api/betting-links/ad-slots: one entry per edition and space, in edition then space order. */
+export interface AdSlotList {
+  ad_slots: AdSlot[];
+}
 
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {
