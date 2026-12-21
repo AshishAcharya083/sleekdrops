@@ -375,7 +375,7 @@ export function ManualTopicDrawer({
               id="mt-title"
               label={
                 <>
-                  Topic / title <span className="req">REQUIRED</span>
+                  Topic / title <span className="req">REQUIRED</span>{' '}
                   <span className="count">{title.length}</span>
                 </>
               }
@@ -487,6 +487,7 @@ export function ManualTopicDrawer({
             </Field>
 
             <HeroImageField
+              id="mt-hero"
               url={heroUrl}
               file={heroFile}
               alt={heroAlt}
@@ -508,7 +509,7 @@ export function ManualTopicDrawer({
               id="mt-references"
               label={
                 <>
-                  Reference materials <span className="opt">OPTIONAL</span>
+                  Reference materials <span className="opt">OPTIONAL</span>{' '}
                   <span className="count">
                     {referenceCount}/{MAX_REFERENCES}
                   </span>

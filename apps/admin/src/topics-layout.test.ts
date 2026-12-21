@@ -10,6 +10,7 @@ import { cssRule, mediaBlock, readSource } from './source-test.ts';
 
 const page = readSource('pages/Topics.tsx');
 const drawer = readSource('pages/ManualTopicDrawer.tsx');
+const heroField = readSource('HeroImageField.tsx');
 const styles = readSource('styles.css');
 
 test('decided topics stack into cards from the wide breakpoint down', () => {
@@ -86,6 +87,15 @@ test('the manual topic drawer is the shared drawer with shared fields and confir
   assert.match(drawer, /<Notice tone="warn">Topic saved, but the hero image did not\.<\/Notice>/);
   assert.match(drawer, /<Notice tone="ok">\s*<strong>Draft topic saved<\/strong>/);
   assert.doesNotMatch(drawer, /\.message\b/);
+});
+
+test('the hero image field ties its label, hint and error to its control like the shared Field', () => {
+  assert.match(drawer, /<HeroImageField\s+id="mt-hero"/);
+  assert.match(heroField, /<label id=\{labelId\} htmlFor=\{controlId\}>/);
+  assert.match(heroField, /'aria-describedby': problem \? `\$\{hintId\} \$\{errorId\}` : hintId/);
+  assert.equal(heroField.match(/\{\.\.\.control\}/g)?.length, 2, 'on the dropzone and on Replace image');
+  assert.match(heroField, /<div className="field-error" id=\{errorId\} role="alert">/);
+  assert.match(heroField, /<p className="hint" id=\{hintId\}>/);
 });
 
 test('the drawer goes full width at the phone breakpoint with its footer actions on a grid', () => {
