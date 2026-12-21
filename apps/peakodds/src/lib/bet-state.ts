@@ -59,6 +59,7 @@ const KEY = {
   selections: 'n',
   oneWinnerBonus: 'b1',
   allWinnersBonus: 'b2',
+  allWinnersOnWinnings: 'b3',
 } as const;
 
 /** The per-selection keys, numbered from 1: 'o1', 'r2'. */
@@ -90,6 +91,7 @@ export function encodeBet(bet: Bet): URLSearchParams {
   if (bet.bonus) {
     params.set(KEY.oneWinnerBonus, String(bet.bonus.oneWinnerOddsMultiplier));
     params.set(KEY.allWinnersBonus, String(bet.bonus.allWinnersPercent));
+    if (bet.bonus.allWinnersOn === 'winnings') params.set(KEY.allWinnersOnWinnings, ON);
   }
   return params;
 }
@@ -155,7 +157,11 @@ function decodeBonus(params: URLSearchParams): LuckyBonus | null {
   const multiplier = readNumberParam(params, KEY.oneWinnerBonus, { min: 1, max: MAX_ONE_WINNER_ODDS_MULTIPLIER });
   const percent = readNumberParam(params, KEY.allWinnersBonus, { min: 0, max: MAX_ALL_WINNERS_BONUS_PERCENT });
   if (multiplier === null && percent === null) return null;
-  return { oneWinnerOddsMultiplier: multiplier ?? 1, allWinnersPercent: percent ?? 0 };
+  return {
+    oneWinnerOddsMultiplier: multiplier ?? 1,
+    allWinnersPercent: percent ?? 0,
+    allWinnersOn: readTextParam(params, KEY.allWinnersOnWinnings) === ON ? 'winnings' : 'returns',
+  };
 }
 
 function placeTermsText(terms: PlaceTerms): string {

@@ -24,7 +24,7 @@ test('a bet with every field set comes back from its link unchanged', () => {
       { ...EMPTY_SELECTION, odds: '+250', outcome: 'placed', placeTerms: { kind: 'price' }, placeOdds: '1.80' },
       { ...EMPTY_SELECTION, odds: '4.60', tote: true, placeOdds: '$1.90', outcome: 'void' },
     ],
-    bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 12.5 },
+    bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 12.5, allWinnersOn: 'winnings' },
   };
   assert.deepEqual(roundTrip(bet), bet);
 });

@@ -68,8 +68,10 @@ export interface Selection {
 export interface LuckyBonus {
   /** A lone winner's single pays this many times its odds; 1 is no boost. */
   readonly oneWinnerOddsMultiplier: number;
-  /** Added to the win returns when every selection wins; 0 is none. */
+  /** Added to the win part when every selection wins; 0 is none. */
   readonly allWinnersPercent: number;
+  /** Bookmakers differ: most pay the percentage on the win part's returns, some on its winnings only. */
+  readonly allWinnersOn: 'returns' | 'winnings';
 }
 
 export interface Bet {
@@ -642,6 +644,11 @@ function luckyBonus(bet: Bet, bonus: LuckyBonus, lines: readonly WorkingLine[], 
   const count = bet.selections.length;
   const winners = bet.selections.filter(paysWinPart).length;
 
+  // Bookmakers' bonus terms need every selection to run.
+  if (bet.selections.some((selection) => selection.outcome === 'void')) {
+    return { amount: 0, text: 'A selection was void: no bonus applies' };
+  }
+
   if (winners === 1 && bonus.oneWinnerOddsMultiplier > 1) {
     const winner = bet.selections.findIndex(paysWinPart) + 1;
     const single = lines.find((line) => line.kind === 'single' && line.selections[0] === winner);
@@ -654,11 +661,15 @@ function luckyBonus(bet: Bet, bonus: LuckyBonus, lines: readonly WorkingLine[], 
   }
 
   if (winners === count && bonus.allWinnersPercent > 0) {
-    const winReturns = sum(lines.map((line) => line.parts[0].return));
-    const amount = (winReturns * bonus.allWinnersPercent) / 100;
+    const winParts = lines.map((line) => line.parts[0]);
+    const winReturns = sum(winParts.map((part) => part.return));
+    const winStakes = sum(winParts.map((part) => part.stake));
+    // Short-priced dead heats can return less than their stake; a bonus is never negative.
+    const base = bonus.allWinnersOn === 'returns' ? winReturns : Math.max(0, winReturns - winStakes);
+    const amount = (base * bonus.allWinnersPercent) / 100;
     return {
       amount,
-      text: `All ${count} won: ${formatPercent(bonus.allWinnersPercent)} of the win returns ${money(winReturns)} adds ${money(amount)}`,
+      text: `All ${count} won: ${formatPercent(bonus.allWinnersPercent)} of the win-part ${bonus.allWinnersOn} ${money(base)} adds ${money(amount)}`,
     };
   }
 

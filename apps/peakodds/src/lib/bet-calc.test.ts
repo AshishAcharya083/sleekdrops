@@ -326,7 +326,7 @@ test('a Lucky 15 bonus boosts a lone winner\'s single', () => {
       bet({
         type: 'lucky-15',
         stake: '1',
-        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10 },
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'returns' },
         selections: [pick('4/1'), pick('2.00', { outcome: 'lost' }), pick('2.00', { outcome: 'lost' }), pick('2.00', { outcome: 'lost' })],
       }),
     ),
@@ -343,7 +343,7 @@ test('a Lucky 15 bonus adds its percentage to the win returns when every selecti
       bet({
         type: 'lucky-15',
         stake: '1',
-        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10 },
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'returns' },
         selections: [pick('2.00'), pick('2.00'), pick('2.00'), pick('2.00')],
       }),
     ),
@@ -353,13 +353,63 @@ test('a Lucky 15 bonus adds its percentage to the win returns when every selecti
   assert.equal(result.totalReturn, 88);
 });
 
+test('an all-winners bonus paid on winnings leaves the stakes out of its base', () => {
+  const result = settled(
+    calculateBet(
+      bet({
+        type: 'lucky-15',
+        stake: '1',
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'winnings' },
+        selections: [pick('5/1'), pick('5/1'), pick('5/1'), pick('5/1')],
+      }),
+    ),
+  );
+  // The 15 lines return 2,400.00 on 15.00 staked, so the winnings are 2,385.00.
+  assert.equal(result.bonus?.amount, 238.5);
+  assert.equal(result.bonus?.text, 'All 4 won: 10% of the win-part winnings 2,385.00 adds 238.50');
+  assert.equal(result.totalReturn, 2638.5);
+});
+
+test('a one-winner bonus on an each way Lucky 15 boosts the win part only', () => {
+  const lost = pick('2.00', { outcome: 'lost' });
+  const result = settled(
+    calculateBet(
+      bet({
+        type: 'lucky-15',
+        stake: '1',
+        eachWay: true,
+        placeTerms: QUARTER,
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 0, allWinnersOn: 'returns' },
+        selections: [pick('4/1'), lost, lost, lost],
+      }),
+    ),
+  );
+  // Win single 5.00 and place single 2.00 at 1/4 odds; doubling the odds adds 4.00 to the win part.
+  assert.equal(result.bonus?.amount, 4);
+  assert.equal(result.totalReturn, 11);
+});
+
+test('a void selection cancels the bonus', () => {
+  const result = settled(
+    calculateBet(
+      bet({
+        type: 'lucky-15',
+        stake: '1',
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'returns' },
+        selections: [pick('4/1'), pick('2.00', { outcome: 'void' }), pick('2.00', { outcome: 'lost' }), pick('2.00', { outcome: 'lost' })],
+      }),
+    ),
+  );
+  assert.deepEqual(result.bonus, { amount: 0, text: 'A selection was void: no bonus applies' });
+});
+
 test('no bonus is added with neither one winner nor all of them', () => {
   const result = settled(
     calculateBet(
       bet({
         type: 'lucky-31',
         stake: '1',
-        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10 },
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'returns' },
         selections: [pick('2.00'), pick('2.00'), pick('2.00', { outcome: 'lost' }), pick('2.00', { outcome: 'lost' }), pick('2.00', { outcome: 'lost' })],
       }),
     ),

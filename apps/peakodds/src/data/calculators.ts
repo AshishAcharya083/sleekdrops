@@ -139,7 +139,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       {
         question: 'How does the Lucky 15 bonus work?',
         answer:
-          'Some bookmakers boost the odds when only one selection wins, or add a percentage when all four win. Switch on Bonus and enter the terms on your bet slip; the bonus is added to the win part only.',
+          "Some bookmakers multiply the odds when only one selection wins, often doubling them, or add a percentage when all four win. Some pay that percentage on returns and others on winnings only, so switch on Bonus and enter your bookmaker's terms. Either bonus applies to the win part only, and a non-runner usually cancels it.",
       },
     ],
   ),
