@@ -143,3 +143,36 @@ export function useAction(onDone: () => void): {
   const clearError = useCallback(() => setError(null), []);
   return { busy, error, run, runExclusive, clearError };
 }
+
+/**
+ * A brief state such as 'Saved ✓': `flash()` shows it for `durationMs`, a
+ * second flash restarts the clock, and `hide()` takes it down early. The
+ * timer is cleared on unmount, so a flash never outlives its component.
+ */
+export function useFlash(durationMs: number): { shown: boolean; flash: () => void; hide: () => void } {
+  const [shown, setShown] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stop = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  useEffect(() => stop, [stop]);
+
+  const flash = useCallback(() => {
+    stop();
+    setShown(true);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setShown(false);
+    }, durationMs);
+  }, [durationMs, stop]);
+
+  const hide = useCallback(() => {
+    stop();
+    setShown(false);
+  }, [stop]);
+
+  return { shown, flash, hide };
+}

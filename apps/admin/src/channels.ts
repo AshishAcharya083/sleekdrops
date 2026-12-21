@@ -14,8 +14,11 @@ import type {
   LinkPlacement,
   QueueFilter,
   QueueItem,
+  QueueRecovery,
   RecoveryOutcome,
+  TokenTier,
 } from './api';
+import type { NoticeTone, ToneBadgeValue } from './components.tsx';
 import { plural } from './format.ts';
 
 /** 'facebook' → 'Facebook'. The provider string is the only name the agent sends. */
@@ -25,6 +28,11 @@ export function providerLabel(provider: string): string {
 
 export function channelName(channel: Pick<Channel, 'displayName' | 'externalAccountId'>): string {
   return channel.displayName?.trim() || channel.externalAccountId;
+}
+
+/** "Facebook · SleekDrops Deals AU" - how every control and sentence names a channel. */
+export function channelTitle(channel: Pick<Channel, 'provider' | 'displayName' | 'externalAccountId'>): string {
+  return `${providerLabel(channel.provider)} · ${channelName(channel)}`;
 }
 
 export const PLACEMENT_LABEL: Record<LinkPlacement, string> = {
@@ -48,7 +56,7 @@ export function expiryPhrase(hoursRemaining: number): string {
   return `in ${Math.ceil(hoursRemaining / 24)} days`;
 }
 
-/** The short chip beside a channel: "30d left", "20h left", "expired", "never expires". */
+/** The expiry badge's words: "30d left", "20h left", "expired", "never expires". */
 export function tokenLeft(channel: Pick<Channel, 'token' | 'tokenTier'>): string {
   const hours = channel.token.hoursRemaining;
   if (channel.tokenTier === 'expired') return 'expired';
@@ -87,7 +95,7 @@ export interface StalenessBanner {
  */
 export function stalenessBanner(channel: Channel): StalenessBanner | null {
   if (channel.status === 'disabled') return null;
-  const who = `${providerLabel(channel.provider)} · ${channelName(channel)}`;
+  const who = channelTitle(channel);
   const waiting = channel.counts.pending + channel.counts.held + channel.counts.failed;
   const stuck =
     waiting > 0
@@ -151,24 +159,44 @@ export function stalenessBanners(channels: Channel[]): Array<{ channel: Channel;
     .sort((a, b) => rank[a.banner.tone] - rank[b.banner.tone]);
 }
 
-export interface BadgeSpec {
-  /** A `.badge` colour class. */
-  tone: 'green' | 'amber' | 'red' | 'blue' | 'gray';
-  glyph: string;
-  label: string;
-}
-
 /**
  * The connection badge. A healthy connection is the same green whatever its
- * token's expiry tier - the tier lives in the separate expiry chip, so two
+ * token's expiry tier - the tier lives in the separate expiry badge, so two
  * channels in the same state never differ by colour alone.
  */
-export function channelBadge(channel: Channel): BadgeSpec {
+export function channelBadge(channel: Channel): ToneBadgeValue {
   if (channel.status === 'disabled') return { tone: 'gray', glyph: '⊘', label: 'Disconnected' };
   if (channel.status === 'needs_reauth') return { tone: 'red', glyph: '✕', label: 'Needs new token' };
   if (channel.tokenTier === 'expired') return { tone: 'red', glyph: '✕', label: 'Token expired' };
   if (!channel.adapterInstalled) return { tone: 'amber', glyph: '▲', label: 'No adapter' };
   return { tone: 'green', glyph: '●', label: 'Connected' };
+}
+
+/** The colour and glyph of each expiry tier; a token with time to spare stays a plain pill. */
+const TOKEN_TIER_BADGE: Record<TokenTier, Pick<ToneBadgeValue, 'tone' | 'glyph'>> = {
+  ok: { tone: 'neutral' },
+  notice: { tone: 'blue', glyph: 'ⓘ' },
+  warning: { tone: 'amber', glyph: '▲' },
+  critical: { tone: 'red', glyph: '⏱' },
+  expired: { tone: 'red', glyph: '✕' },
+};
+
+/**
+ * The expiry badge beside an active channel: how long its token has left, in
+ * the tier's colour and glyph, with the exact expiry on hover. A disconnected
+ * or rejected channel shows none - its connection badge already says why.
+ */
+export function tokenBadge(
+  channel: Pick<Channel, 'status' | 'token' | 'tokenTier'>,
+  formatTime: (iso: string) => string,
+): ToneBadgeValue | null {
+  if (channel.status !== 'active') return null;
+  const expiresAt = channel.token.expiresAt;
+  return {
+    ...TOKEN_TIER_BADGE[channel.tokenTier],
+    label: tokenLeft(channel),
+    title: expiresAt ? `expires ${formatTime(expiresAt)}` : 'no expiry reported',
+  };
 }
 
 export interface CredentialLine {
@@ -218,9 +246,22 @@ export function credentialLine(channel: Channel): CredentialLine {
   return { state: 'set', label: 'token stored', when: source, alert: null };
 }
 
+/** Only a stored token the network still accepts earns the green tick. */
+const CREDENTIAL_BADGE: Record<CredentialLine['state'], Pick<ToneBadgeValue, 'tone' | 'glyph'>> = {
+  set: { tone: 'green', glyph: '✓' },
+  stale: { tone: 'gray' },
+  missing: { tone: 'red', glyph: '✕' },
+};
+
+/** The credential readback as a badge: stored, stored but refused, or missing. */
+export function credentialBadge(channel: Channel): ToneBadgeValue {
+  const { state, label } = credentialLine(channel);
+  return { ...CREDENTIAL_BADGE[state], label };
+}
+
 /** The status column. Every tint carries a glyph and a word as well. */
-export function queueStatusBadge(item: Pick<QueueItem, 'status' | 'holdReason' | 'lastError'>): BadgeSpec {
-  const byStatus: Record<DistributionStatus, BadgeSpec> = {
+export function queueStatusBadge(item: Pick<QueueItem, 'status' | 'holdReason' | 'lastError'>): ToneBadgeValue {
+  const byStatus: Record<DistributionStatus, ToneBadgeValue> = {
     pending: { tone: 'blue', glyph: '◷', label: 'Queued' },
     posting: { tone: 'blue', glyph: '↻', label: 'Posting' },
     posted: { tone: 'green', glyph: '✓', label: 'Posted' },
@@ -303,10 +344,21 @@ export function rowReason(item: Pick<QueueItem, 'status' | 'holdReason' | 'lastE
  * retry for a failed item, release for a held one. An item waiting on the site
  * offers neither - it moves by itself.
  */
-export function recoveryAction(item: Pick<QueueItem, 'status'>): 'retry' | 'release' | null {
+export function recoveryAction(item: Pick<QueueItem, 'status'>): QueueRecovery | null {
   if (item.status === 'failed') return 'retry';
   if (item.status === 'held') return 'release';
   return null;
+}
+
+/** The button word for each recovery, on a row, in the bulk confirmation and in the item drawer. */
+export const RECOVERY_LABEL: Record<QueueRecovery, string> = { retry: 'Retry', release: 'Release' };
+
+/** A row's recovery button while its request is in flight. */
+export const RECOVERY_BUSY_LABEL: Record<QueueRecovery, string> = { retry: 'retrying…', release: 'releasing…' };
+
+/** "2 failed items", "1 held item" - what a bulk recovery moves. */
+export function recoveryItems(action: QueueRecovery, count: number): string {
+  return plural(count, `${action === 'retry' ? 'failed' : 'held'} item`);
 }
 
 /** Whether a row's placement may still be changed: anything not posted or mid-post. */
@@ -353,7 +405,7 @@ export const FILTERS: ReadonlyArray<{ value: QueueFilter; label: string }> = [
 
 /** The toast after a bulk move - how many moved, and why any did not. */
 export function bulkOutcomeMessage(
-  action: 'retry' | 'release',
+  action: QueueRecovery,
   outcome: RecoveryOutcome,
 ): { tone: 'ok' | 'partial'; glyph: string; text: string } {
   const verb = action === 'retry' ? 'retried' : 'released';
@@ -366,6 +418,12 @@ export function bulkOutcomeMessage(
     text: `${outcome.updated.length === 0 ? 'Nothing moved.' : moved} ${plural(outcome.skipped.length, 'item')} skipped (${why} by the time you confirmed).`,
   };
 }
+
+/** The shared notice tone a bulk outcome renders in: a partial move is a warning. */
+export const BULK_OUTCOME_TONE: Record<ReturnType<typeof bulkOutcomeMessage>['tone'], NoticeTone> = {
+  ok: 'ok',
+  partial: 'warn',
+};
 
 /**
  * What the disconnect modal says becomes of a channel's queue. A queued item

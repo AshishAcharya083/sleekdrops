@@ -748,6 +748,18 @@ export interface RecoveryOutcome {
   skipped: string[];
 }
 
+export type QueueRecovery = 'retry' | 'release';
+
+export const DISTRIBUTION_PATH = '/api/distribution';
+export const DISTRIBUTION_CHANNELS_PATH = `${DISTRIBUTION_PATH}/channels`;
+export const channelPath = (id: string): string => `${DISTRIBUTION_CHANNELS_PATH}/${encodeURIComponent(id)}`;
+export const channelCredentialPath = (id: string): string => `${channelPath(id)}/credential`;
+export const channelQueuePath = (id: string, filter: QueueFilter): string => `${channelPath(id)}/queue?status=${filter}`;
+export const QUEUE_BULK_PATH = `${DISTRIBUTION_PATH}/items/bulk`;
+export const queueItemPath = (id: string): string => `${DISTRIBUTION_PATH}/items/${encodeURIComponent(id)}`;
+export const queueItemRecoveryPath = (id: string, action: QueueRecovery): string => `${queueItemPath(id)}/${action}`;
+export const queueItemPlacementPath = (id: string): string => `${queueItemPath(id)}/placement`;
+
 export function getToken(): string {
   return localStorage.getItem('sleekdrops_admin_token') ?? '';
 }
