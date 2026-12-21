@@ -520,5 +520,8 @@ test('a stake is read as money and refused with a reason when it cannot be', () 
     ok: false,
     refusal: { code: 'invalid', reason: 'Enter an amount like 10 or 2.50' },
   });
-  assert.equal(parseStake('1000001').ok, false);
+  assert.deepEqual(parseStake('1000001'), {
+    ok: false,
+    refusal: { code: 'invalid', reason: 'The stake must be 1,000,000 or less' },
+  });
 });

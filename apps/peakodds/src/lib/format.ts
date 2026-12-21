@@ -193,6 +193,13 @@ export function formatPercent(value: number): string {
   return `${Number(value.toFixed(2))}%`;
 }
 
+/** A whole number with thousands grouped, as a limit reads in a message: 1000000 is '1,000,000'. */
+export function formatCount(value: number): string {
+  if (!Number.isInteger(value)) throw new RangeError(`${value} is not a whole number`);
+  return COUNT_FORMATTER.format(value);
+}
+
+const COUNT_FORMATTER = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
 const MONEY_SYMBOL: Readonly<Record<EditionId, string>> = { au: '$', global: '£' };
 const moneyFormatters = new Map<EditionId, Intl.NumberFormat>();
 

@@ -4,6 +4,7 @@ import {
   addCalendarDays,
   calendarDay,
   formatAsAt,
+  formatCount,
   formatDayHeading,
   formatDayRange,
   formatKickOff,
@@ -169,4 +170,10 @@ test('a percentage is shown to at most two places', () => {
   assert.equal(formatPercent(200 / 3), '66.67%');
   assert.equal(formatPercent(10), '10%');
   assert.throws(() => formatPercent(Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('a whole number is grouped in thousands', () => {
+  assert.equal(formatCount(1_000_000), '1,000,000');
+  assert.equal(formatCount(15), '15');
+  assert.throws(() => formatCount(2.5), RangeError);
 });

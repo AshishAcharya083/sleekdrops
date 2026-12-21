@@ -4,7 +4,7 @@
 // working for every line. A deduction comes off a leg's winnings before any
 // dead heat divides its stake.
 import type { EditionId } from '../data/editions.ts';
-import { formatMoney, formatPercent, plural } from './format.ts';
+import { formatCount, formatMoney, formatPercent, plural } from './format.ts';
 import { parseDividend, parseOdds, type OddsRefusal, type ParsedOdds } from './odds-input.ts';
 
 export const BET_TYPES = [
@@ -301,7 +301,7 @@ export function parseStake(text: string): StakeParse {
   const amount = Number(match?.[1]);
   if (!match) return { ok: false, refusal: { code: 'invalid', reason: 'Enter an amount like 10 or 2.50' } };
   if (amount <= 0) return { ok: false, refusal: { code: 'invalid', reason: 'The stake must be more than 0' } };
-  if (amount > MAX_STAKE) return { ok: false, refusal: { code: 'invalid', reason: 'The stake must be 1,000,000 or less' } };
+  if (amount > MAX_STAKE) return { ok: false, refusal: { code: 'invalid', reason: `The stake must be ${formatCount(MAX_STAKE)} or less` } };
   return { ok: true, amount };
 }
 
