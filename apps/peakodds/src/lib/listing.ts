@@ -5,7 +5,7 @@
 import type { Edition, EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
-import { formatDayHeading, formatKickOff, plural } from './format.ts';
+import { calendarDay, formatDayHeading, formatKickOff, plural, type DayHeading } from './format.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export interface RoundRef {
@@ -53,8 +53,8 @@ export interface EditionListing {
 }
 
 export interface DayGroup {
-  /** 'Thursday' and '19 Nov 2026' in the edition's zone; null for previews with no start. */
-  readonly day: { readonly weekday: string; readonly date: string } | null;
+  /** The day's heading in the edition's zone, as formatDayHeading gives it; null for previews with no start. */
+  readonly day: DayHeading | null;
   readonly previews: readonly PeakOddsPost[];
 }
 
@@ -208,10 +208,30 @@ export function groupByDay(previews: readonly PeakOddsPost[], edition: Pick<Edit
   for (const preview of previews) {
     const day = preview.eventStartsAt ? formatDayHeading(preview.eventStartsAt, edition) : null;
     const last = groups.at(-1);
-    if (last && last.day?.date === day?.date) last.previews.push(preview);
+    if (last && last.day?.key === day?.key) last.previews.push(preview);
     else groups.push({ day, previews: [preview] });
   }
   return groups;
+}
+
+export type DayMarker = 'Today' | 'Tomorrow';
+
+/** 'Today' or 'Tomorrow' when the calendar day `key` ('2026-12-19') is that day at `now` in the zone, otherwise null. */
+export function dayMarker(key: string, now: Date, zone: Pick<Edition, 'timeZone'>): DayMarker | null {
+  const today = calendarDay(now, zone);
+  if (key === today) return 'Today';
+  const [year, month, day] = today.split('-').map(Number);
+  const tomorrow = calendarDay(new Date(Date.UTC(year, month - 1, day + 1)), { timeZone: 'UTC' });
+  return key === tomorrow ? 'Tomorrow' : null;
+}
+
+/**
+ * How many columns the home's sports cards run in above the tablet step: three
+ * when that fills every row or when four would leave one card alone on the
+ * last row, otherwise four.
+ */
+export function sportsColumns(count: number): 3 | 4 {
+  return count % 3 === 0 || count % 4 === 1 ? 3 : 4;
 }
 
 /**

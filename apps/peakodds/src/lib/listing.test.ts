@@ -4,10 +4,12 @@ import {
   assertNoSportSlugClash,
   editionListing,
   emptyRoundTitle,
+  dayMarker,
   groupByDay,
   postRound,
   sportCounts,
   sportInSentence,
+  sportsColumns,
   SPORT_FILLS,
   sportFill,
   sportSlug,
@@ -258,10 +260,38 @@ test('upcoming previews are grouped by the day they start in the edition zone, n
   assert.deepEqual(
     days.map(({ day, previews }) => ({ day, previews: slugs(previews) })),
     [
-      { day: { weekday: 'Thursday', date: '19 Nov 2026' }, previews: ['thu-evening'] },
-      { day: { weekday: 'Friday', date: '20 Nov 2026' }, previews: ['fri-morning', 'fri-evening'] },
+      {
+        day: { weekday: 'Thursday', date: '19 Nov 2026', shortDate: '19 Nov', key: '2026-11-19' },
+        previews: ['thu-evening'],
+      },
+      {
+        day: { weekday: 'Friday', date: '20 Nov 2026', shortDate: '20 Nov', key: '2026-11-20' },
+        previews: ['fri-morning', 'fri-evening'],
+      },
       { day: null, previews: ['unscheduled'] },
     ],
+  );
+});
+
+test('a day is marked Today or Tomorrow by the calendar day in the edition\'s zone', () => {
+  // 09:00 on Saturday 19 Dec in Sydney is still Friday in UTC.
+  const now = new Date('2026-12-18T22:00:00Z');
+  assert.equal(dayMarker('2026-12-19', now, SYDNEY), 'Today');
+  assert.equal(dayMarker('2026-12-20', now, SYDNEY), 'Tomorrow');
+  assert.equal(dayMarker('2026-12-21', now, SYDNEY), null);
+  assert.equal(dayMarker('2026-12-18', now, SYDNEY), null);
+  assert.equal(dayMarker('2026-12-18', now, { timeZone: 'UTC' }), 'Today');
+});
+
+test('the day after the last of a month or year is marked Tomorrow', () => {
+  assert.equal(dayMarker('2027-01-01', new Date('2026-12-31T12:00:00Z'), { timeZone: 'UTC' }), 'Tomorrow');
+  assert.equal(dayMarker('2027-03-01', new Date('2027-02-28T12:00:00Z'), { timeZone: 'UTC' }), 'Tomorrow');
+});
+
+test('sports cards run in three columns when four would leave one card alone on the last row', () => {
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(sportsColumns),
+    [3, 4, 3, 4, 3, 3, 4, 4, 3, 4],
   );
 });
 
