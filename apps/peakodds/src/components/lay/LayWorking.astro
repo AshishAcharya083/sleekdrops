@@ -1,0 +1,81 @@
+---
+// How each lay figure was worked out, one line per figure, shown once every
+// field reads. scripts/lay-calculator.ts fills each [data-working-line].
+import Eyebrow from '@components/listing/Eyebrow.astro';
+
+interface Props {
+  lines: readonly { key: string; label: string }[];
+}
+
+const { lines } = Astro.props;
+---
+
+<details class="working" data-lay-working hidden>
+  <summary><Eyebrow parts={['How this was worked out']} /></summary>
+  <dl>
+    {
+      lines.map((line) => (
+        <div class="line" data-working-line={line.key}>
+          <dt>
+            {line.label}
+            <span class="detail" data-working-detail />
+          </dt>
+          <dd data-working-amount />
+        </div>
+      ))
+    }
+  </dl>
+</details>
+
+<style>
+  .working {
+    border-top: var(--rule-thin) dashed var(--color-rule);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    padding: var(--space-2) var(--space-5);
+    cursor: pointer;
+    --eyebrow-color: var(--color-ink);
+  }
+
+  dl {
+    margin: 0;
+    padding: 0 var(--space-5) var(--space-4);
+  }
+
+  .line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  dt {
+    min-width: 0;
+    font: 700 var(--text-sm) / 1.3 var(--font-mono);
+  }
+
+  .detail {
+    display: block;
+    color: var(--color-muted);
+    font: 600 var(--text-label) / 1.3 var(--font-body);
+  }
+
+  dd {
+    margin: 0;
+    font: 800 var(--text-sm) / 1.3 var(--font-mono);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    summary,
+    dl {
+      padding-inline: var(--space-3-5);
+    }
+  }
+</style>

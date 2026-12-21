@@ -1,0 +1,95 @@
+---
+// A typed money or percent amount on the lay calculator: a labelled decimal
+// input, an optional unit after it, and the reason beside it when what was
+// typed cannot be read. scripts/lay-calculator.ts finds it by
+// [data-amount-field] and fills [data-amount-refusal].
+import Eyebrow from '@components/listing/Eyebrow.astro';
+
+interface Props {
+  /** The field's name, as the script knows it: 'backStake' or 'commission'. */
+  name: string;
+  label: string;
+  /** Written after the input, such as '%', and read out after the label. */
+  unit?: { readonly symbol: string; readonly spoken: string };
+  placeholder?: string;
+}
+
+const { name, label, unit, placeholder } = Astro.props;
+const id = `lay-${name}`;
+const refusalId = `${id}-refusal`;
+---
+
+<div class="amount" data-amount-field={name}>
+  <label class="label" for={id}>
+    <Eyebrow parts={[label]} />
+    {unit && <span class="visually-hidden">, {unit.spoken}</span>}
+  </label>
+  <span class="field">
+    <input id={id} name={name} inputmode="decimal" autocomplete="off" placeholder={placeholder} aria-describedby={refusalId} />
+    {unit && <span class="unit" aria-hidden="true">{unit.symbol}</span>}
+  </span>
+  <p class="refusal" id={refusalId} data-amount-refusal hidden></p>
+</div>
+
+<style>
+  .amount {
+    display: grid;
+    gap: var(--space-2-5);
+    min-width: 0;
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: 56px;
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+  }
+
+  .field:focus-within {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .field:has([aria-invalid='true']) {
+    border-style: dashed;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font: 800 var(--text-title-sm) / 1 var(--font-mono);
+    letter-spacing: -0.02em;
+  }
+
+  input::placeholder {
+    color: var(--color-ink-faint);
+    font-weight: 700;
+  }
+
+  .unit {
+    color: var(--color-ink-2);
+    font: 800 var(--text-xl) / 1 var(--font-mono);
+  }
+
+  .refusal {
+    margin: 0;
+    padding: var(--space-2) var(--space-2-5);
+    border-left: 5px solid var(--color-flare);
+    background: var(--color-paper);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+</style>
