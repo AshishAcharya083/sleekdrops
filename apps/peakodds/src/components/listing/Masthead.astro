@@ -91,7 +91,9 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 </section>
 
 <style>
+  /* The band is the window's width: the highlight's slap-in and tilted art stay inside it, never widening the page. */
   .masthead {
+    overflow-x: clip;
     border-bottom: var(--rule-thick) solid var(--color-ink);
     background: var(--texture-halftone), var(--masthead-fill, var(--color-cream));
   }
