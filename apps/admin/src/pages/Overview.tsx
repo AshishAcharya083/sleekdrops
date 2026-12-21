@@ -616,7 +616,12 @@ function EnvLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={siteLinkLabel(siteName, environment, url)}
-      onClick={() => track(EVENTS.liveLinkOpened, siteLinkOpenedProps(platformId, environment))}
+      onClick={() =>
+        track(EVENTS.liveLinkOpened, {
+          ...siteLinkOpenedProps(platformId, environment),
+          surface: SURFACES.overviewSiteCard,
+        })
+      }
     >
       <span className="env-top">
         {tag}

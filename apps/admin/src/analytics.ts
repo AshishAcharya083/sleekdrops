@@ -78,6 +78,7 @@ export const SURFACES = {
   draftRow: 'draft-row',
   manualDrawer: 'manual-drawer',
   offers: 'offers',
+  overviewSiteCard: 'overview-site-card',
   overviewStuck: 'overview-stuck',
   pipeline: 'pipeline',
   published: 'published',

@@ -368,7 +368,7 @@ A copy with no address configured is not a link and reports nothing.
 | `slug` | string | `site_article` only: the article's slug. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
 | `platform_id` | string | `site_production` and `site_development` only: the site whose copy was opened. Never the copy's address. |
-| `surface` | string | `published` or `channels`; absent for `site_production` and `site_development`, which only the Overview's site card offers. |
+| `surface` | string | `published`, `channels` or `overview-site-card`. |
 
 Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`.
 
@@ -431,6 +431,7 @@ Every event and failure report that says where in the panel it happened names it
 - `draft-row` - a draft topic's row on the Topics tab.
 - `manual-drawer` - the manual topic drawer.
 - `pipeline` - the Pipeline tab and its article detail panel.
+- `overview-site-card` - the Overview's site card and its Production and Development links.
 - `overview-stuck` - the Overview's stuck-run surface.
 - `offers` - the offer coverage and editor.
 - `published` - the Published tab.
