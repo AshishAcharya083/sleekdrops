@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
+import { ACTIONS, EVENTS, META_SIGN_IN_OUTCOMES, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
   Channel,
   DistributionOverview,
   LinkPlacement,
+  MetaSignInConnection,
+  MetaSignInExchange,
+  MetaSignInStart,
+  MetaSignInStatus,
   QueueFilter,
   QueueItem,
   QueueItemDetail,
@@ -18,6 +22,10 @@ import {
   DISTRIBUTION_CHANNELS_PATH,
   DISTRIBUTION_PATH,
   fmtTime,
+  META_SIGN_IN_EXCHANGE_PATH,
+  META_SIGN_INS_PATH,
+  metaSignInConnectPath,
+  metaSignInStatusPath,
   QUEUE_BULK_PATH,
   queueItemPath,
   queueItemPlacementPath,
@@ -29,6 +37,9 @@ import { agentRefusalText, toApiError, type ApiError } from '../api-error';
 import {
   BULK_OUTCOME_TONE,
   bulkOutcomeMessage,
+  candidateBadge,
+  candidateCheckboxLabel,
+  candidatePickable,
   channelBadge,
   channelName,
   channelTitle,
@@ -37,6 +48,9 @@ import {
   disconnectQueueNote,
   FILTERS,
   HOLD_REASON_COPY,
+  initialPicks,
+  metaMissingNote,
+  offersMetaSignIn,
   PLACEMENT_HINT,
   PLACEMENT_LABEL,
   placementEditable,
@@ -49,9 +63,12 @@ import {
   recoveryItems,
   rowReason,
   selectableIds,
+  SIGN_IN_CANCELLED,
+  signInConnectedNotice,
   stalenessBanners,
   summariseSelection,
   tokenBadge,
+  type MetaCallback,
   type Tone,
 } from '../channels';
 import {
@@ -60,8 +77,10 @@ import {
   ConfirmDialog,
   Drawer,
   EmptyState,
+  FieldGroup,
   Notice,
   ScrollTable,
+  type NoticeTone,
   Skeleton,
   StaleNote,
   ToggleGroup,
@@ -84,11 +103,17 @@ const QUEUE_SKELETON_ROWS: ReadonlyArray<readonly string[]> = [
 
 const SAVED_FLASH_MS = 2500;
 
+/** How often an open drawer re-reads whether Continue with Facebook is available. */
+const META_STATUS_POLL_MS = 60_000;
+
 type Overlay =
   | { kind: 'connect'; provider: string | null }
   | { kind: 'replace'; channel: Channel }
   | { kind: 'disconnect'; channel: Channel }
+  | { kind: 'meta'; callback: MetaCallback }
   | null;
+
+const NOTICE_GLYPH: Record<NoticeTone, string> = { ok: '✓', warn: '▲' };
 
 /**
  * Channels - every social account the platform posts to, whether its token is
@@ -96,11 +121,23 @@ type Overlay =
  * network: a second network is one more row, and everything below the list is
  * the selected channel's.
  */
-export function Channels() {
+export function Channels({
+  metaCallback = null,
+  onMetaCallbackTaken,
+}: {
+  /** A Meta sign-in the operator just came back from, to finish here. */
+  metaCallback?: MetaCallback | null;
+  onMetaCallbackTaken?: () => void;
+}) {
   const { data, error, refresh } = usePoll<DistributionOverview>(DISTRIBUTION_PATH, 15_000);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(() => (metaCallback ? { kind: 'meta', callback: metaCallback } : null));
+  const [notice, setNotice] = useState<{ tone: NoticeTone; text: string } | null>(null);
+
+  // The sign-in is this mount's now: a remount, such as a site switch, must not finish it twice.
+  useEffect(() => {
+    if (metaCallback) onMetaCallbackTaken?.();
+  }, [metaCallback, onMetaCallbackTaken]);
 
   const channels = data?.channels ?? [];
   const selected =
@@ -116,18 +153,24 @@ export function Channels() {
   const onConnected = (channel: Channel, verb: string) => {
     setOverlay(null);
     setSelectedId(channel.id);
-    setNotice(`${verb} ${channelTitle(channel)}.`);
+    setNotice({ tone: 'ok', text: `${verb} ${channelTitle(channel)}.` });
+  };
+
+  const onSignInConnected = (outcome: MetaSignInConnection) => {
+    setOverlay(null);
+    if (outcome.channels[0]) setSelectedId(outcome.channels[0].id);
+    setNotice(signInConnectedNotice(outcome));
   };
 
   return (
     <>
       <ApiErrorBanner error={error} onRetry={refresh} />
       {notice && (
-        <Notice tone="ok" onDismiss={() => setNotice(null)}>
+        <Notice tone={notice.tone} onDismiss={() => setNotice(null)}>
           <span className="glyph" aria-hidden="true">
-            ✓
+            {NOTICE_GLYPH[notice.tone]}
           </span>
-          {notice}
+          {notice.text}
         </Notice>
       )}
 
@@ -253,8 +296,16 @@ export function Channels() {
           onChanged={refresh}
           onDone={(message) => {
             setOverlay(null);
-            setNotice(message);
+            setNotice({ tone: 'ok', text: message });
           }}
+        />
+      )}
+      {overlay?.kind === 'meta' && (
+        <MetaSignInDrawer
+          callback={overlay.callback}
+          onClose={() => setOverlay(null)}
+          onChanged={refresh}
+          onDone={onSignInConnected}
         />
       )}
     </>
@@ -1196,15 +1247,16 @@ function CredentialDrawer({
       : reconnecting && channel
         ? `Reconnect ${channelTitle(channel)}`
         : `Replace the ${label} token`;
+  const metaSignIn = offersMetaSignIn(provider);
+  const pasteIntro =
+    mode === 'connect'
+      ? 'paste an access token for the account to post as. A token is checked with the network before anything is saved, so a wrong or under-scoped one is refused here rather than failing every post.'
+      : `paste the new token for ${channel ? channelName(channel) : 'this channel'}. It must post as the same account (${channel?.externalAccountId}); a token for a different account is a new channel.`;
 
   return (
     <Drawer
       title={heading}
-      intro={
-        mode === 'connect'
-          ? 'Paste an access token for the account to post as. It is checked with the network before anything is saved, so a wrong or under-scoped token is refused here rather than failing every post.'
-          : `Paste the new token for ${channel ? channelName(channel) : 'this channel'}. It must post as the same account (${channel?.externalAccountId}); a token for a different account is a new channel.`
-      }
+      intro={metaSignIn ? `Sign in with Meta, or ${pasteIntro}` : pasteIntro.charAt(0).toUpperCase() + pasteIntro.slice(1)}
       busy={busy}
       onClose={onClose}
       footer={
@@ -1218,6 +1270,13 @@ function CredentialDrawer({
         </div>
       }
     >
+      {metaSignIn && (
+        <div className="meta-signin">
+          <MetaSignInButton provider={provider} disabled={busy} />
+          <div className="or-rule">or paste a token</div>
+        </div>
+      )}
+
       {mode === 'connect' && connectable.length > 1 && (
         <div className="field">
           <label htmlFor="connect-provider">Network</label>
@@ -1369,3 +1428,266 @@ function DisconnectDialog({
     </ConfirmDialog>
   );
 }
+
+/** Meta's "f" mark: the circle in the button's text colour, the letter in its fill. */
+function FacebookMark() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
+      <path
+        className="fb-f"
+        d="M13.3 20v-7h2.4l.4-2.8h-2.8V8.4c0-.8.3-1.3 1.4-1.3h1.5V4.6c-.3 0-1.1-.1-2.1-.1-2.2 0-3.6 1.3-3.6 3.7v2H8.1V13h2.4v7z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Continue with Facebook: starts a sign-in on the agent and sends the operator
+ * to Meta's dialog. Disabled, with the settings it waits for and the redirect
+ * address to register, while the agent has no Meta app.
+ */
+function MetaSignInButton({ provider, disabled }: { provider: string; disabled: boolean }) {
+  const origin = window.location.origin;
+  const { data: status, error } = usePoll<{ meta_sign_in: MetaSignInStatus }>(metaSignInStatusPath(origin), META_STATUS_POLL_MS);
+  const noop = useCallback(() => {}, []);
+  const action = useAction(noop);
+  const meta = status?.meta_sign_in ?? null;
+  const missingId = 'meta-signin-missing';
+
+  const start = async () => {
+    const done = await action.run(
+      'start',
+      () =>
+        api<{ sign_in: MetaSignInStart }>(META_SIGN_INS_PATH, { method: 'POST', body: JSON.stringify({ origin }) }),
+      {
+        action: ACTIONS.metaSignInStart,
+        event: EVENTS.metaSignInStarted,
+        props: { provider },
+        context: { provider, surface: SURFACES.channels },
+      },
+    );
+    if (done) window.location.assign(done.result.sign_in.authorizeUrl);
+  };
+
+  return (
+    <>
+      <BusyButton
+        className="btn btn-meta"
+        busy={action.busy !== null}
+        busyLabel="Opening Meta…"
+        disabled={disabled || !meta?.available}
+        aria-describedby={meta && !meta.available ? missingId : undefined}
+        onClick={() => void start()}
+      >
+        <FacebookMark />
+        Continue with Facebook
+      </BusyButton>
+      {meta && !meta.available && (
+        <p className="signin-note budget-spent" id={missingId}>
+          <span aria-hidden="true">▲</span>
+          <span>
+            {metaMissingNote(meta.missing)} Register <span className="mono">{meta.redirectUri}</span> as a valid
+            OAuth redirect URI in the Meta app.
+          </span>
+        </p>
+      )}
+      {!meta && error && <ApiErrorBanner error={error} />}
+      {action.error && (
+        <div className="field-error" role="alert">
+          <span aria-hidden="true">✕</span> {agentRefusalText(action.error)}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Finishing a Meta sign-in: the code Meta sent back goes to the agent once,
+ * the Pages it lists are ticked here, and the ticked ones connect. A cancelled
+ * or refused sign-in says so, connects nothing and offers another try.
+ */
+function MetaSignInDrawer({
+  callback,
+  onClose,
+  onChanged,
+  onDone,
+}: {
+  callback: MetaCallback;
+  onClose: () => void;
+  onChanged: () => void;
+  onDone: (outcome: MetaSignInConnection) => void;
+}) {
+  const noop = useCallback(() => {}, []);
+  const exchange = useAction(noop);
+  const connect = useAction(onChanged);
+  const [signIn, setSignIn] = useState<MetaSignInExchange | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // The code works once: a second effect run, as StrictMode makes, must not send it again.
+  const handled = useRef(false);
+  const runExchange = exchange.run;
+
+  useEffect(() => {
+    if (handled.current) return;
+    handled.current = true;
+    if (callback.kind !== 'code') {
+      track(EVENTS.metaSignInCompleted, {
+        outcome: callback.kind === 'cancelled' ? META_SIGN_IN_OUTCOMES.cancelled : META_SIGN_IN_OUTCOMES.refused,
+        count: 0,
+      });
+      return;
+    }
+    void runExchange(
+      'exchange',
+      () =>
+        api<{ sign_in: MetaSignInExchange }>(META_SIGN_IN_EXCHANGE_PATH, {
+          method: 'POST',
+          body: JSON.stringify({ code: callback.code, state: callback.state }),
+        }),
+      {
+        action: ACTIONS.metaSignInExchange,
+        event: EVENTS.metaSignInCompleted,
+        props: (res) => ({ outcome: META_SIGN_IN_OUTCOMES.listed, count: res.sign_in.candidates.length }),
+        context: { surface: SURFACES.channels },
+      },
+    ).then((done) => {
+      if (!done) {
+        track(EVENTS.metaSignInCompleted, { outcome: META_SIGN_IN_OUTCOMES.refused, count: 0 });
+        return;
+      }
+      setSignIn(done.result.sign_in);
+      setPicked(initialPicks(done.result.sign_in.candidates));
+    });
+  }, [callback, runExchange]);
+
+  const busy = connect.busy !== null;
+  const candidates = signIn?.candidates ?? [];
+
+  const toggle = (id: string, on: boolean) => {
+    setPicked((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const submit = async () => {
+    if (!signIn) return;
+    const candidateIds = [...picked];
+    const done = await connect.run(
+      'connect',
+      () =>
+        api<{ sign_in: MetaSignInConnection }>(metaSignInConnectPath(signIn.id), {
+          method: 'POST',
+          body: JSON.stringify({ candidateIds }),
+        }),
+      {
+        action: ACTIONS.metaAccountsConnect,
+        event: EVENTS.metaAccountsConnected,
+        props: (res) => ({ count: res.sign_in.channels.length, failed_count: res.sign_in.failures.length }),
+        context: { surface: SURFACES.channels },
+      },
+    );
+    if (done) onDone(done.result.sign_in);
+  };
+
+  const failure =
+    callback.kind === 'cancelled'
+      ? SIGN_IN_CANCELLED
+      : callback.kind === 'failed'
+        ? `Meta did not sign you in: ${callback.message}`
+        : exchange.error
+          ? agentRefusalText(exchange.error)
+          : null;
+
+  return (
+    <Drawer
+      title={signIn ? 'Choose what to connect' : 'Continue with Facebook'}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          {signIn && candidates.length > 0 && (
+            <span className="foot-status muted" role="status">
+              {picked.size} selected
+            </span>
+          )}
+          <div className="action-group push-end">
+            <button className="btn secondary" onClick={onClose} disabled={busy}>
+              {signIn && candidates.length > 0 ? 'Cancel' : 'Close'}
+            </button>
+            {signIn && candidates.length > 0 && (
+              <BusyButton
+                className="btn"
+                busy={busy}
+                busyLabel="Connecting…"
+                disabled={picked.size === 0}
+                onClick={() => void submit()}
+              >
+                Connect {picked.size}
+              </BusyButton>
+            )}
+          </div>
+        </>
+      }
+    >
+      {exchange.busy !== null && <Skeleton widths={['70%', '55%']} label="Reading your Pages from Meta" />}
+
+      {failure && (
+        <>
+          <div className="field-error signin-failure" role="alert">
+            <span aria-hidden="true">✕</span> {failure}
+          </div>
+          <p className="muted">Nothing was connected.</p>
+          <div className="meta-signin">
+            <MetaSignInButton provider="facebook" disabled={false} />
+          </div>
+        </>
+      )}
+
+      {signIn && candidates.length === 0 && (
+        <EmptyState status="empty">
+          <p className="muted">Meta lists no Pages you manage.</p>
+        </EmptyState>
+      )}
+
+      {candidates.length > 0 && (
+        <FieldGroup
+          id="meta-signin-pages"
+          legend="Pages you manage on Meta"
+          error={connect.error ? agentRefusalText(connect.error) : undefined}
+        >
+          <ul className="pick-list">
+            {candidates.map((candidate) => {
+              const pickable = candidatePickable(candidate);
+              const badge = candidateBadge(candidate);
+              return (
+                <li key={candidate.id} className="pick-page">
+                  <label className={`pick-line${pickable ? '' : ' off'}`}>
+                    <input
+                      type="checkbox"
+                      aria-label={candidateCheckboxLabel(candidate)}
+                      checked={picked.has(candidate.id)}
+                      disabled={!pickable || busy}
+                      onChange={(e) => toggle(candidate.id, e.target.checked)}
+                    />
+                    <span className="chan-glyph" aria-hidden="true">
+                      {providerLabel(candidate.provider).charAt(0)}
+                    </span>
+                    <span>
+                      <span className="pick-name">{candidate.displayName}</span>
+                      <span className="pick-id">{candidate.externalAccountId}</span>
+                    </span>
+                    {badge && <ToneBadge value={badge} />}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </FieldGroup>
+      )}
+    </Drawer>
+  );
+}
+

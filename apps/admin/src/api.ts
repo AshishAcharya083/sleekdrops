@@ -830,6 +830,51 @@ export const queueItemPath = (id: string): string => `${DISTRIBUTION_PATH}/items
 export const queueItemRecoveryPath = (id: string, action: QueueRecovery): string => `${queueItemPath(id)}/${action}`;
 export const queueItemPlacementPath = (id: string): string => `${queueItemPath(id)}/placement`;
 
+/** Whether Continue with Facebook can be offered, and the redirect address to register with Meta. */
+export interface MetaSignInStatus {
+  available: boolean;
+  /** The agent settings it waits for, by name. */
+  missing: string[];
+  redirectUri: string;
+}
+
+/** A started sign-in: the Meta dialog to send the operator to. */
+export interface MetaSignInStart {
+  id: string;
+  authorizeUrl: string;
+  expiresAt: string;
+}
+
+/** An account a sign-in can connect. The agent keeps its token; none is ever sent here. */
+export interface SignInCandidate {
+  id: string;
+  provider: string;
+  externalAccountId: string;
+  displayName: string;
+  /** Whether the operator may create content on it. */
+  canPost: boolean;
+  /** This site's channel for the account, when it has one, with how near its token is to expiring. */
+  channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
+}
+
+export interface MetaSignInExchange {
+  id: string;
+  expiresAt: string;
+  candidates: SignInCandidate[];
+}
+
+export interface MetaSignInConnection {
+  id: string;
+  channels: Channel[];
+  failures: Array<{ id: string; displayName: string; error: string }>;
+}
+
+export const META_SIGN_IN_PATH = `${DISTRIBUTION_PATH}/meta`;
+export const metaSignInStatusPath = (origin: string): string => `${META_SIGN_IN_PATH}?origin=${encodeURIComponent(origin)}`;
+export const META_SIGN_INS_PATH = `${META_SIGN_IN_PATH}/sign-ins`;
+export const META_SIGN_IN_EXCHANGE_PATH = `${META_SIGN_INS_PATH}/exchange`;
+export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PATH}/${encodeURIComponent(id)}/connect`;
+
 export function getToken(): string {
   return localStorage.getItem('sleekdrops_admin_token') ?? '';
 }

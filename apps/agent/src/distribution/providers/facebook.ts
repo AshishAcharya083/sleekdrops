@@ -36,6 +36,7 @@
 // token endpoints below - so a paid placement cannot be reached by accident.
 import { config } from '../../config.js';
 import { getSetting, q, setSetting } from '../../db/pool.js';
+import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
 import { siteTargetFor } from '../../platform/publishTarget.js';
 import {
@@ -158,7 +159,7 @@ interface GraphCall {
  * post organic.
  */
 const ORGANIC_PATH =
-  /^(?:debug_token|me|me\/accounts|oauth\/access_token|(?!act_)[\w-]+(?:\/(?:feed|photos|comments|insights))?)$/;
+  /^(?:debug_token|me|me\/accounts|me\/permissions|oauth\/access_token|(?!act_)[\w-]+(?:\/(?:feed|photos|comments|insights))?)$/;
 
 /** Whether `path` is one of the organic Page calls above. */
 export function isOrganicGraphPath(path: string): boolean {
@@ -810,12 +811,10 @@ async function resolvePage(token: string, rt: Runtime): Promise<ResolvedPage> {
 }
 
 /**
- * Connect a Page from a token an operator pasted.
- *
- * There is no OAuth code exchange here on purpose: the whole point of this
- * adapter is to post without App Review or Business Verification, which means
- * Standard Access on a Page the operator already administers and a token they
- * mint themselves.
+ * Connect a Page from its token: one an operator pasted, or one a Meta sign-in
+ * read off `me/accounts` (distribution/metaSignIn.ts), which arrives here the
+ * same way. The OAuth code exchange itself is the sign-in's, below; this only
+ * ever sees the Page token it produced.
  */
 async function authenticate(params: AuthenticateParams, rt: Runtime): Promise<AuthTokenDetails> {
   const token = params.token?.trim();
@@ -873,6 +872,141 @@ async function refreshToken(token: string, rt: Runtime): Promise<AuthTokenDetail
   };
 }
 
+// ── Meta sign-in ────────────────────────────────────────────────────────────
+
+/** The Meta app a sign-in is made for: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. */
+export interface MetaApp {
+  appId: string;
+  appSecret: string;
+}
+
+/** A Page the signed-in person manages, with the Page's own access token. */
+export interface ManagedPage {
+  id: string;
+  name: string;
+  /** Read with a long-lived user token, so it does not expire. */
+  accessToken: string;
+  /** Whether the person may create content on the Page (Meta's CREATE_CONTENT task). */
+  canPost: boolean;
+}
+
+/** The Graph calls a Meta sign-in makes, from the dialog's code to the Pages it can connect. */
+export interface MetaSignInGraph {
+  /** The long-lived user token the dialog's code is worth. */
+  userToken(code: string, redirectUri: string, app: MetaApp): Promise<string>;
+  /** The permissions the person granted the app. */
+  grantedScopes(userToken: string): Promise<string[]>;
+  /** Every Page the person manages. */
+  managedPages(userToken: string): Promise<ManagedPage[]>;
+}
+
+/** How many pages of `me/accounts` are read: a hundred Pages each. */
+const MANAGED_PAGE_LISTS = 10;
+const MANAGED_PAGES_PER_LIST = '100';
+
+/**
+ * A sign-in call's failure, scrubbed of every secret it carried: Graph's own
+ * refusal is permanent - the same code or token will not work on a second
+ * try - and anything else is the transport, worth trying again.
+ */
+function signInFailure(err: unknown, subject: string, secrets: string[]): Error {
+  if (err instanceof GraphCallError) {
+    return new PermanentProviderError(`Meta refused ${subject} (${redactToken(err.detail, ...secrets)})`);
+  }
+  return new Error(redactToken(errorText(err), ...secrets), { cause: err });
+}
+
+async function signInCall<T>(subject: string, secrets: string[], call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    throw signInFailure(err, subject, secrets);
+  }
+}
+
+/**
+ * The dialog's code, then the long-lived user token it is exchanged for: the
+ * Page tokens read with a long-lived user token are the ones that never
+ * expire. Both exchanges are POSTs, so neither the code nor the app secret is
+ * ever part of a URL that a trace or an error could quote.
+ */
+async function signInUserToken(code: string, redirectUri: string, app: MetaApp, rt: Runtime): Promise<string> {
+  const client = { client_id: app.appId, client_secret: app.appSecret };
+  const short = await signInCall('the sign-in code', [code, app.appSecret], () =>
+    graph<{ access_token?: string }>(
+      { path: 'oauth/access_token', method: 'POST', token: null, params: { ...client, redirect_uri: redirectUri, code } },
+      rt,
+    ),
+  );
+  if (!short.access_token) throw new PermanentProviderError('Meta answered the sign-in code without a user token');
+  const userToken = short.access_token;
+  const long = await signInCall('the long-lived token exchange', [userToken, app.appSecret], () =>
+    graph<{ access_token?: string }>(
+      {
+        path: 'oauth/access_token',
+        method: 'POST',
+        token: null,
+        params: { ...client, grant_type: 'fb_exchange_token', fb_exchange_token: userToken },
+      },
+      rt,
+    ),
+  );
+  if (!long.access_token) throw new PermanentProviderError('Meta answered the token exchange without a long-lived token');
+  return long.access_token;
+}
+
+/** Read from `me/permissions` with the token as the bearer, so it is never in a URL. */
+async function signInScopes(userToken: string, rt: Runtime): Promise<string[]> {
+  const body = await signInCall('the permission check', [userToken], () =>
+    graph<{ data?: Array<{ permission?: unknown; status?: unknown }> }>(
+      { path: 'me/permissions', token: userToken },
+      rt,
+    ),
+  );
+  return (body.data ?? [])
+    .filter((entry) => entry.status === 'granted' && typeof entry.permission === 'string')
+    .map((entry) => entry.permission as string);
+}
+
+interface AccountsPage {
+  data?: Array<{ id?: string; name?: string; access_token?: string; tasks?: unknown }>;
+  paging?: { next?: string; cursors?: { after?: string } };
+}
+
+async function signInPages(userToken: string, rt: Runtime): Promise<ManagedPage[]> {
+  const pages: ManagedPage[] = [];
+  let after: string | undefined;
+  for (let list = 0; list < MANAGED_PAGE_LISTS; list++) {
+    const params: Record<string, string> = { fields: 'id,name,access_token,tasks', limit: MANAGED_PAGES_PER_LIST };
+    if (after) params.after = after;
+    const body = await signInCall('the Page list', [userToken], () =>
+      graph<AccountsPage>({ path: 'me/accounts', params, token: userToken }, rt),
+    );
+    for (const page of body.data ?? []) {
+      if (!page.id || !page.access_token) continue;
+      pages.push({
+        id: page.id,
+        name: page.name ?? page.id,
+        accessToken: page.access_token,
+        canPost: Array.isArray(page.tasks) && page.tasks.includes('CREATE_CONTENT'),
+      });
+    }
+    after = body.paging?.next ? body.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  return pages;
+}
+
+/** The Graph calls of a Meta sign-in, through the same client the adapter posts with. */
+export function createMetaSignInGraph(deps: FacebookDeps = {}): MetaSignInGraph {
+  const rt = runtimeOf(deps);
+  return {
+    userToken: (code, redirectUri, app) => signInUserToken(code, redirectUri, app, rt),
+    grantedScopes: (userToken) => signInScopes(userToken, rt),
+    managedPages: (userToken) => signInPages(userToken, rt),
+  };
+}
+
 // ── The adapter ─────────────────────────────────────────────────────────────
 
 /** Everything the adapter touches that a test needs to stand in for. */
@@ -890,13 +1024,17 @@ interface Runtime {
   renderer: PayloadRenderer;
 }
 
-export function createFacebookProvider(deps: FacebookDeps = {}): SocialProvider {
-  const rt: Runtime = {
+function runtimeOf(deps: FacebookDeps): Runtime {
+  return {
     fetch: deps.fetch ?? globalThis.fetch,
     sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     now: deps.now ?? (() => new Date()),
     renderer: deps.renderer ?? databaseRenderer,
   };
+}
+
+export function createFacebookProvider(deps: FacebookDeps = {}): SocialProvider {
+  const rt = runtimeOf(deps);
   return {
     name: FACEBOOK_PROVIDER,
     authenticate: (params) => authenticate(params, rt),

@@ -63,6 +63,7 @@ const ALLOWED_PROPS = new Set<string>([
   'handled',
   // shape-of-the-payload counters and flags — never the payload itself
   'count',
+  'failed_count',
   'reference_count',
   'removed_links',
   'feedback_length',

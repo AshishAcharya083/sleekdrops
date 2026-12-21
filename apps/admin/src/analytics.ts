@@ -65,6 +65,9 @@ export const EVENTS = {
   bettingLinkRemoved: 'Betting Link Removed',
   liveLinkOpened: 'Live Link Opened',
   claudeUsageChecked: 'Claude Usage Checked',
+  metaSignInStarted: 'Meta Sign-In Started',
+  metaSignInCompleted: 'Meta Sign-In Completed',
+  metaAccountsConnected: 'Meta Accounts Connected',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -132,9 +135,19 @@ export const ACTIONS = {
   bettingLinkEdit: 'betting_link_edit',
   bettingLinkRemove: 'betting_link_remove',
   operatorIdentify: 'operator_identify',
+  metaSignInStart: 'meta_sign_in_start',
+  metaSignInExchange: 'meta_sign_in_exchange',
+  metaAccountsConnect: 'meta_accounts_connect',
 } as const;
 
 export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
+
+/** The `outcome` of a Meta Sign-In Completed event: how the operator came back from Meta. */
+export const META_SIGN_IN_OUTCOMES = {
+  listed: 'listed',
+  cancelled: 'cancelled',
+  refused: 'refused',
+} as const;
 
 /** What a failure report may carry: structural props, with its action named from ACTIONS. */
 export type ErrorAttributes = EventProps & { action?: ErrorAction };

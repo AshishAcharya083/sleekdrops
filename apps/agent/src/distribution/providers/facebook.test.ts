@@ -11,6 +11,7 @@ test('the organic Page and post endpoints are allowed', () => {
   for (const path of [
     'me',
     'me/accounts',
+    'me/permissions',
     'debug_token',
     'oauth/access_token',
     '1234567890/feed',

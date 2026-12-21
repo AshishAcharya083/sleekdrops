@@ -21,6 +21,7 @@ import {
   resolveCredential,
   setConnectionStatus,
 } from './channels.js';
+import { purgeExpiredSignIns } from './metaSignIn.js';
 import { getProvider, registeredProviders } from './providers.js';
 import {
   articleUrl,
@@ -296,7 +297,11 @@ export async function distributionTick(deps: DistributionDeps = {}): Promise<Ite
   // before it checks anything: an item stranded in 'posting' stays invisible
   // for as long as nobody looks, whether or not its platform is currently
   // allowed to take new work. The gate itself is applied per item, by the claim.
-  if (isReapTick(ticks)) await recoverStrandedItems();
+  if (isReapTick(ticks)) {
+    await recoverStrandedItems();
+    // A sign-in nobody finished still holds tokens; none outlives its expiry.
+    await purgeExpiredSignIns();
+  }
 
   const providers = (deps.availableProviders ?? registeredProviders)();
   if (providers.length === 0) return [];

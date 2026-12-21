@@ -599,9 +599,9 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
 - **The Facebook Page adapter.** `distribution/providers/facebook.ts` is the
   only Facebook-aware module in the platform; everything else addresses the
   Page through `SocialProvider`. It posts on Standard Access with a Page token
-  the operator mints, scoped for `pages_manage_posts`, `pages_read_engagement`
-  and `pages_manage_engagement` (the third is the first comment - see the root
-  README for the setup). `first_comment` uploads the payload's image to
+  from a Meta sign-in or one the operator mints, scoped for
+  `pages_manage_posts`, `pages_read_engagement` and `pages_manage_engagement`
+  (the third is the first comment - see the root README for the setup). `first_comment` uploads the payload's image to
   `/{page}/photos` and then posts the URL on the post's `comments` edge;
   `in_body` posts to `/{page}/feed` with `link` set so Meta scrapes the card off
   our own page. Every call reads the token back through `debug_token` and writes
@@ -664,6 +664,34 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   row carries `hold_reason` (`no_safe_image` or `link_budget_exhausted`,
   migration 016), set from `ProviderHoldError`'s optional reason, so the panel
   can lead with the fix rather than the provider's sentence.
+- **Continue with Facebook.** With `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`
+  set, an operator connects Pages from the Channels tab by signing in with Meta
+  instead of minting a token (`distribution/metaSignIn.ts`).
+  `GET /api/distribution/meta?origin=<panel origin>` says whether the sign-in is
+  available, names whichever of the two settings is missing (never a value), and
+  gives the redirect address to register in the Meta app under Facebook Login →
+  Settings → Valid OAuth Redirect URIs: `<panel origin>/channels/meta-callback`.
+  `POST /api/distribution/meta/sign-ins` writes a `channel_sign_ins` row (migration
+  031) bound to the site and that redirect address, with a random state that
+  works once and expires 10 minutes after it is issued on the database clock, and
+  answers with Meta's dialog address for `FACEBOOK_GRAPH_VERSION`, asking for
+  `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`,
+  `pages_manage_engagement`, `read_insights` and `business_management`. Meta
+  sends the operator back to the panel, which takes the code and state off the
+  address bar and posts them to `POST /api/distribution/meta/sign-ins/exchange`:
+  the state is used up, the code becomes a long-lived user token and that the
+  Pages on `me/accounts`, whose Page tokens never expire. Those stay on the
+  sign-in row; the reply lists each Page's id, name, whether the operator can
+  post to it (`CREATE_CONTENT`) and whether it is already connected, and no
+  token. A sign-in missing any of the permissions but `business_management` is
+  refused naming what is missing. `POST .../sign-ins/:id/connect` connects the
+  ticked Pages through the same `connectChannel` a pasted token goes through, so
+  the Page token lands in `channel_credentials` exactly as a pasted one does and
+  a `needs_reauth` channel comes back with its credential replaced, then deletes
+  the sign-in. An unknown, used, expired or other site's sign-in is refused with
+  one message, and a row past its expiry is deleted by the next sign-in and by
+  the distribution worker's reaper. The Meta app can stay in Development mode:
+  anyone with a role on the app can sign in for the Pages they manage.
 - **Placement is per network.** A new item's placement is read from
   `<provider>_link_placement` (seeded as `facebook_link_placement` from the
   existing default) and falls back to `distribution_link_placement`, so the
