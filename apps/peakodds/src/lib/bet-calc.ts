@@ -305,7 +305,23 @@ export function parseStake(text: string): StakeParse {
 
 function stakeIssues(bet: Bet): BetIssue[] {
   const parsed = parseStake(bet.stake);
-  return parsed.ok ? [] : [{ field: 'stake', selection: null, refusal: parsed.refusal }];
+  if (!parsed.ok) return [{ field: 'stake', selection: null, refusal: parsed.refusal }];
+  if (bet.stakeIs !== 'total' || countIssues(bet).length > 0) return [];
+  return totalStakeSplitIssues(bet, parsed.amount);
+}
+
+// A bookmaker takes each bet in whole pence or cents, so a total that does not split into them has no real payout.
+function totalStakeSplitIssues(bet: Bet, total: number): BetIssue[] {
+  const lines = lineCount(bet.type, bet.selections.length);
+  const stakes = lines * eachWayFactor(bet);
+  const totalCents = Math.round(total * 100);
+  const lowerCents = totalCents - (totalCents % stakes);
+  if (lowerCents === totalCents) return [];
+  const money = (cents: number): string => formatMoney(cents / 100, bet.edition);
+  const nearest = [lowerCents, lowerCents + stakes].filter((cents) => cents > 0 && cents <= MAX_STAKE * 100);
+  const eachWay = eachWayFactor(bet) === 2 ? ' each way' : '';
+  const reason = `${money(totalCents)} doesn't split evenly over ${plural(lines, 'bet')}${eachWay}. Try ${nearest.map(money).join(' or ')}`;
+  return [invalid('stake', null, reason)];
 }
 
 function countIssues(bet: Bet): BetIssue[] {
@@ -352,8 +368,8 @@ function stakeBreakdown(bet: Bet): StakeBreakdown {
   if (!parsed.ok) throw new Error('stakeBreakdown needs a valid stake');
   const lines = lineCount(bet.type, bet.selections.length);
   const factor = eachWayFactor(bet);
-  const unitStake = bet.stakeIs === 'total' ? parsed.amount / (lines * factor) : parsed.amount;
-  const total = unitStake * lines * factor;
+  const unitStake = bet.stakeIs === 'total' ? Math.round((parsed.amount * 100) / (lines * factor)) / 100 : parsed.amount;
+  const total = Math.round(unitStake * lines * factor * 100) / 100;
   const money = (amount: number): string => formatMoney(amount, bet.edition);
   const eachWay = factor === 2 ? ' × 2 (each way)' : '';
   return {
