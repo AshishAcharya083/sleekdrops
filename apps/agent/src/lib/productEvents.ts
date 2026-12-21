@@ -19,6 +19,7 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
+import type { ArticleRow } from '../pipeline/types.js';
 
 export const AGENT_EVENTS = {
   assemblySentBack: 'assembly_sent_back',
@@ -70,11 +71,8 @@ export interface AgentEventProperties {
 }
 
 /** The ids of one daily article, as its scheduled and published events carry them. */
-export type DailyArticleProperties = {
-  platform_id: string;
+export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
   article_id: string;
-  edition_id: string;
-  post_type: string;
 };
 
 /** One event: its name, the distinct id it counts under, and its properties. */

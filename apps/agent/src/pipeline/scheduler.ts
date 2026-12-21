@@ -6,6 +6,7 @@ import { startTicker } from '../lib/ticker.js';
 import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type DailyArticleProperties } from '../lib/productEvents.js';
 import { stageMayStartSql } from './eventWindow.js';
 import type { Platform } from '../platform/types.js';
+import type { ArticleRow } from './types.js';
 import { activePlatforms } from './platforms.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
 
@@ -57,7 +58,7 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
       !(await getSetting(id, 'scout_interval_hours', 24) > 0)) return null;
   const scheduled = await withTransaction(async (client) => {
     await lockAdvisoryXact(client, 'daily-topic', id);
-    const { rows } = await client.query<Omit<DailyArticleProperties, 'platform_id'>>(
+    const { rows } = await client.query<Pick<ArticleRow, 'id' | 'edition_id' | 'post_type'>>(
       `WITH candidate AS (
          SELECT t.id FROM topics t
          JOIN scout_runs s ON s.id = t.scout_run_id AND s.platform_id = t.platform_id
@@ -82,16 +83,21 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
        SELECT t.platform_id, t.edition_id, t.id, t.title, t.category, t.post_type,
               t.hero_image_url, t.hero_alt, t.event_starts_at, p.profile_version, true
        FROM picked t JOIN platforms p ON p.id = t.platform_id
-       RETURNING id AS article_id, edition_id, post_type`,
+       RETURNING id, edition_id, post_type`,
       [id],
     );
     return rows[0] ?? null;
   });
   if (!scheduled) return null;
-  const properties: DailyArticleProperties = { platform_id: id, ...scheduled };
+  const properties: DailyArticleProperties = {
+    platform_id: id,
+    article_id: scheduled.id,
+    edition_id: scheduled.edition_id,
+    post_type: scheduled.post_type,
+  };
   (deps.log ?? defaultLog).info('daily article scheduled', properties);
   (deps.trackEvent ?? sendEvent)({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: id, properties });
-  return scheduled.article_id;
+  return scheduled.id;
 }
 
 /**
