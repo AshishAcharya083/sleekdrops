@@ -23,7 +23,7 @@ import { q } from '../db/pool.js';
 import { errorText } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { ChannelAdminError, connectChannel, isUuid, type ChannelView } from './admin.js';
-import { listConnections, redactToken } from './channels.js';
+import { listConnections, redactToken, tokenTier, type TokenTier } from './channels.js';
 import {
   createMetaSignInGraph,
   FACEBOOK_PROVIDER,
@@ -48,7 +48,10 @@ const META: SignInIdentityProvider = 'meta';
 /** How long a sign-in works for, from the moment it is started. */
 export const SIGN_IN_TTL_SECONDS = 600;
 
-/** The fixed path on the panel's origin that Meta sends the operator back to. */
+/**
+ * The fixed path on the panel's origin that Meta sends the operator back to.
+ * Mirrors apps/admin/src/channels.ts (META_CALLBACK_PATH).
+ */
 export const META_CALLBACK_PATH = '/channels/meta-callback';
 
 /**
@@ -167,8 +170,8 @@ export interface CandidateView {
   externalAccountId: string;
   displayName: string;
   canPost: boolean;
-  /** This site's channel for the account, when it has one. */
-  channel: { id: string; status: ChannelStatus } | null;
+  /** This site's channel for the account, when it has one, with how near its token is to expiring. */
+  channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
 }
 
 export interface SignInExchange {
@@ -346,7 +349,7 @@ async function candidateViews(platformId: string, candidates: SignInCandidate[])
       externalAccountId: candidate.externalAccountId,
       displayName: candidate.displayName,
       canPost: candidate.canPost,
-      channel: channel ? { id: channel.id, status: channel.status } : null,
+      channel: channel ? { id: channel.id, status: channel.status, tokenTier: tokenTier(channel.expires_at) } : null,
     };
   });
 }

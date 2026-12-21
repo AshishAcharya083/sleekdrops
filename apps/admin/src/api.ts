@@ -853,8 +853,8 @@ export interface SignInCandidate {
   displayName: string;
   /** Whether the operator may create content on it. */
   canPost: boolean;
-  /** This site's channel for the account, when it has one. */
-  channel: { id: string; status: ChannelStatus } | null;
+  /** This site's channel for the account, when it has one, with how near its token is to expiring. */
+  channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
 }
 
 export interface MetaSignInExchange {

@@ -38,8 +38,8 @@ import {
   BULK_OUTCOME_TONE,
   bulkOutcomeMessage,
   candidateBadge,
+  candidateCheckboxLabel,
   candidatePickable,
-  candidateState,
   channelBadge,
   channelName,
   channelTitle,
@@ -77,6 +77,7 @@ import {
   ConfirmDialog,
   Drawer,
   EmptyState,
+  FieldGroup,
   Notice,
   ScrollTable,
   type NoticeTone,
@@ -1603,7 +1604,6 @@ function MetaSignInDrawer({
   return (
     <Drawer
       title={signIn ? 'Choose what to connect' : 'Continue with Facebook'}
-      intro={signIn ? 'Pages you manage on Meta.' : undefined}
       busy={busy}
       onClose={onClose}
       footer={
@@ -1653,47 +1653,39 @@ function MetaSignInDrawer({
       )}
 
       {candidates.length > 0 && (
-        <ul className="pick-list" aria-label="Accounts this sign-in can connect">
-          {candidates.map((candidate) => {
-            const state = candidateState(candidate);
-            const pickable = candidatePickable(candidate);
-            const badge = candidateBadge(candidate);
-            const name = `${providerLabel(candidate.provider)} Page ${candidate.displayName}`;
-            return (
-              <li key={candidate.id} className="pick-page">
-                <label className={`pick-line${pickable ? '' : ' off'}`}>
-                  <input
-                    type="checkbox"
-                    aria-label={
-                      state === 'connected'
-                        ? `${name}, already connected`
-                        : state === 'cannot_post'
-                          ? `${name}, you cannot post to it`
-                          : name
-                    }
-                    checked={state === 'connected' || picked.has(candidate.id)}
-                    disabled={!pickable || busy}
-                    onChange={(e) => toggle(candidate.id, e.target.checked)}
-                  />
-                  <span className="chan-glyph" aria-hidden="true">
-                    {providerLabel(candidate.provider).charAt(0)}
-                  </span>
-                  <span>
-                    <span className="pick-name">{candidate.displayName}</span>
-                    <span className="pick-id">{candidate.externalAccountId}</span>
-                  </span>
-                  {badge && <ToneBadge value={badge} />}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {connect.error && (
-        <div className="field-error" role="alert">
-          <span aria-hidden="true">✕</span> {agentRefusalText(connect.error)}
-        </div>
+        <FieldGroup
+          id="meta-signin-pages"
+          legend="Pages you manage on Meta"
+          error={connect.error ? agentRefusalText(connect.error) : undefined}
+        >
+          <ul className="pick-list">
+            {candidates.map((candidate) => {
+              const pickable = candidatePickable(candidate);
+              const badge = candidateBadge(candidate);
+              return (
+                <li key={candidate.id} className="pick-page">
+                  <label className={`pick-line${pickable ? '' : ' off'}`}>
+                    <input
+                      type="checkbox"
+                      aria-label={candidateCheckboxLabel(candidate)}
+                      checked={picked.has(candidate.id)}
+                      disabled={!pickable || busy}
+                      onChange={(e) => toggle(candidate.id, e.target.checked)}
+                    />
+                    <span className="chan-glyph" aria-hidden="true">
+                      {providerLabel(candidate.provider).charAt(0)}
+                    </span>
+                    <span>
+                      <span className="pick-name">{candidate.displayName}</span>
+                      <span className="pick-id">{candidate.externalAccountId}</span>
+                    </span>
+                    {badge && <ToneBadge value={badge} />}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </FieldGroup>
       )}
     </Drawer>
   );

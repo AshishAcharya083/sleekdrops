@@ -135,7 +135,7 @@ interface Candidate {
   externalAccountId: string;
   displayName: string;
   canPost: boolean;
-  channel: { id: string; status: string } | null;
+  channel: { id: string; status: string; tokenTier: string } | null;
 }
 interface ExchangeReply {
   sign_in: { id: string; expiresAt: string; candidates: Candidate[] };
@@ -399,7 +399,7 @@ test('a channel Meta stopped accepting is reconnected through a sign-in, with it
   const listed = await exchange(app, stateOf(second));
   assert.deepEqual(
     listed.body.sign_in.candidates.find((candidate) => candidate.id === candidateOf(DEALS))?.channel,
-    { id: channelId, status: 'needs_reauth' },
+    { id: channelId, status: 'needs_reauth', tokenTier: 'ok' },
   );
 
   const reconnected = await connect(second.id, [candidateOf(DEALS)]);
@@ -407,4 +407,24 @@ test('a channel Meta stopped accepting is reconnected through a sign-in, with it
   assert.equal(reconnected.body.sign_in.channels[0].id, channelId);
   assert.equal(reconnected.body.sign_in.channels[0].status, 'active');
   assert.equal(await resolveCredential(SITE, tokenRef, FACEBOOK_PROVIDER), DEALS.token);
+});
+
+test('a connected Page whose pasted token is running out takes the never-expiring token from a sign-in', { skip }, async () => {
+  const first = await start();
+  assert.equal((await exchange(app, stateOf(first))).status, 200);
+  const channelId = (await connect(first.id, [candidateOf(NEWS)])).body.sign_in.channels[0].id;
+  await q(`UPDATE channel_connections SET expires_at = now() + make_interval(days => 3) WHERE id = $1`, [channelId]);
+
+  const second = await start();
+  const listed = await exchange(app, stateOf(second));
+  assert.deepEqual(
+    listed.body.sign_in.candidates.find((candidate) => candidate.id === candidateOf(NEWS))?.channel,
+    { id: channelId, status: 'active', tokenTier: 'warning' },
+  );
+
+  const replaced = await connect(second.id, [candidateOf(NEWS)]);
+  assert.equal(replaced.status, 200);
+  assert.equal(replaced.body.sign_in.channels[0].id, channelId);
+  const [row] = await q<{ expires_at: string | null }>('SELECT expires_at FROM channel_connections WHERE id = $1', [channelId]);
+  assert.equal(row?.expires_at, null);
 });

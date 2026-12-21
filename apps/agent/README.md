@@ -599,9 +599,9 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
 - **The Facebook Page adapter.** `distribution/providers/facebook.ts` is the
   only Facebook-aware module in the platform; everything else addresses the
   Page through `SocialProvider`. It posts on Standard Access with a Page token
-  from a Meta sign-in or one the operator mints, scoped for `pages_manage_posts`, `pages_read_engagement`
-  and `pages_manage_engagement` (the third is the first comment - see the root
-  README for the setup). `first_comment` uploads the payload's image to
+  from a Meta sign-in or one the operator mints, scoped for
+  `pages_manage_posts`, `pages_read_engagement` and `pages_manage_engagement`
+  (the third is the first comment - see the root README for the setup). `first_comment` uploads the payload's image to
   `/{page}/photos` and then posts the URL on the post's `comments` edge;
   `in_body` posts to `/{page}/feed` with `link` set so Meta scrapes the card off
   our own page. Every call reads the token back through `debug_token` and writes

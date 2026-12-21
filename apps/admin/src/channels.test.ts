@@ -11,6 +11,7 @@ import {
   bulkOutcomeMessage,
   BULK_OUTCOME_TONE,
   candidateBadge,
+  candidateCheckboxLabel,
   candidatePickable,
   candidateState,
   channelBadge,
@@ -382,38 +383,42 @@ function candidate(overrides: Partial<SignInCandidate> = {}): SignInCandidate {
   };
 }
 
-test('a listed Page is new, connected, back for a reconnect or one the operator cannot post to', () => {
+test('a listed Page is new, connected, due a new token, back for a reconnect or one the operator cannot post to', () => {
   const fresh = candidate();
-  const live = candidate({ channel: { id: 'c1', status: 'active' } });
-  const stale = candidate({ channel: { id: 'c2', status: 'needs_reauth' } });
-  const gone = candidate({ channel: { id: 'c3', status: 'disabled' } });
+  const live = candidate({ channel: { id: 'c1', status: 'active', tokenTier: 'ok' } });
+  const expiring = candidate({ channel: { id: 'c5', status: 'active', tokenTier: 'warning' } });
+  const stale = candidate({ channel: { id: 'c2', status: 'needs_reauth', tokenTier: 'ok' } });
+  const gone = candidate({ channel: { id: 'c3', status: 'disabled', tokenTier: 'ok' } });
   const readOnly = candidate({ canPost: false });
-
-  assert.equal(candidateState(fresh), 'available');
-  assert.equal(candidateState(live), 'connected');
-  assert.equal(candidateState(stale), 'reconnect');
-  assert.equal(candidateState(gone), 'reconnect');
-  assert.equal(candidateState(readOnly), 'cannot_post');
+  const readOnlyLive = candidate({ canPost: false, channel: { id: 'c6', status: 'active', tokenTier: 'expired' } });
 
   assert.deepEqual(
-    [fresh, live, stale, gone, readOnly].map(candidatePickable),
-    [true, false, true, true, false],
+    [fresh, live, expiring, stale, gone, readOnly, readOnlyLive].map(candidateState),
+    ['available', 'connected', 'replace', 'reconnect', 'reconnect', 'cannot_post', 'connected'],
+  );
+  assert.deepEqual(
+    [fresh, live, expiring, stale, gone, readOnly, readOnlyLive].map(candidatePickable),
+    [true, true, true, true, true, false, false],
   );
   assert.equal(candidateBadge(fresh), null);
   assert.equal(candidateBadge(live)?.label, 'Connected');
+  assert.equal(candidateBadge(expiring)?.label, 'Replace token');
   assert.equal(candidateBadge(stale)?.label, 'Needs new token');
   assert.equal(candidateBadge(gone)?.label, 'Disconnected');
   assert.equal(candidateBadge(readOnly)?.label, 'Cannot post');
+  assert.equal(candidateCheckboxLabel(expiring), 'Facebook Page SleekDrops, replace token');
 });
 
-test('the picker opens with the Pages whose token Meta stopped accepting already ticked', () => {
+test('the picker opens with the Pages whose token Meta stopped accepting or is running out already ticked', () => {
   const picks = initialPicks([
     candidate({ id: 'a' }),
-    candidate({ id: 'b', channel: { id: 'c2', status: 'needs_reauth' } }),
-    candidate({ id: 'c', canPost: false, channel: { id: 'c3', status: 'needs_reauth' } }),
-    candidate({ id: 'd', channel: { id: 'c4', status: 'active' } }),
+    candidate({ id: 'b', channel: { id: 'c2', status: 'needs_reauth', tokenTier: 'ok' } }),
+    candidate({ id: 'c', canPost: false, channel: { id: 'c3', status: 'needs_reauth', tokenTier: 'ok' } }),
+    candidate({ id: 'd', channel: { id: 'c4', status: 'active', tokenTier: 'ok' } }),
+    candidate({ id: 'e', channel: { id: 'c5', status: 'active', tokenTier: 'critical' } }),
+    candidate({ id: 'f', canPost: false, channel: { id: 'c6', status: 'active', tokenTier: 'expired' } }),
   ]);
-  assert.deepEqual([...picks], ['b']);
+  assert.deepEqual([...picks], ['b', 'e']);
 });
 
 test('the connected notice warns when some Pages did not connect', () => {

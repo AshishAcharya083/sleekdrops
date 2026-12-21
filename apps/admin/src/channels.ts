@@ -495,19 +495,23 @@ export function metaMissingNote(missing: readonly string[]): string {
   return `Not set on the agent: ${missing.join(' and ')}. Set ${missing.length > 1 ? 'both' : 'it'}, then restart it.`;
 }
 
-/** Where a listed account stands: already posting, back for a reconnect, new, or not one the operator may post to. */
-export type CandidateState = 'connected' | 'reconnect' | 'available' | 'cannot_post';
+/**
+ * Where a listed account stands: posting with a token that needs nothing,
+ * posting with one running out (worth swapping for the sign-in's), back for
+ * a reconnect, new, or not one the operator may post to.
+ */
+export type CandidateState = 'connected' | 'replace' | 'reconnect' | 'available' | 'cannot_post';
 
 export function candidateState(candidate: SignInCandidate): CandidateState {
-  if (candidate.channel?.status === 'active') return 'connected';
+  const channel = candidate.channel;
+  if (channel?.status === 'active') return candidate.canPost && channel.tokenTier !== 'ok' ? 'replace' : 'connected';
   if (!candidate.canPost) return 'cannot_post';
-  return candidate.channel ? 'reconnect' : 'available';
+  return channel ? 'reconnect' : 'available';
 }
 
-/** Whether the picker lets the operator tick this account. */
+/** Whether the picker lets the operator tick this account; ticking a connected one replaces its token. */
 export function candidatePickable(candidate: SignInCandidate): boolean {
-  const state = candidateState(candidate);
-  return state === 'available' || state === 'reconnect';
+  return candidate.canPost;
 }
 
 /** The pill beside a listed account; a new one has none. */
@@ -515,6 +519,8 @@ export function candidateBadge(candidate: SignInCandidate): ToneBadgeValue | nul
   switch (candidateState(candidate)) {
     case 'connected':
       return { tone: 'green', glyph: '✓', label: 'Connected' };
+    case 'replace':
+      return { tone: 'amber', glyph: '▲', label: 'Replace token' };
     case 'reconnect':
       return candidate.channel?.status === 'needs_reauth'
         ? { tone: 'amber', glyph: '▲', label: 'Needs new token' }
@@ -526,11 +532,30 @@ export function candidateBadge(candidate: SignInCandidate): ToneBadgeValue | nul
   }
 }
 
-/** The accounts ticked when the picker opens: the ones whose token Meta stopped accepting. */
+/** What a screen reader hears for a listed account's checkbox. */
+export function candidateCheckboxLabel(candidate: SignInCandidate): string {
+  const name = `${providerLabel(candidate.provider)} Page ${candidate.displayName}`;
+  switch (candidateState(candidate)) {
+    case 'connected':
+      return `${name}, already connected`;
+    case 'replace':
+      return `${name}, replace token`;
+    case 'reconnect':
+    case 'available':
+      return name;
+    case 'cannot_post':
+      return `${name}, you cannot post to it`;
+  }
+}
+
+/** The accounts ticked when the picker opens: the ones whose token Meta stopped accepting or is running out. */
 export function initialPicks(candidates: readonly SignInCandidate[]): Set<string> {
   return new Set(
     candidates
-      .filter((candidate) => candidate.channel?.status === 'needs_reauth' && candidate.canPost)
+      .filter((candidate) => {
+        const state = candidateState(candidate);
+        return state === 'replace' || (state === 'reconnect' && candidate.channel?.status === 'needs_reauth');
+      })
       .map((candidate) => candidate.id),
   );
 }
@@ -547,4 +572,3 @@ export function signInConnectedNotice(outcome: MetaSignInConnection): { tone: No
   const failed = outcome.failures.map((failure) => `${failure.displayName}: ${failure.error}`).join(' ');
   return { tone: 'warn', text: `${connected} Not connected - ${failed}` };
 }
-
