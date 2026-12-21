@@ -23,6 +23,7 @@ import {
   ScrollTable,
   ToneBadge,
 } from '../components';
+import { plural } from '../format';
 import { useAction, usePlatform, usePoll } from '../hooks';
 import { MANUAL_BADGE, ManualTopicDrawer } from './ManualTopicDrawer';
 
@@ -189,8 +190,7 @@ export function Topics() {
       {queue && (queue.running > 0 || queue.queued > 0) && (
         <Notice tone="ok">
           Topic discovery is {queue.running > 0 ? 'searching now' : 'waiting to start'}
-          {queue.queued > 0 &&
-            ` · ${queue.queued} ${queue.queued === 1 ? 'search' : 'searches'} queued`}
+          {queue.queued > 0 && ` · ${plural(queue.queued, 'search', 'searches')} queued`}
         </Notice>
       )}
 
@@ -211,9 +211,7 @@ export function Topics() {
                   {(t.research_notes.length > 0 || t.hero_image_url) && (
                     <div className="draft-attach">
                       {t.research_notes.length > 0 && (
-                        <span>
-                          {t.research_notes.length} reference{t.research_notes.length > 1 ? 's' : ''}
-                        </span>
+                        <span>{plural(t.research_notes.length, 'reference')}</span>
                       )}
                       {t.hero_image_url && <span>hero image</span>}
                     </div>

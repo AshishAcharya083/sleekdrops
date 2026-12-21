@@ -32,6 +32,6 @@ test('starting discovery always presents the request as queued', () => {
 test('queue progress is human-readable and contains no implementation details', () => {
   assert.match(topics, /Topic discovery is/);
   assert.match(topics, /searching now/);
-  assert.match(topics, /searches'\} queued/);
+  assert.match(topics, /plural\(queue\.queued, 'search', 'searches'\)\} queued/);
   assert.doesNotMatch(topics, /run <code>|heartbeat|refused/);
 });

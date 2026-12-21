@@ -22,6 +22,8 @@ import {
   ToneBadge,
   type ToneBadgeValue,
 } from '../components';
+import { plural } from '../format';
+import { formatBytes } from '../hero-image';
 import { HeroImageField } from '../HeroImageField';
 import { useAction, usePlatform } from '../hooks';
 
@@ -311,7 +313,7 @@ export function ManualTopicDrawer({
             <>
               <ApiErrorBanner error={requestError} />
               <span className={`foot-status${issues > 0 ? ' has-issue' : ''}`} role="status">
-                {issues > 0 ? `${issues} issue${issues > 1 ? 's' : ''} to fix` : ''}
+                {issues > 0 ? `${plural(issues, 'issue')} to fix` : ''}
               </span>
               <div className="action-group">
                 <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>
@@ -551,7 +553,7 @@ export function ManualTopicDrawer({
                                 <span className="ok">
                                   <span aria-hidden="true">✓</span> ready
                                 </span>
-                                <span>{(f.size / 1024).toFixed(0)} KB</span>
+                                <span>{formatBytes(f.size)}</span>
                               </div>
                             </div>
                             <button
