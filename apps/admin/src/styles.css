@@ -260,32 +260,32 @@ body {
    tablet one. Below the tablet breakpoint the block above applies as well,
    with the same values. */
 @media (max-width: 1040px) {
-  .card.table-scroll.table-stack.stack-wide {
+  .card.table-scroll.table-stack.stack-from-wide {
     overflow: visible; border: 0; border-radius: 0; background: transparent;
   }
-  .card.table-scroll.table-stack.stack-wide table { min-width: 0; }
-  .table-stack.stack-wide table, .table-stack.stack-wide tbody { display: block; }
-  .table-stack.stack-wide thead {
+  .card.table-scroll.table-stack.stack-from-wide table { min-width: 0; }
+  .table-stack.stack-from-wide table, .table-stack.stack-from-wide tbody { display: block; }
+  .table-stack.stack-from-wide thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
   }
-  .card.table-scroll.table-stack.stack-wide tr {
+  .card.table-scroll.table-stack.stack-from-wide tr {
     display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px var(--stack-gap-x);
     margin-bottom: 12px; padding: 14px 16px;
     background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px;
   }
-  .card.table-scroll.table-stack.stack-wide td {
+  .card.table-scroll.table-stack.stack-from-wide td {
     display: block; flex: 0 1 auto; min-width: 0; width: auto;
     padding: 0; border: 0; background: transparent;
   }
-  .card.table-scroll.table-stack.stack-wide td:empty { display: none; }
-  .card.table-scroll.table-stack.stack-wide td[data-label]::before {
+  .card.table-scroll.table-stack.stack-from-wide td:empty { display: none; }
+  .card.table-scroll.table-stack.stack-from-wide td[data-label]::before {
     content: attr(data-label); display: block; margin-bottom: 3px;
     color: var(--muted); font: 400 11px/1.3 var(--font-type);
     text-transform: uppercase; letter-spacing: 0.1em;
   }
-  .card.table-scroll.table-stack.stack-wide td.stack-lead::before { content: none; }
-  .card.table-scroll.table-stack.stack-wide td.stack-lead { flex: 1 1 100%; }
+  .card.table-scroll.table-stack.stack-from-wide td.stack-lead::before { content: none; }
+  .card.table-scroll.table-stack.stack-from-wide td.stack-lead { flex: 1 1 100%; }
 }
 /* The grid card (<ScrollTable stack stackLayout="grid">): the labelled
    fields flow in a grid, .stack-lead and .stack-end share the head row

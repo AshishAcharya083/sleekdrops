@@ -600,7 +600,7 @@ export function ScrollTable({
   children: ReactNode;
 }) {
   const stackClass = stack
-    ? ` table-stack${stack === 'wide' ? ' stack-wide' : ''}${STACK_LAYOUT_CLASS[stackLayout]}`
+    ? ` table-stack${stack === 'wide' ? ' stack-from-wide' : ''}${STACK_LAYOUT_CLASS[stackLayout]}`
     : '';
   return (
     <div className={`card table-scroll${stackClass}`} tabIndex={0} role="region" aria-label={label}>

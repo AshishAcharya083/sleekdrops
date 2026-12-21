@@ -15,9 +15,9 @@ const styles = readSource('styles.css');
 
 test('decided topics stack into cards from the wide breakpoint down', () => {
   assert.match(page, /<ScrollTable label="Decided topics" stack="wide">\s*<table className="decided">/);
-  const wide = mediaBlock(styles, BREAKPOINTS.wide, '.table-stack.stack-wide');
-  assert.match(wide, /\.card\.table-scroll\.table-stack\.stack-wide tr \{[^}]*display: flex;/);
-  assert.match(wide, /\.card\.table-scroll\.table-stack\.stack-wide td\[data-label\]::before \{[^}]*content: attr\(data-label\);/);
+  const wide = mediaBlock(styles, BREAKPOINTS.wide, '.table-stack.stack-from-wide');
+  assert.match(wide, /\.card\.table-scroll\.table-stack\.stack-from-wide tr \{[^}]*display: flex;/);
+  assert.match(wide, /\.card\.table-scroll\.table-stack\.stack-from-wide td\[data-label\]::before \{[^}]*content: attr\(data-label\);/);
   assert.match(
     mediaBlock(styles, BREAKPOINTS.tablet, '.card.table-scroll.table-stack tr'),
     /\.card\.table-scroll\.table-stack tr \{/,
