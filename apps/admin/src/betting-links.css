@@ -1,7 +1,59 @@
-/* Betting links tab (pages/BettingLinks.tsx). */
+/* Betting links tab (pages/BettingLinks.tsx). Both tables stack through
+   <ScrollTable stack>; these rules only style their cells. */
 
-/* Six short columns: a narrower floor than the session-sized default. */
-.betting-links .card.table-scroll table { min-width: 760px; }
-.betting-links td { vertical-align: middle; }
-.betting-links .link-actions { gap: 6px; flex-wrap: nowrap; justify-content: flex-end; }
 .betting-links.section { margin-top: 0; }
+.betting-links td { vertical-align: middle; }
+.betting-links td.bl-partner { font-weight: 700; }
+.betting-links td.bl-offer { min-width: 150px; }
+/* The shared nowrap on mono cells outranks a plain feature selector; the
+   host carries a <wbr> after each dot, so it breaks only there. */
+.betting-links .card.table-scroll td.bl-dest { white-space: normal; overflow-wrap: break-word; min-width: 96px; }
+.betting-links td.bl-ends-cell { min-width: 104px; }
+.betting-links .acts { gap: 6px; }
+
+/* Promo code: a dashed coupon, the admin's echo of the site's promo box. */
+.coupon {
+  display: inline-block; padding: 2px 8px; border: 1.5px dashed var(--ink); border-radius: 6px;
+  background: var(--bg); color: var(--ink); font: 700 13px/1.4 var(--mono); letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.space-badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.bl-ends { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.bl-date { white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .betting-links td.bl-partner, .ad-slots td.slot-name { font-size: 15px; }
+  .betting-links td.bl-offer, .betting-links .card.table-scroll td.bl-dest, .betting-links td.bl-ends-cell { min-width: 0; }
+}
+
+/* Ad slots */
+.ad-slots td { vertical-align: middle; }
+.ad-slots td.slot-name { font-weight: 700; }
+.ad-slots td.slot-count { font-variant-numeric: tabular-nums; }
+.slot-waiting { display: block; margin-top: 2px; color: var(--amber); font-size: 12.5px; font-weight: 700; }
+.advertise-link {
+  display: inline-flex; align-items: center; min-height: 44px; color: var(--ink);
+  font: 700 14px/1.2 var(--font-body); text-decoration: underline;
+  text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
+.advertise-link:hover { color: var(--ink); text-decoration-color: var(--accent); }
+.advertise-link .ext { margin-left: 4px; font-size: 12px; }
+.slots-failed { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+.empty-state .slots-failed p { flex: 1 1 260px; margin: 0; }
+
+/* Drawer: the optional offer fields below the link's own. */
+.bl-offer-fields { margin-top: 4px; padding-top: 18px; border-top: 1px dashed var(--border-strong); }
+.input.promo-input { max-width: 260px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.06em; }
+.input.date-input { max-width: 220px; }
+fieldset.space-field { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+/* The legend reads like every other field's label. */
+.space-field > legend {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; padding: 0;
+  color: var(--muted); font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.space-option { min-height: 44px; align-items: center; color: var(--ink); font-size: 14px; font-weight: 600; }
+.space-option input { width: 20px; height: 20px; margin: 0; }
+.space-option:hover { border-color: var(--border-strong); }
+.space-option.on { border-color: var(--ink); background: var(--panel); }
+.space-option:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }

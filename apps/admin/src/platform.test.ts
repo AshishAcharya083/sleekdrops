@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import {
   bettingLinksEnabled,
   createPlatformSelection,
+  editionToday,
+  fmtCalendarDay,
   fmtEventTime,
   isEventExpired,
   isoToZonedInput,
@@ -19,6 +21,7 @@ import {
   PLATFORM_STORAGE_KEY,
   platformHeaders,
   resolveSelection,
+  siteAdvertiseUrl,
   siteArticleUrl,
   visibleTabs,
   zonedInputToIso,
@@ -251,4 +254,36 @@ test('Betting links shows only on a platform that earns through betting links', 
     'Settings',
   ]);
   assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'none' })), ['Overview', 'Published', 'Channels', 'Settings']);
+});
+
+// [repo.mirrored-code]: the same literals as apps/peakodds/src/lib/advertise.test.ts (advertiseHref).
+test("the Advertise link opens the first edition's Advertise page on the live site", () => {
+  const editions = (first: string) => [
+    { id: first, name: first, time_zone: 'UTC', locale: 'en-GB', currency: null },
+    { id: 'other', name: 'Other', time_zone: 'UTC', locale: 'en-GB', currency: null },
+  ];
+  const site = { id: 'peakodds', site_url: 'https://puntergang.example' };
+  assert.equal(siteAdvertiseUrl({ ...site, editions: editions('au') }), 'https://puntergang.example/au/advertise');
+  assert.match(siteAdvertiseUrl({ ...site, editions: editions('global') }) ?? '', /\/global\/advertise$/);
+});
+
+test('there is no Advertise link without a live address, a PunterGang site or an edition', () => {
+  const editions = [{ id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' }];
+  assert.equal(siteAdvertiseUrl({ id: 'peakodds', site_url: null, editions }), null);
+  assert.equal(siteAdvertiseUrl({ id: 'sleekdrops', site_url: 'https://sleekdrops.example', editions }), null);
+  assert.equal(siteAdvertiseUrl({ id: 'peakodds', site_url: 'https://puntergang.example', editions: [] }), null);
+});
+
+// [repo.mirrored-code]: the same literals as apps/agent/src/db/bettingLinks.test.ts (earliestEndsOn).
+test("today is the edition's own calendar day", () => {
+  // 20:00 UTC on 31 Dec is already 1 Jan in Sydney.
+  const now = new Date('2026-12-31T20:00:00Z');
+  assert.equal(editionToday({ time_zone: 'Australia/Sydney' }, now), '2027-01-01');
+  assert.equal(editionToday({ time_zone: 'UTC' }, now), '2026-12-31');
+});
+
+test('a stored calendar day reads as the same day in every zone', () => {
+  assert.equal(fmtCalendarDay('2027-01-31', { locale: 'en-AU' }), '31 Jan 2027');
+  assert.equal(fmtCalendarDay('2027-01-01', { locale: 'en-GB' }), '1 Jan 2027');
+  assert.equal(fmtCalendarDay('not a day', null), 'not a day');
 });

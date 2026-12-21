@@ -1,16 +1,23 @@
-import { useState } from 'react';
+import { Fragment, useCallback, useState, type ChangeEvent } from 'react';
+import { openSpacesBadge, adSlotKey, adSlotSpaces, adSlotWaiting } from '../ad-slots';
 import { ACTIONS, EVENTS } from '../analytics';
 import {
+  AD_SLOTS_PATH,
+  ADVERTISING_PATH,
   api,
   BETTING_LINKS_PATH,
   bettingLinkPath,
-  fmtEventTime,
+  type AdSlot,
+  type AdSlotList,
+  type Advertising,
+  type AdvertisingReply,
   type BettingLink,
   type BettingLinkList,
   type BettingLinkReply,
+  type OfferPlacement,
   type PlatformInfo,
 } from '../api';
-import type { ApiError } from '../api-error';
+import { agentRefusalText, type ApiError } from '../api-error';
 import {
   bettingLinkCreateBody,
   bettingLinkErrors,
@@ -19,9 +26,20 @@ import {
   destinationHost,
   editionLabel,
   emptyBettingLinkForm,
+  ENDED_BADGE,
   goPath,
+  hostParts,
+  inPlacementOrder,
+  isOfferEnded,
+  LATEST_ENDS_ON,
+  linkDayEdition,
+  OFFER_PLACEMENT_LABELS,
+  OFFER_PLACEMENTS,
+  offerFieldRefusal,
+  togglePlacement,
   type BettingLinkField,
   type BettingLinkForm,
+  type BettingLinkTextField,
 } from '../betting-links';
 import {
   ApiErrorBanner,
@@ -32,8 +50,10 @@ import {
   Field,
   ScrollTable,
   StaleNote,
+  ToneBadge,
 } from '../components';
-import { useAction, usePlatform, usePoll } from '../hooks';
+import { useAction, useFieldErrors, usePlatform, usePoll } from '../hooks';
+import { fmtCalendarDay, siteAdvertiseUrl } from '../platform';
 import '../betting-links.css';
 
 type Editor = { mode: 'add' } | { mode: 'edit'; link: BettingLink };
@@ -44,11 +64,24 @@ const REMOVE = 'remove';
 export function BettingLinks() {
   const platform = usePlatform();
   const { data, error, refresh } = usePoll<BettingLinkList>(BETTING_LINKS_PATH);
-  const action = useAction(refresh);
+  const adSlots = usePoll<AdSlotList>(AD_SLOTS_PATH);
+  const advertising = usePoll<AdvertisingReply>(ADVERTISING_PATH);
+  const refreshAdSlots = adSlots.refresh;
+  const refreshAdvertising = advertising.refresh;
+  const retryAdSlots = useCallback(() => {
+    refreshAdSlots();
+    refreshAdvertising();
+  }, [refreshAdSlots, refreshAdvertising]);
+  const refreshAll = useCallback(() => {
+    refresh();
+    retryAdSlots();
+  }, [refresh, retryAdSlots]);
+  const action = useAction(refreshAll);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [removing, setRemoving] = useState<BettingLink | null>(null);
   const links = data?.betting_links ?? [];
   const stale = data !== null && error !== null;
+  const now = new Date();
 
   const openEditor = (next: Editor) => {
     action.clearError();
@@ -139,16 +172,21 @@ export function BettingLinks() {
 
         {links.length > 0 && (
           <>
-            <ScrollTable label="Betting links">
+            <ScrollTable label="Betting links" stack>
               <table className={stale ? 'stale' : undefined}>
                 <thead>
                   <tr>
                     <th>Partner</th>
                     <th>Link</th>
+                    <th>Offer</th>
+                    <th>Promo code</th>
+                    <th>Shows on</th>
                     <th>Destination</th>
                     <th>Edition</th>
-                    <th>Updated</th>
-                    <th aria-label="Actions" />
+                    <th>Ends</th>
+                    <th>
+                      <span className="sr">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -157,6 +195,7 @@ export function BettingLinks() {
                       key={link.slug}
                       link={link}
                       platform={platform}
+                      now={now}
                       onEdit={() => openEditor({ mode: 'edit', link })}
                       onRemove={() => openRemove(link)}
                     />
@@ -164,11 +203,18 @@ export function BettingLinks() {
                 </tbody>
               </table>
             </ScrollTable>
-            <p className="scroll-hint">Scroll the table sideways for the edition, the date and the actions.</p>
             <StaleNote stale={stale} />
           </>
         )}
       </div>
+
+      <AdSlots
+        platform={platform}
+        slots={adSlots.data?.ad_slots ?? null}
+        openSpaces={advertising.data?.advertising.open_spaces ?? null}
+        failed={(!adSlots.data && adSlots.error !== null) || (!advertising.data && advertising.error !== null)}
+        onRetry={retryAdSlots}
+      />
 
       {editor && (
         <LinkDrawer
@@ -177,6 +223,7 @@ export function BettingLinks() {
           platform={platform}
           busy={action.busy === SAVE}
           error={action.error}
+          onClearError={action.clearError}
           onClose={() => setEditor(null)}
           onSave={(form) => void save(form)}
         />
@@ -212,32 +259,81 @@ export function BettingLinks() {
   );
 }
 
+/** A dash for an empty cell, read out as `label`. */
+function NoValue({ label }: { label: string }) {
+  return (
+    <span className="muted">
+      <span aria-hidden="true">-</span>
+      <span className="sr">{label}</span>
+    </span>
+  );
+}
+
 function LinkRow({
   link,
   platform,
+  now,
   onEdit,
   onRemove,
 }: {
   link: BettingLink;
   platform: PlatformInfo;
+  now: Date;
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  // One zone for the whole column, whichever edition the row is for.
-  const timesEdition = platform.editions[0] ?? null;
+  const placements = inPlacementOrder(link.placements);
+  const host = hostParts(destinationHost(link.default_url));
   return (
     <tr>
-      <td>{link.partner_name}</td>
-      <td className="mono">{goPath(link.slug)}</td>
-      <td className="mono muted" title={link.default_url}>
-        {destinationHost(link.default_url)}
+      <td className="stack-lead bl-partner" data-label="Partner">
+        {link.partner_name}
       </td>
-      <td>
+      <td className="mono" data-label="Link">
+        {goPath(link.slug)}
+      </td>
+      <td className="bl-offer" data-label="Offer">
+        {link.offer_title ?? <span className="muted">Link only</span>}
+      </td>
+      <td data-label="Promo code">
+        {link.promo_code ? <code className="coupon">{link.promo_code}</code> : <NoValue label="No promo code" />}
+      </td>
+      <td data-label="Shows on">
+        {placements.length > 0 ? (
+          <ul className="space-badges">
+            {placements.map((placement) => (
+              <li key={placement}>
+                <ToneBadge value={{ tone: 'neutral', label: OFFER_PLACEMENT_LABELS[placement] }} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="muted">Articles only</span>
+        )}
+      </td>
+      <td className="mono muted bl-dest" data-label="Destination" title={link.default_url}>
+        {host.map((part, index) => (
+          <Fragment key={index}>
+            {part}
+            {index < host.length - 1 && <wbr />}
+          </Fragment>
+        ))}
+      </td>
+      <td data-label="Edition">
         <span className="badge gray">{editionLabel(platform.editions, link.edition_id)}</span>
       </td>
-      <td className="muted">{fmtEventTime(link.updated_at, timesEdition)}</td>
-      <td>
-        <div className="row link-actions">
+      <td className="bl-ends-cell" data-label="Ends">
+        {link.ends_on ? (
+          <span className="bl-ends">
+            <span className="bl-date">{fmtCalendarDay(link.ends_on, linkDayEdition(platform.editions, link.edition_id))}</span>
+            {isOfferEnded(link, platform.editions, now) && <ToneBadge value={ENDED_BADGE} />}
+          </span>
+        ) : (
+          <span className="muted bl-date">No end</span>
+        )}
+      </td>
+      <td className="stack-actions" data-label="Actions">
+        <div className="acts">
           <button className="btn secondary small" onClick={onEdit} aria-label={`Edit ${goPath(link.slug)}`}>
             Edit
           </button>
@@ -250,11 +346,110 @@ function LinkRow({
   );
 }
 
+const AD_SLOTS_HEADING_ID = 'ad-slots-heading';
+
+function AdSlots({
+  platform,
+  slots,
+  openSpaces,
+  failed,
+  onRetry,
+}: {
+  platform: PlatformInfo;
+  slots: AdSlot[] | null;
+  openSpaces: Advertising['open_spaces'] | null;
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  const advertiseUrl = siteAdvertiseUrl(platform);
+  return (
+    <section className="section ad-slots" aria-labelledby={AD_SLOTS_HEADING_ID}>
+      <div className="section-head">
+        <h2 id={AD_SLOTS_HEADING_ID}>Ad slots</h2>
+        {advertiseUrl && (
+          <a className="advertise-link" href={advertiseUrl} target="_blank" rel="noopener noreferrer">
+            View the Advertise page{'\u2060'}
+            <span className="ext" aria-hidden="true">
+              ↗
+            </span>
+            <span className="sr"> (opens in a new tab)</span>
+          </a>
+        )}
+      </div>
+
+      {failed ? (
+        <EmptyState status="failed">
+          <div className="slots-failed">
+            <p className="muted">The ad slots could not be loaded. The links above are unaffected.</p>
+            <button className="btn secondary small" onClick={onRetry}>
+              Retry
+            </button>
+          </div>
+        </EmptyState>
+      ) : slots === null || openSpaces === null ? (
+        <EmptyState status="loading" />
+      ) : (
+        <ScrollTable label="Ad slots" stack>
+          <table>
+            <thead>
+              <tr>
+                <th>Slot</th>
+                <th>Edition</th>
+                <th>Spaces</th>
+                <th>Showing now</th>
+                <th>Open spaces show</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slots.map((slot) => (
+                <AdSlotRow key={adSlotKey(slot)} slot={slot} platform={platform} openSpaces={openSpaces} />
+              ))}
+            </tbody>
+          </table>
+        </ScrollTable>
+      )}
+    </section>
+  );
+}
+
+function AdSlotRow({
+  slot,
+  platform,
+  openSpaces,
+}: {
+  slot: AdSlot;
+  platform: PlatformInfo;
+  openSpaces: Advertising['open_spaces'];
+}) {
+  const waiting = adSlotWaiting(slot);
+  return (
+    <tr>
+      <td className="stack-lead slot-name" data-label="Slot">
+        {OFFER_PLACEMENT_LABELS[slot.placement]}
+      </td>
+      <td data-label="Edition">
+        <span className="badge gray">{editionLabel(platform.editions, slot.edition_id)}</span>
+      </td>
+      <td className="mono slot-count" data-label="Spaces">
+        {adSlotSpaces(slot)}
+      </td>
+      <td data-label="Showing now">
+        {slot.partners.length > 0 ? <span>{slot.partners.join(', ')}</span> : <NoValue label="None" />}
+        {waiting && <span className="slot-waiting">{waiting}</span>}
+      </td>
+      <td data-label="Open spaces show">
+        <ToneBadge value={openSpacesBadge(slot, openSpaces)} />
+      </td>
+    </tr>
+  );
+}
+
 function LinkDrawer({
   editor,
   platform,
   busy,
   error,
+  onClearError,
   onClose,
   onSave,
 }: {
@@ -262,29 +457,59 @@ function LinkDrawer({
   platform: PlatformInfo;
   busy: boolean;
   error: ApiError | null;
+  onClearError: () => void;
   onClose: () => void;
   onSave: (form: BettingLinkForm) => void;
 }) {
-  const [form, setForm] = useState<BettingLinkForm>(() =>
+  const [initial] = useState<BettingLinkForm>(() =>
     editor.mode === 'edit' ? bettingLinkForm(editor.link) : emptyBettingLinkForm(platform.editions),
   );
-  const [touched, setTouched] = useState<ReadonlySet<BettingLinkField>>(new Set());
-  const [submitted, setSubmitted] = useState(false);
-  const errors = bettingLinkErrors(form, platform.editions, editor.mode);
-  const shown = (field: BettingLinkField) => (submitted || touched.has(field) ? errors[field] : undefined);
-  const set = (field: BettingLinkField) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
+  const [form, setForm] = useState<BettingLinkForm>(initial);
+  const errors = bettingLinkErrors(form, platform.editions, {
+    mode: editor.mode,
+    now: new Date(),
+    storedEndsOn: initial.ends_on,
+  });
+  const { shown, touch, submit } = useFieldErrors(errors);
+  const refused = error ? offerFieldRefusal(agentRefusalText(error)) : null;
+  const fieldError = (field: BettingLinkField) => shown(field) ?? (refused?.field === field ? refused.message : undefined);
+  const update = (change: Partial<BettingLinkForm>) => {
+    // The agent's refusal of a field stops applying once that field changes.
+    if (refused && refused.field in change) onClearError();
+    setForm((current) => ({ ...current, ...change }));
+  };
+  const set = (field: BettingLinkTextField) => (value: string) => update({ [field]: value });
   // A field left empty says nothing until a save is tried: an error appearing
   // on blur would move the footer out from under the click that caused it.
-  const blur = (field: BettingLinkField) => () => {
-    if (form[field].trim() !== '') setTouched((current) => new Set(current).add(field));
+  const blur = (field: BettingLinkTextField) => () => {
+    if (form[field].trim() !== '') touch(field);
+  };
+  const control = (field: BettingLinkTextField, className = 'input') => ({
+    className: `${className}${fieldError(field) ? ' invalid' : ''}`,
+    value: form[field],
+    onChange: (e: ChangeEvent<HTMLInputElement>) => set(field)(e.target.value),
+    onBlur: blur(field),
+    disabled: busy,
+  });
+  const setPromoCode = (e: ChangeEvent<HTMLInputElement>) => {
+    // Uppercase in place, keeping the caret where the operator is typing.
+    const input = e.target;
+    const { selectionStart, selectionEnd } = input;
+    const upper = input.value.toUpperCase();
+    if (upper !== input.value) {
+      input.value = upper;
+      input.setSelectionRange(selectionStart, selectionEnd);
+    }
+    set('promo_code')(upper);
   };
 
-  const submit = () => {
-    setSubmitted(true);
-    if (Object.keys(errors).length === 0) onSave(form);
+  const save = () => {
+    if (submit()) onSave(form);
   };
 
   const editing = editor.mode === 'edit';
+  const optional = <span className="opt">optional</span>;
+  const placementsError = fieldError('placements');
   return (
     <Drawer
       title={editing ? `Edit ${goPath(editor.link.slug)}` : 'Add a betting link'}
@@ -295,7 +520,7 @@ function LinkDrawer({
           <button className="btn secondary" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <BusyButton busy={busy} busyLabel="Saving…" onClick={submit}>
+          <BusyButton busy={busy} busyLabel="Saving…" onClick={save}>
             {editing ? 'Save changes' : 'Add link'}
           </BusyButton>
         </div>
@@ -309,58 +534,39 @@ function LinkDrawer({
             Slug {editing && <span className="opt">can't be changed</span>}
           </>
         }
-        error={shown('slug')}
+        error={fieldError('slug')}
       >
-        {(control) => (
+        {(props) => (
           <input
-            {...control}
-            className={`input mono${shown('slug') ? ' invalid' : ''}`}
-            value={form.slug}
+            {...props}
+            {...control('slug', 'input mono')}
             readOnly={editing}
             autoFocus={!editing}
             spellCheck={false}
             autoComplete="off"
             placeholder="sportsbet-au"
-            onChange={(e) => set('slug')(e.target.value)}
-            onBlur={blur('slug')}
-            disabled={busy}
           />
         )}
       </Field>
-      <Field id="betting-link-partner" label="Partner name" error={shown('partner_name')}>
-        {(control) => (
-          <input
-            {...control}
-            className={`input${shown('partner_name') ? ' invalid' : ''}`}
-            value={form.partner_name}
-            autoFocus={editing}
-            placeholder="Sportsbet"
-            onChange={(e) => set('partner_name')(e.target.value)}
-            onBlur={blur('partner_name')}
-            disabled={busy}
-          />
-        )}
+      <Field id="betting-link-partner" label="Partner name" error={fieldError('partner_name')}>
+        {(props) => <input {...props} {...control('partner_name')} autoFocus={editing} placeholder="Sportsbet" />}
       </Field>
-      <Field id="betting-link-url" label="Destination URL" error={shown('default_url')}>
-        {(control) => (
+      <Field id="betting-link-url" label="Destination URL" error={fieldError('default_url')}>
+        {(props) => (
           <input
-            {...control}
+            {...props}
+            {...control('default_url', 'input mono')}
             type="url"
-            className={`input mono${shown('default_url') ? ' invalid' : ''}`}
-            value={form.default_url}
             spellCheck={false}
             autoComplete="off"
             placeholder="https://"
-            onChange={(e) => set('default_url')(e.target.value)}
-            onBlur={blur('default_url')}
-            disabled={busy}
           />
         )}
       </Field>
-      <Field id="betting-link-edition" label="Edition" error={shown('edition_id')}>
-        {(control) => (
+      <Field id="betting-link-edition" label="Edition" error={fieldError('edition_id')}>
+        {(props) => (
           <select
-            {...control}
+            {...props}
             className="select"
             value={form.edition_id}
             onChange={(e) => set('edition_id')(e.target.value)}
@@ -376,6 +582,71 @@ function LinkDrawer({
           </select>
         )}
       </Field>
+
+      <div className="bl-offer-fields">
+        <Field id="betting-link-offer" label={<>Offer {optional}</>} error={fieldError('offer_title')}>
+          {(props) => <input {...props} {...control('offer_title')} />}
+        </Field>
+        <Field id="betting-link-promo" label={<>Promo code {optional}</>} error={fieldError('promo_code')}>
+          {(props) => (
+            <input
+              {...props}
+              {...control('promo_code', 'input promo-input')}
+              onChange={setPromoCode}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="characters"
+            />
+          )}
+        </Field>
+        <Field id="betting-link-terms" label={<>T&amp;Cs line {optional}</>} error={fieldError('terms')}>
+          {(props) => <input {...props} {...control('terms')} placeholder="T&Cs apply" />}
+        </Field>
+        <Field id="betting-link-ends" label={<>Ends {optional}</>} error={fieldError('ends_on')}>
+          {(props) => <input {...props} {...control('ends_on', 'input date-input')} type="date" max={LATEST_ENDS_ON} />}
+        </Field>
+        <fieldset
+          className="field space-field"
+          aria-describedby={placementsError ? 'betting-link-spaces-error' : undefined}
+        >
+          <legend>Shows on {optional}</legend>
+          <div className="placement-options">
+            {OFFER_PLACEMENTS.map((placement) => (
+              <PlacementOption
+                key={placement}
+                placement={placement}
+                checked={form.placements.includes(placement)}
+                disabled={busy}
+                onChange={(on) => update({ placements: togglePlacement(form.placements, placement, on) })}
+              />
+            ))}
+          </div>
+          {placementsError && (
+            <p className="field-error" id="betting-link-spaces-error" role="alert">
+              {placementsError}
+            </p>
+          )}
+        </fieldset>
+      </div>
     </Drawer>
+  );
+}
+
+function PlacementOption({
+  placement,
+  checked,
+  disabled,
+  onChange,
+}: {
+  placement: OfferPlacement;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <label className={`placement-option space-option${checked ? ' on' : ''}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>{OFFER_PLACEMENT_LABELS[placement]}</span>
+    </label>
   );
 }

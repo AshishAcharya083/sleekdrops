@@ -143,3 +143,29 @@ export function useAction(onDone: () => void): {
   const clearError = useCallback(() => setError(null), []);
   return { busy, error, run, runExclusive, clearError };
 }
+
+/**
+ * When a form shows each field's error: after a save is tried, or once the
+ * field has been touched. `touch` marks a field; `submit` marks the attempt
+ * and reports whether there is nothing to fix.
+ */
+export function useFieldErrors<F extends string>(errors: Partial<Record<F, string>>): {
+  shown: (field: F) => string | undefined;
+  touch: (field: F) => void;
+  submit: () => boolean;
+} {
+  const [touched, setTouched] = useState<ReadonlySet<F>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const touch = useCallback(
+    (field: F) => setTouched((current) => (current.has(field) ? current : new Set(current).add(field))),
+    [],
+  );
+  return {
+    shown: (field) => (submitted || touched.has(field) ? errors[field] : undefined),
+    touch,
+    submit: () => {
+      setSubmitted(true);
+      return Object.values(errors).every((error) => error === undefined);
+    },
+  };
+}
