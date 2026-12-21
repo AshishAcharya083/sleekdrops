@@ -189,10 +189,12 @@ interface BetTypeRule {
   readonly singleStakesAbout?: boolean;
 }
 
-const FULL_COVER = (withSingles: boolean, count: number): BetTypeRule => ({
-  selections: { min: count, max: count },
-  folds: (n) => range(withSingles ? 1 : 2, n),
-});
+function fullCover(withSingles: boolean, count: number): BetTypeRule {
+  return {
+    selections: { min: count, max: count },
+    folds: (n) => range(withSingles ? 1 : 2, n),
+  };
+}
 
 const BET_TYPE_RULES: Readonly<Record<BetType, BetTypeRule>> = {
   single: { selections: { min: 1, max: MAX_SELECTIONS }, folds: () => [1] },
@@ -201,16 +203,16 @@ const BET_TYPE_RULES: Readonly<Record<BetType, BetTypeRule>> = {
   doubles: { selections: { min: 2, max: MAX_SELECTIONS }, folds: () => [2] },
   trebles: { selections: { min: 3, max: MAX_SELECTIONS }, folds: () => [3] },
   'round-robin': { selections: { min: 3, max: 3 }, folds: () => [2, 3], singleStakesAbout: true },
-  trixie: FULL_COVER(false, 3),
-  patent: FULL_COVER(true, 3),
-  yankee: FULL_COVER(false, 4),
-  'lucky-15': FULL_COVER(true, 4),
-  'super-yankee': FULL_COVER(false, 5),
-  'lucky-31': FULL_COVER(true, 5),
-  heinz: FULL_COVER(false, 6),
-  'lucky-63': FULL_COVER(true, 6),
-  'super-heinz': FULL_COVER(false, 7),
-  goliath: FULL_COVER(false, 8),
+  trixie: fullCover(false, 3),
+  patent: fullCover(true, 3),
+  yankee: fullCover(false, 4),
+  'lucky-15': fullCover(true, 4),
+  'super-yankee': fullCover(false, 5),
+  'lucky-31': fullCover(true, 5),
+  heinz: fullCover(false, 6),
+  'lucky-63': fullCover(true, 6),
+  'super-heinz': fullCover(false, 7),
+  goliath: fullCover(false, 8),
 };
 
 const LUCKY_BONUS_TYPES: ReadonlySet<BetType> = new Set(['lucky-15', 'lucky-31', 'lucky-63']);
