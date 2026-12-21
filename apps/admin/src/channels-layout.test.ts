@@ -58,6 +58,13 @@ test('the queue lands with nothing selected and the bulk bar opens only on a tic
   assert.match(page, /\{summary\.total > 0 && \(\s*<div className="bulkbar"/, 'the bar only opens on a tick');
 });
 
+test('a confirmed Retry or Release locks its dialog however many items it moves', () => {
+  const panel = component('QueuePanel');
+  assert.match(panel, /onConfirm=\{\(\) => void recover\(confirming\.action, confirming\.ids, BULK_MOVE\)\}/);
+  assert.match(panel, /<BulkConfirm[\s\S]*?busy=\{moves\.busy === BULK_MOVE\}/);
+  assert.doesNotMatch(panel, /ids\.length === 1 \? ids\[0\]/, 'the busy key never depends on the count');
+});
+
 test('select-all sits above the table at every width and keeps its name', () => {
   const panel = component('QueuePanel');
   const tools = panel.slice(panel.indexOf('<div className="queue-tools">'), panel.indexOf('</label>', panel.indexOf('<div className="queue-tools">')));

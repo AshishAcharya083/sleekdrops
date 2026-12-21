@@ -67,7 +67,7 @@ import {
   ToggleGroup,
   ToneBadge,
 } from '../components';
-import { useFlash, usePlatform, usePoll } from '../hooks';
+import { useAction, useFlash, usePlatform, usePoll } from '../hooks';
 
 const BANNER_CLASS: Record<Tone, string> = {
   info: 'info-banner',
@@ -117,7 +117,6 @@ export function Channels() {
     setOverlay(null);
     setSelectedId(channel.id);
     setNotice(`${verb} ${channelTitle(channel)}.`);
-    refresh();
   };
 
   return (
@@ -232,6 +231,7 @@ export function Channels() {
           connectable={connectable}
           initialProvider={overlay.provider}
           onClose={() => setOverlay(null)}
+          onChanged={refresh}
           onDone={(channel) => onConnected(channel, 'Connected')}
         />
       )}
@@ -242,6 +242,7 @@ export function Channels() {
           connectable={connectable}
           initialProvider={overlay.channel.provider}
           onClose={() => setOverlay(null)}
+          onChanged={refresh}
           onDone={(channel) => onConnected(channel, 'Token replaced for')}
         />
       )}
@@ -249,10 +250,10 @@ export function Channels() {
         <DisconnectDialog
           channel={overlay.channel}
           onCancel={() => setOverlay(null)}
+          onChanged={refresh}
           onDone={(message) => {
             setOverlay(null);
             setNotice(message);
-            refresh();
           }}
         />
       )}
@@ -355,29 +356,26 @@ function ChannelRow({
  * (`<provider>_link_placement`), which the Settings tab exposes as well.
  */
 function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () => void }) {
-  const [saving, setSaving] = useState(false);
+  const action = useAction(onSaved);
   const saved = useFlash(SAVED_FLASH_MS);
-  const [err, setErr] = useState<string | null>(null);
   const label = providerLabel(channel.provider);
   const key = `${channel.provider}_link_placement`;
   const inherited = channel.placement.setting !== key;
   const selectId = `placement-${channel.id}`;
 
   const save = async (placement: LinkPlacement) => {
-    setSaving(true);
     saved.hide();
-    setErr(null);
-    try {
-      await api(SETTINGS_PATH, { method: 'PUT', body: JSON.stringify({ [key]: placement }) });
-      track(EVENTS.channelActioned, { action: 'placement_default', provider: channel.provider, placement });
-      saved.flash();
-      onSaved();
-    } catch (e) {
-      captureError(e, { action: ACTIONS.placementDefaultSave, provider: channel.provider, surface: SURFACES.channels });
-      setErr(agentRefusalText(toApiError(e)));
-    } finally {
-      setSaving(false);
-    }
+    const done = await action.run(
+      'placement',
+      () => api(SETTINGS_PATH, { method: 'PUT', body: JSON.stringify({ [key]: placement }) }),
+      {
+        action: ACTIONS.placementDefaultSave,
+        event: EVENTS.channelActioned,
+        props: { action: 'placement_default', provider: channel.provider, placement },
+        context: { provider: channel.provider, surface: SURFACES.channels },
+      },
+    );
+    if (done) saved.flash();
   };
 
   const budget = channel.linkBudget;
@@ -391,7 +389,7 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
             id={selectId}
             className="select"
             value={channel.placement.value}
-            disabled={saving}
+            disabled={action.busy !== null}
             onChange={(e) => void save(e.target.value as LinkPlacement)}
           >
             <option value="first_comment">first comment - no link in the caption (recommended)</option>
@@ -423,9 +421,9 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
           Queued items keep the placement they were queued with; change one from its row.
           {saved.shown && <span className="saved"> Saved ✓</span>}
         </p>
-        {err && (
+        {action.error && (
           <p className="field-error" role="alert">
-            {err}
+            {agentRefusalText(action.error)}
           </p>
         )}
       </div>
@@ -439,6 +437,19 @@ const RECOVERY_ACTIONS: Record<QueueRecovery, ErrorAction> = {
   release: ACTIONS.distributionItemRelease,
 };
 
+/** The busy key of a move confirmed from the bulk bar, however many items it moves. */
+const BULK_MOVE = 'bulk';
+
+/** Move queue items back into the queue: one through its own route, several in one bulk request. */
+function moveQueueItems(action: QueueRecovery, ids: string[]): Promise<RecoveryOutcome> {
+  if (ids.length === 1) {
+    return api<{ item: QueueItem }>(queueItemRecoveryPath(ids[0], action), { method: 'POST' }).then(
+      (): RecoveryOutcome => ({ updated: ids, skipped: [] }),
+    );
+  }
+  return api<RecoveryOutcome>(QUEUE_BULK_PATH, { method: 'POST', body: JSON.stringify({ action, ids }) });
+}
+
 /** The Open button of the queue row for `itemId`, found under `root`. */
 function openButtonOf(root: RefObject<HTMLElement | null>, itemId: string): HTMLElement | null {
   return root.current?.querySelector<HTMLElement>(`[data-open-item="${CSS.escape(itemId)}"]`) ?? null;
@@ -450,9 +461,7 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState<{ action: QueueRecovery; ids: string[] } | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<ReturnType<typeof bulkOutcomeMessage> | null>(null);
-  const [err, setErr] = useState<ApiError | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
 
@@ -495,37 +504,28 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
     refresh();
     onChanged();
   };
+  const moves = useAction(afterMove);
 
-  const recover = async (action: QueueRecovery, ids: string[]) => {
-    setErr(null);
+  /** `busyKey` is the row's id for a row button, or BULK_MOVE for a confirmed move. */
+  const recover = async (action: QueueRecovery, ids: string[], busyKey: string) => {
     setToast(null);
-    setBusy(ids.length === 1 ? ids[0] : 'bulk');
-    try {
-      const outcome =
-        ids.length === 1
-          ? await api<{ item: QueueItem }>(queueItemRecoveryPath(ids[0], action), { method: 'POST' }).then(
-              (): RecoveryOutcome => ({ updated: ids, skipped: [] }),
-            )
-          : await api<RecoveryOutcome>(QUEUE_BULK_PATH, {
-              method: 'POST',
-              body: JSON.stringify({ action, ids }),
-            });
-      track(EVENTS.distributionItemActioned, {
+    const done = await moves.run(busyKey, () => moveQueueItems(action, ids), {
+      action: RECOVERY_ACTIONS[action],
+      event: EVENTS.distributionItemActioned,
+      props: (outcome) => ({
         action: ids.length === 1 ? action : `bulk_${action}`,
         provider: channel.provider,
         count: outcome.updated.length,
-      });
-      setToast(bulkOutcomeMessage(action, outcome));
-      setSelected(new Set());
-      afterMove();
-    } catch (e) {
-      captureError(e, { action: RECOVERY_ACTIONS[action], provider: channel.provider, surface: SURFACES.channels });
-      setErr(toApiError(e));
+      }),
+      context: { provider: channel.provider, surface: SURFACES.channels },
+    });
+    setConfirming(null);
+    if (!done) {
       refresh();
-    } finally {
-      setBusy(null);
-      setConfirming(null);
+      return;
     }
+    setToast(bulkOutcomeMessage(action, done.result));
+    setSelected(new Set());
   };
 
   const regionLabel = `${channelTitle(channel)} distribution queue`;
@@ -534,7 +534,7 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
     <div className="section" ref={sectionRef}>
       <h2>Distribution queue · {label}</h2>
       <ApiErrorBanner error={error} onRetry={refresh} />
-      <ApiErrorBanner error={err} />
+      <ApiErrorBanner error={moves.error} />
       {toast && (
         <Notice tone={BULK_OUTCOME_TONE[toast.tone]} onDismiss={() => setToast(null)}>
           <span className="glyph" aria-hidden="true">
@@ -580,14 +580,14 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
           <div className="bb-actions">
             <button
               className="btn small"
-              disabled={summary.failed.length === 0 || busy !== null}
+              disabled={summary.failed.length === 0 || moves.busy !== null}
               onClick={() => setConfirming({ action: 'retry', ids: summary.failed })}
             >
               Retry failed ({summary.failed.length})
             </button>
             <button
               className="btn secondary small"
-              disabled={summary.held.length === 0 || busy !== null}
+              disabled={summary.held.length === 0 || moves.busy !== null}
               onClick={() => setConfirming({ action: 'release', ids: summary.held })}
             >
               Release held ({summary.held.length})
@@ -642,9 +642,9 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
                   key={item.id}
                   item={item}
                   checked={selected.has(item.id)}
-                  busy={busy === item.id || busy === 'bulk'}
+                  busy={moves.busy === item.id || moves.busy === BULK_MOVE}
                   onToggle={(on) => toggle(item.id, on)}
-                  onRecover={(action) => void recover(action, [item.id])}
+                  onRecover={(action) => void recover(action, [item.id], item.id)}
                   onOpen={() => setOpenItem(item.id)}
                 />
               ))}
@@ -659,9 +659,9 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
           action={confirming.action}
           count={confirming.ids.length}
           channel={channel}
-          busy={busy === 'bulk'}
+          busy={moves.busy === BULK_MOVE}
           onCancel={() => setConfirming(null)}
-          onConfirm={() => void recover(confirming.action, confirming.ids)}
+          onConfirm={() => void recover(confirming.action, confirming.ids, BULK_MOVE)}
           returnFocus={() => selectAllRef.current}
         />
       )}
@@ -845,6 +845,14 @@ function BulkConfirm({
 
 type ItemMove = 'placement' | QueueRecovery;
 
+/** What the drawer's status line says once a move lands. */
+function itemMovedText(move: ItemMove, placement: LinkPlacement): string {
+  if (move === 'placement') {
+    return `Placement set to ${PLACEMENT_LABEL[placement].toLowerCase()} - the post is composed afresh on its next attempt.`;
+  }
+  return move === 'retry' ? 'Back in the queue with a fresh round of attempts.' : 'Released - back in the queue.';
+}
+
 function ItemDrawer({
   id,
   channel,
@@ -860,27 +868,29 @@ function ItemDrawer({
 }) {
   const [detail, setDetail] = useState<QueueItemDetail | null>(null);
   const [placement, setPlacement] = useState<LinkPlacement | null>(null);
-  const [busy, setBusy] = useState<ItemMove | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ApiError | null>(null);
 
-  const load = useCallback(
-    () =>
-      api<QueueItemDetail>(queueItemPath(id))
-        .then((next) => {
-          setDetail(next);
-          setPlacement(next.item.placement);
-        })
-        .catch((e: unknown) => {
-          captureError(e, { action: ACTIONS.distributionItemLoad, surface: SURFACES.channels });
-          setError(agentRefusalText(toApiError(e)));
-        }),
-    [id],
-  );
+  const load = useCallback(() => {
+    setLoadError(null);
+    api<QueueItemDetail>(queueItemPath(id))
+      .then((next) => {
+        setDetail(next);
+        setPlacement(next.item.placement);
+      })
+      .catch((e: unknown) => {
+        captureError(e, { action: ACTIONS.distributionItemLoad, surface: SURFACES.channels });
+        setLoadError(toApiError(e));
+      });
+  }, [id]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(load, [load]);
+
+  const moves = useAction(() => {
+    load();
+    onChanged();
+  });
+  const busy = moves.busy;
 
   const item = detail?.item ?? null;
   const metrics = detail?.metrics ?? [];
@@ -888,40 +898,28 @@ function ItemDrawer({
   const editable = item ? placementEditable(item) : false;
   const title = item ? (item.title ?? item.slug) : 'Queue item';
 
-  const run = async (what: ItemMove) => {
-    if (!item) return;
-    setBusy(what);
-    setError(null);
+  const move = async (what: ItemMove) => {
+    if (!item || !placement) return;
     setStatus(null);
-    try {
-      if (what === 'placement' && placement) {
-        await api(queueItemPlacementPath(item.id), {
-          method: 'PUT',
-          body: JSON.stringify({ placement }),
-        });
-        setStatus(`Placement set to ${PLACEMENT_LABEL[placement].toLowerCase()} - the post is composed afresh on its next attempt.`);
-      } else if (what !== 'placement') {
-        await api(queueItemRecoveryPath(item.id, what), { method: 'POST' });
-        setStatus(what === 'retry' ? 'Back in the queue with a fresh round of attempts.' : 'Released - back in the queue.');
-      }
-      track(EVENTS.distributionItemActioned, {
-        action: what,
-        provider: channel.provider,
-        count: 1,
-        placement: what === 'placement' ? (placement ?? undefined) : undefined,
-      });
-      await load();
-      onChanged();
-    } catch (e) {
-      captureError(e, {
+    const done = await moves.run(
+      what,
+      () =>
+        what === 'placement'
+          ? api(queueItemPlacementPath(item.id), { method: 'PUT', body: JSON.stringify({ placement }) })
+          : api(queueItemRecoveryPath(item.id, what), { method: 'POST' }),
+      {
         action: what === 'placement' ? ACTIONS.distributionPlacementSave : RECOVERY_ACTIONS[what],
-        provider: channel.provider,
-        surface: SURFACES.channels,
-      });
-      setError(agentRefusalText(toApiError(e)));
-    } finally {
-      setBusy(null);
-    }
+        event: EVENTS.distributionItemActioned,
+        props: {
+          action: what,
+          provider: channel.provider,
+          count: 1,
+          placement: what === 'placement' ? placement : undefined,
+        },
+        context: { provider: channel.provider, surface: SURFACES.channels },
+      },
+    );
+    if (done) setStatus(itemMovedText(what, placement));
   };
 
   const reason = item ? rowReason(item) : null;
@@ -962,7 +960,7 @@ function ItemDrawer({
                 busy={busy === 'placement'}
                 busyLabel="Saving…"
                 disabled={busy !== null}
-                onClick={() => void run('placement')}
+                onClick={() => void move('placement')}
               >
                 Save placement
               </BusyButton>
@@ -973,7 +971,7 @@ function ItemDrawer({
                 busy={busy === action}
                 busyLabel={RECOVERY_BUSY_LABEL[action]}
                 disabled={busy !== null}
-                onClick={() => void run(action)}
+                onClick={() => void move(action)}
               >
                 {RECOVERY_LABEL[action]} now
               </BusyButton>
@@ -982,12 +980,9 @@ function ItemDrawer({
         </>
       }
     >
-      {!detail && !error && <Skeleton widths={['70%']} label="Loading the queue item" />}
-      {error && (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
-      )}
+      {!detail && !loadError && <Skeleton widths={['70%']} label="Loading the queue item" />}
+      <ApiErrorBanner error={loadError} onRetry={load} />
+      <ApiErrorBanner error={moves.error} />
       {item && reason && reason.kind !== 'none' && (
         <div className={`reason-card ${reason.kind}`}>
           {reason.heading && (
@@ -1132,6 +1127,7 @@ function CredentialDrawer({
   connectable,
   initialProvider,
   onClose,
+  onChanged,
   onDone,
 }: {
   mode: 'connect' | 'replace';
@@ -1139,13 +1135,14 @@ function CredentialDrawer({
   connectable: DistributionOverview['connectable'];
   initialProvider: string | null;
   onClose: () => void;
+  onChanged: () => void;
   onDone: (channel: Channel) => void;
 }) {
   const [provider, setProvider] = useState(initialProvider ?? connectable[0]?.provider ?? '');
   const [token, setToken] = useState('');
   const [tokenRef, setTokenRef] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const action = useAction(onChanged);
+  const busy = action.busy !== null;
   const label = providerLabel(provider);
   const defaultRef = connectable.find((entry) => entry.provider === provider)?.defaultTokenRef ?? `${provider}-token`;
   const reconnecting = mode === 'replace' && channel?.status === 'disabled';
@@ -1155,47 +1152,42 @@ function CredentialDrawer({
     mode === 'connect' ? tokenRef.trim() !== '' : reconnecting && channel?.credential.source === 'environment';
   const canSubmit = provider !== '' && (token.trim() !== '' || namedSecret);
 
+  const save = (): Promise<{ channel: Channel }> => {
+    // A pasted token for an existing channel always goes through the replace
+    // route, which refuses a token for a different account and brings a
+    // disconnected channel back. Only a reconnect with nothing pasted - the
+    // deployment still mounts the secret - is a connect by name.
+    const byName = mode === 'connect' || token.trim() === '' || !channel;
+    return byName
+      ? api<{ channel: Channel }>(DISTRIBUTION_CHANNELS_PATH, {
+          method: 'POST',
+          body: JSON.stringify({
+            provider,
+            token: token.trim() || undefined,
+            tokenRef: (mode === 'connect' ? tokenRef.trim() : channel?.tokenRef) || undefined,
+          }),
+        })
+      : api<{ channel: Channel }>(channelCredentialPath(channel.id), {
+          method: 'PUT',
+          body: JSON.stringify({ token: token.trim() }),
+        });
+  };
+
   const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      // A pasted token for an existing channel always goes through the replace
-      // route, which refuses a token for a different account and brings a
-      // disconnected channel back. Only a reconnect with nothing pasted - the
-      // deployment still mounts the secret - is a connect by name.
-      const byName = mode === 'connect' || token.trim() === '' || !channel;
-      const res = byName
-        ? await api<{ channel: Channel }>(DISTRIBUTION_CHANNELS_PATH, {
-            method: 'POST',
-            body: JSON.stringify({
-              provider,
-              token: token.trim() || undefined,
-              tokenRef: (mode === 'connect' ? tokenRef.trim() : channel?.tokenRef) || undefined,
-            }),
-          })
-        : await api<{ channel: Channel }>(channelCredentialPath(channel.id), {
-            method: 'PUT',
-            body: JSON.stringify({ token: token.trim() }),
-          });
-      track(EVENTS.channelActioned, {
+    const done = await action.run('save', save, {
+      action: mode === 'connect' ? ACTIONS.channelConnect : ACTIONS.channelTokenReplace,
+      event: EVENTS.channelActioned,
+      props: (res) => ({
         action: mode === 'connect' ? 'connect' : reconnecting ? 'reconnect' : 'replace_token',
         provider,
         status: res.channel.status,
         value_present: token.trim() !== '',
-      });
-      onDone(res.channel);
-    } catch (e) {
-      captureError(e, {
-        action: mode === 'connect' ? ACTIONS.channelConnect : ACTIONS.channelTokenReplace,
-        provider,
-        surface: SURFACES.channels,
-      });
-      setError(agentRefusalText(toApiError(e)));
-    } finally {
-      // Never keep the pasted value around longer than the request that needed it.
-      setToken('');
-      setBusy(false);
-    }
+      }),
+      context: { provider, surface: SURFACES.channels },
+    });
+    // Never keep the pasted value around longer than the request that needed it.
+    setToken('');
+    if (done) onDone(done.result.channel);
   };
 
   const heading =
@@ -1297,9 +1289,9 @@ function CredentialDrawer({
           or anything this panel receives. Disconnecting deletes a pasted token.
         </span>
       </div>
-      {error && (
+      {action.error && (
         <div className="field-error" role="alert">
-          <span aria-hidden="true">✕</span> {error}
+          <span aria-hidden="true">✕</span> {agentRefusalText(action.error)}
         </div>
       )}
     </Drawer>
@@ -1309,37 +1301,42 @@ function CredentialDrawer({
 function DisconnectDialog({
   channel,
   onCancel,
+  onChanged,
   onDone,
 }: {
   channel: Channel;
   onCancel: () => void;
+  onChanged: () => void;
   onDone: (message: string) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const action = useAction(onChanged);
+  const busy = action.busy !== null;
   const label = channelTitle(channel);
   const queueNote = disconnectQueueNote(channel.counts);
 
   const disconnect = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api<{ credentialRemoved: boolean; environmentSecret: boolean }>(channelPath(channel.id), {
-        method: 'DELETE',
-      });
-      track(EVENTS.channelActioned, { action: 'disconnect', provider: channel.provider, status: 'disabled' });
-      onDone(
-        `Disconnected ${label}.` +
-          (res.credentialRemoved ? ' The pasted token was deleted.' : '') +
-          (res.environmentSecret
-            ? ` The token still comes from the deployment's secret store (${channel.tokenRef}) - remove it there if it should go too.`
-            : ''),
-      );
-    } catch (e) {
-      captureError(e, { action: ACTIONS.channelDisconnect, provider: channel.provider, surface: SURFACES.channels });
-      setError(agentRefusalText(toApiError(e)));
-      setBusy(false);
-    }
+    const done = await action.run(
+      'disconnect',
+      () =>
+        api<{ credentialRemoved: boolean; environmentSecret: boolean }>(channelPath(channel.id), {
+          method: 'DELETE',
+        }),
+      {
+        action: ACTIONS.channelDisconnect,
+        event: EVENTS.channelActioned,
+        props: { action: 'disconnect', provider: channel.provider, status: 'disabled' },
+        context: { provider: channel.provider, surface: SURFACES.channels },
+      },
+    );
+    if (!done) return;
+    const res = done.result;
+    onDone(
+      `Disconnected ${label}.` +
+        (res.credentialRemoved ? ' The pasted token was deleted.' : '') +
+        (res.environmentSecret
+          ? ` The token still comes from the deployment's secret store (${channel.tokenRef}) - remove it there if it should go too.`
+          : ''),
+    );
   };
 
   return (
@@ -1364,9 +1361,9 @@ function DisconnectDialog({
         Posting history and insights are kept.
         {channel.credential.source === 'panel' ? ' The pasted token is deleted.' : ''}
       </p>
-      {error && (
+      {action.error && (
         <div className="field-error" role="alert">
-          <span aria-hidden="true">✕</span> {error}
+          <span aria-hidden="true">✕</span> {agentRefusalText(action.error)}
         </div>
       )}
     </ConfirmDialog>
