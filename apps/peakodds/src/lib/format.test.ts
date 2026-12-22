@@ -9,7 +9,6 @@ import {
   formatDayRange,
   formatKickOff,
   formatMoney,
-  formatFlexiPercent,
   formatPercent,
   formatPubDate,
   formatSourceAddress,
@@ -173,13 +172,12 @@ test('a percentage is shown to at most two places', () => {
   assert.throws(() => formatPercent(Number.POSITIVE_INFINITY), RangeError);
 });
 
-test('a flexi under 1% shows two places and never reads as the 1% it is under', () => {
-  assert.equal(formatFlexiPercent((5 / 840) * 100), '0.60%');
-  assert.equal(formatFlexiPercent(0.5), '0.50%');
-  assert.equal(formatFlexiPercent(0.996), '0.99%');
-  assert.equal(formatFlexiPercent(1), '1%');
-  assert.equal(formatFlexiPercent(50), '50%');
-  assert.equal(formatFlexiPercent(200 / 3), '66.67%');
+test('a percent with fixed decimals always shows two places and never reads as the 1% it is under', () => {
+  assert.equal(formatPercent((5 / 840) * 100, { fixedDecimals: true }), '0.60%');
+  assert.equal(formatPercent(0.5, { fixedDecimals: true }), '0.50%');
+  assert.equal(formatPercent(0.996, { fixedDecimals: true }), '0.99%');
+  assert.equal(formatPercent(1, { fixedDecimals: true }), '1.00%');
+  assert.equal(formatPercent(200 / 3, { fixedDecimals: true }), '66.67%');
 });
 
 test('a whole number is grouped in thousands', () => {

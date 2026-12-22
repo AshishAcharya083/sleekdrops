@@ -187,21 +187,17 @@ export function formatMoney(amount: number, edition: EditionId): string {
   return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
 }
 
-/** A value already in percent units, to at most two places: 37.5 is '37.5%', 66.666 is '66.67%'. */
-export function formatPercent(value: number): string {
-  if (!Number.isFinite(value)) throw new RangeError(`${value} is not a percentage`);
-  return `${Number(value.toFixed(2))}%`;
-}
-
 /**
- * A flexi percentage: formatPercent's text, except that under 1% it always
- * shows two places, so a stake under the TAB minimum reads '0.60%', and never
- * rounds up to '1.00%' while it is still under it.
+ * A value already in percent units. By default to at most two places: 37.5 is
+ * '37.5%', 66.666 is '66.67%'. With fixedDecimals always two places, so a
+ * flexi under the 1% TAB minimum reads '0.60%'; a value under 1 then never
+ * rounds up to read '1.00%'.
  */
-export function formatFlexiPercent(value: number): string {
+export function formatPercent(value: number, options: { readonly fixedDecimals?: boolean } = {}): string {
   if (!Number.isFinite(value)) throw new RangeError(`${value} is not a percentage`);
-  if (value >= 1) return formatPercent(value);
-  return `${Math.min(Math.round(value * 100) / 100, 0.99).toFixed(2)}%`;
+  if (!options.fixedDecimals) return `${Number(value.toFixed(2))}%`;
+  const rounded = Math.round(value * 100) / 100;
+  return `${(value < 1 ? Math.min(rounded, 0.99) : rounded).toFixed(2)}%`;
 }
 
 /** A whole number with thousands grouped, as a limit reads in a message: 1000000 is '1,000,000'. */

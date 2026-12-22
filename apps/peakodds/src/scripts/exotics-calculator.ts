@@ -18,7 +18,7 @@ import {
   type FlexiResult,
   type FlexiSelection,
 } from '../lib/flexi-calc.ts';
-import { formatCount, formatFlexiPercent, formatMoney, plural } from '../lib/format.ts';
+import { formatCount, formatMoney, formatPercent, plural } from '../lib/format.ts';
 
 /** The ResultsBar figures, in the order the page shows them. */
 export const EXOTICS_FIGURES = [
@@ -93,7 +93,7 @@ export function exoticsView(state: ExoticsState): ExoticsView {
   const { count, flexi } = result;
   const money = (amount: number): string => formatMoney(amount, EDITION);
   const combinations = count.status === 'counted' ? count.combinations : 0;
-  const flexiText = flexi ? formatFlexiPercent(flexi.percent) : null;
+  const flexiText = flexi ? formatPercent(flexi.percent, { fixedDecimals: flexi.percent < 1 }) : null;
   const outlay = result.outlay.ok ? money(result.outlay.amount) : null;
   const sum = flexiText && outlay ? `${outlay} ÷ ${combinationsText(combinations)} = ${flexiText} flexi` : null;
   const returned = result.estimatedReturn === null ? null : money(result.estimatedReturn);
