@@ -17,6 +17,7 @@ import {
   formatZoneDetail,
   formatZoneName,
   plural,
+  roundToCents,
 } from './format.ts';
 
 const SYDNEY = { locale: 'en-AU', timeZone: 'Australia/Sydney' };
@@ -164,6 +165,30 @@ test('a loss keeps its sign, and an amount that rounds to nothing has none', () 
   assert.equal(formatMoney(-5, 'global'), '-£5.00');
   assert.equal(formatMoney(-0.004, 'au'), '$0.00');
   assert.throws(() => formatMoney(Number.NaN, 'au'), RangeError);
+});
+
+test('an amount rounds to the nearest cent, halves away from zero', () => {
+  assert.equal(roundToCents(0.125), 0.13);
+  assert.equal(roundToCents(24.775), 24.78);
+  assert.equal(roundToCents(0.124), 0.12);
+  assert.equal(roundToCents(-0.125), -0.13);
+  assert.equal(roundToCents(-5.225000000000001), -5.23);
+  assert.equal(roundToCents(3.8338e21), 3.8338e21);
+});
+
+test('a half cent stored just under the half by binary floating point still rounds up', () => {
+  assert.equal(roundToCents(1.005), 1.01);
+  assert.equal(roundToCents(1.575), 1.58);
+  assert.equal(roundToCents(-1.005), -1.01);
+  assert.equal(roundToCents(1234567.005), 1234567.01);
+  assert.equal(roundToCents(24.79 - 30), -5.21);
+  assert.equal(formatMoney(1.005, 'global'), '£1.01');
+});
+
+test('zero and an amount that rounds to nothing come back as 0, never -0', () => {
+  assert.ok(Object.is(roundToCents(0), 0));
+  assert.ok(Object.is(roundToCents(-0), 0));
+  assert.ok(Object.is(roundToCents(-0.004), 0));
 });
 
 test('a percentage is shown to at most two places', () => {

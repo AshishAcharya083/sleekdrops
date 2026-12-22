@@ -4,6 +4,7 @@
 // or pence, so the lay stake is rounded to the cent first and every other
 // figure is worked from that rounded stake, as the exchange would settle it.
 import { MAX_STAKE } from './bet-calc.ts';
+import { roundToCents } from './format.ts';
 
 export interface LayBet {
   readonly backStake: number;
@@ -42,17 +43,17 @@ export const COMMISSION_PERCENT_RANGE: AmountRange = { min: 0, max: 99 };
 export function calculateLay(bet: LayBet): LayResult {
   assertLayBet(bet);
   const commissionRate = bet.commissionPercent / 100;
-  const layStake = toCents((bet.backStake * bet.backOdds) / (bet.layOdds - commissionRate));
-  const liability = toCents(layStake * (bet.layOdds - 1));
-  const backProfit = toCents(bet.backStake * (bet.backOdds - 1));
-  const commission = toCents(layStake * commissionRate);
+  const layStake = roundToCents((bet.backStake * bet.backOdds) / (bet.layOdds - commissionRate));
+  const liability = roundToCents(layStake * (bet.layOdds - 1));
+  const backProfit = roundToCents(bet.backStake * (bet.backOdds - 1));
+  const commission = roundToCents(layStake * commissionRate);
   return {
     layStake,
     liability,
     backProfit,
     commission,
-    ifBackWins: toCents(backProfit - liability),
-    ifBackLoses: toCents(layStake - commission - bet.backStake),
+    ifBackWins: roundToCents(backProfit - liability),
+    ifBackLoses: roundToCents(layStake - commission - bet.backStake),
   };
 }
 
@@ -67,7 +68,6 @@ function assertLayBet(bet: LayBet): void {
 
 const isPrice = (odds: number): boolean => Number.isFinite(odds) && odds > 1;
 const inRange = (value: number, range: AmountRange): boolean => Number.isFinite(value) && value >= range.min && value <= range.max;
-const toCents = (amount: number): number => Math.round((amount + Number.EPSILON * Math.sign(amount)) * 100) / 100 || 0;
 
 export type ReadCommission = { readonly ok: true; readonly percent: number } | { readonly ok: false; readonly reason: string };
 

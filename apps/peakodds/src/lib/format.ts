@@ -181,10 +181,22 @@ export function plural(n: number, one: string, many = `${one}s`): string {
  */
 export function formatMoney(amount: number, edition: EditionId): string {
   if (!Number.isFinite(amount)) throw new RangeError(`${amount} is not an amount of money`);
-  const cents = Math.round(Math.abs(amount) * 100);
-  const sign = amount < 0 && cents > 0 ? '-' : '';
-  const shown = moneyFormatter(edition).format(cents / 100);
+  const rounded = roundToCents(amount);
+  const sign = rounded < 0 ? '-' : '';
+  const shown = moneyFormatter(edition).format(Math.abs(rounded));
   return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
+}
+
+/**
+ * An amount rounded to the nearest cent or penny, halves away from zero, as
+ * a bookmaker or exchange settles it: 1.005 is 1.01 and -0.125 is -0.13,
+ * and nothing rounds to -0.
+ */
+export function roundToCents(amount: number): number {
+  // 1.005 is stored as 1.00499999…, so the cents are read at 15 significant
+  // digits, dropping that binary error before the half is judged.
+  const cents = Math.round(Number((Math.abs(amount) * 100).toPrecision(15)));
+  return cents === 0 ? 0 : (Math.sign(amount) * cents) / 100;
 }
 
 /**

@@ -37,6 +37,25 @@ function settled(result: BetResult): Extract<BetResult, { status: 'settled' }> {
   return result;
 }
 
+const cents = (amount: number): number => Math.round(amount * 100);
+
+/** Every figure is whole cents, the lines and bonus add up to the return, and the return less the stake is the profit. */
+function assertAddsUp(result: Extract<BetResult, { status: 'settled' }>): void {
+  const figures = [
+    result.totalReturn,
+    result.profit,
+    result.bonus?.amount ?? 0,
+    ...result.lines.flatMap((line) => [line.return, ...line.parts.map((part) => part.return)]),
+  ];
+  for (const figure of figures) assert.equal(figure, Number(figure.toFixed(2)), `${figure} is not a whole number of cents`);
+  for (const line of result.lines) {
+    assert.equal(cents(line.return), line.parts.reduce((total, part) => total + cents(part.return), 0), line.label);
+  }
+  const linesAndBonus = result.lines.reduce((total, line) => total + cents(line.return), cents(result.bonus?.amount ?? 0));
+  assert.equal(cents(result.totalReturn), linesAndBonus);
+  assert.equal(cents(result.totalReturn) - cents(result.stake.total), cents(result.profit));
+}
+
 function assertMoney(actual: number, expected: number, message?: string): void {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ''} expected ${expected}, got ${actual}`);
 }
@@ -77,7 +96,7 @@ test('a multi multiplies every leg, and the working shows each leg and the produ
   const result = settled(
     calculateBet(bet({ type: 'multi', selections: [pick('3.50'), pick('11/4'), pick('6/4')] })),
   );
-  assertMoney(result.totalReturn, 328.125);
+  assert.equal(result.totalReturn, 328.13);
   assert.equal(result.lines.length, 1);
   assert.equal(result.lines[0].label, '1 + 2 + 3');
   assert.equal(result.lines[0].group, 'Trebles');
@@ -524,4 +543,112 @@ test('a stake is read as money and refused with a reason when it cannot be', () 
     ok: false,
     refusal: { code: 'invalid', reason: 'The stake must be 1,000,000 or less' },
   });
+});
+
+test('the ticket\'s Global Lucky 15 each way settles to the penny, and its working adds up to the return shown', () => {
+  const result = settled(
+    calculateBet(
+      bet({
+        type: 'lucky-15',
+        stake: '1',
+        eachWay: true,
+        placeTerms: QUARTER,
+        bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn: 'returns' },
+        selections: [
+          pick('4/1', { winDeduction: 20, placeDeduction: 20 }),
+          pick('6/1', { outcome: 'placed' }),
+          pick('3/1', { outcome: 'dead-heat', deadHeatFor: 'place', deadHeatRunners: 2 }),
+          pick('7/2', { outcome: 'lost' }),
+        ],
+      }),
+    ),
+  );
+  assert.equal(result.stake.total, 30);
+  assert.equal(result.totalReturn, 24.79);
+  assert.equal(result.profit, -5.21);
+  assert.equal(result.bonus?.amount, 3.2);
+  // Place parts 1.80, 2.50 and 0.875 settle the lines at 0.88, 1.58, 2.19 and 3.94, not their unrounded 0.875, 1.575, 2.1875 and 3.9375.
+  assert.deepEqual(
+    result.lines.filter((line) => line.return > 0).map((line) => [line.label, line.return]),
+    [['1', 6], ['2', 2.5], ['3', 0.88], ['1 + 2', 4.5], ['1 + 3', 1.58], ['2 + 3', 2.19], ['1 + 2 + 3', 3.94]],
+  );
+  assert.equal(
+    result.lines.find((line) => line.label === '1 + 3')?.parts[1].text,
+    '1.80 × 0.875 = 1.575, £1.00 × 1.575 = £1.58',
+  );
+  assertAddsUp(result);
+});
+
+test('each way rounds the win part and the place part to the penny before adding them', () => {
+  const result = settled(calculateBet(bet({ stake: '1', eachWay: true, placeTerms: QUARTER, selections: [pick('13/8')] })));
+  const [win, place] = result.lines[0].parts;
+  assert.equal(win.return, 2.63);
+  assert.equal(place.return, 1.41);
+  assert.equal(place.text, '£1.00 × 1.4063 = £1.41');
+  // Unrounded, 2.625 + 1.40625 would make 4.03.
+  assert.equal(result.totalReturn, 4.04);
+  assert.equal(result.profit, 2.04);
+  assertAddsUp(result);
+});
+
+test('a single stakes about rounds each single to the cent before working out the stake rolled on', () => {
+  const result = settled(
+    calculateBet(bet({ type: 'round-robin', stake: '0.50', selections: [pick('1.25'), pick('1.75'), pick('2.10')] })),
+  );
+  const firstThenSecond = result.lines.find((line) => line.label === '1 then 2');
+  assert.equal(firstThenSecond?.return, 1.01);
+  assert.equal(
+    firstThenSecond?.parts[0].text,
+    '£0.50 × 1.25 = £0.63, £0.50 on to 2 × 1.75 = £0.88, return £1.01',
+  );
+  assert.equal(result.stake.total, 5);
+  assertAddsUp(result);
+});
+
+test('a one-winner Lucky 15 bonus is worked from the settled single and paid to the penny', () => {
+  const lost = pick('2.00', { outcome: 'lost' });
+  const result = settled(
+    calculateBet(
+      bet({
+        type: 'lucky-15',
+        stake: '0.50',
+        bonus: { oneWinnerOddsMultiplier: 1.5, allWinnersPercent: 10, allWinnersOn: 'returns' },
+        selections: [pick('13/8'), lost, lost, lost],
+      }),
+    ),
+  );
+  // The single settles at 1.31, so its winnings are 0.81 and half of them again is 0.405.
+  assert.equal(result.lines[0].return, 1.31);
+  assert.equal(result.bonus?.amount, 0.41);
+  assert.equal(result.bonus?.text, '1 winner: its single pays 1.5 × the odds, adding £0.41');
+  assert.equal(result.totalReturn, 1.72);
+  assert.equal(result.profit, -5.78);
+  assertAddsUp(result);
+});
+
+test('an all-winners Lucky 15 bonus is a percentage of the settled win returns or winnings, paid to the penny', () => {
+  const winners = [pick('1.25'), pick('1.25'), pick('1.25'), pick('1.25')];
+  const lucky15 = (allWinnersOn: 'returns' | 'winnings'): Extract<BetResult, { status: 'settled' }> =>
+    settled(
+      calculateBet(
+        bet({
+          type: 'lucky-15',
+          stake: '0.10',
+          bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 10, allWinnersOn },
+          selections: winners,
+        }),
+      ),
+    );
+  // Singles 4 × 0.13, doubles 6 × 0.16, trebles 4 × 0.20 and the 4-fold 0.24 make 2.52.
+  const onReturns = lucky15('returns');
+  assert.equal(onReturns.bonus?.amount, 0.25);
+  assert.equal(onReturns.bonus?.text, 'All 4 won: 10% of the win-part returns £2.52 adds £0.25');
+  assert.equal(onReturns.totalReturn, 2.77);
+  assert.equal(onReturns.profit, 1.27);
+  assertAddsUp(onReturns);
+
+  const onWinnings = lucky15('winnings');
+  assert.equal(onWinnings.bonus?.text, 'All 4 won: 10% of the win-part winnings £1.02 adds £0.10');
+  assert.equal(onWinnings.totalReturn, 2.62);
+  assertAddsUp(onWinnings);
 });
