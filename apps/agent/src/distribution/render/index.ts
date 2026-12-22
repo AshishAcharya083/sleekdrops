@@ -128,7 +128,7 @@ export async function render(
       : composeCaption({ headline, cue, disclosure, url: bodyUrl }),
     url,
     placement: resolved,
-    commentText: url,
+    commentText: spec.supportsFirstComment ? url : null,
     imageUrl: image.imageUrl,
     imageSource: image.imageSource,
     renderedAt: new Date().toISOString(),

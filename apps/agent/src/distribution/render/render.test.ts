@@ -566,6 +566,7 @@ test('an Instagram caption leads with the disclosure and ends on the address as 
   assert.equal(linkLines, `${LINK_IN_BIO_CUE}\n${payload.url}`);
   assert.deepEqual(rest, []);
   assert.ok(!payload.caption.includes(FIRST_COMMENT_CUE), 'Instagram has no first comment to point at');
+  assert.equal(payload.commentText, null, 'and no comment text to post');
   assert.equal(payload.placement, 'in_body');
   const url = new URL(payload.url);
   assert.equal(url.searchParams.get('utm_source'), 'instagram');

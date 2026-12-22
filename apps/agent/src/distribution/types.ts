@@ -130,10 +130,10 @@ export interface RenderedPayload {
    */
   placement: LinkPlacement;
   /**
-   * What to post as the first comment when `placement` is 'first_comment'. A
-   * provider with no comment concept ignores it and carries `url` in the body.
+   * What to post as the first comment when `placement` is 'first_comment', or
+   * null on a network that has no first comment to post.
    */
-  commentText: string;
+  commentText: string | null;
   /**
    * An image this account may upload natively, or null when there is none it
    * may. Null is not "no image" - read `imageSource` for why.

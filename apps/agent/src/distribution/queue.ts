@@ -19,6 +19,7 @@ import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { siteTargetFor, type ResolvedPublishTarget } from '../platform/publishTarget.js';
 import { activeConnections } from './channels.js';
+import { channelSpec } from './render/channels.js';
 import {
   isLinkPlacement,
   toDistributionItem,
@@ -178,7 +179,7 @@ export function renderPayload(
     caption,
     url,
     placement,
-    commentText: url,
+    commentText: channelSpec(provider).supportsFirstComment ? url : null,
     ...uploadableImage(article),
     expected: expectedOpenGraph(article),
   };

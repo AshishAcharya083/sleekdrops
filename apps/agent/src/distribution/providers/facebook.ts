@@ -367,7 +367,7 @@ async function postWithFirstComment(
   }
   const remotePostId = created.post_id ?? created.id;
 
-  const refusal = await postFirstComment(remotePostId, payload.commentText, ctx, rt);
+  const refusal = await postFirstComment(remotePostId, payload.commentText ?? payload.url, ctx, rt);
   if (!refusal) return { remotePostId };
   // Quoted into the note the panel shows, so scrubbed before it goes anywhere.
   const failure = redactToken(refusal, ctx.accessToken);

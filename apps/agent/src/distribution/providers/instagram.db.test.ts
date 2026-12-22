@@ -62,7 +62,7 @@ function payload(imageUrl: string | null, renderedAt: string | undefined = new D
     caption: CAPTION,
     url: 'https://sleekdrops.com/quiet',
     placement: 'in_body',
-    commentText: 'https://sleekdrops.com/quiet',
+    commentText: null,
     imageUrl,
     imageSource: imageUrl ? 'generated' : 'found',
     renderedAt,
