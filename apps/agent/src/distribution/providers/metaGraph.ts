@@ -7,6 +7,7 @@
 // any path outside the organic Page, post, media and token endpoints - an ads
 // account (`act_...`) or a promotion edge cannot be reached by accident.
 import { config } from '../../config.js';
+import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
 import { redactToken } from '../channels.js';
 import { PermanentProviderError } from '../types.js';
@@ -126,9 +127,7 @@ export async function graph<T>(call: GraphCall, rt: GraphRuntime): Promise<T> {
     const reason =
       err instanceof Error && err.name === 'TimeoutError'
         ? `no answer within ${CALL_TIMEOUT_MS}ms`
-        : err instanceof Error
-          ? err.message
-          : String(err);
+        : redactToken(errorText(err), call.token);
     throw new Error(`the ${service} Graph call ${call.path} could not be made: ${reason}`, { cause: err });
   }
 

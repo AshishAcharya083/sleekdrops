@@ -18,6 +18,7 @@
 //   * A media id is not an address. The permalink is read once the post is
 //     live and kept on the row; nothing after the publish call may throw,
 //     because a retry would put the same article on the account twice.
+import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
 import { HOUR_MS, SECOND_MS } from '../../lib/timeUnits.js';
 import { sleep } from '../../lib/sleep.js';
@@ -223,7 +224,7 @@ async function permalink(mediaId: string, ctx: ProviderPostContext, rt: Runtime)
     log.warn('instagram permalink could not be read; the post is live', {
       queue_item_id: ctx.item.id,
       remote_post_id: mediaId,
-      reason: redactToken(err instanceof GraphCallError ? err.detail : String(err), ctx.accessToken),
+      reason: redactToken(errorText(err), ctx.accessToken),
     });
     return undefined;
   }
