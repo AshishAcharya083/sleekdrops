@@ -10,6 +10,7 @@
 //
 // So a channel is a small record, the renderer budgets against it, and a new
 // network is one more entry here.
+import { MIB_BYTES } from '../../lib/byteUnits.js';
 import type { LinkPlacement } from '../types.js';
 import type { JpegFit } from './jpeg.js';
 
@@ -53,6 +54,9 @@ export interface ChannelSpec {
  * caption with at most 30 hashtags and 20 mentions, cut off after about 125
  * characters in the feed, and a JPEG of at most 8 MB between 4:5 and 1.91:1.
  */
+/** The largest photo Instagram's content publishing API accepts. */
+export const INSTAGRAM_PHOTO_MAX_BYTES = 8 * MIB_BYTES;
+
 export const CHANNEL_SPECS: readonly ChannelSpec[] = [
   { name: 'facebook', captionLimit: 63_206, supportsFirstComment: true },
   {
@@ -61,7 +65,7 @@ export const CHANNEL_SPECS: readonly ChannelSpec[] = [
     supportsFirstComment: false,
     linkInBio: true,
     imageRequired: true,
-    photo: { minAspect: 4 / 5, maxAspect: 1.91, maxBytes: 8 * 1024 * 1024, maxWidth: 1440 },
+    photo: { minAspect: 4 / 5, maxAspect: 1.91, maxBytes: INSTAGRAM_PHOTO_MAX_BYTES, maxWidth: 1440 },
     visibleCaptionChars: 125,
     tagLimits: { hashtags: 30, mentions: 20 },
   },

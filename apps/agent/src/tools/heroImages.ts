@@ -9,9 +9,10 @@
 // (or hostile) file can't be served from our own domain as a hero image. SVG is
 // not on the list precisely because it can carry script.
 import { randomBytes } from 'node:crypto';
+import { MIB_BYTES } from '../lib/byteUnits.js';
 import { uploadPublicImage } from './storage.js';
 
-export const MAX_HERO_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_HERO_IMAGE_BYTES = 10 * MIB_BYTES;
 
 /** The formats the site's <img> heroes render everywhere — no SVG, no HEIC. */
 export const HERO_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
