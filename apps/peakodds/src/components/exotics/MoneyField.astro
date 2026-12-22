@@ -1,0 +1,107 @@
+---
+// A dollar amount the flexi calculator reads: a labelled input with a $
+// before it, an optional note beside the label, and the lines that explain it
+// under it (the default slot). scripts/exotics-calculator.ts marks the field
+// [data-invalid] while what was typed is refused or under the minimum.
+interface Props {
+  /** The input's data-* hook: 'outlay' or 'dividend'. */
+  hook: 'outlay' | 'dividend';
+  label: string;
+  placeholder: string;
+  /** Written beside the label, such as 'Per $1, after the race'. */
+  note?: string;
+}
+
+const { hook, label, placeholder, note } = Astro.props;
+const id = `exotics-${hook}`;
+const hooks = { [`data-exotics-${hook}`]: '' };
+---
+
+<div class="money">
+  <p class="label">
+    <label for={id}>{label}</label>
+    {note && <span class="note">{note}</span>}
+  </p>
+  <label class="field" data-exotics-field>
+    <span class="symbol" aria-hidden="true">$</span>
+    <input id={id} inputmode="decimal" autocomplete="off" placeholder={placeholder} {...hooks} />
+  </label>
+  <slot />
+</div>
+
+<style>
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin: 0 0 var(--space-2-5);
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .label label {
+    color: var(--color-ink);
+  }
+
+  .note {
+    color: var(--color-ink-2);
+  }
+
+  .field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: 56px;
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+  }
+
+  .field:focus-within {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .field[data-invalid] {
+    border-style: dashed;
+    background: var(--color-flare-soft);
+  }
+
+  .symbol {
+    color: var(--color-ink-2);
+    font: 800 var(--text-xl) / 1 var(--font-mono);
+  }
+
+  input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font: 800 var(--text-title-sm) / 1 var(--font-mono);
+    letter-spacing: -0.02em;
+  }
+
+  input::placeholder {
+    color: var(--color-muted);
+    font-size: var(--text-body);
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  @media (max-width: 640px) {
+    input {
+      font-size: var(--text-2xl);
+    }
+  }
+</style>

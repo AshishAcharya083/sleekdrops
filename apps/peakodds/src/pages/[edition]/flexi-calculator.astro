@@ -1,0 +1,30 @@
+---
+import type { GetStaticPaths } from 'astro';
+import CalculatorShell from '@components/calculator/CalculatorShell.astro';
+import ExoticsCalculator from '@components/exotics/ExoticsCalculator.astro';
+import ExoticsResults from '@components/exotics/ExoticsResults.astro';
+import { calculatorPage, type CalculatorPage } from '@data/calculators';
+import { getEdition, type Edition } from '@data/editions';
+
+// Astro hoists getStaticPaths out of this module, so the slug lives inside it.
+// Flexi betting on the tote is Australian: the page list gives it the AU edition only.
+export const getStaticPaths = (() => {
+  const slug = 'flexi-calculator';
+  return calculatorPage('au', slug).editions.map((id) => ({
+    params: { edition: id },
+    props: { edition: getEdition(id), page: calculatorPage(id, slug) },
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+const { edition, page } = Astro.props;
+---
+
+<CalculatorShell edition={edition} page={page}>
+  <ExoticsCalculator />
+  <ExoticsResults slot="results" />
+</CalculatorShell>

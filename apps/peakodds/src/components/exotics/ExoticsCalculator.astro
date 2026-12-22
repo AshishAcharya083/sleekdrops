@@ -1,0 +1,382 @@
+---
+// The flexi calculator's panel body: bet type, how runners are entered, the
+// runner cards, the outlay with its flexi sum and the dividend. The page
+// loads on a fresh standout trifecta; scripts/exotics-calculator.ts then
+// restores the bet in the link and follows every change. Its figures show in
+// ExoticsResults.
+import Button from '@components/ui/Button.astro';
+import MoneyField from '@components/exotics/MoneyField.astro';
+import RunnerCard from '@components/exotics/RunnerCard.astro';
+import RunnerStepper from '@components/exotics/RunnerStepper.astro';
+import { EMPTY_EXOTICS } from '@lib/bet-state';
+import { placesIn } from '@lib/flexi-calc';
+import { EXOTICS_CARDS } from '~/scripts/exotics-calculator.ts';
+
+const BET_TYPES = [
+  { value: 'trifecta', label: 'Trifecta', size: 3 },
+  { value: 'first-four', label: 'First four', size: 4 },
+  { value: 'quaddie', label: 'Quaddie', size: 4 },
+] as const;
+
+const ENTRIES = [
+  { value: 'standout', label: 'Standout' },
+  { value: 'boxed', label: 'Boxed' },
+] as const;
+
+const fresh = EMPTY_EXOTICS;
+const freshPlaces = fresh.type === 'quaddie' ? 0 : placesIn(fresh.type);
+const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice(1)) <= freshPlaces;
+---
+
+<div class="exotics" data-exotics-calculator>
+  <div class="step">
+    <div class="label">
+      <b id="exotics-type-label">Bet type</b>
+      <Button type="button" compact data-exotics-reset>Reset</Button>
+    </div>
+    <div class="rail" role="radiogroup" aria-labelledby="exotics-type-label">
+      {
+        BET_TYPES.map((type) => (
+          <label class="chip">
+            <input type="radio" name="exotics-type" value={type.value} checked={type.value === fresh.type} data-exotics-type />
+            <span>
+              {type.label}
+              <i aria-hidden="true">{type.size}</i>
+            </span>
+          </label>
+        ))
+      }
+    </div>
+    <p class="note" data-exotics-rail-note>3 positions in order</p>
+  </div>
+
+  <div class="step">
+    <div class="label">
+      <b>Runners</b>
+      <div class="segments" role="radiogroup" aria-label="Entry" data-exotics-placed-only>
+        {
+          ENTRIES.map((entry) => (
+            <label>
+              <input type="radio" name="exotics-entry" value={entry.value} checked={entry.value === fresh.entry} data-exotics-entry />
+              <span>{entry.label}</span>
+            </label>
+          ))
+        }
+      </div>
+      <span class="legs" data-exotics-quaddie-only hidden>4 legs</span>
+    </div>
+    <div class="size" data-exotics-placed-only>
+      <RunnerStepper kind="race" runners={fresh.runners} min={freshPlaces} label="Runners in the race" />
+    </div>
+    <ol class="cards">
+      {
+        EXOTICS_CARDS.map((card) => (
+          <RunnerCard id={card.id} label={card.label} runners={fresh.runners} shown={shownOnLoad(card.id)} leg={card.id.startsWith('l')} />
+        ))
+      }
+    </ol>
+    <p class="help" data-exotics-count hidden></p>
+  </div>
+
+  <div class="step">
+    <MoneyField hook="outlay" label="Outlay" placeholder="e.g. 10.00">
+      <p class="help" id="exotics-flexi-line" data-exotics-flexi-line data-waiting>0 combinations · enter an outlay</p>
+      <p class="error" id="exotics-outlay-refusal" data-exotics-outlay-refusal hidden>
+        <span class="disc" aria-hidden="true">!</span><span data-error-text></span>
+      </p>
+      <div class="error" id="exotics-minimum" data-exotics-minimum hidden>
+        <span class="disc" aria-hidden="true">!</span>
+        <div class="minimum">
+          <p data-exotics-minimum-sentence></p>
+          <Button type="button" compact class="use" data-exotics-use-stake=""></Button>
+          <p class="minimum-note">Some bookmakers set different minimums, for example $1.</p>
+        </div>
+      </div>
+    </MoneyField>
+  </div>
+
+  <div class="step">
+    <MoneyField hook="dividend" label="Dividend" note="Per $1, after the race" placeholder="e.g. 245.60">
+      <p class="error" data-exotics-dividend-refusal hidden>
+        <span class="disc" aria-hidden="true">!</span><span data-error-text></span>
+      </p>
+    </MoneyField>
+  </div>
+</div>
+
+<style>
+  .exotics {
+    --button-min-width: 0;
+  }
+
+  .step {
+    padding: var(--space-4-5) var(--space-5) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .step:last-child {
+    border-bottom: 0;
+  }
+
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin: 0 0 var(--space-2-5);
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .label b {
+    color: var(--color-ink);
+    font-weight: 700;
+  }
+
+  .legs {
+    color: var(--color-ink-2);
+  }
+
+  .legs[hidden],
+  .segments[hidden],
+  .size[hidden] {
+    display: none;
+  }
+
+  /* Bet type chips: native radios */
+  .rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-0-5) 0 var(--space-1-5);
+  }
+
+  .chip,
+  .segments label {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .chip input,
+  .segments input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .chip span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap-target);
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 800 var(--text-md) / 1 var(--font-body);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .chip span:hover {
+    background: var(--color-cream-2);
+  }
+
+  .chip i {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-sm);
+    background: var(--color-cream-2);
+    font: 800 var(--text-label-sm) / 1 var(--font-mono);
+    font-style: normal;
+  }
+
+  .chip input:checked + span {
+    background: var(--color-flare);
+    box-shadow: var(--shadow-hard-xs);
+    transform: translate(-1px, -1px);
+  }
+
+  .chip input:checked + span::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  .chip input:checked + span i {
+    background: var(--color-paper);
+  }
+
+  .chip input:focus-visible + span,
+  .segments input:focus-visible + span {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .note {
+    margin: var(--space-1-5) 0 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* Standout or Boxed: segmented radios */
+  .segments {
+    display: inline-flex;
+    flex: none;
+    padding: 3px;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-cream);
+  }
+
+  .segments label {
+    padding-block: var(--space-1);
+    margin-block: calc(-1 * var(--space-1));
+  }
+
+  .segments span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-full);
+    color: var(--color-ink);
+    font: 800 var(--text-caption) / 1 var(--font-body);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .segments span:hover {
+    background: var(--color-cream-2);
+  }
+
+  .segments input:checked + span {
+    background: var(--color-ink);
+    color: var(--color-cream);
+  }
+
+  .size {
+    margin: 0 0 var(--space-3-5);
+  }
+
+  .cards {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .help {
+    margin: var(--space-2-5) 0 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .help[data-waiting] {
+    color: var(--color-muted);
+  }
+
+  .cards + .help {
+    margin-top: var(--space-3);
+  }
+
+  .help[hidden],
+  .error[hidden] {
+    display: none;
+  }
+
+  .error {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding: var(--space-2) var(--space-2-5);
+    border-left: 5px solid var(--color-flare);
+    border-radius: 0 var(--radius-badge) var(--radius-badge) 0;
+    background: var(--color-paper);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .disc {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-flare);
+    font: 900 var(--text-label) / 1 var(--font-display);
+  }
+
+  /* Below the 1% TAB minimum: the lowest valid stake, offered and never applied for them */
+  .minimum {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .minimum p {
+    margin: 0;
+  }
+
+  .use {
+    --button-fill: var(--color-lime);
+  }
+
+  .minimum-note {
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chip span {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+  }
+</style>
+
+<script>
+  import { showResults, syncUrl } from '~/scripts/calculator-shell.ts';
+  import { wireExoticsCalculator } from '~/scripts/exotics-calculator.ts';
+
+  wireExoticsCalculator(document, { showResults, syncUrl });
+</script>

@@ -1,0 +1,85 @@
+---
+// 'Runners in the race' with a minus and a plus: the race's runners for a
+// trifecta or first four, or one quaddie leg's. scripts/exotics-calculator.ts
+// moves the count and disables a button at either end.
+import { MAX_RUNNERS } from '@lib/flexi-calc';
+
+interface Props {
+  /** The whole race, or one quaddie leg's race. */
+  kind: 'race' | 'leg';
+  runners: number;
+  min: number;
+  /** The group's accessible name: 'Runners in the race' or 'Runners in Leg 1'. */
+  label: string;
+}
+
+const { kind, runners, min, label } = Astro.props;
+---
+
+<div class="stepper" data-exotics-stepper={kind}>
+  <span class="name" aria-hidden="true">Runners in the race</span>
+  <div class="control" role="group" aria-label={label}>
+    <button type="button" aria-label="Fewer runners" data-exotics-step="-1" disabled={runners <= min}>
+      <span aria-hidden="true">−</span>
+    </button>
+    <output aria-live="polite">{runners}</output>
+    <button type="button" aria-label="More runners" data-exotics-step="1" disabled={runners >= MAX_RUNNERS}>
+      <span aria-hidden="true">+</span>
+    </button>
+  </div>
+</div>
+
+<style>
+  .stepper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-2-5);
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .stepper[hidden] {
+    display: none;
+  }
+
+  .control {
+    display: inline-flex;
+    align-items: center;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    width: var(--tap-target);
+    height: 40px;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--color-ink);
+    font: 800 var(--text-xl) / 1 var(--font-mono);
+    cursor: pointer;
+  }
+
+  button:enabled:hover {
+    background: var(--color-cream-2);
+  }
+
+  button:disabled {
+    color: var(--color-muted);
+    cursor: not-allowed;
+  }
+
+  output {
+    min-width: 28px;
+    color: var(--color-ink);
+    font: 800 var(--text-lg) / 1 var(--font-mono);
+    letter-spacing: 0;
+    text-align: center;
+  }
+</style>

@@ -41,6 +41,7 @@
   --color-rule: rgb(27 21 48 / 0.25);
   --color-halftone: rgb(27 21 48 / 0.17);
   --color-ink-faint: rgb(27 21 48 / 0.4);
+  --color-rule-on-ink: rgb(255 241 201 / 0.35); /* a dashed rule on an ink panel */
   /* Ball glyphs in the post artwork */
   --color-ball-red: #e2363f;
   --color-ball-orange: #ff8a2a;

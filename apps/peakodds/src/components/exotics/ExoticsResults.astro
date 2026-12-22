@@ -1,0 +1,269 @@
+---
+// The flexi calculator's figures, labelled as an estimate: combinations,
+// estimated return and flexi in the calculator's ResultsBar, then the ask
+// for a dividend, the flexi sum or what to do next, and how the figures were
+// worked out. scripts/exotics-calculator.ts fills every line; a line with
+// nothing to say stays hidden.
+import ResultsBar from '@components/calculator/ResultsBar.astro';
+import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
+---
+
+<div class="results">
+  <ResultsBar caption="Estimate" figures={EXOTICS_FIGURES} />
+  <p class="ask" data-exotics-ask hidden></p>
+  <p class="line" data-exotics-breakdown hidden></p>
+  <p class="message" data-exotics-message>Pick runners for 1st, 2nd and 3rd to count combinations</p>
+  <div class="working" data-exotics-working>
+    <button class="toggle" type="button" aria-expanded="false" aria-controls="exotics-working-lines" data-exotics-working-toggle disabled>
+      <span>How this was worked out<span data-exotics-working-count></span></span>
+      <span class="chevron" aria-hidden="true">▾</span>
+    </button>
+    <div class="lines" id="exotics-working-lines" data-exotics-working-lines>
+      <div class="lines-head">
+        <h3>How this was worked out</h3>
+        <span data-exotics-working-note hidden></span>
+      </div>
+      <p class="empty" data-exotics-working-empty>Nothing to work out yet.</p>
+      <table data-exotics-working-table hidden>
+        <thead>
+          <tr><th scope="col">Step</th><th scope="col">Result</th></tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+      <template data-exotics-working-row>
+        <tr>
+          <td><span data-working-step></span><span class="why" data-working-why></span></td>
+          <td data-working-result></td>
+        </tr>
+      </template>
+    </div>
+  </div>
+</div>
+
+<script>
+  // The working folds away under the sticky results bar on tablets and phones.
+  for (const toggle of document.querySelectorAll<HTMLButtonElement>('[data-exotics-working-toggle]')) {
+    toggle.addEventListener('click', () => {
+      toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    });
+  }
+</script>
+
+<style>
+  .results {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--color-ink);
+    color: var(--color-cream);
+  }
+
+  .results :focus-visible {
+    outline: var(--focus-ring-on-ink);
+  }
+
+  .ask,
+  .line,
+  .message {
+    margin: 0;
+    padding: var(--space-2-5) var(--space-4-5);
+    border-top: var(--border-tag) dashed var(--color-rule-on-ink);
+  }
+
+  .ask {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-body) / 1.3 var(--font-body);
+  }
+
+  .line {
+    font: 700 var(--text-label) / 1.45 var(--font-mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .message {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-sm) / 1.4 var(--font-body);
+  }
+
+  .ask[hidden],
+  .line[hidden],
+  .message[hidden],
+  .empty[hidden],
+  table[hidden],
+  .lines-head span[hidden] {
+    display: none;
+  }
+
+  .toggle {
+    display: none;
+  }
+
+  .lines {
+    max-height: 440px;
+    overflow: auto;
+    border-top: var(--border-tag) solid var(--color-cream);
+    border-radius: 0 0 15px 15px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .lines-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-0-5) var(--space-3);
+    padding: var(--space-3) var(--space-3-5) var(--space-2);
+  }
+
+  .lines-head h3 {
+    margin: 0;
+    font: 800 var(--text-caption) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .lines-head span {
+    color: var(--color-muted);
+    font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .empty {
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-3-5);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 700 var(--text-sm) / 1.3 var(--font-mono);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-tag) solid var(--color-ink);
+    background: var(--color-cream-2);
+    font-size: var(--text-label-sm);
+    letter-spacing: var(--tracking-label);
+    text-align: right;
+    text-transform: uppercase;
+  }
+
+  td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1.5px dashed var(--color-rule);
+    text-align: right;
+    vertical-align: top;
+  }
+
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+
+  td:last-child {
+    white-space: nowrap;
+  }
+
+  .why {
+    display: block;
+    margin-top: 3px;
+    color: var(--color-ink-2);
+    font: 600 var(--text-label) / 1.4 var(--font-body);
+  }
+
+  tfoot td {
+    border-bottom: 0;
+    background: var(--color-lime);
+    font-weight: 800;
+  }
+
+  /* Tablets and phones: the results are a sticky bar, so the working folds behind a toggle. */
+  @media (max-width: 1020px) {
+    .toggle {
+      order: -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      min-height: var(--tap-target);
+      padding: 0 var(--space-4);
+      border: 0;
+      border-bottom: var(--border-tag) solid var(--color-rule-on-ink);
+      background: none;
+      color: var(--color-cream);
+      font: 800 var(--text-sm) / 1 var(--font-body);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .toggle:disabled {
+      color: var(--color-grey-2);
+      cursor: not-allowed;
+    }
+
+    .chevron {
+      transform: rotate(180deg);
+    }
+
+    .toggle[aria-expanded='true'] .chevron {
+      transform: none;
+    }
+
+    .working {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .lines {
+      display: none;
+      max-height: min(46vh, 340px);
+      border-top: 0;
+      border-radius: 0;
+    }
+
+    .toggle[aria-expanded='true'] + .lines {
+      display: block;
+    }
+
+    .lines-head h3 {
+      display: none;
+    }
+
+    .ask,
+    .line,
+    .message {
+      padding: var(--space-1-5) var(--space-4) var(--space-2-5);
+      border-top: 0;
+    }
+
+    .line {
+      font-size: var(--text-label-sm);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .ask {
+      font-size: var(--text-caption);
+    }
+
+    .ask,
+    .line,
+    .message {
+      padding-inline: var(--space-2-5);
+    }
+
+    .toggle {
+      padding-inline: var(--space-3);
+    }
+  }
+</style>
