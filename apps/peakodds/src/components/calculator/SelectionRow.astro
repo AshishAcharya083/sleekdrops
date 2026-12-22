@@ -13,8 +13,9 @@ import PlaceTermsRail from '@components/calculator/PlaceTermsRail.astro';
 import Segmented from '@components/calculator/Segmented.astro';
 import Switch from '@components/calculator/Switch.astro';
 import { SELECTION_OUTCOMES } from '@lib/bet-calc';
+import { DEDUCTION_COPY } from '@data/bet-options';
 import type { Edition } from '@data/editions';
-import { DEDUCTION_COPY, currencySymbol, placeTermsOptions } from '~/scripts/bet-calculator.ts';
+import { currencySymbol, placeTermsOptions } from '@lib/bet-view';
 
 interface Props {
   edition: Edition;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EMPTY_SELECTION, type Bet, type Selection } from '../lib/bet-calc.ts';
-import { encodeBet } from '../lib/bet-state.ts';
+import { EMPTY_SELECTION, type Bet, type Selection } from './bet-calc.ts';
+import { encodeBet } from './bet-state.ts';
 import {
   betTypeChips,
   betView,
@@ -10,7 +10,7 @@ import {
   placeTermsOptions,
   restoreBet,
   selectionView,
-} from './bet-calculator.ts';
+} from './bet-view.ts';
 
 const selection = (odds: string, more: Partial<Selection> = {}): Selection => ({ ...EMPTY_SELECTION, odds, ...more });
 

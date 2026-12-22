@@ -8,7 +8,7 @@ import Button from '@components/ui/Button.astro';
 import Icon from '@components/ui/Icon.astro';
 import { calculatorPage, calculatorPagesFor, type CalculatorPage } from '@data/calculators';
 import { EDITIONS, type Edition } from '@data/editions';
-import { betView, restoreBet } from '~/scripts/bet-calculator.ts';
+import { betView, restoreBet } from '@lib/bet-view';
 
 // Astro runs getStaticPaths on its own, so the slug is written inside it.
 export const getStaticPaths = (() => {

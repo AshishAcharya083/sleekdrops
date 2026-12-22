@@ -8,7 +8,7 @@ import FieldError from '@components/calculator/FieldError.astro';
 import InputBox from '@components/calculator/InputBox.astro';
 import OddsFormatToggle from '@components/calculator/OddsFormatToggle.astro';
 import type { Edition } from '@data/editions';
-import { ODDS_PLACEHOLDER, defaultOddsFormat } from '~/scripts/calculator-shell.ts';
+import { ODDS_PLACEHOLDER, defaultOddsFormat } from '@lib/calculator-view';
 
 interface Props {
   /** The input's name; also makes the field's ids unique on the page. */

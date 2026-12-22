@@ -16,16 +16,9 @@ import Segmented from '@components/calculator/Segmented.astro';
 import SelectionRow from '@components/calculator/SelectionRow.astro';
 import Switch from '@components/calculator/Switch.astro';
 import { selectionLimits, takesLuckyBonus, type BetType } from '@lib/bet-calc';
+import { DEDUCTION_COPY } from '@data/bet-options';
 import type { Edition } from '@data/editions';
-import {
-  DEDUCTION_COPY,
-  ROW_TOKEN,
-  betTypeChips,
-  betView,
-  currencySymbol,
-  placeTermsOptions,
-  restoreBet,
-} from '~/scripts/bet-calculator.ts';
+import { ROW_TOKEN, betTypeChips, betView, currencySymbol, placeTermsOptions, restoreBet } from '@lib/bet-view';
 
 interface Props {
   edition: Edition;
