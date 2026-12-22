@@ -204,11 +204,12 @@ export interface Flexi {
 /** The flexi percentage `outlay` buys on `combinations`. Throws RangeError without a combination. */
 export function flexiFor(outlay: number, combinations: number): Flexi {
   if (!Number.isInteger(combinations) || combinations <= 0) throw new RangeError(`${combinations} is not a count of combinations`);
-  // In whole cents, so the minimum check and the stake step never drift: 1% of $1 is 1c a combination.
+  // In whole cents, so the percent, the minimum check and the stake step never drift: 1% of $1 is 1c a
+  // combination, and $40.80 over 4,080 combinations is exactly 1%, never 0.9999999999999999%.
   const outlayCents = Math.round(outlay * 100);
   const minimumCents = combinations * TAB_MINIMUM_FLEXI_PERCENT;
   return {
-    percent: (outlay / combinations) * 100,
+    percent: outlayCents / combinations,
     belowMinimum: outlayCents < minimumCents,
     lowestValidStake: (Math.ceil(minimumCents / STAKE_STEP_CENTS) * STAKE_STEP_CENTS) / 100,
   };

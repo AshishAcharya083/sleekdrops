@@ -93,7 +93,7 @@ export function exoticsView(state: ExoticsState): ExoticsView {
   const { count, flexi } = result;
   const money = (amount: number): string => formatMoney(amount, EDITION);
   const combinations = count.status === 'counted' ? count.combinations : 0;
-  const flexiText = flexi ? formatPercent(flexi.percent, { fixedDecimals: flexi.percent < 1 }) : null;
+  const flexiText = flexi ? formatPercent(flexi.percent, { fixedDecimals: flexi.belowMinimum }) : null;
   const outlay = result.outlay.ok ? money(result.outlay.amount) : null;
   const sum = flexiText && outlay ? `${outlay} ÷ ${combinationsText(combinations)} = ${flexiText} flexi` : null;
   const returned = result.estimatedReturn === null ? null : money(result.estimatedReturn);

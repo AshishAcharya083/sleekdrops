@@ -105,6 +105,14 @@ test('under 1% flexi is below the TAB minimum, and the lowest valid stake rounds
   assert.throws(() => flexiFor(10, 0), RangeError);
 });
 
+test('an outlay of exactly one cent a combination is exactly 1% flexi, with no float drift under it', () => {
+  for (const [outlay, combinations] of [[9.45, 945], [40.8, 4080], [0.57, 57]]) {
+    const flexi = flexiFor(outlay, combinations);
+    assert.equal(flexi.percent, 1, `${outlay} over ${combinations} combinations`);
+    assert.equal(flexi.belowMinimum, false);
+  }
+});
+
 test('with no dividend there are combinations and a flexi but never an estimated return', () => {
   const result = calculateFlexi({ selection: STANDOUT_TRIFECTA, outlay: '9.00', dividend: '' });
   assert.equal(result.flexi?.percent, 50);

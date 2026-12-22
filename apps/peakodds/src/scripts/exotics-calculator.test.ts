@@ -89,6 +89,26 @@ test('a boxed first four under 1% flexi offers the lowest valid stake but keeps 
   assert.equal(exoticsView({ ...BOXED_FIRST_FOUR, outlay: '8.40' }).belowMinimum, null, 'exactly 1% is valid');
 });
 
+test('a bet at exactly 1% flexi reads 1% everywhere with no warning, even where the float sum lands under 1', () => {
+  const boxedTrifecta = exoticsView({
+    ...EMPTY_EXOTICS,
+    entry: 'boxed',
+    runners: 17,
+    box: Array.from({ length: 17 }, (_, index) => index + 1),
+    outlay: '40.80',
+  });
+  assert.equal(boxedTrifecta.countLine, '17 runners boxed: 17 × 16 × 15 = 4,080 combinations');
+  assert.equal(boxedTrifecta.belowMinimum, null);
+  assert.equal(boxedTrifecta.figures.flexi, '1%');
+  assert.equal(boxedTrifecta.breakdown, '$40.80 ÷ 4,080 combinations = 1% flexi');
+  assert.equal(boxedTrifecta.working?.rows[1]?.result, '1%');
+
+  const legs = [3, 19, 1, 1].map((picked) => ({ runners: 20, picks: Array.from({ length: picked }, (_, index) => index + 1) }));
+  const quaddie = exoticsView({ ...EMPTY_EXOTICS, type: 'quaddie', legs, outlay: '0.57' });
+  assert.equal(quaddie.belowMinimum, null);
+  assert.equal(quaddie.figures.flexi, '1%');
+});
+
 test('a quaddie multiplies its legs and names the legs still to pick', () => {
   const legs = [
     { runners: 10, picks: [1, 4] },
