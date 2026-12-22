@@ -33,6 +33,7 @@ import {
   type FieldNote,
   type SelectionView,
   type Working,
+  type WorkingRow,
 } from '../lib/bet-view.ts';
 import { defaultOddsFormat } from '../lib/calculator-view.ts';
 import { plural } from '../lib/format.ts';
@@ -503,53 +504,38 @@ function drawResults(document: Document, view: BetView): void {
     '[data-bet-working-label]',
     view.working ? `How this was worked out · ${plural(view.working.lines, 'line')}` : 'How this was worked out',
   );
-  const body = q(document, '[data-bet-working-body]');
-  if (body) body.replaceChildren(view.working ? workingTable(document, view.working) : emptyWorking(document));
+  drawWorking(document, view.working);
 }
 
-function emptyWorking(document: Document): HTMLElement {
-  const empty = document.createElement('p');
-  empty.className = 'empty';
-  empty.textContent = 'Nothing to work out yet.';
-  return empty;
+/** Fills the working table BetResults draws, or shows its empty note when there is nothing to work out. */
+function drawWorking(document: Document, working: Working | null): void {
+  show(document, '[data-bet-working-empty]', working === null);
+  show(document, '[data-bet-working-table]', working !== null);
+  const rows = (working?.rows ?? []).map((row) => workingRow(document, row));
+  q(document, '[data-bet-working-rows]')?.replaceChildren(...rows);
+  setText(document, '[data-bet-working-total="stake"]', working?.totalStake ?? '');
+  setText(document, '[data-bet-working-total="return"]', working?.totalReturn ?? '');
 }
 
-function cell(document: Document, tag: 'td' | 'th', text: string, className?: string): HTMLElement {
-  const element = document.createElement(tag);
+function workingRow(document: Document, row: WorkingRow): HTMLTableRowElement {
+  const tr = document.createElement('tr');
+  tr.className = row.kind;
+  const label = cell(document, row.label);
+  for (const step of row.why) {
+    if (step === '') continue;
+    const why = document.createElement('span');
+    why.className = 'why';
+    why.textContent = step;
+    label.append(why);
+  }
+  tr.append(label, cell(document, row.stake), cell(document, row.returned, row.nothing ? 'nothing' : undefined));
+  return tr;
+}
+
+function cell(document: Document, text: string, className?: string): HTMLTableCellElement {
+  const element = document.createElement('td');
   element.textContent = text;
   if (className) element.className = className;
   return element;
-}
-
-function workingTable(document: Document, shown: Working): HTMLTableElement {
-  const table = document.createElement('table');
-  const head = table.createTHead().insertRow();
-  for (const title of ['Line', 'Stake', 'Return']) {
-    const th = cell(document, 'th', title);
-    th.setAttribute('scope', 'col');
-    head.append(th);
-  }
-  const body = table.createTBody();
-  for (const row of shown.rows) {
-    const tr = body.insertRow();
-    tr.className = row.kind;
-    const label = cell(document, 'td', row.label);
-    for (const step of row.why) {
-      if (step === '') continue;
-      const why = document.createElement('span');
-      why.className = 'why';
-      why.textContent = step;
-      label.append(why);
-    }
-    const returned = cell(document, 'td', row.returned, row.nothing ? 'nothing' : undefined);
-    tr.append(label, cell(document, 'td', row.stake), returned);
-  }
-  const foot = table.createTFoot().insertRow();
-  foot.append(
-    cell(document, 'td', 'Total'),
-    cell(document, 'td', shown.totalStake),
-    cell(document, 'td', shown.totalReturn),
-  );
-  return table;
 }
 

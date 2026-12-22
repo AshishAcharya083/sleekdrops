@@ -4,7 +4,7 @@
 // was worked out' - every line's working from lib/bet-calc.ts, with the
 // total. Above 1020px the working shows under the figures; at 1020px and
 // below it opens above them from a toggle in the bar.
-// scripts/bet-calculator.ts writes all of it.
+// scripts/bet-calculator.ts writes the figures and fills the working table.
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import Icon from '@components/ui/Icon.astro';
 import ResultsBar from '@components/calculator/ResultsBar.astro';
@@ -20,6 +20,7 @@ const FIGURES = [
   { key: 'return', label: 'Potential return', lead: true },
   { key: 'profit', label: 'Profit' },
 ] as const;
+const WORKING_COLUMNS = ['Line', 'Stake', 'Return'] as const;
 ---
 
 <ResultsBar caption="Potential return, not a prediction" figures={FIGURES}>
@@ -41,9 +42,28 @@ const FIGURES = [
       <h3><Eyebrow parts={['How this was worked out']} /></h3>
       <span class="as-set"><Eyebrow parts={['If every result goes as set', 'not a prediction']} /></span>
     </div>
-    <div class="working-body" data-bet-working-body>
-      <p class="empty">Nothing to work out yet.</p>
-    </div>
+    <p class="empty" data-bet-working-empty>Nothing to work out yet.</p>
+    <table data-bet-working-table hidden>
+      <thead>
+        <tr>
+          {
+            WORKING_COLUMNS.map((column) => (
+              <th scope="col">
+                <Eyebrow parts={[column]} />
+              </th>
+            ))
+          }
+        </tr>
+      </thead>
+      <tbody data-bet-working-rows></tbody>
+      <tfoot>
+        <tr>
+          <td>Total</td>
+          <td data-bet-working-total="stake"></td>
+          <td data-bet-working-total="return"></td>
+        </tr>
+      </tfoot>
+    </table>
   </div>
 </ResultsBar>
 
@@ -114,9 +134,7 @@ const FIGURES = [
     --eyebrow-size: var(--text-label-sm);
   }
 
-  /* The table and the empty note are drawn by the script, so they carry no
-     scoped attribute; they are reached through this component's own body. */
-  .working-body :global(.empty) {
+  .empty {
     margin: 0;
     padding: var(--space-3-5) var(--space-4);
     color: var(--color-muted);
@@ -124,47 +142,56 @@ const FIGURES = [
     line-height: 1.5;
   }
 
-  .working-body :global(table) {
+  .empty[hidden],
+  table[hidden] {
+    display: none;
+  }
+
+  table {
     width: 100%;
     border-collapse: collapse;
     font: 700 var(--text-sm) / 1.3 var(--font-mono);
   }
 
-  .working-body :global(th) {
+  th {
     position: sticky;
     top: 0;
     padding: var(--space-2) var(--space-3);
     border-bottom: var(--border-tag) solid var(--color-ink);
     background: var(--color-cream-2);
     font-size: var(--text-label-sm);
-    letter-spacing: var(--tracking-label);
     text-align: right;
-    text-transform: uppercase;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-label-sm);
   }
 
-  .working-body :global(td) {
+  /* The body rows are drawn by the script, so they carry no scoped attribute;
+     they are reached through the table body this component renders. */
+  td,
+  tbody :global(td) {
     padding: var(--space-2) var(--space-3);
     border-bottom: var(--border-width) dashed var(--color-rule);
     text-align: right;
     vertical-align: top;
   }
 
-  .working-body :global(th:first-child),
-  .working-body :global(td:first-child) {
+  th:first-child,
+  td:first-child,
+  tbody :global(td:first-child) {
     text-align: left;
   }
 
-  .working-body :global(tr.group td) {
+  tbody :global(tr.group td) {
     border-bottom: var(--border-tag) solid var(--color-ink);
     background: var(--color-cream);
     font: 800 var(--text-caption) / 1.3 var(--font-body);
   }
 
-  .working-body :global(td.nothing) {
+  tbody :global(td.nothing) {
     color: var(--color-muted);
   }
 
-  .working-body :global(.why) {
+  tbody :global(.why) {
     display: block;
     margin-top: var(--space-1);
     color: var(--color-ink-2);
@@ -172,7 +199,7 @@ const FIGURES = [
     overflow-wrap: anywhere;
   }
 
-  .working-body :global(tfoot td) {
+  tfoot td {
     border-bottom: 0;
     background: var(--color-lime);
     font-weight: 800;
