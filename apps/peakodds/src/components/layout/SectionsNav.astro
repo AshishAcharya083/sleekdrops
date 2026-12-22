@@ -1,11 +1,10 @@
 ---
 // The header's Sections row: the edition home's games board and guides, the
 // bet calculator and the betting apps, then one chip per sport the edition
-// lists, filled with its sport colour. On desktop the chips wrap within their
-// own column beside the main links, two lines for the AU edition's ten
-// sports, which the tiles' and chips' padding is sized for. Every link stays in
-// the tab order at every width; on phones the row scrolls sideways, and the
-// browser scrolls a focused chip into view.
+// lists, filled with its sport colour. Above phone width the chips take their
+// own line under the main links, as four links and ten sports do not fit one
+// desktop row. Every link stays in the tab order at every width; on phones the
+// row scrolls sideways, and the browser scrolls a focused chip into view.
 import type { Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { editionListing } from '@lib/listing';
@@ -56,8 +55,9 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
 
   .sections-in {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
-    gap: var(--space-2);
+    gap: var(--space-3);
     padding: var(--space-3) 0 var(--space-3-5);
   }
 
@@ -75,12 +75,12 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
   }
 
   .sec-sports {
-    flex: 1 1 0;
+    flex: 1 0 100%;
     min-width: 0;
-    gap: var(--space-1-5) var(--space-1);
   }
 
   .sec-div {
+    display: none;
     flex: none;
     align-self: stretch;
     width: var(--space-0-5);
@@ -104,7 +104,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
   }
 
   .sec-link {
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-4);
     border-radius: var(--radius-tile);
     background: var(--color-paper);
     font-size: var(--text-md);
@@ -125,7 +125,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
 
   .chip {
     gap: var(--space-1-5);
-    padding: 0 var(--space-2-5);
+    padding: 0 var(--space-3);
     border-radius: var(--radius-full);
     background: var(--chip-fill, var(--sport-other));
     font-size: var(--text-sm);
@@ -187,6 +187,8 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
      chip cut off at the edge is the cue that more follow. */
   @media (max-width: 640px) {
     .sections-in {
+      flex-wrap: nowrap;
+      gap: var(--space-2);
       margin-inline: calc(-1 * var(--gutter));
       padding: var(--space-2-5) var(--gutter) var(--space-3);
       overflow-x: auto;
@@ -196,6 +198,10 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
 
     ul {
       flex-wrap: nowrap;
+    }
+
+    .sec-div {
+      display: block;
     }
 
     .sec-sports {
