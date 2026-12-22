@@ -14,17 +14,18 @@ const resultsBar = componentStyles(resultsBarSource);
 const betResultsSource = readSource('../components/calculator/BetResults.astro');
 const betResults = componentStyles(betResultsSource);
 const calculatorSource = readSource('../components/calculator/BetCalculator.astro');
-const calculator = componentStyles(calculatorSource);
 const rowSource = readSource('../components/calculator/SelectionRow.astro');
+const chipRailSource = readSource('../components/calculator/ChipRail.astro');
+const chipRail = componentStyles(chipRailSource);
 const oddsField = readSource('../components/calculator/OddsField.astro');
 const page = readSource('../pages/[edition]/bet-calculator.astro');
 
 const CALCULATOR_STYLES = [
   'BetCalculator',
   'BetResults',
+  'ChipRail',
   'OddsField',
   'OutcomeChips',
-  'PlaceTermsRail',
   'ResultsBar',
   'Segmented',
   'SelectionRow',
@@ -70,7 +71,7 @@ test('every selection row control has a visible label or a name, and decorative 
   assert.match(rowSource, /aria-label="Fewer runners"/);
   assert.match(rowSource, /aria-label="More runners"/);
   assert.match(rowSource, /<span class="number" aria-hidden="true"/);
-  assert.match(calculatorSource, /<i aria-hidden="true">\{chip\.legs\}<\/i>/);
+  assert.match(chipRailSource, /<i aria-hidden="true">\{option\.badge\.text\}<\/i>/);
 });
 
 test('the page carries no-ads, copy-link, reset and the edition notice, and keeps state in the address only', () => {
@@ -83,8 +84,9 @@ test('the page carries no-ads, copy-link, reset and the edition notice, and keep
 });
 
 test('bet type chips wrap on wider screens and scroll in one row on phones', () => {
-  assert.match(cssRule(calculator, '.rail'), /flex-wrap:\s*wrap/);
-  const phone = mediaBlock(calculator, 640, '.rail');
+  assert.match(calculatorSource, /<ChipRail[^>]*layout="scroll"/);
+  assert.match(cssRule(chipRail, '.rail'), /flex-wrap:\s*wrap/);
+  const phone = cssRule(mediaBlock(chipRail, 640, ".rail[data-layout='scroll']"), ".rail[data-layout='scroll']");
   assert.match(phone, /flex-wrap:\s*nowrap/);
   assert.match(phone, /overflow-x:\s*auto/);
 });

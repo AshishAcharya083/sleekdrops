@@ -6,6 +6,7 @@
 // the preset's first rows and a template for more; scripts/bet-calculator.ts
 // restores the bet from the address and draws everything that follows from it.
 import Button from '@components/ui/Button.astro';
+import ChipRail from '@components/calculator/ChipRail.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import Icon from '@components/ui/Icon.astro';
 import NumberField from '@components/calculator/NumberField.astro';
@@ -18,6 +19,7 @@ import SelectionRow from '@components/calculator/SelectionRow.astro';
 import Switch from '@components/calculator/Switch.astro';
 import { selectionLimits, takesLuckyBonus, type BetType } from '@lib/bet-calc';
 import { DEDUCTION_COPY } from '@data/bet-options';
+import { plural } from '@lib/format';
 import type { Edition } from '@data/editions';
 import { ROW_TOKEN, betTypeChips, betView, currencySymbol, placeTermsOptions, restoreBet } from '@lib/bet-view';
 
@@ -29,6 +31,11 @@ interface Props {
 
 const { edition, preset } = Astro.props;
 const chips = betTypeChips(edition.id);
+const typeChips = chips.map((chip) => ({
+  value: chip.type,
+  label: chip.label,
+  badge: chip.legs === null ? undefined : { text: String(chip.legs), spoken: plural(chip.legs, 'selection') },
+}));
 const deduction = DEDUCTION_COPY[edition.id];
 const sameGameMulti = preset === 'same-game-multi';
 const offersSameGameMulti = chips.some((chip) => chip.type === 'same-game-multi');
@@ -40,24 +47,15 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
 <div class="bet" data-bet-calculator data-edition={edition.id} data-preset={preset}>
   <div class="step">
     <p class="label" id="bet-type-label"><Eyebrow parts={['Bet type']} /></p>
-    <div class="rail" role="radiogroup" aria-labelledby="bet-type-label">
-      {
-        chips.map((chip) => (
-          <label class="type">
-            <input type="radio" name="bet-type" value={chip.type} checked={chip.type === preset} data-bet-type />
-            <span>
-              {chip.label}
-              {chip.legs !== null && (
-                <>
-                  <i aria-hidden="true">{chip.legs}</i>
-                  <span class="visually-hidden">, {chip.legs} selections</span>
-                </>
-              )}
-            </span>
-          </label>
-        ))
-      }
-    </div>
+    <ChipRail
+      name="bet-type"
+      options={typeChips}
+      hook="data-bet-type"
+      checked={preset}
+      labelledby="bet-type-label"
+      layout="scroll"
+      fill="var(--color-flare)"
+    />
     <p class="note" data-bet-rail-note>{start.railNote}</p>
   </div>
 
@@ -239,84 +237,6 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
     color: var(--color-ink-2);
   }
 
-  /* Bet type chips: wrapping rows, or one row that scrolls sideways on phones. */
-  .rail {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-width: 0;
-    padding: var(--space-0-5) 0 var(--space-1-5);
-  }
-
-  .type {
-    position: relative;
-    display: inline-flex;
-    flex: none;
-  }
-
-  .type input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .type > span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--tap-target);
-    padding: 0 var(--space-3-5);
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-chip);
-    background: var(--color-paper);
-    font: 800 var(--text-md) / 1 var(--font-body);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .type > span:hover {
-    background: var(--color-cream-2);
-  }
-
-  .type i {
-    display: inline-grid;
-    place-items: center;
-    min-width: 22px;
-    height: 22px;
-    padding: 0 var(--space-1);
-    border: var(--border-tag) solid var(--color-ink);
-    border-radius: var(--radius-sm);
-    background: var(--color-cream-2);
-    font: 800 var(--text-label-sm) / 1 var(--font-mono);
-    font-style: normal;
-  }
-
-  .type input:checked + span {
-    background: var(--color-flare);
-    box-shadow: var(--shadow-hard-xs);
-    transform: translate(-1px, -1px);
-  }
-
-  .type input:checked + span::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-ink);
-  }
-
-  .type input:checked + span i {
-    background: var(--color-paper);
-  }
-
-  .type input:focus-visible + span {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-offset);
-  }
-
   .note,
   .help,
   .reason {
@@ -453,28 +373,11 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
   @media (max-width: 640px) {
     .step {
       padding-inline: var(--space-3-5);
-    }
-
-    .rail {
-      flex-wrap: nowrap;
-      margin: 0 calc(-1 * var(--space-3-5));
-      padding: var(--space-0-5) var(--space-3-5) var(--space-2);
-      overflow-x: auto;
-      scroll-padding-inline: var(--space-3-5);
-      scrollbar-width: none;
+      --chip-rail-bleed: var(--space-3-5);
     }
 
     .quote {
       padding-inline: var(--space-2-5);
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .type > span {
-      transition:
-        transform var(--motion-press) var(--ease-out),
-        box-shadow var(--motion-press) var(--ease-out),
-        background-color var(--motion-press) var(--ease-out);
     }
   }
 </style>

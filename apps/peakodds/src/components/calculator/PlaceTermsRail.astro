@@ -3,6 +3,7 @@
 // price, lime once chosen. One rail sets the terms for the whole bet; each
 // selection's own rail overrides them. No chip starts chosen: each way waits
 // for the punter's terms rather than guessing them.
+import ChipRail from '@components/calculator/ChipRail.astro';
 import type { PlaceTermsOption } from '@lib/bet-view';
 
 interface Props {
@@ -18,90 +19,17 @@ interface Props {
 }
 
 const { name, options, hook, label, labelledby, hooks } = Astro.props;
+const chips = options.map((option) => ({ ...option, mono: option.value !== 'price' }));
 ---
 
-<div class="rail" role="radiogroup" aria-label={label} aria-labelledby={labelledby} {...hooks}>
-  {
-    options.map((option) => (
-      <label class="chip">
-        <input type="radio" name={name} value={option.value} {...{ [hook]: '' }} />
-        <span data-word={option.value === 'price' ? '' : undefined}>{option.label}</span>
-      </label>
-    ))
-  }
-</div>
-
-<style>
-  .rail {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
-  .chip {
-    position: relative;
-    display: inline-flex;
-  }
-
-  input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-1-5);
-    min-width: 52px;
-    min-height: var(--tap-target);
-    padding: 0 var(--space-3);
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-chip);
-    background: var(--color-cream);
-    font: 800 var(--text-md) / 1 var(--font-mono);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  span[data-word] {
-    font-family: var(--font-body);
-  }
-
-  span:hover {
-    background: var(--color-cream-2);
-  }
-
-  input:checked + span {
-    background: var(--color-lime);
-    box-shadow: var(--shadow-hard-xs);
-    transform: translate(-1px, -1px);
-  }
-
-  input:checked + span::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-ink);
-  }
-
-  input:focus-visible + span {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-offset);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    span {
-      transition:
-        transform var(--motion-press) var(--ease-out),
-        box-shadow var(--motion-press) var(--ease-out),
-        background-color var(--motion-press) var(--ease-out);
-    }
-  }
-</style>
+<ChipRail
+  name={name}
+  options={chips}
+  hook={hook}
+  label={label}
+  labelledby={labelledby}
+  hooks={hooks}
+  surface="cream"
+  compact
+  fill="var(--color-lime)"
+/>
