@@ -293,15 +293,26 @@ type StakeParse = { readonly ok: true; readonly amount: number } | { readonly ok
 
 const STAKE = /^[$£€]?\s*(\d+(?:\.\d{1,2})?|\.\d{1,2})$/;
 
-/** A typed stake, '10', '$2.50' or '£1', or why it cannot be used. Never throws. */
-export function parseStake(text: string): StakeParse {
+/** What a money field holds, which words its refusals. */
+export type StakeNoun = 'stake' | 'outlay';
+
+const STAKE_PROMPTS: Readonly<Record<StakeNoun, { readonly empty: string; readonly format: string }>> = {
+  stake: { empty: 'Enter a stake', format: 'Enter an amount like 10 or 2.50' },
+  outlay: { empty: 'Enter an outlay', format: 'Use numbers only, like 10 or 2.50.' },
+};
+
+/** A typed stake, '10', '$2.50' or '£1', or why it cannot be used, worded for `noun`. Never throws. */
+export function parseStake(text: string, noun: StakeNoun = 'stake'): StakeParse {
+  const prompts = STAKE_PROMPTS[noun];
   const typed = text.trim().replaceAll(',', '');
-  if (typed === '') return { ok: false, refusal: { code: 'empty', reason: 'Enter a stake' } };
+  if (typed === '') return { ok: false, refusal: { code: 'empty', reason: prompts.empty } };
   const match = STAKE.exec(typed);
   const amount = Number(match?.[1]);
-  if (!match) return { ok: false, refusal: { code: 'invalid', reason: 'Enter an amount like 10 or 2.50' } };
-  if (amount <= 0) return { ok: false, refusal: { code: 'invalid', reason: 'The stake must be more than 0' } };
-  if (amount > MAX_STAKE) return { ok: false, refusal: { code: 'invalid', reason: `The stake must be ${formatCount(MAX_STAKE)} or less` } };
+  if (!match) return { ok: false, refusal: { code: 'invalid', reason: prompts.format } };
+  if (amount <= 0) return { ok: false, refusal: { code: 'invalid', reason: `The ${noun} must be more than 0` } };
+  if (amount > MAX_STAKE) {
+    return { ok: false, refusal: { code: 'invalid', reason: `The ${noun} must be ${formatCount(MAX_STAKE)} or less` } };
+  }
   return { ok: true, amount };
 }
 

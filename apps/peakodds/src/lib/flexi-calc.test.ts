@@ -138,6 +138,8 @@ test('an outlay or dividend that cannot be read leaves no flexi or no return', (
 
   assert.deepEqual(readOutlay('9..00'), { ok: false, refusal: { code: 'invalid', reason: 'Use numbers only, like 10 or 2.50.' } });
   assert.deepEqual(readOutlay('$0'), { ok: false, refusal: { code: 'invalid', reason: 'The outlay must be more than 0' } });
+  assert.deepEqual(readOutlay('£0'), { ok: false, refusal: { code: 'invalid', reason: 'The outlay must be more than 0' } });
+  assert.deepEqual(readOutlay(' '), { ok: false, refusal: { code: 'empty', reason: 'Enter an outlay' } });
   assert.deepEqual(readOutlay('2,000,000'), {
     ok: false,
     refusal: { code: 'invalid', reason: 'The outlay must be 1,000,000 or less' },
