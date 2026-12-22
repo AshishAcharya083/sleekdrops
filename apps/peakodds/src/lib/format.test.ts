@@ -148,6 +148,7 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(14, 'expired preview'), '14 expired previews');
   assert.equal(plural(0, 'guide'), '0 guides');
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
+  assert.equal(plural(1680, 'combination'), '1,680 combinations', 'thousands are grouped');
 });
 
 test('money is shown to the cent in dollars on AU and pounds on Global', () => {

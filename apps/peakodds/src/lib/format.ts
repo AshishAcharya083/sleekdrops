@@ -170,9 +170,9 @@ export function formatYear(at: Date, edition: Zone): string {
   return parts(at, edition, { year: 'numeric' }).year;
 }
 
-/** `${n} ${n === 1 ? one : many}`; many defaults to one + 's'. '14 expired previews', '1 guide'. */
+/** A count and its noun, thousands grouped; many defaults to one + 's'. '14 expired previews', '1 guide', '1,680 combinations'. */
 export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
 /**

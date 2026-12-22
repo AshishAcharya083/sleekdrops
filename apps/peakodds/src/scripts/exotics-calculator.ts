@@ -245,7 +245,7 @@ function productText(factors: readonly number[] | null): string {
 }
 
 function combinationsText(combinations: number): string {
-  return `${formatCount(combinations)} ${combinations === 1 ? 'combination' : 'combinations'}`;
+  return plural(combinations, 'combination');
 }
 
 /** 'Leg 2', 'Leg 2 and Leg 3', '1st, 2nd and 3rd'. */
