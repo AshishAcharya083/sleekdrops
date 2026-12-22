@@ -2,8 +2,9 @@
 // A rail of chips, one of which a punter picks: each chip is a hidden radio
 // whose label lifts and fills once checked, with an ink dot before its text.
 // The bet types, a selection's result and the place terms are drawn with it.
-// Each radio carries the `hook` attribute so a page script finds the group's
-// radios by it.
+// With `multiple` the chips are checkboxes, any number picked, as the flexi
+// calculator's runner tiles are. Each input carries the `hook` attribute so a
+// page script finds the group's inputs by it.
 export interface ChipRailOption {
   readonly value: string;
   readonly label: string;
@@ -17,6 +18,8 @@ export interface ChipRailOption {
   readonly hidden?: boolean;
   /** data-* hooks on the chip, such as one a script shows or hides it by. */
   readonly hooks?: Readonly<Record<`data-${string}`, string>>;
+  /** The input's accessible name when the visible label is too short alone: 'Runner 7' for '7'. */
+  readonly spoken?: string;
 }
 
 interface Props {
@@ -31,14 +34,19 @@ interface Props {
   label?: string;
   /** The id of a visible label naming the group. */
   labelledby?: string;
+  /** The id of a note about the whole group, such as why none of its picks can be used. */
+  describedby?: string;
+  /** Checkboxes, any number of which can be picked, in place of radios. */
+  multiple?: boolean;
   /** data-* hooks on the group, such as one a script updates its name by. */
   hooks?: Readonly<Record<`data-${string}`, string>>;
   /**
    * wrap: chips wrap onto rows; scroll: as wrap, but one sideways-scrolling
    * row on phones; grid: equal cells, three to five a row (data-count), two
-   * or three a row on phones.
+   * or three a row on phones; tiles: square number tiles, eight a row, six on
+   * phones, with the checked dot in the corner.
    */
-  layout?: 'wrap' | 'scroll' | 'grid';
+  layout?: 'wrap' | 'scroll' | 'grid' | 'tiles';
   /** tab: rounded-corner chips; pill: smaller fully rounded chips. */
   shape?: 'tab' | 'pill';
   /** Tighter tab chips, for a rail of short prices. */
@@ -56,6 +64,8 @@ const {
   checked,
   label,
   labelledby,
+  describedby,
+  multiple = false,
   hooks,
   layout = 'wrap',
   shape = 'tab',
@@ -68,9 +78,10 @@ const shown = options.filter((option) => !option.hidden).length;
 
 <div
   class="rail"
-  role="radiogroup"
+  role={multiple ? 'group' : 'radiogroup'}
   aria-label={label}
   aria-labelledby={labelledby}
+  aria-describedby={describedby}
   data-layout={layout}
   data-shape={shape}
   data-compact={compact ? '' : undefined}
@@ -87,7 +98,14 @@ const shown = options.filter((option) => !option.hidden).length;
         style={option.fill === undefined ? undefined : `--chip-fill: ${option.fill}`}
         {...option.hooks}
       >
-        <input type="radio" name={name} value={option.value} checked={option.value === checked} {...{ [hook]: '' }} />
+        <input
+          type={multiple ? 'checkbox' : 'radio'}
+          name={name}
+          value={option.value}
+          checked={option.value === checked}
+          aria-label={option.spoken}
+          {...{ [hook]: '' }}
+        />
         <span data-mono={option.mono ? '' : undefined}>
           {option.label}
           {option.badge && (
@@ -133,6 +151,11 @@ const shown = options.filter((option) => !option.hidden).length;
     --chips: 5;
   }
 
+  .rail[data-layout='tiles'] {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(var(--tap-target), var(--size-calc-tile-max)));
+  }
+
   .chip {
     position: relative;
     display: inline-flex;
@@ -141,7 +164,8 @@ const shown = options.filter((option) => !option.hidden).length;
   }
 
   /* Kept off hidden chips, which this would otherwise outrank. */
-  .rail[data-layout='grid'] .chip:not([hidden]) {
+  .rail[data-layout='grid'] .chip:not([hidden]),
+  .rail[data-layout='tiles'] .chip:not([hidden]) {
     display: block;
   }
 
@@ -192,6 +216,17 @@ const shown = options.filter((option) => !option.hidden).length;
     font-family: var(--font-mono);
   }
 
+  .rail[data-layout='tiles'] .chip > span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    height: var(--size-calc-tile);
+    padding: 0;
+    border-radius: var(--radius-tile);
+    font: 800 var(--text-calc-tile) / 1 var(--font-mono);
+  }
+
   .chip > span:hover {
     background: var(--color-cream-2);
   }
@@ -223,6 +258,13 @@ const shown = options.filter((option) => !option.hidden).length;
     height: 8px;
     border-radius: 50%;
     background: var(--color-ink);
+  }
+
+  /* A tile is too narrow for the dot beside its number, so it sits in the corner. */
+  .rail[data-layout='tiles'] input:checked + span::before {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
   }
 
   input:checked + span i {
@@ -260,6 +302,16 @@ const shown = options.filter((option) => !option.hidden).length;
 
     .rail[data-count='5'] .chip:nth-child(n + 4) {
       grid-column: span 3;
+    }
+
+    .rail[data-layout='tiles'] {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: var(--space-1-5);
+    }
+
+    .rail[data-layout='tiles'] .chip > span {
+      height: var(--tap-target);
+      font-size: var(--text-body);
     }
   }
 

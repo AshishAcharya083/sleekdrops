@@ -5,12 +5,15 @@
 // restores the bet in the link and follows every change. Its figures show in
 // ExoticsResults.
 import ChipRail from '@components/calculator/ChipRail.astro';
+import FieldError from '@components/calculator/FieldError.astro';
+import NumberField from '@components/calculator/NumberField.astro';
 import Segmented from '@components/calculator/Segmented.astro';
-import Button from '@components/ui/Button.astro';
-import MoneyField from '@components/exotics/MoneyField.astro';
 import RunnerCard from '@components/exotics/RunnerCard.astro';
 import RunnerStepper from '@components/exotics/RunnerStepper.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Button from '@components/ui/Button.astro';
 import { EMPTY_EXOTICS } from '@lib/bet-state';
+import { currencySymbol } from '@lib/bet-view';
 import { placesIn } from '@lib/flexi-calc';
 import { EXOTICS_CARDS } from '~/scripts/exotics-calculator.ts';
 
@@ -28,13 +31,12 @@ const ENTRIES = [
 const fresh = EMPTY_EXOTICS;
 const freshPlaces = fresh.type === 'quaddie' ? 0 : placesIn(fresh.type);
 const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice(1)) <= freshPlaces;
+const currency = currencySymbol('au');
 ---
 
 <div class="exotics" data-exotics-calculator>
   <div class="step">
-    <div class="label">
-      <b id="exotics-type-label">Bet type</b>
-    </div>
+    <p class="label" id="exotics-type-label"><Eyebrow parts={['Bet type']} /></p>
     <ChipRail
       name="exotics-type"
       options={BET_TYPES}
@@ -48,11 +50,11 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
 
   <div class="step">
     <div class="label">
-      <b>Runners</b>
+      <Eyebrow parts={['Runners']} />
       <span class="entry" data-exotics-placed-only>
         <Segmented name="exotics-entry" options={ENTRIES} checked={fresh.entry} hook="data-exotics-entry" label="Entry" size="sm" />
       </span>
-      <span class="legs" data-exotics-quaddie-only hidden>4 legs</span>
+      <span class="legs" data-exotics-quaddie-only hidden><Eyebrow parts={['4 legs']} /></span>
     </div>
     <div class="size" data-exotics-placed-only>
       <RunnerStepper kind="race" runners={fresh.runners} min={freshPlaces} label="Runners in the race" />
@@ -68,28 +70,37 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
   </div>
 
   <div class="step">
-    <MoneyField hook="outlay" label="Outlay" placeholder="e.g. 10.00">
-      <p class="help" id="exotics-flexi-line" data-exotics-flexi-line data-waiting>0 combinations · enter an outlay</p>
-      <p class="error" id="exotics-outlay-refusal" data-exotics-outlay-refusal hidden>
-        <span class="disc" aria-hidden="true">!</span><span data-error-text></span>
-      </p>
-      <div class="error" id="exotics-minimum" data-exotics-minimum hidden>
-        <span class="disc" aria-hidden="true">!</span>
-        <div class="minimum">
-          <p data-exotics-minimum-sentence></p>
-          <Button type="button" compact class="use" data-exotics-use-stake=""></Button>
-          <p class="minimum-note">Some bookmakers set different minimums, for example $1.</p>
-        </div>
-      </div>
-    </MoneyField>
+    <p class="label"><label for="exotics-outlay"><Eyebrow parts={['Outlay']} /></label></p>
+    <NumberField
+      id="exotics-outlay"
+      labelAt="outside"
+      inputmode="decimal"
+      prefix={currency}
+      placeholder="e.g. 10.00"
+      size="lg"
+      hooks={{ 'data-exotics-outlay': '' }}
+    />
+    <p class="help" id="exotics-flexi-line" data-exotics-flexi-line data-waiting>0 combinations · enter an outlay</p>
+    <FieldError id="exotics-minimum" hooks={{ 'data-exotics-minimum': '' }}>
+      <Button type="button" compact class="use" data-exotics-use-stake=""></Button>
+      <span class="minimum-note">Some bookmakers set different minimums, for example $1.</span>
+    </FieldError>
   </div>
 
   <div class="step">
-    <MoneyField hook="dividend" label="Dividend" note="Per $1, after the race" placeholder="e.g. 245.60">
-      <p class="error" data-exotics-dividend-refusal hidden>
-        <span class="disc" aria-hidden="true">!</span><span data-error-text></span>
-      </p>
-    </MoneyField>
+    <p class="label">
+      <label for="exotics-dividend"><Eyebrow parts={['Dividend']} /></label>
+      <span class="aside"><Eyebrow parts={['Per $1, after the race']} /></span>
+    </p>
+    <NumberField
+      id="exotics-dividend"
+      labelAt="outside"
+      inputmode="decimal"
+      prefix={currency}
+      placeholder="e.g. 245.60"
+      size="lg"
+      hooks={{ 'data-exotics-dividend': '' }}
+    />
   </div>
 </div>
 
@@ -114,19 +125,18 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     margin: 0 0 var(--space-2-5);
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
+    --eyebrow-color: var(--color-ink);
   }
 
-  .label b {
-    color: var(--color-ink);
-    font-weight: 700;
+  .label label,
+  .aside,
+  .legs:not([hidden]) {
+    display: flex;
   }
 
+  .aside,
   .legs {
-    color: var(--color-ink-2);
+    --eyebrow-color: var(--color-ink-2);
   }
 
   .legs[hidden],
@@ -135,11 +145,13 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     display: none;
   }
 
-  .note {
+  .note,
+  .help,
+  .minimum-note {
     margin: var(--space-1-5) 0 0;
     color: var(--color-ink-2);
     font: 700 var(--text-label) / 1.4 var(--font-mono);
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
@@ -156,11 +168,7 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
   }
 
   .help {
-    margin: var(--space-2-5) 0 0;
-    color: var(--color-ink-2);
-    font: 700 var(--text-label) / 1.4 var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    margin-top: var(--space-2-5);
   }
 
   .help[data-waiting] {
@@ -171,59 +179,18 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     margin-top: var(--space-3);
   }
 
-  .help[hidden],
-  .error[hidden] {
+  .help[hidden] {
     display: none;
   }
 
-  .error {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 0;
-    padding: var(--space-2) var(--space-2-5);
-    border-left: 5px solid var(--color-flare);
-    border-radius: 0 var(--radius-badge) var(--radius-badge) 0;
-    background: var(--color-paper);
-    font-size: var(--text-sm);
-    font-weight: 700;
-    line-height: 1.4;
-  }
-
-  .disc {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: var(--border-tag) solid var(--color-ink);
-    border-radius: 50%;
-    background: var(--color-flare);
-    font: 900 var(--text-label) / 1 var(--font-display);
-  }
-
   /* Below the 1% TAB minimum: the lowest valid stake, offered and never applied for them */
-  .minimum {
-    display: grid;
-    justify-items: start;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
-  .minimum p {
-    margin: 0;
-  }
-
   .use {
     --button-fill: var(--color-lime);
     --button-hover-fill: var(--color-lime);
   }
 
   .minimum-note {
-    color: var(--color-ink-2);
-    font: 700 var(--text-label) / 1.4 var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    margin: 0;
   }
 
   @media (max-width: 640px) {
@@ -231,7 +198,6 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
       padding-inline: var(--space-3-5);
     }
   }
-
 </style>
 
 <script>

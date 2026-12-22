@@ -7,6 +7,7 @@
 // from a toggle in the bar. scripts/exotics-calculator.ts fills every line; a
 // line with nothing to say stays hidden.
 import ResultsBar from '@components/calculator/ResultsBar.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import Icon from '@components/ui/Icon.astro';
 import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
 ---
@@ -21,13 +22,16 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     </button>
     <div class="lines" id="exotics-working-lines" data-exotics-working-lines>
       <div class="lines-head">
-        <h3>How this was worked out</h3>
-        <span data-exotics-working-note hidden></span>
+        <h3><Eyebrow parts={['How this was worked out']} /></h3>
+        <span class="note"><Eyebrow parts={[]}><span data-exotics-working-note hidden></span></Eyebrow></span>
       </div>
       <p class="empty" data-exotics-working-empty>Nothing to work out yet.</p>
       <table data-exotics-working-table hidden>
         <thead>
-          <tr><th scope="col">Step</th><th scope="col">Result</th></tr>
+          <tr>
+            <th scope="col"><Eyebrow parts={['Step']} /></th>
+            <th scope="col"><Eyebrow parts={['Result']} /></th>
+          </tr>
         </thead>
         <tbody></tbody>
         <tfoot></tfoot>
@@ -80,8 +84,7 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
   .line[hidden],
   .message[hidden],
   .empty[hidden],
-  table[hidden],
-  .lines-head span[hidden] {
+  table[hidden] {
     display: none;
   }
 
@@ -109,18 +112,20 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     padding: var(--space-3) var(--space-3-5) var(--space-2);
   }
 
-  .lines-head h3 {
-    margin: 0;
-    font: 800 var(--text-caption) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
+  .lines-head h3,
+  .note {
+    display: flex;
   }
 
-  .lines-head span {
-    color: var(--color-muted);
-    font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .lines-head h3 {
+    margin: 0;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-caption);
+  }
+
+  .note {
+    --eyebrow-size: var(--text-label-sm);
+    --eyebrow-tracking: 0.08em;
   }
 
   .empty {
@@ -143,10 +148,9 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     padding: var(--space-2) var(--space-3);
     border-bottom: var(--border-tag) solid var(--color-ink);
     background: var(--color-cream-2);
-    font-size: var(--text-label-sm);
-    letter-spacing: var(--tracking-label);
     text-align: right;
-    text-transform: uppercase;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-label-sm);
   }
 
   td {

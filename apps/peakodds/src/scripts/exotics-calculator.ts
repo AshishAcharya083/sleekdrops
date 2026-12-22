@@ -447,7 +447,6 @@ function showView(document: Document, calculator: HTMLElement, view: ExoticsView
   const flexiLine = calculator.querySelector<HTMLElement>('[data-exotics-flexi-line]');
   setText(calculator, '[data-exotics-flexi-line]', view.flexiLine?.text ?? null);
   flexiLine?.toggleAttribute('data-waiting', view.flexiLine?.waiting ?? false);
-  showError(calculator, '[data-exotics-outlay-refusal]', view.outlayRefusal);
   showBelowMinimum(calculator, view.belowMinimum);
   describeOutlay(calculator, view);
   showDividendRefusal(calculator, view.dividendRefusal);
@@ -461,7 +460,7 @@ function showBelowMinimum(calculator: HTMLElement, offer: ExoticsView['belowMini
   const warning = calculator.querySelector<HTMLElement>('[data-exotics-minimum]');
   if (!warning) return;
   warning.hidden = offer === null;
-  setText(warning, '[data-exotics-minimum-sentence]', offer?.sentence ?? '');
+  setText(warning, '[data-field-error-text]', offer?.sentence ?? '');
   const use = warning.querySelector<HTMLButtonElement>('[data-exotics-use-stake]');
   if (use) {
     use.textContent = offer?.useLabel ?? '';
@@ -472,29 +471,37 @@ function showBelowMinimum(calculator: HTMLElement, offer: ExoticsView['belowMini
 /** The outlay names the lines that explain it: the flexi sum, a refusal or the minimum warning. */
 function describeOutlay(calculator: HTMLElement, view: ExoticsView): void {
   const input = calculator.querySelector<HTMLInputElement>('[data-exotics-outlay]');
-  const field = input?.closest<HTMLElement>('[data-exotics-field]');
-  if (!input || !field) return;
+  if (!input) return;
+  const refusal = showFieldError(input, view.outlayRefusal);
   const describedBy = [
     view.flexiLine ? calculator.querySelector('[data-exotics-flexi-line]')?.id : undefined,
-    view.outlayRefusal ? calculator.querySelector('[data-exotics-outlay-refusal]')?.id : undefined,
+    view.outlayRefusal ? refusal?.id : undefined,
     view.belowMinimum ? calculator.querySelector('[data-exotics-minimum]')?.id : undefined,
   ].filter((id): id is string => Boolean(id));
   input.setAttribute('aria-describedby', describedBy.join(' '));
-  const invalid = view.outlayRefusal !== null || view.belowMinimum !== null;
-  setInvalid(input, field, invalid);
+  setInvalid(input, view.outlayRefusal !== null || view.belowMinimum !== null);
 }
 
 function showDividendRefusal(calculator: HTMLElement, reason: string | null): void {
   const input = calculator.querySelector<HTMLInputElement>('[data-exotics-dividend]');
-  const field = input?.closest<HTMLElement>('[data-exotics-field]');
-  showError(calculator, '[data-exotics-dividend-refusal]', reason);
-  if (input && field) setInvalid(input, field, reason !== null);
+  if (!input) return;
+  const refusal = showFieldError(input, reason);
+  if (reason !== null && refusal) input.setAttribute('aria-describedby', refusal.id);
+  else input.removeAttribute('aria-describedby');
+  setInvalid(input, reason !== null);
 }
 
-function setInvalid(input: HTMLInputElement, field: HTMLElement, invalid: boolean): void {
+/** The refusal under a NumberField's input, filled with `reason`; null hides it. */
+function showFieldError(input: HTMLInputElement, reason: string | null): HTMLElement | null {
+  const error = input.closest('[data-number-field]')?.querySelector<HTMLElement>('[data-field-error]') ?? null;
+  if (error) fillError(error, reason);
+  return error;
+}
+
+/** InputBox draws the field dashed and flare-soft while its input is aria-invalid. */
+function setInvalid(input: HTMLInputElement, invalid: boolean): void {
   if (invalid) input.setAttribute('aria-invalid', 'true');
   else input.removeAttribute('aria-invalid');
-  field.toggleAttribute('data-invalid', invalid);
 }
 
 function showWorking(document: Document, working: ExoticsView['working']): void {
@@ -532,12 +539,15 @@ function workingRow(template: HTMLTemplateElement, line: WorkingRow): Node {
   return row;
 }
 
-/** An error line's text after its ! disc; null hides it. */
+/** The FieldError `selector` finds in `root`, filled with `text`; null hides it. */
 function showError(root: ParentNode, selector: string, text: string | null): void {
   const error = root.querySelector<HTMLElement>(selector);
-  if (!error) return;
+  if (error) fillError(error, text);
+}
+
+function fillError(error: HTMLElement, text: string | null): void {
   error.hidden = text === null;
-  setText(error, '[data-error-text]', text ?? '');
+  setText(error, '[data-field-error-text]', text ?? '');
 }
 
 /** The text of the first match of `selector` in `root`; null hides it. */
