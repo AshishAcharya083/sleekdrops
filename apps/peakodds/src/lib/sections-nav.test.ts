@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EDITIONS, type EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
+import { calculatorHref, calculatorRoutes } from './calculator-pages.ts';
 import { editionListing, sportSlug } from './listing.ts';
 import type { PeakOddsPost } from './posts.ts';
 import { sectionsNav } from './sections-nav.ts';
@@ -96,6 +97,14 @@ test('the Betting apps link is the current page on the built All page and curren
   assert.equal(link('global', '/global/best-betting-apps/ireland.html')?.current, 'true');
   assert.equal(link('au', '/au/best-betting-apps.html')?.current, 'true');
   assert.equal(link('au', '/au/afl.html')?.current, undefined);
+});
+
+test('the Bet calculator link lands on a calculator page each edition builds', () => {
+  for (const { id } of EDITIONS) {
+    const href = sectionsNav(id, `/${id}`, editionSports(id)).main.find((section) => section.label === 'Bet calculator')?.href;
+    const built = calculatorRoutes('bet').map(({ edition, page }) => calculatorHref(edition.id, page));
+    assert.ok(href !== undefined && built.includes(href), `${id}: ${href}`);
+  }
 });
 
 test('the Bet calculator link is the current page on the built main calculator and current within on every other calculator', () => {

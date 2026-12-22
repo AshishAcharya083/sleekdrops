@@ -46,6 +46,9 @@ function betPage(
   return page({ slug, kind: 'bet', editions, preset: start, ...copy });
 }
 
+/** The edition's main bet calculator, which the Sections nav links and every other calculator page sits under. */
+export const MAIN_CALCULATOR_SLUG = 'bet-calculator';
+
 const AU: readonly EditionId[] = ['au'];
 const GLOBAL: readonly EditionId[] = ['global'];
 const BOTH: readonly EditionId[] = ['au', 'global'];
@@ -104,7 +107,7 @@ function systemBetPage(
 }
 
 export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
-  betPage('bet-calculator', AU, 'multi', {
+  betPage(MAIN_CALCULATOR_SLUG, AU, 'multi', {
     title: 'Bet Calculator - Multi, Each Way & Same Game Multi',
     description:
       'Work out the return on a single, multi, same game multi or each way bet, with separate place prices, deductions, dead heats, tote dividends and full working.',
@@ -119,7 +122,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     ],
     keywords: ['bet calc', 'betting calculator', 'odds calculator', 'multi calc', 'acca calculator', 'parlay calculator', 'bet calculater', 'accumulater calculator'],
   }),
-  betPage('bet-calculator', GLOBAL, 'multi', {
+  betPage(MAIN_CALCULATOR_SLUG, GLOBAL, 'multi', {
     title: 'Bet Calculator - Each Way, Lucky 15, Accumulator & Odds',
     description:
       'Work out the return on singles, accumulators and every full-cover bet from a Trixie to a Goliath, with each way, Rule 4, dead heats and full working.',

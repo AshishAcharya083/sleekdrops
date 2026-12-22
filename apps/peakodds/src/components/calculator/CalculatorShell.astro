@@ -22,11 +22,11 @@ import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
-import { calculatorPage, type CalculatorKind, type CalculatorPage } from '@data/calculators';
+import { MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorKind, type CalculatorPage } from '@data/calculators';
 import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
-import { MAIN_CALCULATOR_SLUG, calculatorHref, calculatorName } from '@lib/calculator-pages';
+import { calculatorHref, calculatorName } from '@lib/calculator-pages';
 import { pageMeta } from '@lib/page-meta';
 
 interface Props {

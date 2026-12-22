@@ -3,13 +3,10 @@
 // each of its editions, the links between an edition's calculators, the
 // other edition's copy of a page for hreflang and the edition switch, and
 // each page's FAQPage and WebApplication structured data.
-import { calculatorPagesFor, type CalculatorKind, type CalculatorPage } from '../data/calculators.ts';
+import { MAIN_CALCULATOR_SLUG, calculatorPagesFor, type CalculatorKind, type CalculatorPage } from '../data/calculators.ts';
 import { EDITIONS, editionHref, getEdition, type Edition, type EditionId } from '../data/editions.ts';
 import { SITE_NAME } from '../data/site.ts';
 import type { SectionCurrent } from './sections-nav.ts';
-
-/** The edition's main bet calculator, which the Sections nav links and every other calculator page sits under. */
-export const MAIN_CALCULATOR_SLUG = 'bet-calculator';
 
 export interface CalculatorRoute {
   readonly edition: Edition;
