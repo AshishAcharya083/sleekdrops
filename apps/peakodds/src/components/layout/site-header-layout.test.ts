@@ -1,8 +1,8 @@
 /**
  * The site header's layout. The site has no layout harness (the Sections row
- * was measured in Chromium, Firefox and WebKit at 1440 and 1280px with the AU
- * edition's ten sports), so these guard the sizes that keep that row on one
- * line on desktop.
+ * was measured in Chromium at 1280px with the AU edition's ten sports and the
+ * four main links, where the sports wrap to two lines in their own column), so
+ * these guard the sizes that keep the sports beside the main links on desktop.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

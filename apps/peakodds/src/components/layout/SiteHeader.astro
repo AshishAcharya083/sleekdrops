@@ -2,7 +2,8 @@
 // The skip link, the edition's 18+ help strip, the logo, the AU / Global
 // edition switch and the Sections row. Picking an edition is remembered in the
 // edition cookie (lib/edition-choice.ts). On an Advertise page the switch keeps
-// to the other edition's Advertise page.
+// to the other edition's Advertise page, and on a calculator both editions
+// have, to the other edition's copy of that calculator.
 import Logo from '@components/ui/Logo.astro';
 import HelpStrip from '@components/layout/HelpStrip.astro';
 import SectionsNav from '@components/layout/SectionsNav.astro';
@@ -10,6 +11,7 @@ import { EDITION_SHORT_NAMES, editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
 import { editionSwitchHref } from '@lib/advertise';
+import { calculatorSwitchHref } from '@lib/calculator-pages';
 import { pagePath } from '@lib/sections-nav';
 
 interface Props {
@@ -19,7 +21,10 @@ interface Props {
 const { edition } = Astro.props;
 // The current edition's segment links to its home: on that home it is the
 // current page, anywhere else in the edition it is only the current choice.
-const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.id) ? 'page' : 'true';
+const path = pagePath(Astro.url.pathname);
+const currentEditionAria = path === editionHref(edition.id) ? 'page' : 'true';
+const switchHref = (optionId: Edition['id']): string =>
+  calculatorSwitchHref(edition.id, optionId, path) ?? editionSwitchHref(edition.id, optionId, Astro.url.pathname);
 ---
 
 <a class="skip" href="#main">Skip to content</a>
@@ -34,7 +39,7 @@ const currentEditionAria = pagePath(Astro.url.pathname) === editionHref(edition.
           {
             EDITIONS.map((option) => (
               <a
-                href={editionSwitchHref(edition.id, option.id, Astro.url.pathname)}
+                href={switchHref(option.id)}
                 hreflang={option.locale}
                 aria-current={option.id === edition.id ? currentEditionAria : undefined}
                 data-edition-choice={option.id}
