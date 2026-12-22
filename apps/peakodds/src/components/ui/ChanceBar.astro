@@ -2,7 +2,8 @@
 // An implied chance as a striped bar on a fixed 0-100% scale, with a dotted
 // 50% marker and the percentage written beside it ([peakodds.chance-bar]).
 // The bar is decoration: the text carries the value. Inside a [data-expired]
-// scope it greys and stays still.
+// scope it greys and stays still. scripts/chance-bar.ts redraws one marked
+// [data-chance-bar] when a page's figure changes in the browser.
 import { chanceBarFill } from '@lib/chance-bar';
 
 interface Props {
@@ -13,11 +14,11 @@ interface Props {
 const fill = chanceBarFill(Astro.props.chance);
 ---
 
-<span class="chance">
+<span class="chance" data-chance-bar>
   <span class="bar" aria-hidden="true">
-    <span class="fill" style={`--chance: ${fill.width}`} data-empty={fill.empty ? '' : undefined}></span>
+    <span class="fill" data-chance-fill style={`--chance: ${fill.width}`} data-empty={fill.empty ? '' : undefined}></span>
   </span>
-  <span class="value">{fill.text}</span>
+  <span class="value" data-chance-value>{fill.text}</span>
 </span>
 
 <style>

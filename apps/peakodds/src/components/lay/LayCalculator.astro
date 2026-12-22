@@ -1,0 +1,101 @@
+---
+// The lay calculator's fields: the back bet's stake and odds, the lay odds and
+// show in LayResults; lib/lay-view.ts works them out and scripts/lay-calculator.ts draws them.
+// show in LayResults; scripts/lay-calculator.ts works them out.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import NumberField from '@components/calculator/NumberField.astro';
+import OddsField from '@components/calculator/OddsField.astro';
+import LayWorking from '@components/lay/LayWorking.astro';
+import type { Edition } from '@data/editions';
+import { LAY_FIGURES } from '@lib/lay-view';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+---
+
+<div class="lay" data-lay-calculator data-edition={edition.id}>
+  <fieldset class="step">
+    <legend><Eyebrow parts={['Back bet']} /></legend>
+    <div class="fields">
+      <NumberField
+        id="lay-back-stake"
+        label="Back stake"
+        labelAt="inside"
+        size="lg"
+        inputmode="decimal"
+        placeholder="e.g. 20.00"
+        hooks={{ 'data-lay-field': 'backStake' }}
+      />
+      <div data-lay-odds="backOdds"><OddsField name="backOdds" label="Back odds" edition={edition} /></div>
+    </div>
+  </fieldset>
+  <fieldset class="step">
+    <legend><Eyebrow parts={['Lay bet']} /></legend>
+    <div class="fields">
+      <div data-lay-odds="layOdds"><OddsField name="layOdds" label="Lay odds" edition={edition} /></div>
+      <NumberField
+        id="lay-commission"
+        label="Commission"
+        labelAt="inside"
+        size="lg"
+        inputmode="decimal"
+        unit={{ symbol: '%', spoken: 'percent' }}
+        placeholder="0"
+        hooks={{ 'data-lay-field': 'commission' }}
+      />
+    </div>
+  </fieldset>
+  <LayWorking lines={LAY_FIGURES} />
+</div>
+
+<script>
+  import { wireLayCalculator } from '~/scripts/lay-calculator.ts';
+
+  wireLayCalculator(document);
+</script>
+
+<style>
+  .lay {
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .step {
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--space-4) var(--space-5) var(--space-4-5);
+    border: 0;
+    border-bottom: var(--rule-thin) dashed var(--color-rule);
+  }
+
+  legend {
+    float: left;
+    width: 100%;
+    margin: 0 0 var(--space-2-5);
+    padding: 0;
+  }
+
+  .fields {
+    clear: both;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    align-items: start;
+    gap: var(--space-3-5) var(--space-3);
+  }
+
+  .fields > div {
+    min-width: 0;
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+
+    .fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

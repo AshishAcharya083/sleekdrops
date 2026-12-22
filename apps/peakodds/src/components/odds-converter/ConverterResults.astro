@@ -1,0 +1,23 @@
+---
+// The odds converter's figures in the calculator's ResultsBar: the price in
+// every format, its implied chance and the potential return per 1 staked.
+import ResultsBar from '@components/calculator/ResultsBar.astro';
+import type { Edition } from '@data/editions';
+import { formatMoney } from '@lib/format';
+import type { ConverterFigure } from '@lib/odds-converter-view';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const figures: readonly { key: ConverterFigure; label: string }[] = [
+  { key: 'decimal', label: 'Decimal' },
+  { key: 'fractional', label: 'Fractional' },
+  { key: 'american', label: 'American' },
+  { key: 'chance', label: 'Implied chance' },
+  { key: 'return', label: `Potential return per ${formatMoney(1, edition.id)} staked` },
+];
+---
+
+<ResultsBar caption="Potential return, not a prediction" figures={figures} />

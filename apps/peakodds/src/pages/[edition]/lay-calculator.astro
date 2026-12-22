@@ -1,0 +1,29 @@
+---
+import type { GetStaticPaths } from 'astro';
+import CalculatorShell from '@components/calculator/CalculatorShell.astro';
+import LayCalculator from '@components/lay/LayCalculator.astro';
+import LayResults from '@components/lay/LayResults.astro';
+import { calculatorPage, calculatorPagesFor, type CalculatorPage } from '@data/calculators';
+import { EDITIONS, type Edition } from '@data/editions';
+
+// Astro hoists getStaticPaths out of this module, so the slug lives inside it.
+export const getStaticPaths = (() => {
+  const slug = 'lay-calculator';
+  return EDITIONS.filter((edition) => calculatorPagesFor(edition.id).some((page) => page.slug === slug)).map((edition) => ({
+    params: { edition: edition.id },
+    props: { edition, page: calculatorPage(edition.id, slug) },
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+const { edition, page } = Astro.props;
+---
+
+<CalculatorShell edition={edition} page={page}>
+  <LayCalculator edition={edition} />
+  <LayResults slot="results" />
+</CalculatorShell>
