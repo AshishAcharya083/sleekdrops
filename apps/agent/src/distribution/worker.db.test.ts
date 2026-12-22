@@ -22,6 +22,7 @@ const { distributionTick, processItem } = await import('./worker.js');
 const { READINESS_RETRY_SECONDS, READINESS_WINDOW_SECONDS } = await import('./readiness.js');
 const { removeCredential, storeCredential } = await import('./channels.js');
 const { PermanentProviderError } = await import('./types.js');
+const { InstagramPublishingLimitError, PUBLISHING_LIMIT_RETRY_SECONDS } = await import('./providers/instagram.js');
 
 import type { DistributableArticle, DistributionItem, PostReceipt, SocialProvider } from './types.js';
 
@@ -255,6 +256,31 @@ test('a failed post backs off exponentially and then gives up', { skip }, async 
   assert.equal(exhausted.attempts, MAX_POST_ATTEMPTS);
   assert.equal(calls, MAX_POST_ATTEMPTS, 'bounded: the network is called five times, not forever');
   assert.match(exhausted.lastError!, /HTTP 503 from the network \(5 attempt\(s\), giving up\)/);
+});
+
+test('an account out of its publishing allowance waits for it without spending attempts', { skip }, async () => {
+  let allowanceLeft = false;
+  const provider = stub(async () => {
+    if (!allowanceLeft) throw new InstagramPublishingLimitError(100, 100);
+    return { remotePostId: 'media-after-the-wait' };
+  });
+  let item = await queued(provider.name);
+
+  for (let wait = 1; wait <= MAX_POST_ATTEMPTS + 1; wait++) {
+    assert.equal(await processItem(item, { fetchPage: async () => livePage }), 'waiting');
+    const row = (await getItem(item.id))!;
+    assert.equal(row.status, 'pending', `still pending after wait ${wait}, never failed`);
+    assert.equal(row.attempts, 0, 'the attempt is handed back');
+    assert.ok(Math.abs(secondsFromNow(row.scheduledAt) - PUBLISHING_LIMIT_RETRY_SECONDS) < 5);
+    assert.match(row.lastError!, /100 of the 100 posts/);
+    item = await reclaim(item, provider.name);
+  }
+
+  allowanceLeft = true;
+  assert.equal(await processItem(item, { fetchPage: async () => livePage }), 'posted');
+  const posted = (await getItem(item.id))!;
+  assert.equal(posted.remotePostId, 'media-after-the-wait');
+  assert.equal(posted.attempts, 1);
 });
 
 test('an error the network calls permanent is not retried at all', { skip }, async () => {

@@ -63,6 +63,17 @@ test('a click copies the code, says Copied in the live status, then reads Copy a
   assert.equal(status.textContent, '');
 });
 
+test('a click copies the text the button holds at the time of the click, as a calculator updates its link', async () => {
+  const { page, button } = coupon({ 'data-copy-kind': 'text' });
+  const clipboard = fakeClipboard();
+  wireCopyButtons(asParentNode(page), deps(clipboard).deps);
+
+  button.dataset.copyText = 'https://puntergang.com/au/bet-calculator?t=multi';
+  button.click();
+  await settled();
+  assert.deepEqual(clipboard.written, ['https://puntergang.com/au/bet-calculator?t=multi']);
+});
+
 test('a refused clipboard selects the code and says to copy it by hand', async () => {
   const { page, button, status, code, document } = coupon();
   const run = deps(fakeClipboard({ refuses: true }));

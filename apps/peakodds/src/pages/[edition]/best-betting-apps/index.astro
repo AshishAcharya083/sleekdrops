@@ -1,0 +1,39 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import AllCountriesPage from '@components/betting-apps/AllCountriesPage.astro';
+import BettingAppsHead from '@components/betting-apps/BettingAppsHead.astro';
+import CountryPage from '@components/betting-apps/CountryPage.astro';
+import { EDITIONS, type Edition } from '@data/editions';
+import { assertNoBettingAppsSlugClash, bettingAppsIndexPage, type BettingAppsPage } from '@lib/betting-app-pages';
+import { buildNow } from '@lib/build-clock';
+import { editionListing } from '@lib/listing';
+import { bettingAppsMeta } from '@lib/page-meta';
+import { getEditionPosts } from '@lib/posts';
+
+// The All page in the Global edition; any other edition's own country, such as Australia in AU.
+export const getStaticPaths = (async () => {
+  const paths = await Promise.all(
+    EDITIONS.map(async (edition) => {
+      const posts = await getEditionPosts(edition.id);
+      assertNoBettingAppsSlugClash(edition.id, posts, editionListing(posts, buildNow()).sports);
+      const page = bettingAppsIndexPage(edition.id);
+      return page === null ? [] : [{ params: { edition: edition.id }, props: { edition, page } }];
+    }),
+  );
+  return paths.flat();
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  page: BettingAppsPage;
+}
+
+const { edition, page } = Astro.props;
+const meta = bettingAppsMeta(page);
+---
+
+<SiteLayout title={meta.title} description={meta.description} canonicalPath={meta.canonicalPath} edition={edition}>
+  <BettingAppsHead slot="head" page={page} meta={meta} />
+  {page.kind === 'all' ? <AllCountriesPage edition={edition} /> : <CountryPage country={page.country} edition={edition} />}
+</SiteLayout>

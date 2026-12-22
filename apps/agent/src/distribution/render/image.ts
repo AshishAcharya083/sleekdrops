@@ -14,12 +14,20 @@
 //   2. anything else      -> render a fresh social card and upload that
 //   3. the card failed    -> no image, and the placement resolves to 'in_body'
 //      so the link preview carries the post instead of nothing carrying it
+//
+// A network that takes only a JPEG photo in a fixed frame (Instagram) gets the
+// same image re-encoded to fit (render/jpeg.ts), uploaded under a name of its
+// own; the image itself is chosen by the same ladder.
+import { httpStatusError } from '../../lib/httpStatusError.js';
 import { errorText } from '../../lib/errorText.js';
 import { createLogger, type Logger } from '../../lib/log.js';
 import { generateImageWithFallback, type ImageGenerator } from '../../llm/genai.js';
 import { platformImageModel, type ImageModel } from '../../llm/index.js';
+import { socialImageObjectName } from '../../tools/heroImages.js';
 import { storageConfigured, uploadPublicImage } from '../../tools/storage.js';
 import type { DistributableArticle, HeroImageSource, LinkPlacement } from '../types.js';
+import { channelSpec, type ChannelSpec } from './channels.js';
+import { toJpeg, type JpegFit } from './jpeg.js';
 
 const distributionLog = createLogger('distribution');
 
@@ -31,11 +39,10 @@ const distributionLog = createLogger('distribution');
  */
 export const SOCIAL_CARD_SIZE = { width: 1200, height: 630 } as const;
 
-const EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
+/** How long the download of a generated hero, for re-encoding, may take. */
+const HERO_DOWNLOAD_TIMEOUT_MS = 20_000;
+
+const JPEG = 'image/jpeg';
 
 /** One generated image with the named model. Injected so a test never reaches an image model. */
 export type CardRenderer = ImageGenerator;
@@ -47,9 +54,13 @@ export type CardUploader = (
   contentType: string,
 ) => Promise<string>;
 
+/** The bytes behind an image URL: a generated hero being re-encoded for a photo network. */
+export type ImageDownloader = (url: string) => Promise<Buffer>;
+
 export interface ImageDeps {
   renderCard?: CardRenderer;
   uploadCard?: CardUploader;
+  downloadImage?: ImageDownloader;
   /** The image model the article's platform generates with. */
   imageModelFor?: (platformId: string) => Promise<ImageModel>;
   log?: Logger;
@@ -88,6 +99,20 @@ Composition for a ${SOCIAL_CARD_SIZE.width}x${SOCIAL_CARD_SIZE.height} link card
 Absolutely NO text, NO letters, NO numbers, NO logos, NO watermarks, NO recognisable faces.`;
 }
 
+/** The hero's bytes, read back from the bucket it was published to. */
+const downloadImage: ImageDownloader = async (url) => {
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(HERO_DOWNLOAD_TIMEOUT_MS) });
+  } catch (err) {
+    const reason =
+      err instanceof Error && err.name === 'TimeoutError' ? `no answer within ${HERO_DOWNLOAD_TIMEOUT_MS}ms` : errorText(err);
+    throw new Error(`the hero image download failed: ${reason}`, { cause: err });
+  }
+  if (!res.ok) throw await httpStatusError('the image host', 'hero download', res);
+  return Buffer.from(await res.arrayBuffer());
+};
+
 /**
  * Resolve the image and the placement together, because one decides the other:
  * a post with no image it may upload is a post that needs the link preview,
@@ -95,39 +120,61 @@ Absolutely NO text, NO letters, NO numbers, NO logos, NO watermarks, NO recognis
  */
 export async function resolveImage(
   article: DistributableArticle,
-  channel: string,
+  channel: string | ChannelSpec,
   placement: LinkPlacement,
   deps: ImageDeps = {},
 ): Promise<ResolvedImage> {
+  const spec = typeof channel === 'string' ? channelSpec(channel) : channel;
+  const photo = spec.photo;
   const log = deps.log ?? distributionLog;
   const hero = heroImage(article);
   const imageSource = hero ? article.hero_image_source : null;
+  const slug = article.slug ?? article.id;
+  const none: ResolvedImage = { imageUrl: null, imageSource, strategy: 'none', placement: 'in_body' };
+  const canUpload = Boolean(deps.uploadCard) || storageConfigured();
+  const upload = deps.uploadCard ?? uploadPublicImage;
+
   if (hero && imageSource === 'generated') {
-    return { imageUrl: hero, imageSource, strategy: 'hero', placement };
+    if (!photo) return { imageUrl: hero, imageSource, strategy: 'hero', placement };
+    if (!canUpload) {
+      log.warn('no photo for this channel; Supabase Storage is not configured', { slug, channel: spec.name });
+      return none;
+    }
+    try {
+      const bytes = await (deps.downloadImage ?? downloadImage)(hero);
+      const url = await uploadPhoto(article, spec.name, photo, bytes, upload);
+      return { imageUrl: url, imageSource, strategy: 'hero', placement };
+    } catch (err) {
+      log.warn('the hero could not be made into a photo for this channel; rendering a card instead', {
+        slug,
+        channel: spec.name,
+        error: errorText(err),
+      });
+    }
   }
 
-  const slug = article.slug ?? article.id;
   // Nothing to upload to: skip the generation rather than pay for an image
   // that has nowhere to live.
-  if (!deps.uploadCard && !storageConfigured()) {
-    log.warn('no social card rendered; Supabase Storage is not configured', { slug, channel });
-    return { imageUrl: null, imageSource, strategy: 'none', placement: 'in_body' };
+  if (!canUpload) {
+    log.warn('no social card rendered; Supabase Storage is not configured', { slug, channel: spec.name });
+    return none;
   }
 
-  const upload = deps.uploadCard ?? uploadPublicImage;
   const imageModel = await (deps.imageModelFor ?? platformImageModel)(article.platform_id);
   try {
     const card = await generateImageWithFallback(cardPrompt(article), imageModel, {
       generateImage: deps.renderCard,
     });
-    const url = await upload(
-      `social/${slug}-${channel}.${EXT[card.mimeType] ?? 'png'}`,
-      card.data,
-      card.mimeType,
-    );
+    const url = photo
+      ? await uploadPhoto(article, spec.name, photo, card.data, upload)
+      : await upload(
+          socialImageObjectName(article.platform_id, slug, spec.name, card.mimeType),
+          card.data,
+          card.mimeType,
+        );
     log.info('social card rendered', {
       slug,
-      channel,
+      channel: spec.name,
       image_model: card.model,
       fallback_from: card.fallback?.from,
       fallback_error: card.fallback?.error,
@@ -138,11 +185,23 @@ export async function resolveImage(
     // built from the page's own Open Graph tags.
     log.warn('social card failed; falling back to a body link', {
       slug,
-      channel,
+      channel: spec.name,
       hero_image_source: imageSource,
       image_model: imageModel,
       error: errorText(err),
     });
-    return { imageUrl: null, imageSource, strategy: 'none', placement: 'in_body' };
+    return none;
   }
+}
+
+/** `bytes` re-encoded as the JPEG this channel takes, uploaded under a name of its own. */
+async function uploadPhoto(
+  article: DistributableArticle,
+  channel: string,
+  fit: JpegFit,
+  bytes: Buffer,
+  upload: CardUploader,
+): Promise<string> {
+  const jpeg = await toJpeg(bytes, fit);
+  return upload(socialImageObjectName(article.platform_id, article.slug ?? article.id, channel, JPEG), jpeg.data, JPEG);
 }

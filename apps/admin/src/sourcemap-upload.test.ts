@@ -4,6 +4,7 @@
  * .github/workflows/upload-admin-sourcemaps.yml under the release the portal
  * reports, so a portal error's stack maps back to its original lines.
  */
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -16,6 +17,7 @@ const workflow = readWorkflow(WORKFLOW_NAME);
 const dockerfile = readSource('../../../Dockerfile');
 const appSpec = readSource('../../../.devteam/app.yml');
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
+const TAG = 'v0.37.0';
 
 /** The workflow's text from the step named `name` up to the next step. */
 function stepText(name: string): string {
@@ -36,16 +38,24 @@ test('the image deletes every map after the panel is built and before its dist i
   assert.ok(build !== -1 && deletion > build && deletion < runtime, 'the admin stage builds, then deletes its maps');
 });
 
-test('every develop push uploads its maps from the test environment, since Test deploys each develop commit', () => {
-  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[develop\]\n {2}workflow_dispatch:\n/m);
+test('every develop push and release tag uploads its maps from the test environment, since Test deploys both', () => {
+  assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[develop\]\n {4}tags: \['v\*'\]\n {2}workflow_dispatch:\n/m);
   assert.doesNotMatch(workflow, /^ {4}paths(?:-ignore)?:/m, 'a paths filter skips releases Test still deploys');
   assert.match(workflow, /^ {4}environment: test$/m);
 });
 
-test('the job runs with read-only permissions, one run per commit that a newer push never cancels, and a time limit', () => {
+test('the job runs with read-only permissions, one run per ref and commit that no other push cancels, and a time limit', () => {
   assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
-  assert.match(workflow, /^concurrency:\n {2}group: upload-admin-sourcemaps-\$\{\{ github\.sha \}\}\n {2}cancel-in-progress: false\n/m);
+  // Keyed on the ref too, so a tag run and the develop run of the same commit both upload.
+  assert.match(
+    workflow,
+    /^concurrency:\n {2}group: upload-admin-sourcemaps-\$\{\{ github\.ref \}\}-\$\{\{ github\.sha \}\}\n {2}cancel-in-progress: false\n/m,
+  );
   assert.match(workflow, /^ {4}timeout-minutes: \d+$/m);
+});
+
+test('a manual run uploads only from develop or a release tag', () => {
+  assert.match(workflow, /^ {4}if: github\.ref == 'refs\/heads\/develop' \|\| startsWith\(github\.ref, 'refs\/tags\/v'\)$/m);
 });
 
 test('it builds the panel the way the image does, through the shared setup', () => {
@@ -60,12 +70,26 @@ test('it builds the panel the way the image does, through the shared setup', () 
   assert.match(dockerfile, /^RUN pnpm --filter @hulaki\/admin build$/m);
 });
 
+/** The release the upload step names for a run with this tag (empty off a tag), by running its own line. */
+function uploadedRelease(releaseTag: string): string {
+  const line = /^ {10}(release=.*)$/m.exec(stepText('Upload the source maps'))?.[1];
+  assert.ok(line, 'the upload step names no release');
+  return execFileSync('bash', ['-c', `${line}\nprintf '%s' "$release"`], {
+    env: { RELEASE_TAG: releaseTag, COMMIT_SHA: COMMIT },
+    encoding: 'utf8',
+  });
+}
+
 test('the maps are uploaded under the release the portal reports for the commit', () => {
   const upload = stepText('Upload the source maps');
   assert.equal(workflowEnv(WORKFLOW_NAME, 'COMMIT_SHA'), '${{ steps.release.outputs.commit }}');
-  // Test deploys untagged develop commits, so the portal reports the commit's first 7 characters.
-  assert.equal(runtimeEnv({ DEVTEAM_COMMIT_SHA: COMMIT }).releaseVersion, COMMIT.slice(0, 7));
-  assert.match(upload, /^ {10}release="\$\{COMMIT_SHA:0:7\}"$/m);
+  // A tag run is named after the tag it was started from, and any other run has no tag.
+  assert.equal(workflowEnv(WORKFLOW_NAME, 'RELEASE_TAG'), "${{ github.ref_type == 'tag' && github.ref_name || '' }}");
+  // Hera reports a tagged release under its tag, and an untagged develop commit under its first 7 characters.
+  assert.equal(uploadedRelease(TAG), runtimeEnv({ DEVTEAM_RELEASE_VERSION: TAG, DEVTEAM_COMMIT_SHA: COMMIT }).releaseVersion);
+  assert.equal(uploadedRelease(TAG), TAG);
+  assert.equal(uploadedRelease(''), runtimeEnv({ DEVTEAM_COMMIT_SHA: COMMIT }).releaseVersion);
+  assert.equal(uploadedRelease(''), COMMIT.slice(0, 7));
   assert.match(upload, /--form-string "release=\$release"/);
   assert.match(upload, /--form-string "commit=\$COMMIT_SHA"/);
   assert.match(upload, /--form-string platform=web/);

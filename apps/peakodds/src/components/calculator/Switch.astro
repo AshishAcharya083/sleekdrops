@@ -1,0 +1,182 @@
+---
+// An on/off switch: a checkbox with role="switch" drawn as a 58 x 32 track in
+// a 44px tap area. The card look is a bet option (each way, deductions,
+// bonus): a cream card with its title and a note, lime while on. The mini
+// look is a selection's small caps 'Tote' switch.
+interface Props {
+  look: 'card' | 'mini';
+  title: string;
+  /** The card's line under the title, read as the switch's description. */
+  note?: string;
+  /** Makes the title's and note's ids unique on the page; needed for the card look. */
+  id?: string;
+  /** The mini switch's accessible name, such as 'Selection 1 is a tote bet'. */
+  label?: string;
+  /** data-* hooks on the checkbox. */
+  hooks: Readonly<Record<`data-${string}`, string>>;
+}
+
+const { look, title, note, id, label, hooks } = Astro.props;
+const titleId = id && `${id}-title`;
+const noteId = id && note ? `${id}-note` : undefined;
+---
+
+{
+  look === 'card' ? (
+    <label class="option">
+      <b id={titleId}>{title}</b>
+      {note && (
+        <span class="note" id={noteId}>
+          {note}
+        </span>
+      )}
+      <span class="switch">
+        <input type="checkbox" role="switch" aria-labelledby={titleId} aria-describedby={noteId} {...hooks} />
+      </span>
+    </label>
+  ) : (
+    <label class="mini">
+      {title}
+      <span class="switch">
+        <input type="checkbox" role="switch" aria-label={label} {...hooks} />
+      </span>
+    </label>
+  )
+}
+
+<style>
+  .option {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-0-5) var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+    cursor: pointer;
+  }
+
+  .option b {
+    font-size: var(--text-base);
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .note {
+    grid-column: 1;
+    color: var(--color-muted);
+    font-size: var(--text-caption);
+    line-height: 1.3;
+  }
+
+  .option:has(input:checked) {
+    background: var(--color-lime);
+  }
+
+  .option:has(input:checked) .note {
+    color: var(--color-ink-2);
+  }
+
+  .option:has(input:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .mini {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-0-5);
+    color: var(--color-ink);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  /* A 44px tall hit area; ::before draws the track and ::after its thumb. */
+  .switch {
+    --track-width: var(--switch-width);
+    --track-height: var(--switch-height);
+    --thumb-size: calc(var(--track-height) - 2 * var(--switch-inset) - 2 * var(--border-ink));
+
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: calc(var(--track-width) + 2 * var(--space-1-5));
+    height: var(--tap-target);
+  }
+
+  .option .switch {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .switch input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .switch::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: var(--track-width);
+    height: var(--track-height);
+    margin: auto;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-grey);
+    pointer-events: none;
+  }
+
+  .switch::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: calc((100% - var(--track-width)) / 2 + var(--border-ink) + var(--switch-inset));
+    width: var(--thumb-size);
+    height: var(--thumb-size);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+    translate: 0 -50%;
+    pointer-events: none;
+  }
+
+  .switch:has(input:checked)::after {
+    transform: translateX(calc(var(--track-width) - var(--track-height)));
+  }
+
+  /* On a card that turns lime, the thumb carries the lime; on its own, the track does. */
+  .option .switch:has(input:checked)::before {
+    background: var(--color-paper);
+  }
+
+  .option .switch:has(input:checked)::after {
+    background: var(--color-lime);
+  }
+
+  .mini .switch:has(input:checked)::before {
+    background: var(--color-lime);
+  }
+
+  .mini:has(input:focus-visible) .switch::before {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .switch::before,
+    .switch::after {
+      transition:
+        background-color var(--motion-press) var(--ease-out),
+        transform var(--motion-press) var(--ease-out);
+    }
+  }
+</style>

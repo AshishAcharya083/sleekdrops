@@ -1,0 +1,33 @@
+---
+import type { GetStaticPaths } from 'astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import BettingAppsHead from '@components/betting-apps/BettingAppsHead.astro';
+import CountryPage from '@components/betting-apps/CountryPage.astro';
+import type { BettingCountry } from '@data/betting-apps';
+import { getEdition, type Edition } from '@data/editions';
+import { BETTING_APPS_HOME_EDITION, homeEditionCountries, type BettingAppsPage } from '@lib/betting-app-pages';
+import { bettingAppsMeta } from '@lib/page-meta';
+
+// Every Global edition country; the index page holds another edition's own country.
+export const getStaticPaths = (() => {
+  const edition = getEdition(BETTING_APPS_HOME_EDITION);
+  return homeEditionCountries().map((country) => ({
+    params: { edition: edition.id, country: country.slug },
+    props: { edition, country },
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  country: BettingCountry;
+}
+
+const { edition, country } = Astro.props;
+const page: BettingAppsPage = { kind: 'country', country };
+const meta = bettingAppsMeta(page);
+---
+
+<SiteLayout title={meta.title} description={meta.description} canonicalPath={meta.canonicalPath} edition={edition}>
+  <BettingAppsHead slot="head" page={page} meta={meta} />
+  <CountryPage country={country} edition={edition} />
+</SiteLayout>
