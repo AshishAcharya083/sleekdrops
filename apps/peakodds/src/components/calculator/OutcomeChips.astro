@@ -1,0 +1,180 @@
+---
+// How a selection settled, as a row of pill chips that fill with the result's
+// colour once chosen: Won, Placed (each way only), Lost, Void and Dead heat.
+// The page script hides a chip the bet cannot use, by its data-outcome-chip,
+// and sets the grid's data-count to the chips showing.
+import type { SelectionOutcome } from '@lib/bet-calc';
+
+interface Props {
+  /** The radios' shared name, unique on the page. */
+  name: string;
+  outcomes: readonly SelectionOutcome[];
+  /** A data-* attribute on every radio. */
+  hook: `data-${string}`;
+  /** Chips drawn hidden until the bet can use them, such as 'placed' before each way. */
+  hiddenOutcomes?: readonly SelectionOutcome[];
+}
+
+const LABELS: Readonly<Record<SelectionOutcome, string>> = {
+  won: 'Won',
+  placed: 'Placed',
+  lost: 'Lost',
+  void: 'Void',
+  'dead-heat': 'Dead heat',
+};
+
+const { name, outcomes, hook, hiddenOutcomes = [] } = Astro.props;
+const shown = outcomes.filter((outcome) => !hiddenOutcomes.includes(outcome)).length;
+---
+
+<fieldset class="result">
+  <legend>Result</legend>
+  <div class="chips" data-outcome-chips data-count={String(shown)}>
+    {
+      outcomes.map((outcome) => (
+        <label class="chip" data-outcome={outcome} data-outcome-chip={outcome} hidden={hiddenOutcomes.includes(outcome)}>
+          <input type="radio" name={name} value={outcome} checked={outcome === 'won'} {...{ [hook]: '' }} />
+          <span>{LABELS[outcome]}</span>
+        </label>
+      ))
+    }
+  </div>
+</fieldset>
+
+<style>
+  .result {
+    min-width: 0;
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    margin: 0 0 var(--space-1-5);
+    padding: 0;
+    color: var(--color-muted);
+    font: 700 var(--text-label-sm) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .chips {
+    display: grid;
+    grid-template-columns: repeat(var(--chips, 4), minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .chips[data-count='3'] {
+    --chips: 3;
+  }
+
+  .chips[data-count='5'] {
+    --chips: 5;
+  }
+
+  .chip {
+    position: relative;
+    display: block;
+    min-width: 0;
+  }
+
+  .chip[hidden] {
+    display: none;
+  }
+
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1-5);
+    min-height: var(--tap-target);
+    padding: 0 var(--space-1-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+    font: 800 var(--text-sm) / 1 var(--font-body);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  span:hover {
+    background: var(--color-cream-2);
+  }
+
+  input:checked + span {
+    box-shadow: var(--shadow-hard-xs);
+    transform: translate(-1px, -1px);
+  }
+
+  input:checked + span::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  [data-outcome='won'] input:checked + span {
+    background: var(--color-lime);
+  }
+
+  [data-outcome='placed'] input:checked + span {
+    background: var(--color-mint);
+  }
+
+  [data-outcome='lost'] input:checked + span {
+    background: var(--color-flare-soft);
+  }
+
+  [data-outcome='void'] input:checked + span {
+    background: var(--color-grey-2);
+  }
+
+  [data-outcome='dead-heat'] input:checked + span {
+    background: var(--color-yolk);
+  }
+
+  input:focus-visible + span {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* Phones: two or three chips a row on a six-column grid. */
+  @media (max-width: 640px) {
+    .chips {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .chip {
+      grid-column: span 3;
+    }
+
+    .chips[data-count='3'] .chip,
+    .chips[data-count='5'] .chip {
+      grid-column: span 2;
+    }
+
+    .chips[data-count='5'] .chip:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    span {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+  }
+</style>

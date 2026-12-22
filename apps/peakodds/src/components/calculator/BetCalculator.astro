@@ -1,0 +1,484 @@
+---
+// The main bet calculator's form, in CalculatorShell's panel: the bet type
+// chips, the stake (per line or total), each way with its place terms,
+// deductions (Rule 4 on Global), the Lucky bonus, and the selections - or,
+// for a same game multi, the one price the bookmaker quotes. The page draws
+// the preset's first rows and a template for more; scripts/bet-calculator.ts
+// restores the bet from the address and draws everything that follows from it.
+import Button from '@components/ui/Button.astro';
+import Icon from '@components/ui/Icon.astro';
+import NumberField from '@components/calculator/NumberField.astro';
+import OddsField from '@components/calculator/OddsField.astro';
+import OddsFormatToggle from '@components/calculator/OddsFormatToggle.astro';
+import OutcomeChips from '@components/calculator/OutcomeChips.astro';
+import PlaceTermsRail from '@components/calculator/PlaceTermsRail.astro';
+import Segmented from '@components/calculator/Segmented.astro';
+import SelectionRow from '@components/calculator/SelectionRow.astro';
+import Switch from '@components/calculator/Switch.astro';
+import { selectionLimits, takesLuckyBonus, type BetType } from '@lib/bet-calc';
+import type { Edition } from '@data/editions';
+import {
+  DEDUCTION_COPY,
+  ROW_TOKEN,
+  betTypeChips,
+  betView,
+  currencySymbol,
+  placeTermsOptions,
+  restoreBet,
+} from '~/scripts/bet-calculator.ts';
+
+interface Props {
+  edition: Edition;
+  /** The bet type the page opens on, from data/calculators.ts. */
+  preset: BetType;
+}
+
+const { edition, preset } = Astro.props;
+const chips = betTypeChips(edition.id);
+const deduction = DEDUCTION_COPY[edition.id];
+const sameGameMulti = preset === 'same-game-multi';
+const offersSameGameMulti = chips.some((chip) => chip.type === 'same-game-multi');
+const firstRows = selectionLimits(preset).min;
+// What the empty bet shows, so the page reads right before its script runs.
+const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
+---
+
+<div class="bet" data-bet-calculator data-edition={edition.id} data-preset={preset}>
+  <div class="step">
+    <p class="label" id="bet-type-label"><b>Bet type</b></p>
+    <div class="rail" role="radiogroup" aria-labelledby="bet-type-label">
+      {
+        chips.map((chip) => (
+          <label class="type">
+            <input type="radio" name="bet-type" value={chip.type} checked={chip.type === preset} data-bet-type />
+            <span>
+              {chip.label}
+              {chip.legs !== null && (
+                <>
+                  <i aria-hidden="true">{chip.legs}</i>
+                  <span class="visually-hidden">, {chip.legs} selections</span>
+                </>
+              )}
+            </span>
+          </label>
+        ))
+      }
+    </div>
+    <p class="note" data-bet-rail-note>{start.railNote}</p>
+  </div>
+
+  <div class="step">
+    <p class="label"><label for="bet-stake"><b>Stake</b></label></p>
+    <div class="stake">
+      <Segmented
+        name="bet-stake-is"
+        options={[
+          { value: 'per-line', label: 'Per line' },
+          { value: 'total', label: 'Total' },
+        ]}
+        checked="per-line"
+        hook="data-bet-stake-is"
+        label="Stake is"
+      />
+      <div class="stake-field">
+        <NumberField
+          id="bet-stake"
+          labelAt="outside"
+          inputmode="decimal"
+          prefix={currencySymbol(edition.id)}
+          placeholder="e.g. 5.00"
+          size="lg"
+          hooks={{ 'data-bet-field': 'stake', 'data-described-by': 'bet-stake-help' }}
+        />
+      </div>
+    </div>
+    <p class="help" id="bet-stake-help" data-bet-stake-help data-waiting>{start.stakeHelp}</p>
+  </div>
+
+  <div class="step" data-bet-step="options" hidden={sameGameMulti}>
+    <div class="options">
+      <Switch
+        look="card"
+        id="bet-each-way"
+        title="Each way"
+        note="Win and place parts"
+        hooks={{ 'data-bet-switch': 'each-way' }}
+      />
+      <Switch
+        look="card"
+        id="bet-deductions"
+        title={deduction.title}
+        note={deduction.note}
+        hooks={{ 'data-bet-switch': 'deductions' }}
+      />
+      <div class="option" data-bet-option="bonus" hidden={!takesLuckyBonus(preset)}>
+        <Switch
+          look="card"
+          id="bet-bonus"
+          title="Bonus"
+          note="Odds boost for one winner, bonus for all"
+          hooks={{ 'data-bet-switch': 'bonus' }}
+        />
+      </div>
+    </div>
+    <div class="sub" data-bet-place-terms-panel hidden>
+      <p class="label" id="bet-terms-label"><b>Place terms</b><span>For every selection</span></p>
+      <PlaceTermsRail
+        name="bet-place-terms"
+        options={placeTermsOptions(edition.id)}
+        hook="data-bet-place-terms"
+        labelledby="bet-terms-label"
+      />
+      <div role="status">
+        <p class="prompt" data-bet-place-prompt hidden>
+          <b aria-hidden="true">!</b>Choose place terms to see your return
+        </p>
+      </div>
+    </div>
+    <div class="sub" data-bet-bonus-panel hidden>
+      <div class="pair">
+        <NumberField
+          id="bet-bonus-odds"
+          label="Odds × if one winner"
+          labelAt="above"
+          inputmode="decimal"
+          unit={{ symbol: '×', spoken: 'times the odds' }}
+          hooks={{ 'data-bet-field': 'one-winner-bonus', 'data-described-by': 'bet-bonus-help' }}
+        />
+        <NumberField
+          id="bet-bonus-all"
+          label="Bonus if all win"
+          labelAt="above"
+          inputmode="decimal"
+          unit={{ symbol: '%', spoken: 'percent' }}
+          hooks={{ 'data-bet-field': 'all-winners-bonus', 'data-described-by': 'bet-bonus-help' }}
+        />
+      </div>
+      <p class="help" id="bet-bonus-help" data-bet-bonus-help>Win part only</p>
+    </div>
+  </div>
+
+  <div class="step" data-bet-step="selections" hidden={sameGameMulti}>
+    <div class="label">
+      <span><b>Selections</b> <span class="count" data-bet-count>{start.count}</span></span>
+      <OddsFormatToggle edition={edition} name="selections" />
+    </div>
+    <ol class="list" data-selection-list>
+      {
+        Array.from({ length: firstRows }, (_, index) => (
+          <SelectionRow edition={edition} row={`s${index + 1}`} number={index + 1} />
+        ))
+      }
+    </ol>
+    <template data-selection-template>
+      <SelectionRow edition={edition} row={ROW_TOKEN} number={1} />
+    </template>
+    <div class="foot">
+      <Button type="button" aria-describedby="bet-add-reason" data-bet-add>
+        <Icon name="plus" size={18} />Add selection
+      </Button>
+      <span class="reason" id="bet-add-reason" data-bet-add-reason hidden></span>
+    </div>
+  </div>
+
+  {
+    offersSameGameMulti && (
+      <div class="step" data-bet-step="sgm" hidden={!sameGameMulti}>
+        <div class="label">
+          <label for="odds-sgm">
+            <b>Quoted SGM price</b>
+          </label>
+          <OddsFormatToggle edition={edition} name="sgm" />
+        </div>
+        <div class="quote">
+          <div data-sgm-price>
+            <OddsField name="sgm" label="Price" edition={edition} toggle={false} size="md" />
+          </div>
+          <OutcomeChips name="sgm-result" outcomes={['won', 'lost', 'void']} hook="data-sgm-outcome" />
+        </div>
+        <p class="sgm-note">SGMs are priced below the legs multiplied together, so use the price your bookmaker quotes.</p>
+      </div>
+    )
+  }
+</div>
+
+<script>
+  import { wireBetCalculator } from '~/scripts/bet-calculator.ts';
+
+  wireBetCalculator(document);
+</script>
+
+<style>
+  .step {
+    padding: var(--space-4-5) var(--space-5) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .step:last-child {
+    border-bottom: 0;
+  }
+
+  .step[hidden],
+  .option[hidden],
+  .sub[hidden],
+  .prompt[hidden],
+  .reason[hidden] {
+    display: none;
+  }
+
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin: 0 0 var(--space-2-5);
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .label b {
+    color: var(--color-ink);
+    font-weight: 700;
+  }
+
+  .count {
+    color: var(--color-ink-2);
+  }
+
+  /* Bet type chips: wrapping rows, or one row that scrolls sideways on phones. */
+  .rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-0-5) 0 var(--space-1-5);
+  }
+
+  .type {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .type input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .type > span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap-target);
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+    font: 800 var(--text-md) / 1 var(--font-body);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .type > span:hover {
+    background: var(--color-cream-2);
+  }
+
+  .type i {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 var(--space-1);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-sm);
+    background: var(--color-cream-2);
+    font: 800 var(--text-label-sm) / 1 var(--font-mono);
+    font-style: normal;
+  }
+
+  .type input:checked + span {
+    background: var(--color-flare);
+    box-shadow: var(--shadow-hard-xs);
+    transform: translate(-1px, -1px);
+  }
+
+  .type input:checked + span::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  .type input:checked + span i {
+    background: var(--color-paper);
+  }
+
+  .type input:focus-visible + span {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .note,
+  .help,
+  .reason {
+    margin: var(--space-1-5) 0 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .help {
+    margin-top: var(--space-2-5);
+  }
+
+  .help[data-waiting] {
+    color: var(--color-muted);
+  }
+
+  .stake {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+
+  .stake-field {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  .options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-3);
+  }
+
+  .option {
+    display: grid;
+  }
+
+  .sub {
+    margin-top: var(--space-3);
+    padding: var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+  }
+
+  .sub .label {
+    margin-bottom: var(--space-2);
+  }
+
+  .sub .label span {
+    color: var(--color-muted);
+  }
+
+  .prompt {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    margin: var(--space-3) 0 0;
+    padding: var(--space-2-5) var(--space-3);
+    border: var(--border-ink) solid var(--color-ink);
+    border-left-width: 6px;
+    border-radius: var(--radius-md);
+    background: var(--color-yolk-2);
+    font-size: var(--text-md);
+    font-weight: 800;
+    line-height: 1.35;
+  }
+
+  .prompt b {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-yolk);
+    font: 900 var(--text-caption) / 1 var(--font-display);
+  }
+
+  .pair {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+  }
+
+  .list {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2-5) var(--space-3-5);
+    margin-top: var(--space-3-5);
+  }
+
+  .reason {
+    margin: 0;
+  }
+
+  .quote {
+    min-width: 0;
+    padding: var(--space-3) var(--space-3-5) var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+  }
+
+  .sgm-note {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-2) var(--space-3);
+    border-left: 5px solid var(--color-yolk);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--color-yolk-2);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+
+    .rail {
+      flex-wrap: nowrap;
+      margin: 0 calc(-1 * var(--space-3-5));
+      padding: var(--space-0-5) var(--space-3-5) var(--space-2);
+      overflow-x: auto;
+      scroll-padding-inline: var(--space-3-5);
+      scrollbar-width: none;
+    }
+
+    .quote {
+      padding-inline: var(--space-2-5);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .type > span {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+  }
+</style>
