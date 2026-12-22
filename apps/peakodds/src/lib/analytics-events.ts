@@ -3,6 +3,8 @@
 // and sent through trackEvent - which sends nothing until the reader has
 // accepted analytics ([peakodds.consent]).
 import type { EditionId } from '../data/editions.ts';
+import type { BetType } from './bet-calc.ts';
+import type { ExoticType } from './flexi-calc.ts';
 import type { OfferPlacement } from './offers.ts';
 
 /**
@@ -77,6 +79,7 @@ export const EVENTS = {
   advertiseEmailClick: 'advertise_email_click',
   advertiseCopy: 'advertise_copy',
   advertiseLinkClick: 'advertise_link_click',
+  calculatorUsed: 'calculator_used',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -107,6 +110,16 @@ export interface EventProperties {
   [EVENTS.advertiseEmailClick]: AdvertiseEventProperties;
   [EVENTS.advertiseCopy]: AdvertiseEventProperties;
   [EVENTS.advertiseLinkClick]: AdvertiseEventProperties;
+  /**
+   * The shape of a bet a calculator worked out, never what was typed: no
+   * stake, odds, dividend or result. `calculator` is the page's slug.
+   */
+  [EVENTS.calculatorUsed]: {
+    readonly calculator: string;
+    readonly bet_type: BetType | ExoticType;
+    readonly selections: number;
+    readonly each_way: boolean;
+  };
 }
 
 /**

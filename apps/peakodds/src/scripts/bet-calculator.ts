@@ -19,6 +19,7 @@ import {
   type SelectionOutcome,
 } from '../lib/bet-calc.ts';
 import { encodeBet } from '../lib/bet-state.ts';
+import { betCalculatorUse, calculatorUseReporter, type CalculatorUse } from '../lib/calculator-events.ts';
 import {
   ROW_TOKEN,
   betView,
@@ -62,6 +63,9 @@ interface Page {
   nextRow: number;
   /** Kept from the link: the form has no control for which part of the returns the all-winners bonus is on. */
   allWinnersOn: LuckyBonus['allWinnersOn'];
+  /** The calculator page's slug, which the calculator_used event names; without one the page reports nothing. */
+  readonly calculator: string | null;
+  readonly reportUse: (use: CalculatorUse | null) => void;
 }
 
 /** Wires the bet calculator on `document`: restores the bet from the address, then recalculates on every change. */
@@ -83,6 +87,8 @@ export function wireBetCalculator(document: Document): void {
     stash: [],
     nextRow: 1,
     allWinnersOn: 'returns',
+    calculator: document.querySelector<HTMLElement>('[data-calculator]')?.dataset.calculator ?? null,
+    reportUse: calculatorUseReporter(),
   };
   // The page draws the preset's first rows; rows added later are numbered after them.
   page.nextRow = rows(page).length + 1;
@@ -413,6 +419,8 @@ function render(page: Page, sync: boolean): void {
 
   drawNotes(page, bet, view.notes);
   drawResults(document, view);
+  const worked = view.message === null && page.calculator !== null;
+  page.reportUse(worked ? betCalculatorUse(page.calculator, bet) : null);
   if (sync) syncUrl(encodeBet(linkableBet(bet)));
 }
 

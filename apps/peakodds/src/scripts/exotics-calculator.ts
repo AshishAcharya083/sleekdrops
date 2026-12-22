@@ -4,6 +4,7 @@
 // the calculator shell's showResults and syncUrl, so this module stays free of
 // the shell and its view can be tested on its own.
 import { EMPTY_EXOTICS, decodeExotics, encodeExotics, type ExoticsLeg, type ExoticsState } from '../lib/bet-state.ts';
+import { calculatorUseReporter, flexiCalculatorUse } from '../lib/calculator-events.ts';
 import { NO_FIGURE, type ResultValue } from '../lib/calculator-view.ts';
 import {
   EXOTIC_ENTRIES,
@@ -321,13 +322,16 @@ export interface ShellOutput {
 export function wireExoticsCalculator(document: Document, shell: ShellOutput): void {
   const calculator = document.querySelector<HTMLElement>('[data-exotics-calculator]');
   if (!calculator) return;
+  const slug = document.querySelector<HTMLElement>('[data-calculator]')?.dataset.calculator;
   let state = decodeExotics(new URLSearchParams(location.search));
+  const reportUse = calculatorUseReporter();
 
   const render = (): void => {
     const view = exoticsView(state);
     showState(calculator, state);
     showView(document, calculator, view);
     shell.showResults(document, view.figures);
+    reportUse(slug && view.figures.flexi !== NO_FIGURE ? flexiCalculatorUse(slug, state.type, selectionOf(state)) : null);
     shell.syncUrl(encodeExotics(state));
   };
   const update = (next: ExoticsState): void => {

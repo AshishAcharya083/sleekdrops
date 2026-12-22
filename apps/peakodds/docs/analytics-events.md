@@ -118,6 +118,22 @@ It is sent only when the reader has accepted analytics.
 | `edition` | The id of the edition the footer was in: `au` or `global`. |
 | `source` | Where the link was: `footer`. |
 
+### `calculator_used`
+
+Fires when a calculator first shows a worked-out bet, and again each time the bet's shape changes while it shows one: another bet type, a selection added or removed, or each way turned on or off.
+The bet calculator, on the main bet calculator page and every bet type's landing page, sends it once a return shows ([`src/scripts/bet-calculator.ts`](../src/scripts/bet-calculator.ts)); the AU flexi calculator sends it once a flexi percentage shows ([`src/scripts/exotics-calculator.ts`](../src/scripts/exotics-calculator.ts)).
+Typing a different stake, odds or dividend into the same bet sends nothing new.
+The odds converter and the lay calculator have no bet type or selections, so they send no event.
+It never carries a stake, odds, dividend, deduction or result: [`src/lib/calculator-events.ts`](../src/lib/calculator-events.ts) builds it from the four fields below alone.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `calculator` | The slug of the calculator page, such as `bet-calculator`, `lucky-15-calculator` or `flexi-calculator`. |
+| `bet_type` | The bet type chosen, such as `multi`, `lucky-15` or `same-game-multi`; on the flexi calculator `trifecta`, `first-four` or `quaddie`. |
+| `selections` | How many selections the bet has (1 for a same game multi); on the flexi calculator, how many runners are picked. |
+| `each_way` | `true` when each way is on, otherwise `false`; always `false` on the flexi calculator. |
+
 ## Server-side events
 
 These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).
