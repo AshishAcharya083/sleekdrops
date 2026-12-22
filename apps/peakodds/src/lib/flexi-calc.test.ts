@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateFlexi, countCombinations, estimatedReturn, flexiFor, outlayText, readDividend } from './flexi-calc.ts';
+import { calculateFlexi, countCombinations, estimatedReturn, flexiFor, outlayText, readDividend, readOutlay } from './flexi-calc.ts';
 
 const STANDOUT_TRIFECTA = { kind: 'standout', positions: [[3, 5], [3, 5, 7, 8], [3, 5, 7, 8, 11]] } as const;
 
@@ -135,6 +135,13 @@ test('an outlay or dividend that cannot be read leaves no flexi or no return', (
   assert.equal(badOutlay.outlay.ok, false);
   assert.equal(badOutlay.flexi, null);
   assert.equal(badOutlay.estimatedReturn, null);
+
+  assert.deepEqual(readOutlay('9..00'), { ok: false, refusal: { code: 'invalid', reason: 'Use numbers only, like 10 or 2.50.' } });
+  assert.deepEqual(readOutlay('$0'), { ok: false, refusal: { code: 'invalid', reason: 'The outlay must be more than 0' } });
+  assert.deepEqual(readOutlay('2,000,000'), {
+    ok: false,
+    refusal: { code: 'invalid', reason: 'The outlay must be 1,000,000 or less' },
+  });
 
   assert.deepEqual(readDividend('1,234.40'), { ok: true, amount: 1234.4 });
   assert.deepEqual(readDividend('abc'), {

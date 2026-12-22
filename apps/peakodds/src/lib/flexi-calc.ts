@@ -3,7 +3,8 @@
 // percentage an outlay buys and the return a tote dividend would pay. The
 // dividend is the pool's, so the return is only ever an estimate, and there is
 // none until a dividend is entered.
-import { parseStake } from './bet-calc.ts';
+import { MAX_STAKE, parseStake } from './bet-calc.ts';
+import { formatCount } from './format.ts';
 import type { OddsRefusal } from './odds-input.ts';
 
 export const EXOTIC_TYPES = ['trifecta', 'first-four', 'quaddie'] as const;
@@ -181,7 +182,18 @@ export type AmountReading = { readonly ok: true; readonly amount: number } | { r
 
 /** A typed outlay, '9', '$9.00' or '1,000', or why it cannot be used. */
 export function readOutlay(text: string): AmountReading {
-  return parseStake(text);
+  const parsed = parseStake(text);
+  if (parsed.ok) return parsed;
+  if (parsed.refusal.code === 'empty') return { ok: false, refusal: { code: 'empty', reason: 'Enter an outlay' } };
+  return { ok: false, refusal: { code: 'invalid', reason: outlayRefusal(text) } };
+}
+
+/** parseStake's refusal in the outlay's words: an amount out of range, or text that is not an amount. */
+function outlayRefusal(text: string): string {
+  const typed = Number(text.trim().replace(/^\$/, '').replaceAll(',', ''));
+  if (typed === 0) return 'The outlay must be more than 0';
+  if (typed > MAX_STAKE) return `The outlay must be ${formatCount(MAX_STAKE)} or less`;
+  return 'Use numbers only, like 10 or 2.50.';
 }
 
 /** A typed tote dividend for a $1 unit, '245.60' or '1,234.40', or why it cannot be used. */

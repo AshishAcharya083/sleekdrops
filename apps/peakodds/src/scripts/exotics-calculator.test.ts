@@ -66,7 +66,7 @@ test('a position that cannot make a combination and an outlay that cannot be rea
   const view = exoticsView({ ...EMPTY_EXOTICS, positions: [[5], [5], [3, 7], []], outlay: '9..00' });
   assert.equal(view.cards[1].error, 'Runner 5 is already your only pick for 1st. Pick another runner for 2nd.');
   assert.equal(view.cards[0].error, null);
-  assert.equal(view.outlayRefusal, 'Enter an amount like 10 or 2.50');
+  assert.equal(view.outlayRefusal, 'Use numbers only, like 10 or 2.50.');
   assert.equal(view.flexiLine, null);
   assert.equal(view.figures.combinations, '0');
   assert.equal(view.message, 'Fix 2nd and the outlay to see your flexi');
