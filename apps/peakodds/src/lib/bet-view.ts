@@ -233,7 +233,7 @@ export function betView(bet: Bet): BetView {
         : min === max
           ? `A ${name} takes ${plural(min, 'selection')}`
           : `This bet takes up to ${plural(max, 'selection')}`,
-    stakeHelp: result.stake?.text ?? `${plural(lines, 'bet')}${eachWay ? ' × 2 (each way)' : ''} · enter a stake`,
+    stakeHelp: result.stake?.text ?? stakeWaitingHelp(lines, eachWay, stakeRefused(result)),
     stakeWaiting: result.stake === null,
     placePrompt: result.status === 'needs-place-terms',
     figures:
@@ -247,6 +247,19 @@ export function betView(bet: Bet): BetView {
     notes: fieldNotes(bet, result),
     working: result.status === 'settled' ? working(bet, result) : null,
   };
+}
+
+/** The stake help before there is a breakdown; a refused stake's note already says what to fix. */
+function stakeWaitingHelp(lines: number, eachWay: boolean, refused: boolean): string {
+  const bets = `${plural(lines, 'bet')}${eachWay ? ' × 2 (each way)' : ''}`;
+  return refused ? bets : `${bets} · enter a stake`;
+}
+
+function stakeRefused(result: BetResult): boolean {
+  return (
+    result.status !== 'settled' &&
+    result.issues.some((issue) => issue.field === 'stake' && issue.refusal.code === 'invalid')
+  );
 }
 
 function railNote(bet: Bet, lines: number, eachWay: boolean): string {

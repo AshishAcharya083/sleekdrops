@@ -155,6 +155,7 @@ test('an invalid stake is explained beside the stake field', () => {
   assert.equal(view.notes.length, 1);
   assert.equal(view.notes[0].field, 'stake');
   assert.equal(view.notes[0].selection, null);
+  assert.equal(view.stakeHelp, '1 bet', 'the help line leaves the refusal to the note');
 });
 
 test('an unreadable tote dividend or deduction gets its own note, as those fields have no readout', () => {
