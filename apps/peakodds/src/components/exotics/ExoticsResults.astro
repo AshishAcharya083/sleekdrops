@@ -7,6 +7,7 @@
 // from a toggle in the bar. scripts/exotics-calculator.ts fills every line; a
 // line with nothing to say stays hidden.
 import ResultsBar from '@components/calculator/ResultsBar.astro';
+import Icon from '@components/ui/Icon.astro';
 import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
 ---
 
@@ -17,7 +18,7 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
   <div class="working" data-exotics-working>
     <button class="toggle" type="button" aria-expanded="false" aria-controls="exotics-working-lines" data-exotics-working-toggle disabled>
       <span>How this was worked out<span data-exotics-working-count></span></span>
-      <span class="chevron" aria-hidden="true">▾</span>
+      <span class="chevron"><Icon name="chevron" size={18} /></span>
     </button>
     <div class="lines" id="exotics-working-lines" data-exotics-working-lines>
       <div class="lines-head">
@@ -216,6 +217,7 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     }
 
     .chevron {
+      display: inline-flex;
       transform: rotate(180deg);
     }
 
