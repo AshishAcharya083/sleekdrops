@@ -260,6 +260,16 @@
   --chance-bar-height: 16px;
   --chance-bar-min-width: 64px;
 
+  /* Calculators */
+  --size-calc-field: 56px; /* a calculator's lead input box and its FAQ rows */
+  --size-calc-field-md: 52px; /* a selection's price box */
+  --size-calc-box: 128px; /* a deduction or bonus box */
+  --size-calc-box-sm: 112px;
+  --border-calc-accent: 5px; /* the coloured edge of a calculator note or error */
+  --border-calc-prompt: 6px; /* the ink edge of the place-terms prompt */
+  --text-calc-lead: 1.625rem; /* 26, the potential return in the results bar */
+  --text-calc-figure-sm: 1.0625rem; /* 17, a results figure on phones */
+
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */
   --motion-press: 140ms; /* a button presses in */

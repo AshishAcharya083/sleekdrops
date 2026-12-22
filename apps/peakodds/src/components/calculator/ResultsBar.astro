@@ -164,7 +164,7 @@ const { caption, figures } = Astro.props;
     }
 
     .figure[data-lead] dd {
-      font-size: 1.625rem;
+      font-size: var(--text-calc-lead);
     }
   }
 
@@ -180,7 +180,7 @@ const { caption, figures } = Astro.props;
     }
 
     dd {
-      font-size: 1.0625rem;
+      font-size: var(--text-calc-figure-sm);
     }
 
     .figure[data-lead] dd {
