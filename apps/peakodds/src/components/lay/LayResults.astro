@@ -2,7 +2,7 @@
 // The lay calculator's figures in the calculator's ResultsBar, labelled as a
 // potential result.
 import ResultsBar from '@components/calculator/ResultsBar.astro';
-import { LAY_FIGURES } from '~/scripts/lay-calculator.ts';
+import { LAY_FIGURES } from '@lib/lay-view';
 ---
 
 <ResultsBar caption="Potential result, not a prediction" figures={LAY_FIGURES} />

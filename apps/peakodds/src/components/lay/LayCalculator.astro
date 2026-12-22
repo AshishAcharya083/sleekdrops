@@ -1,13 +1,13 @@
 ---
 // The lay calculator's fields: the back bet's stake and odds, the lay odds and
-// the exchange's commission, then how each figure was worked out. Its figures
+// show in LayResults; lib/lay-view.ts works them out and scripts/lay-calculator.ts draws them.
 // show in LayResults; scripts/lay-calculator.ts works them out.
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import NumberField from '@components/calculator/NumberField.astro';
 import OddsField from '@components/calculator/OddsField.astro';
-import AmountField from '@components/lay/AmountField.astro';
 import LayWorking from '@components/lay/LayWorking.astro';
 import type { Edition } from '@data/editions';
-import { LAY_FIGURES } from '~/scripts/lay-calculator.ts';
+import { LAY_FIGURES } from '@lib/lay-view';
 
 interface Props {
   edition: Edition;
@@ -20,7 +20,15 @@ const { edition } = Astro.props;
   <fieldset class="step">
     <legend><Eyebrow parts={['Back bet']} /></legend>
     <div class="fields">
-      <AmountField name="backStake" label="Back stake" placeholder="e.g. 20.00" />
+      <NumberField
+        id="lay-back-stake"
+        label="Back stake"
+        labelAt="inside"
+        size="lg"
+        inputmode="decimal"
+        placeholder="e.g. 20.00"
+        hooks={{ 'data-lay-field': 'backStake' }}
+      />
       <div data-lay-odds="backOdds"><OddsField name="backOdds" label="Back odds" edition={edition} /></div>
     </div>
   </fieldset>
@@ -28,7 +36,16 @@ const { edition } = Astro.props;
     <legend><Eyebrow parts={['Lay bet']} /></legend>
     <div class="fields">
       <div data-lay-odds="layOdds"><OddsField name="layOdds" label="Lay odds" edition={edition} /></div>
-      <AmountField name="commission" label="Commission" unit={{ symbol: '%', spoken: 'percent' }} placeholder="0" />
+      <NumberField
+        id="lay-commission"
+        label="Commission"
+        labelAt="inside"
+        size="lg"
+        inputmode="decimal"
+        unit={{ symbol: '%', spoken: 'percent' }}
+        placeholder="0"
+        hooks={{ 'data-lay-field': 'commission' }}
+      />
     </div>
   </fieldset>
   <LayWorking lines={LAY_FIGURES} />

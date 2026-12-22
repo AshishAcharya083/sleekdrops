@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMoney, formatPercent } from '../lib/format.ts';
-import { oddsInAllFormats } from '../lib/odds-input.ts';
-import { converterView } from './odds-converter.ts';
+import { formatMoney, formatPercent } from './format.ts';
+import { oddsInAllFormats } from './odds-input.ts';
+import { converterView } from './odds-converter-view.ts';
 
 test('a price in any format shows every format, its implied chance and the return per 1 staked', () => {
   const formats = oddsInAllFormats(2.5);

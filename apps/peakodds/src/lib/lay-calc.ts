@@ -3,6 +3,7 @@
 // carries, and that result either way. Exchanges take stakes in whole cents
 // or pence, so the lay stake is rounded to the cent first and every other
 // figure is worked from that rounded stake, as the exchange would settle it.
+import { MAX_STAKE } from './bet-calc.ts';
 
 export interface LayBet {
   readonly backStake: number;
@@ -33,7 +34,8 @@ export interface AmountRange {
   readonly max: number;
 }
 
-export const STAKE_RANGE: AmountRange = { min: 0.01, max: 1_000_000 };
+/** A back stake in whole cents or pence, up to the bet calculator's MAX_STAKE. */
+export const STAKE_RANGE: AmountRange = { min: 0.01, max: MAX_STAKE };
 export const COMMISSION_PERCENT_RANGE: AmountRange = { min: 0, max: 99 };
 
 /** Throws RangeError for a stake outside STAKE_RANGE, odds not above 1 or commission outside COMMISSION_PERCENT_RANGE. */
@@ -67,50 +69,21 @@ const isPrice = (odds: number): boolean => Number.isFinite(odds) && odds > 1;
 const inRange = (value: number, range: AmountRange): boolean => Number.isFinite(value) && value >= range.min && value <= range.max;
 const toCents = (amount: number): number => Math.round((amount + Number.EPSILON * Math.sign(amount)) * 100) / 100 || 0;
 
-export interface AmountRefusal {
-  /** 'empty' means nothing was typed: callers show no error, just no figure. */
-  readonly code: 'empty' | 'invalid';
-  /** Short text a field shows beside the input. */
-  readonly reason: string;
-}
-
-export type ReadAmount = { readonly ok: true; readonly value: number } | { readonly ok: false; readonly refusal: AmountRefusal };
+export type ReadCommission = { readonly ok: true; readonly percent: number } | { readonly ok: false; readonly reason: string };
 
 const PLAIN_NUMBER = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
-
-/** A typed back stake: a plain number from STAKE_RANGE, such as '20' or '12.50'. Never throws. */
-export function readStake(text: string): ReadAmount {
-  const typed = text.trim();
-  if (typed === '') return refuse('empty', 'Enter a stake');
-  return readAmount(typed, STAKE_RANGE, {
-    notNumber: 'Enter the stake as a number, like 20 or 12.50',
-    outOfRange: `Enter a stake from ${STAKE_RANGE.min} to ${STAKE_RANGE.max.toLocaleString('en')}`,
-  });
-}
 
 /**
  * A typed commission percent from COMMISSION_PERCENT_RANGE, such as '5' or
  * '2.5'; a trailing '%' is allowed and an empty field is no commission. Never throws.
  */
-export function readCommissionPercent(text: string): ReadAmount {
+export function readCommissionPercent(text: string): ReadCommission {
   const typed = text.trim().replace(/\s*%$/, '');
-  if (typed === '') return { ok: true, value: 0 };
-  return readAmount(typed, COMMISSION_PERCENT_RANGE, {
-    notNumber: 'Enter the commission as a number, like 2 or 5',
-    outOfRange: `Enter a commission from ${COMMISSION_PERCENT_RANGE.min} to ${COMMISSION_PERCENT_RANGE.max}%`,
-  });
+  if (typed === '') return { ok: true, percent: 0 };
+  if (!PLAIN_NUMBER.test(typed)) return { ok: false, reason: 'Enter the commission as a number, like 2 or 5' };
+  const percent = Number(typed);
+  if (!inRange(percent, COMMISSION_PERCENT_RANGE)) {
+    return { ok: false, reason: `Enter a commission from ${COMMISSION_PERCENT_RANGE.min} to ${COMMISSION_PERCENT_RANGE.max}%` };
+  }
+  return { ok: true, percent };
 }
-
-interface AmountReasons {
-  readonly notNumber: string;
-  readonly outOfRange: string;
-}
-
-function readAmount(typed: string, range: AmountRange, reasons: AmountReasons): ReadAmount {
-  if (!PLAIN_NUMBER.test(typed)) return refuse('invalid', reasons.notNumber);
-  const value = Number(typed);
-  if (!inRange(value, range)) return refuse('invalid', reasons.outOfRange);
-  return { ok: true, value };
-}
-
-const refuse = (code: AmountRefusal['code'], reason: string): ReadAmount => ({ ok: false, refusal: { code, reason } });

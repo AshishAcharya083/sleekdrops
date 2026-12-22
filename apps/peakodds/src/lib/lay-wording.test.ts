@@ -14,7 +14,7 @@ function laySourcePaths(): string[] {
   const components = readdirSync(fileURLToPath(new URL(`../${LAY_COMPONENTS}`, import.meta.url)))
     .filter((name) => name.endsWith('.astro'))
     .map((name) => `${LAY_COMPONENTS}${name}`);
-  return ['pages/[edition]/lay-calculator.astro', 'scripts/lay-calculator.ts', 'lib/lay-calc.ts', ...components];
+  return ['pages/[edition]/lay-calculator.astro', 'scripts/lay-calculator.ts', 'lib/lay-calc.ts', 'lib/lay-view.ts', ...components];
 }
 
 test('the banned lay phrases are the promises of a safe or certain result', () => {

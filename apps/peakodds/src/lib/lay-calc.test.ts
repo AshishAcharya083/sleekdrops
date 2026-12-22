@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateLay, readCommissionPercent, readStake } from './lay-calc.ts';
+import { calculateLay, readCommissionPercent } from './lay-calc.ts';
 
 test('with no commission the lay stake is back stake times back odds over lay odds, and both outcomes match', () => {
   // 10 at 3.00 laid at 2.50: 10 x 3 / 2.5 = 12.00; liability 12 x 1.5 = 18.00.
@@ -58,26 +58,10 @@ test('a bet with no stake, odds not above 1 or commission of 100% or more is ref
   assert.throws(() => calculateLay({ ...bet, commissionPercent: -1 }), RangeError);
 });
 
-test('a typed stake is read as a plain number above 0, and anything else says why', () => {
-  assert.deepEqual(readStake(' 12.50 '), { ok: true, value: 12.5 });
-  assert.deepEqual(readStake('.5'), { ok: true, value: 0.5 });
-  assert.deepEqual(readStake(''), { ok: false, refusal: { code: 'empty', reason: 'Enter a stake' } });
-  assert.deepEqual(readStake('ten'), {
-    ok: false,
-    refusal: { code: 'invalid', reason: 'Enter the stake as a number, like 20 or 12.50' },
-  });
-  assert.equal(readStake('0').ok, false);
-  assert.equal(readStake('-5').ok, false);
-  assert.equal(readStake('1000001').ok, false);
-});
-
 test('a typed commission is read from 0 to 99 percent, with or without a % sign, and an empty field is none', () => {
-  assert.deepEqual(readCommissionPercent('5 %'), { ok: true, value: 5 });
-  assert.deepEqual(readCommissionPercent('2.5'), { ok: true, value: 2.5 });
-  assert.deepEqual(readCommissionPercent(' '), { ok: true, value: 0 });
-  assert.deepEqual(readCommissionPercent('100'), {
-    ok: false,
-    refusal: { code: 'invalid', reason: 'Enter a commission from 0 to 99%' },
-  });
+  assert.deepEqual(readCommissionPercent('5 %'), { ok: true, percent: 5 });
+  assert.deepEqual(readCommissionPercent('2.5'), { ok: true, percent: 2.5 });
+  assert.deepEqual(readCommissionPercent(' '), { ok: true, percent: 0 });
+  assert.deepEqual(readCommissionPercent('100'), { ok: false, reason: 'Enter a commission from 0 to 99%' });
   assert.equal(readCommissionPercent('5 percent').ok, false);
 });
