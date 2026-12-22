@@ -18,7 +18,7 @@ const rowSource = readSource('../components/calculator/SelectionRow.astro');
 const chipRailSource = readSource('../components/calculator/ChipRail.astro');
 const chipRail = componentStyles(chipRailSource);
 const oddsField = readSource('../components/calculator/OddsField.astro');
-const page = readSource('../pages/[edition]/bet-calculator.astro');
+const page = readSource('../pages/[edition]/[calculator].astro');
 
 const CALCULATOR_STYLES = [
   'BetCalculator',
