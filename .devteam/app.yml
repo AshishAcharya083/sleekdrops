@@ -54,6 +54,9 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
+      - FACEBOOK_APP_ID
+      - FACEBOOK_APP_SECRET
+      - FACEBOOK_GRAPH_VERSION
     # Public publish targets, the shared project's address and the search
     # service's private address. A value set in Hera's config wins over these.
     envDefaults:
@@ -75,6 +78,9 @@ services:
     # that site's Development link as not configured.
     # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
     # it x 2 copies well under the Session pooler's pool_size of 15.
+    # Without the Meta app's id and secret, Continue with Facebook says which is
+    # missing and pasting a Page token still connects; the Graph version
+    # defaults to the one the adapter is written against.
     optionalEnv:
       - DEVTEAM_FLAGS_HOST
       - DEVTEAM_FEEDBACK_IDENTITY_SECRET
@@ -92,6 +98,9 @@ services:
       - DATABASE_POOL_MAX
       - SLEEKDROPS_DEV_SITE_URL
       - PEAKODDS_DEV_SITE_URL
+      - FACEBOOK_APP_ID
+      - FACEBOOK_APP_SECRET
+      - FACEBOOK_GRAPH_VERSION
     buildEnv: []
   # The agent's private web and image search: upstream SearXNG with
   # apps/searxng/settings.yml. Only the agent reaches it, at SEARXNG_URL, and

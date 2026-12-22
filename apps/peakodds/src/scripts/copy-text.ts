@@ -43,13 +43,13 @@ function wireCopyButton(button: HTMLButtonElement, deps: WiringDeps): void {
   const scope = button.closest('[data-copy-scope]');
   const source = scope?.querySelector<HTMLElement>('[data-copy-source]');
   const status = scope?.querySelector<HTMLElement>('[data-copy-status]');
-  const text = button.dataset.copyText ?? '';
   const alreadyWired = button.dataset.copyState !== undefined;
-  if (!source || !status || text === '' || alreadyWired) return;
+  if (!source || !status || (button.dataset.copyText ?? '') === '' || alreadyWired) return;
 
   const control = createCopyControl((state) => render(state, button, status), deps);
   const copy = async (): Promise<void> => {
-    const copied = await writeToClipboard(deps.clipboard, text);
+    // Read at the click: a calculator's copy-link points the button at its address as the bet changes.
+    const copied = await writeToClipboard(deps.clipboard, button.dataset.copyText ?? '');
     if (!copied) selectContents(source);
     control.settle(copied ? 'copied' : 'fallback');
     trackPromoCopy(button, deps.trackEvent);

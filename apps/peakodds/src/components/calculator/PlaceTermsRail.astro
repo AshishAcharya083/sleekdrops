@@ -1,0 +1,35 @@
+---
+// Place terms as a rail of chips: the fractions of the win odds and a place
+// price, lime once chosen. One rail sets the terms for the whole bet; each
+// selection's own rail overrides them. No chip starts chosen: each way waits
+// for the punter's terms rather than guessing them.
+import ChipRail from '@components/calculator/ChipRail.astro';
+import type { PlaceTermsOption } from '@lib/bet-view';
+
+interface Props {
+  /** The radios' shared name, unique on the page. */
+  name: string;
+  options: readonly PlaceTermsOption[];
+  /** A data-* attribute on every radio. */
+  hook: `data-${string}`;
+  label?: string;
+  labelledby?: string;
+  /** data-* hooks on the group, such as one a script updates its name by. */
+  hooks?: Readonly<Record<`data-${string}`, string>>;
+}
+
+const { name, options, hook, label, labelledby, hooks } = Astro.props;
+const chips = options.map((option) => ({ ...option, mono: option.value !== 'price' }));
+---
+
+<ChipRail
+  name={name}
+  options={chips}
+  hook={hook}
+  label={label}
+  labelledby={labelledby}
+  hooks={hooks}
+  surface="cream"
+  compact
+  fill="var(--color-lime)"
+/>

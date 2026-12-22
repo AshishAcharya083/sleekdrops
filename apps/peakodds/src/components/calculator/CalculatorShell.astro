@@ -1,0 +1,259 @@
+---
+// Every calculator page's frame: the slim masthead with the page's title from
+// data/calculators.ts and the 'No ads or bookmaker links' chip, the paper
+// panel holding the calculator (default slot) beside its ResultsBar (results
+// slot), the copy-link control, the edition's 18+ notice, the 'Also searched
+// as' line and the FAQ. Page actions beside Copy link, such as Reset, go in
+// the actions slot. The calculation lives in the page address only, so
+// copying the link keeps it; scripts/calculator-shell.ts (syncUrl) points the
+// copy-link control at the current address.
+import CopyButton from '@components/ui/CopyButton.astro';
+import Icon from '@components/ui/Icon.astro';
+import HelpStrip from '@components/layout/HelpStrip.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import type { CalculatorKind, CalculatorPage } from '@data/calculators';
+import { editionLabel } from '@data/edition-labels';
+import { editionHref, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { pageMeta } from '@lib/page-meta';
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+/** What each kind of calculator is called in the page's own headings. */
+const CALCULATOR_NAMES: Readonly<Record<CalculatorKind, string>> = {
+  bet: 'Bet calculator',
+  'odds-converter': 'Odds calculator',
+  lay: 'Lay calculator',
+  exotics: 'Flexi calculator',
+};
+
+/** The label over the panel, and what its copied link holds. */
+const PANEL_SUBJECTS: Readonly<Record<CalculatorKind, { readonly label: string; readonly link: string }>> = {
+  bet: { label: 'Your bet', link: 'this bet' },
+  'odds-converter': { label: 'Your price', link: 'this price' },
+  lay: { label: 'Your bet', link: 'this bet' },
+  exotics: { label: 'Your bet', link: 'this bet' },
+};
+
+const { edition, page } = Astro.props;
+const canonicalPath = editionHref(edition.id, page.slug);
+const pageLink = new URL(canonicalPath, Astro.site).href;
+const { title } = pageMeta(edition, { heading: page.title, summary: page.description });
+const name = CALCULATOR_NAMES[page.kind];
+const subject = PANEL_SUBJECTS[page.kind];
+const edition_ = editionLabel(edition.id);
+---
+
+<SiteLayout title={title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
+  <ListingPage>
+    <Masthead
+      size="slim"
+      eyebrow={[SITE_NAME, edition_]}
+      eyebrowLabel={`${SITE_NAME} ${edition_}`}
+      title={page.title}
+      lede={page.description}
+    >
+      <Fact slot="facts" term="Calculator" termHidden>
+        <span class="no-ads"><Icon name="check" size={16} />No ads or bookmaker links</span>
+      </Fact>
+    </Masthead>
+    <div class="wrap">
+      <div class="calc">
+        <section class="panel" aria-labelledby="calculator-heading">
+          <h2 class="visually-hidden" id="calculator-heading">{name}</h2>
+          <div class="panel-head">
+            <span class="panel-label"><Eyebrow parts={[subject.label]} /></span>
+            <div class="actions" data-copy-scope>
+              <span class="visually-hidden" data-copy-source data-copy-link-source>{pageLink}</span>
+              <CopyButton
+                kind="text"
+                text={pageLink}
+                label={`Copy a link to ${subject.link}`}
+                idleLabel="Copy link"
+                hooks={{ 'data-copy-link': '' }}
+              />
+              <slot name="actions" />
+            </div>
+          </div>
+          <slot />
+        </section>
+        <slot name="results" />
+      </div>
+      <div class="notice">
+        <HelpStrip edition={edition} look="card" />
+      </div>
+      <p class="also">
+        <span class="also-label"><Eyebrow parts={['Also searched as']} /></span>
+        {page.alsoSearchedAs}
+      </p>
+      <section aria-labelledby="calculator-faq">
+        <SectionHeading id="calculator-faq" title={`${name} questions`} />
+        <div class="faq">
+          {
+            page.faq.map((item, index) => (
+              <details open={index === 0}>
+                <summary>
+                  {item.question}
+                  <span class="chevron">
+                    <Icon name="chevron" />
+                  </span>
+                </summary>
+                <p>{item.answer}</p>
+              </details>
+            ))
+          }
+        </div>
+      </section>
+    </div>
+  </ListingPage>
+</SiteLayout>
+
+<style>
+  .no-ads {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* Paper panel and ink results side by side; at 1020px and below the
+     results become the bar stuck to the foot of the window. */
+  .calc {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+    gap: var(--space-8);
+    align-items: start;
+    margin-top: var(--space-8);
+  }
+
+  .panel {
+    --eyebrow-color: var(--color-ink);
+
+    min-width: 0;
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2-5);
+  }
+
+  .notice {
+    margin-top: var(--space-8);
+  }
+
+  .also {
+    margin: var(--space-12) 0 0;
+    padding: var(--space-4) var(--space-4-5);
+    border: var(--border-ink) dashed var(--color-ink);
+    border-radius: var(--radius-lg);
+    background: var(--color-paper);
+    font-size: var(--text-md);
+    line-height: 1.6;
+  }
+
+  .also-label {
+    display: flex;
+    margin-bottom: var(--space-1);
+  }
+
+  .faq {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  details {
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--size-calc-field);
+    padding: var(--space-2-5) var(--space-4);
+    font: 800 var(--text-prose) / 1.3 var(--font-body);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .chevron {
+    display: inline-flex;
+    flex: none;
+  }
+
+  details[open] summary {
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  details[open] .chevron {
+    transform: rotate(180deg);
+  }
+
+  details p {
+    max-width: var(--max-prose);
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    color: var(--color-ink-2);
+    font-size: var(--text-base);
+    line-height: var(--leading-body);
+  }
+
+  @media (max-width: 1020px) {
+    .calc {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .calc {
+      margin-top: var(--space-5);
+    }
+
+    .panel {
+      box-shadow: var(--shadow-hard-sm);
+    }
+
+    .panel-head {
+      padding-inline: var(--space-3-5);
+    }
+
+    .also {
+      margin-top: var(--space-10);
+    }
+
+    summary {
+      font-size: var(--text-base);
+    }
+  }
+</style>

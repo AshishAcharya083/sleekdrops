@@ -37,6 +37,7 @@ import {
 } from './channels.js';
 import { getProvider, registeredProviders } from './providers.js';
 import { configuredPlacement, renderPayload } from './queue.js';
+import { channelSpec } from './render/channels.js';
 import {
   PermanentProviderError,
   toDistributionItem,
@@ -132,7 +133,8 @@ function toQueueItemView(row: DistributionQueueRow & { title: string | null; edi
     title: row.title,
     editionId: row.edition_id,
     remoteUrl:
-      item.remotePostId && provider?.postUrl ? provider.postUrl(item.remotePostId) : null,
+      row.remote_url ??
+      (item.remotePostId && provider?.postUrl ? provider.postUrl(item.remotePostId) : null),
   };
 }
 
@@ -158,11 +160,17 @@ export async function channelQueue(
   return rows.map(toQueueItemView);
 }
 
+/** One insights reading. A counter the network does not report is null. */
 export interface MetricReading {
   fetched_at: string;
   impressions: number | null;
   clicks: number | null;
   reactions: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  saves: number | null;
+  shares: number | null;
 }
 
 /** One item for the queue drawer, with the insights readings taken against it. */
@@ -178,7 +186,7 @@ export async function queueItemDetail(
   );
   if (!row) return null;
   const metrics = await q<MetricReading>(
-    `SELECT fetched_at, impressions, clicks, reactions
+    `SELECT fetched_at, impressions, clicks, reactions, reach, likes, comments, saves, shares
        FROM distribution_metrics WHERE queue_item_id = $1
       ORDER BY fetched_at DESC LIMIT 20`,
     [id],
@@ -333,7 +341,31 @@ export interface ChannelView {
   placement: { value: LinkPlacement; setting: string };
   /** The network's monthly body-link allowance, when it rations one. */
   linkBudget: LinkBudget | null;
+  /** What the network's posts can carry, for the panel's placement and caption controls. */
+  network: NetworkView;
   counts: QueueCounts;
+}
+
+/** The parts of a network's shape the panel words its controls by. */
+export interface NetworkView {
+  /** Whether a link can go in a first comment, so a placement can be chosen. */
+  firstComment: boolean;
+  /** Whether links in a caption cannot be clicked, so the address goes in as text with a link-in-bio line. */
+  linkInBio: boolean;
+  /** Whether the network has no text-only post, so an item with no image we may upload is held. */
+  imageRequired: boolean;
+  /** Characters a caption may run to. */
+  captionLimit: number;
+}
+
+function networkView(provider: string): NetworkView {
+  const spec = channelSpec(provider);
+  return {
+    firstComment: spec.supportsFirstComment,
+    linkInBio: spec.linkInBio ?? false,
+    imageRequired: spec.imageRequired ?? false,
+    captionLimit: spec.captionLimit,
+  };
 }
 
 async function linkBudgetFor(connection: ChannelConnectionRow): Promise<LinkBudget | null> {
@@ -375,6 +407,7 @@ async function channelView(
     credential: { stored: source !== null, source },
     placement: { value: placement.placement, setting: placement.setting },
     linkBudget,
+    network: networkView(connection.provider),
     counts: counts.get(connection.id) ?? emptyCounts(),
   };
 }

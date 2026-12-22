@@ -285,6 +285,39 @@ A social channel was connected, reconnected, disconnected, had its token replace
 
 Owning screen: `pages/Channels.tsx`.
 
+### Meta Sign-In Started
+
+The operator pressed Continue with Facebook in the Connect or Replace token drawer, and the agent issued a sign-in.
+**Counts and enums only** - never a token, the sign-in code or state, or a Page name.
+
+| Property | Type | Notes |
+|---|---|---|
+| `provider` | string | The network the drawer was for, e.g. `facebook`. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Sign-In Completed
+
+The operator came back from Meta's dialog: the agent listed the Pages they can connect, Meta reported the sign-in cancelled, or it was refused (a declined permission, an expired or reused sign-in, or a code Meta would not exchange).
+
+| Property | Type | Notes |
+|---|---|---|
+| `outcome` | string | `listed`, `cancelled` or `refused`, from `META_SIGN_IN_OUTCOMES`. |
+| `count` | number | `listed` only: how many accounts the sign-in listed; 0 otherwise. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Accounts Connected
+
+The operator connected the accounts they ticked after a Meta sign-in.
+
+| Property | Type | Notes |
+|---|---|---|
+| `count` | number | Accounts connected or reconnected. |
+| `failed_count` | number | Ticked accounts the agent could not connect. |
+
+Owning screen: `pages/Channels.tsx`.
+
 ### Distribution Item Actioned
 
 An operator moved a queue item: a manual retry of a failed item, a manual release of a held one, or a per-item placement override.
@@ -359,18 +392,19 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Live Link Opened
 
-The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, or one of the site's two deployed copies from the Overview's site card.
-A copy with no address configured is not a link and reports nothing.
+The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, one of the site's two deployed copies from the Overview's site card, or the site's Advertise page from the Betting links tab.
+A copy with no address configured is not a link and reports nothing, and neither is the Advertise page of a site with no live address.
+Each `target` is named from the `LIVE_LINK_TARGETS` map in `src/analytics.ts`.
 
 | Property | Type | Notes |
 |---|---|---|
-| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy) or `site_development` (its development copy). |
+| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy), `site_development` (its development copy) or `site_advertise` (the live site's Advertise page). |
 | `slug` | string | `site_article` only: the article's slug. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
-| `platform_id` | string | `site_production` and `site_development` only: the site whose copy was opened. Never the copy's address. |
-| `surface` | string | `published`, `channels` or `overview-site-card`. |
+| `platform_id` | string | `site_production`, `site_development` and `site_advertise` only: the site whose page was opened. Never its address. |
+| `surface` | string | `published`, `channels`, `overview-site-card` or `betting-links`. |
 
-Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`.
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`, `pages/BettingLinks.tsx`.
 
 ### Betting Link Removed
 
@@ -418,7 +452,9 @@ An error object is reported at most once, and identical signatures are dropped i
 #### Source maps
 
 The build writes hidden source maps (`build.sourcemap: 'hidden'` in [`vite.config.ts`](../vite.config.ts)), so no bundle links to them, and the Dockerfile's admin stage deletes every `.map` before the agent's image copies the dist: the portal never serves them.
-[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on every develop push and uploads its maps to Test's analytics under the release the portal reports there - the commit's first 7 characters, since Test deploys every develop commit, untagged, as its own release - so an error's stack shows its original file and line in Test's Logs.
+[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on every develop push and every release tag (`v*`), and uploads its maps to Test's analytics under the release the portal reports there, so an error's stack shows its original file and line in Test's Logs.
+A tagged release uploads under its tag (`v0.37.0`), which Hera reports as its release version; a develop commit, deployed untagged, uploads under the commit's first 7 characters.
+A manual run works the same way from develop or a release tag, and from no other ref.
 It reads `DEVTEAM_ANALYTICS_SOURCEMAP_KEY` (secret) and `DEVTEAM_ANALYTICS_HOST` (variable) from the GitHub `test` environment.
 With either empty, or when the upload is refused, it leaves a warning on the run and still succeeds.
 
@@ -436,6 +472,7 @@ Every event and failure report that says where in the panel it happened names it
 - `offers` - the offer coverage and editor.
 - `published` - the Published tab.
 - `channels` - the Channels tab and its distribution queue.
+- `betting-links` - the Betting links tab and its Ad slots.
 - `settings` - the Settings tab and the platform profile.
 
 ## Error actions
@@ -484,6 +521,9 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
 - `operator_identify` - a signature reply from the agent that carries no signature.
+- `meta_sign_in_start` - starting a Continue with Facebook sign-in.
+- `meta_sign_in_exchange` - handing the agent the code Meta sent the operator back with.
+- `meta_accounts_connect` - connecting the accounts ticked after a Meta sign-in.
 
 ## Logs
 

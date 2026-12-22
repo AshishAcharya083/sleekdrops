@@ -10,25 +10,50 @@ import assert from 'node:assert/strict';
 import {
   bulkOutcomeMessage,
   BULK_OUTCOME_TONE,
+  candidateBadge,
+  candidateCheckboxLabel,
+  candidatePickable,
+  candidateState,
+  captionLength,
   channelBadge,
   channelTitle,
   credentialBadge,
   credentialLine,
   disconnectQueueNote,
+  drawerReasonDetail,
   expiryPhrase,
+  holdReasonCopy,
+  HOLD_REASON_COPY,
+  initialPicks,
+  insightColumns,
+  instagramDeclinedNote,
+  linkFact,
+  META_CALLBACK_PATH,
+  metaMissingNote,
+  networkLinkNote,
+  NO_LINKED_ACCOUNT,
+  offersMetaSignIn,
+  placementCell,
   pruneSelection,
+  readMetaCallback,
   queueStatusBadge,
   recoveryAction,
   recoveryItems,
   rowReason,
   selectableIds,
+  SIGN_IN_CANCELLED,
+  signInConnectedNotice,
+  signInPages,
   stalenessBanner,
   stalenessBanners,
   summariseSelection,
   tokenBadge,
   tokenLeft,
 } from './channels.ts';
-import type { Channel, QueueItem } from './api.ts';
+import type { Channel, ChannelNetwork, QueueItemDetail, SignInCandidate, QueueItem } from './api.ts';
+
+const FACEBOOK_NETWORK: ChannelNetwork = { firstComment: true, linkInBio: false, imageRequired: false, captionLimit: 63_206 };
+const INSTAGRAM_NETWORK: ChannelNetwork = { firstComment: false, linkInBio: true, imageRequired: true, captionLimit: 2_200 };
 
 function channel(overrides: Partial<Channel> = {}): Channel {
   return {
@@ -46,6 +71,7 @@ function channel(overrides: Partial<Channel> = {}): Channel {
     placement: { value: 'first_comment', setting: 'facebook_link_placement' },
     linkBudget: { used: 1, cap: 2, exhausted: false },
     counts: { all: 0, pending: 0, held: 0, failed: 0, posted: 0 },
+    network: FACEBOOK_NETWORK,
     ...overrides,
   };
 }
@@ -199,6 +225,19 @@ test('every hold reason leads with plain language', () => {
   assert.equal(rowReason(item()).kind, 'none');
 });
 
+test('a held item says its hold once in the drawer; a self-checking wait keeps what the agent saw', () => {
+  const held = item({
+    status: 'held',
+    holdReason: 'no_safe_image',
+    lastError: 'there is no image we may upload for this post, and Instagram has no text-only post',
+  });
+  assert.equal(drawerReasonDetail(held, rowReason(held)), null);
+  const waiting = item({ status: 'pending', holdReason: 'site_not_ready', lastError: 'waiting for the site: HTTP 404' });
+  assert.equal(drawerReasonDetail(waiting, rowReason(waiting)), 'waiting for the site: HTTP 404');
+  const failed = item({ status: 'failed', lastError: 'Facebook refused 123/photos: (#200)' });
+  assert.equal(drawerReasonDetail(failed, rowReason(failed)), 'Facebook refused 123/photos: (#200)');
+});
+
 test('status badges pair every tint with a glyph and a word', () => {
   assert.deepEqual(queueStatusBadge(item({ status: 'held' })), { tone: 'amber', glyph: '⏸', label: 'Held' });
   assert.equal(queueStatusBadge(item({ status: 'pending', holdReason: 'site_not_ready' })).label, 'Waiting');
@@ -315,4 +354,194 @@ test('a bulk confirmation counts what it moves in the words of the action', () =
 test('a channel is named by its network and its account name, or its account id without one', () => {
   assert.equal(channelTitle(channel()), 'Facebook · SleekDrops');
   assert.equal(channelTitle(channel({ displayName: '  ' })), 'Facebook · 104857600123');
+});
+
+// ── Continue with Facebook ──────────────────────────────────────────────────
+
+test('the callback path is the one the agent registers with Meta', () => {
+  // Mirrors apps/agent/src/distribution/metaSignIn.ts, whose test pins the same literal.
+  assert.equal(META_CALLBACK_PATH, '/channels/meta-callback');
+  assert.equal(offersMetaSignIn('facebook'), true);
+  assert.equal(offersMetaSignIn('x'), false);
+});
+
+test('a callback with a code and state is a sign-in to finish', () => {
+  assert.deepEqual(readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?code=abc&state=xyz' }), {
+    kind: 'code',
+    code: 'abc',
+    state: 'xyz',
+  });
+});
+
+test('access_denied is a cancelled sign-in, any other error carries Meta\'s words', () => {
+  assert.deepEqual(
+    readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?error=access_denied&error_reason=user_denied&state=x' }),
+    { kind: 'cancelled' },
+  );
+  assert.equal(SIGN_IN_CANCELLED, 'Sign-in cancelled');
+  assert.deepEqual(
+    readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?error=server_error&error_description=Try+later' }),
+    { kind: 'failed', message: 'Try later' },
+  );
+  assert.equal(readMetaCallback({ pathname: META_CALLBACK_PATH, search: '?state=only' })?.kind, 'failed');
+});
+
+test('any other page is not a callback, whatever its query says', () => {
+  assert.equal(readMetaCallback({ pathname: '/', search: '?code=abc&state=xyz' }), null);
+  assert.equal(readMetaCallback({ pathname: '/channels', search: '' }), null);
+});
+
+test('the keys-missing note names exactly what is missing', () => {
+  assert.equal(
+    metaMissingNote(['FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET']),
+    'Not set on the agent: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. Set both, then restart it.',
+  );
+  assert.equal(metaMissingNote(['FACEBOOK_APP_SECRET']), 'Not set on the agent: FACEBOOK_APP_SECRET. Set it, then restart it.');
+});
+
+function candidate(overrides: Partial<SignInCandidate> = {}): SignInCandidate {
+  return {
+    id: 'facebook:104857600123',
+    provider: 'facebook',
+    externalAccountId: '104857600123',
+    displayName: 'SleekDrops',
+    canPost: true,
+    linkedPageId: null,
+    channel: null,
+    ...overrides,
+  };
+}
+
+test('a listed Page is new, connected, due a new token, back for a reconnect or one the operator cannot post to', () => {
+  const fresh = candidate();
+  const live = candidate({ channel: { id: 'c1', status: 'active', tokenTier: 'ok' } });
+  const expiring = candidate({ channel: { id: 'c5', status: 'active', tokenTier: 'warning' } });
+  const stale = candidate({ channel: { id: 'c2', status: 'needs_reauth', tokenTier: 'ok' } });
+  const gone = candidate({ channel: { id: 'c3', status: 'disabled', tokenTier: 'ok' } });
+  const readOnly = candidate({ canPost: false });
+  const readOnlyLive = candidate({ canPost: false, channel: { id: 'c6', status: 'active', tokenTier: 'expired' } });
+
+  assert.deepEqual(
+    [fresh, live, expiring, stale, gone, readOnly, readOnlyLive].map(candidateState),
+    ['available', 'connected', 'replace', 'reconnect', 'reconnect', 'cannot_post', 'connected'],
+  );
+  assert.deepEqual(
+    [fresh, live, expiring, stale, gone, readOnly, readOnlyLive].map(candidatePickable),
+    [true, true, true, true, true, false, false],
+  );
+  assert.equal(candidateBadge(fresh), null);
+  assert.equal(candidateBadge(live)?.label, 'Connected');
+  assert.equal(candidateBadge(expiring)?.label, 'Replace token');
+  assert.equal(candidateBadge(stale)?.label, 'Needs new token');
+  assert.equal(candidateBadge(gone)?.label, 'Disconnected');
+  assert.equal(candidateBadge(readOnly)?.label, 'Cannot post');
+  assert.equal(candidateCheckboxLabel(expiring), 'Facebook Page SleekDrops, replace token');
+});
+
+test('the picker opens with the Pages whose token Meta stopped accepting or is running out already ticked', () => {
+  const picks = initialPicks([
+    candidate({ id: 'a' }),
+    candidate({ id: 'b', channel: { id: 'c2', status: 'needs_reauth', tokenTier: 'ok' } }),
+    candidate({ id: 'c', canPost: false, channel: { id: 'c3', status: 'needs_reauth', tokenTier: 'ok' } }),
+    candidate({ id: 'd', channel: { id: 'c4', status: 'active', tokenTier: 'ok' } }),
+    candidate({ id: 'e', channel: { id: 'c5', status: 'active', tokenTier: 'critical' } }),
+    candidate({ id: 'f', canPost: false, channel: { id: 'c6', status: 'active', tokenTier: 'expired' } }),
+  ]);
+  assert.deepEqual([...picks], ['b', 'e']);
+});
+
+test('the connected notice warns when some Pages did not connect', () => {
+  assert.deepEqual(signInConnectedNotice({ id: 's1', channels: [channel()], failures: [] }), {
+    tone: 'ok',
+    text: `Connected ${channelTitle(channel())}.`,
+  });
+  const partial = signInConnectedNotice({
+    id: 's1',
+    channels: [],
+    failures: [{ id: 'facebook:1', displayName: 'Deals', error: 'Meta refused the token.' }],
+  });
+  assert.equal(partial.tone, 'warn');
+  assert.equal(partial.text, 'Nothing was connected. Not connected - Deals: Meta refused the token.');
+});
+
+
+const instagramAccount = (overrides: Partial<SignInCandidate> = {}): SignInCandidate =>
+  candidate({
+    id: 'instagram:17841405822304914',
+    provider: 'instagram',
+    externalAccountId: '17841405822304914',
+    displayName: 'sleekdrops.au',
+    linkedPageId: '104857600123',
+    ...overrides,
+  });
+
+test('the picker lists each Page with the Instagram account linked to it, and says when there is none', () => {
+  const tech = candidate();
+  const deals = candidate({ id: 'facebook:104388217750126', externalAccountId: '104388217750126', displayName: 'Deals' });
+  const linked = instagramAccount();
+  const orphan = instagramAccount({ id: 'instagram:1784', externalAccountId: '1784', linkedPageId: '999' });
+
+  assert.deepEqual(signInPages([tech, linked, deals, orphan]), [
+    { page: tech, linked: [linked] },
+    { page: deals, linked: [] },
+    { page: orphan, linked: [] },
+  ]);
+  assert.equal(NO_LINKED_ACCOUNT, 'No Instagram professional account linked');
+  assert.equal(candidateCheckboxLabel(linked), 'Instagram account sleekdrops.au');
+  assert.equal(candidateCheckboxLabel(tech), 'Facebook Page SleekDrops');
+  assert.match(candidateBadge(instagramAccount({ canPost: false }))?.title ?? '', /the Page this account is linked to/);
+  assert.ok(offersMetaSignIn('instagram'), 'an Instagram account is reconnected through the same sign-in');
+  assert.equal(instagramDeclinedNote([]), null);
+  assert.equal(
+    instagramDeclinedNote(['instagram_basic', 'instagram_content_publish']),
+    'No Instagram accounts are listed because Meta was not allowed instagram_basic and instagram_content_publish. To connect one, continue with Facebook again and allow them.',
+  );
+});
+
+test('an Instagram item is held for its image with no budget to wait out, and its link goes in the caption', () => {
+  const instagram = channel({ provider: 'instagram', network: INSTAGRAM_NETWORK, linkBudget: null });
+  assert.deepEqual(holdReasonCopy('no_safe_image', instagram), {
+    ...HOLD_REASON_COPY.no_safe_image,
+    detail:
+      'There is no image we may upload for this post, and Instagram has no text-only post. Release it to try making an image again.',
+  });
+  assert.equal(holdReasonCopy('no_safe_image', channel()), HOLD_REASON_COPY.no_safe_image, 'Facebook keeps its own wording');
+  assert.equal(holdReasonCopy('site_not_ready', instagram), HOLD_REASON_COPY.site_not_ready);
+
+  assert.equal(linkFact(INSTAGRAM_NETWORK), 'In the caption as text, with a link in bio cue');
+  assert.equal(
+    networkLinkNote('instagram', INSTAGRAM_NETWORK),
+    'Instagram has no first comment and its captions carry no clickable link, so there is no placement to choose: the article address goes in the caption as text under a link in bio line. A post needs an image we may upload; one without is held for you.',
+  );
+  assert.equal(placementCell(item({ placement: 'first_comment' }), INSTAGRAM_NETWORK), 'Link in bio');
+  assert.equal(placementCell(item({ placement: 'first_comment' }), FACEBOOK_NETWORK), 'First comment');
+  assert.equal(captionLength('a'.repeat(262), INSTAGRAM_NETWORK.captionLimit), '262 of 2,200');
+  assert.equal(captionLength('👍 ok', 2_200), '4 of 2,200', 'characters, not UTF-16 units');
+});
+
+test('the insights table shows the counters the readings carry, or the network\'s before the first one', () => {
+  const reading = (counts: Partial<QueueItemDetail['metrics'][number]>): QueueItemDetail['metrics'][number] => ({
+    fetched_at: '2026-12-21T08:00:00Z',
+    impressions: null,
+    clicks: null,
+    reactions: null,
+    reach: null,
+    likes: null,
+    comments: null,
+    saves: null,
+    shares: null,
+    ...counts,
+  });
+  const keys = (columns: ReturnType<typeof insightColumns>) => columns.map((column) => column.label);
+
+  assert.deepEqual(keys(insightColumns([], INSTAGRAM_NETWORK)), ['Reach', 'Likes', 'Comments', 'Saves', 'Shares']);
+  assert.deepEqual(keys(insightColumns([], FACEBOOK_NETWORK)), ['Impressions', 'Clicks', 'Reactions']);
+  assert.deepEqual(
+    keys(insightColumns([reading({ reach: 812, likes: 64, comments: 0, saves: 19, shares: 5 })], INSTAGRAM_NETWORK)),
+    ['Reach', 'Likes', 'Comments', 'Saves', 'Shares'],
+  );
+  assert.deepEqual(
+    keys(insightColumns([reading({ impressions: 1200, clicks: 14 }), reading({ reactions: 3 })], FACEBOOK_NETWORK)),
+    ['Impressions', 'Clicks', 'Reactions'],
+  );
 });

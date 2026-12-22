@@ -950,7 +950,9 @@ export type HouseBlockTag =
   /** The affiliate disclosure a social caption carries, where the endorsement is made. */
   | 'social-disclosure'
   /** The plain-language cue that the destination link is in the first comment. */
-  | 'link-placement-cue';
+  | 'link-placement-cue'
+  /** The cue on a network whose captions cannot carry a clickable link, above the address as text. */
+  | 'link-in-bio-cue';
 
 export interface HouseBlock {
   id: string;
@@ -1091,6 +1093,13 @@ export const SOCIAL_HOUSE_BLOCKS: HouseBlock[] = [
     version: 1,
     mandated: true,
     text: 'The link to the full piece is in the first comment.',
+  },
+  {
+    id: 'social-link-in-bio-cue',
+    tag: 'link-in-bio-cue',
+    version: 1,
+    mandated: true,
+    text: 'Full guide: link in bio.',
   },
 ];
 

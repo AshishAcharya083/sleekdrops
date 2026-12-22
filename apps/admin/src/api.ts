@@ -765,6 +765,20 @@ export interface Channel {
   placement: { value: LinkPlacement; setting: string };
   linkBudget: { used: number; cap: number; exhausted: boolean } | null;
   counts: Record<QueueFilter, number>;
+  /** How the network takes a link and an image, from the agent's channel rules. */
+  network: ChannelNetwork;
+}
+
+/**
+ * What a network's posts can carry. Instagram, for one, has no first comment
+ * to put a link in and no text-only post, so its link rides in the caption as
+ * text and a post with no image we may upload is held.
+ */
+export interface ChannelNetwork {
+  firstComment: boolean;
+  linkInBio: boolean;
+  imageRequired: boolean;
+  captionLimit: number;
 }
 
 export interface DistributionOverview {
@@ -809,6 +823,11 @@ export interface QueueItemDetail {
     impressions: number | null;
     clicks: number | null;
     reactions: number | null;
+    reach: number | null;
+    likes: number | null;
+    comments: number | null;
+    saves: number | null;
+    shares: number | null;
   }>;
 }
 
@@ -829,6 +848,55 @@ export const QUEUE_BULK_PATH = `${DISTRIBUTION_PATH}/items/bulk`;
 export const queueItemPath = (id: string): string => `${DISTRIBUTION_PATH}/items/${encodeURIComponent(id)}`;
 export const queueItemRecoveryPath = (id: string, action: QueueRecovery): string => `${queueItemPath(id)}/${action}`;
 export const queueItemPlacementPath = (id: string): string => `${queueItemPath(id)}/placement`;
+
+/** Whether Continue with Facebook can be offered, and the redirect address to register with Meta. */
+export interface MetaSignInStatus {
+  available: boolean;
+  /** The agent settings it waits for, by name. */
+  missing: string[];
+  redirectUri: string;
+}
+
+/** A started sign-in: the Meta dialog to send the operator to. */
+export interface MetaSignInStart {
+  id: string;
+  authorizeUrl: string;
+  expiresAt: string;
+}
+
+/** An account a sign-in can connect. The agent keeps its token; none is ever sent here. */
+export interface SignInCandidate {
+  id: string;
+  provider: string;
+  externalAccountId: string;
+  displayName: string;
+  /** Whether the operator may create content on it. */
+  canPost: boolean;
+  /** For an Instagram account, the Page it is linked to; null for a Page. */
+  linkedPageId: string | null;
+  /** This site's channel for the account, when it has one, with how near its token is to expiring. */
+  channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
+}
+
+export interface MetaSignInExchange {
+  id: string;
+  expiresAt: string;
+  candidates: SignInCandidate[];
+  /** The Instagram permissions declined in Meta's dialog; while any is, no Instagram account is listed. */
+  instagramDeclined: string[];
+}
+
+export interface MetaSignInConnection {
+  id: string;
+  channels: Channel[];
+  failures: Array<{ id: string; displayName: string; error: string }>;
+}
+
+export const META_SIGN_IN_PATH = `${DISTRIBUTION_PATH}/meta`;
+export const metaSignInStatusPath = (origin: string): string => `${META_SIGN_IN_PATH}?origin=${encodeURIComponent(origin)}`;
+export const META_SIGN_INS_PATH = `${META_SIGN_IN_PATH}/sign-ins`;
+export const META_SIGN_IN_EXCHANGE_PATH = `${META_SIGN_INS_PATH}/exchange`;
+export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PATH}/${encodeURIComponent(id)}/connect`;
 
 export function getToken(): string {
   return localStorage.getItem('sleekdrops_admin_token') ?? '';

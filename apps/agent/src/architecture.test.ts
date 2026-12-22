@@ -99,6 +99,48 @@ test('a heroes/ path literal is caught however it is quoted', () => {
   );
 });
 
+// [agent.image-conversion] ----------------------------------------------------
+
+const JPEG_MODULE = 'distribution/render/jpeg.ts';
+
+/** An import of sharp, or of a second image library doing its job, however it is written. */
+const IMAGE_LIBRARY_IMPORT =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"`](?:sharp|jimp|@jimp\/[^'"`]*|gm|canvas|@napi-rs\/canvas|imagemagick)['"`]/g;
+
+function imageLibraryImports({ path, source }: RepoFile): string[] {
+  return [...source.matchAll(IMAGE_LIBRARY_IMPORT)].map(
+    (match) =>
+      `[agent.image-conversion] ${path} imports ${match[0].replace(/^.*?['"`]/, '').replace(/['"`]$/, '')}` +
+      ` - convert or resize images only through toJpeg in ${JPEG_MODULE}`,
+  );
+}
+
+test('only the JPEG module imports an image library', async () => {
+  const sources = await productionSources();
+  const wrapper = sources.find(({ path }) => path === JPEG_MODULE);
+  assert.ok(wrapper && imageLibraryImports(wrapper).length > 0, `${JPEG_MODULE} no longer imports sharp`);
+  assert.deepEqual(sources.filter(({ path }) => path !== JPEG_MODULE).flatMap(imageLibraryImports), []);
+});
+
+test('an image library import is caught however it is written, outside the JPEG module', () => {
+  const caught = [
+    "import sharp from 'sharp';",
+    'const { default: sharp } = await import("sharp");',
+    "const Jimp = require('jimp');",
+    "import { Jimp } from '@jimp/core';",
+    'import "sharp";',
+  ].flatMap((source) => imageLibraryImports({ path: 'distribution/render/image.ts', source }));
+  assert.equal(caught.length, 5);
+  assert.equal(
+    caught[0],
+    `[agent.image-conversion] distribution/render/image.ts imports sharp - convert or resize images only through toJpeg in ${JPEG_MODULE}`,
+  );
+  assert.deepEqual(
+    imageLibraryImports({ path: 'tools/heroImages.ts', source: "// sharp edges\nimport { sharpen } from './sharpen.js';" }),
+    [],
+  );
+});
+
 // [agent.telemetry] -----------------------------------------------------------
 
 /** The telemetry modules, and the logger's bridge to the OpenTelemetry logs pipeline. */

@@ -40,6 +40,17 @@ import {
   type RecoveryOutcome,
 } from '../distribution/admin.js';
 import { listConnections } from '../distribution/channels.js';
+import {
+  connectSignIn,
+  connectSignInSchema,
+  exchangeSignIn,
+  exchangeSignInSchema,
+  metaSignInQuerySchema,
+  metaSignInStatus,
+  startSignIn,
+  startSignInSchema,
+  type MetaSignInDeps,
+} from '../distribution/metaSignIn.js';
 import { placementPerformance } from '../distribution/insights.js';
 import { getProvider, registeredProviders } from '../distribution/providers.js';
 import {
@@ -142,6 +153,7 @@ import {
   queueItemBelongs,
   topicBelongs,
 } from './scope.js';
+import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor, siteLinks } from '../platform/publishTarget.js';
 
@@ -150,7 +162,7 @@ const log = createLogger('api');
 /** Reference-material limits - mirror the admin upload guard (multiple .md,
  *  up to 5 files, 2 MB each) so the API is safe even without the UI. */
 const MAX_REFERENCES = 5;
-const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
+const MAX_REFERENCE_BYTES = 2 * MIB_BYTES;
 
 type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -435,7 +447,7 @@ function validateReferences(input: unknown): Validated<ReferenceMaterial[]> {
 const MAX_ALT_CHARS = 300;
 
 /** Room for the multipart envelope on top of the image itself. */
-const MULTIPART_OVERHEAD = 64 * 1024;
+const MULTIPART_OVERHEAD = 64 * KIB_BYTES;
 
 const NO_IMAGE_STORAGE =
   'hero-image storage is not configured - set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the agent platform';
@@ -592,6 +604,8 @@ export interface AppOptions {
   adminDist?: string;
   /** Where product events go - Hera Analytics unless a test supplies a recorder. */
   trackEvent?: (event: AgentEvent) => void;
+  /** The Meta app and Graph calls a sign-in uses - the real ones unless a test supplies its own. */
+  metaSignIn?: MetaSignInDeps;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -1771,6 +1785,46 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
     try {
       return c.json({ ok: true, item: await overridePlacement(id, body.placement) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // ── Meta sign-in: connect channels without pasting a token ───────────────
+  // The panel names its own origin, because the redirect address Meta sends
+  // the operator back to is on it. Nothing here replies with the app secret,
+  // the code or any token: candidates carry names and ids only.
+  app.get('/api/distribution/meta', (c) => {
+    const parsed = metaSignInQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    return c.json({ meta_sign_in: metaSignInStatus(parsed.data.origin, options.metaSignIn) });
+  });
+
+  app.post('/api/distribution/meta/sign-ins', async (c) => {
+    const parsed = startSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await startSignIn(c.get('platform').id, parsed.data, options.metaSignIn) }, 201);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/distribution/meta/sign-ins/exchange', async (c) => {
+    const parsed = exchangeSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await exchangeSignIn(c.get('platform').id, parsed.data, options.metaSignIn) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/distribution/meta/sign-ins/:id/connect', async (c) => {
+    const parsed = connectSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await connectSignIn(c.get('platform').id, c.req.param('id'), parsed.data) });
     } catch (err) {
       return domainRefusal(c, err);
     }

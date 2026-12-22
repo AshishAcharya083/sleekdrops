@@ -62,7 +62,7 @@ test('a live link opens the post in a new tab, says so to screen readers and is 
   const link = page.slice(page.indexOf('function PostLink('), page.indexOf('const HERO_BUSY_STATUS'));
   assert.match(link, /if \(!url\) return <>\{slug\}<\/>;/, 'a post with no live address shows its bare slug');
   assert.match(link, /target="_blank"\s+rel="noreferrer"/);
-  assert.match(link, /track\(EVENTS\.liveLinkOpened, \{ target: 'site_article', slug, surface: SURFACES\.published \}\)/);
+  assert.match(link, /track\(EVENTS\.liveLinkOpened, \{ target: LIVE_LINK_TARGETS\.siteArticle, slug, surface: SURFACES\.published \}\)/);
   assert.match(link, /<span className="ext" aria-hidden="true">\s*↗\s*<\/span>/);
   assert.match(link, /<span className="sr"> \(opens the live post in a new tab\)<\/span>/);
   assert.match(page, /url=\{siteArticleUrl\(platform, p\.slug, p\.edition_id\)\}/);

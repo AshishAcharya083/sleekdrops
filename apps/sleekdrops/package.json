@@ -30,7 +30,7 @@
     "astro": "catalog:",
     "remark-gfm": "^4.0.1",
     "schema-dts": "^2.0.0",
-    "sharp": "^0.34.5",
+    "sharp": "catalog:",
     "typescript": "catalog:"
   },
   "devDependencies": {

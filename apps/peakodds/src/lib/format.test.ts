@@ -4,9 +4,12 @@ import {
   addCalendarDays,
   calendarDay,
   formatAsAt,
+  formatCount,
   formatDayHeading,
   formatDayRange,
   formatKickOff,
+  formatMoney,
+  formatPercent,
   formatPubDate,
   formatSourceAddress,
   formatSourceDate,
@@ -145,4 +148,32 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(14, 'expired preview'), '14 expired previews');
   assert.equal(plural(0, 'guide'), '0 guides');
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
+});
+
+test('money is shown to the cent in dollars on AU and pounds on Global', () => {
+  assert.equal(formatMoney(10, 'au'), '$10.00');
+  assert.equal(formatMoney(1234.5, 'au'), '$1,234.50');
+  assert.equal(formatMoney(1234.5, 'global'), '£1,234.50');
+  assert.equal(formatMoney(328.125, 'global'), '£328.13');
+  assert.equal(formatMoney(0, 'global'), '£0.00');
+});
+
+test('a loss keeps its sign, and an amount that rounds to nothing has none', () => {
+  assert.equal(formatMoney(-5, 'au'), '-$5.00');
+  assert.equal(formatMoney(-5, 'global'), '-£5.00');
+  assert.equal(formatMoney(-0.004, 'au'), '$0.00');
+  assert.throws(() => formatMoney(Number.NaN, 'au'), RangeError);
+});
+
+test('a percentage is shown to at most two places', () => {
+  assert.equal(formatPercent(37.5), '37.5%');
+  assert.equal(formatPercent(200 / 3), '66.67%');
+  assert.equal(formatPercent(10), '10%');
+  assert.throws(() => formatPercent(Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('a whole number is grouped in thousands', () => {
+  assert.equal(formatCount(1_000_000), '1,000,000');
+  assert.equal(formatCount(15), '15');
+  assert.throws(() => formatCount(2.5), RangeError);
 });

@@ -41,6 +41,7 @@
   --color-rule: rgb(27 21 48 / 0.25);
   --color-halftone: rgb(27 21 48 / 0.17);
   --color-ink-faint: rgb(27 21 48 / 0.4);
+  --color-cream-faint: rgb(255 241 201 / 0.35); /* dashed rules on an ink panel */
   /* Ball glyphs in the post artwork */
   --color-ball-red: #e2363f;
   --color-ball-orange: #ff8a2a;
@@ -80,6 +81,7 @@
   --tracking-label: 0.12em;
   --leading-display: 0.9;
   --leading-body: 1.65;
+  --text-label-xs: 0.625rem; /* 10, a results bar label on phones */
   --text-label-sm: 0.6875rem; /* 11, as-at stamps and tags */
   --text-label: 0.75rem; /* 12 */
   --text-label-lg: 0.8125rem; /* 13, the pick badge */
@@ -257,6 +259,16 @@
   --switch-inset: 3px; /* track around the thumb */
   --chance-bar-height: 16px;
   --chance-bar-min-width: 64px;
+
+  /* Calculators */
+  --size-calc-field: 56px; /* a calculator's lead input box and its FAQ rows */
+  --size-calc-field-md: 52px; /* a selection's price box */
+  --size-calc-box: 128px; /* a deduction or bonus box */
+  --size-calc-box-sm: 112px;
+  --border-calc-accent: 5px; /* the coloured edge of a calculator note or error */
+  --border-calc-prompt: 6px; /* the ink edge of the place-terms prompt */
+  --text-calc-lead: 1.625rem; /* 26, the potential return in the results bar */
+  --text-calc-figure-sm: 1.0625rem; /* 17, a results figure on phones */
 
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */

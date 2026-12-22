@@ -212,6 +212,19 @@ exempt publisher Page. Until they are answered the default placement is
 `first_comment` (admin Channels tab or Settings → `facebook_link_placement`), which never
 depends on the cap.
 
+### Connecting the Instagram account
+
+Instagram posts go out as the Facebook Page the Instagram professional account
+is linked to, so there is nothing new to mint. In the Channels tab, **Continue
+with Facebook** also asks for `instagram_basic`, `instagram_content_publish`
+and `instagram_manage_insights`, and the picker lists each Page's linked
+Instagram account beneath it. Tick it to connect it with the Page's token
+(kept as `instagram-account-token`, or `INSTAGRAM_ACCOUNT_TOKEN` when the
+deployment mounts it). Instagram has no clickable caption link, so the caption
+carries the article address as text under "Full guide: link in bio." - keep the
+account's bio link pointing at the site. A post with no image we may upload is
+held in the queue until a hero image is added and the item released.
+
 The agent serves the admin panel itself, and the panel always talks to the
 agent that served it. The one hosted copy is the Test environment's (see
 [Where everything runs](#where-everything-runs)); a local `./up.sh` serves its

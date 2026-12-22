@@ -1,0 +1,65 @@
+---
+// A labelled calculator field for a stake, deduction, bonus or tote
+// dividend: the label above the box (or inside it), and a note a script fills
+// beside it when the entry cannot be used. The page script finds the input by
+// the hook it passes and the note as [data-field-error] in the same field.
+import FieldError from '@components/calculator/FieldError.astro';
+import InputBox from '@components/calculator/InputBox.astro';
+
+interface Props {
+  /** Makes the field's ids unique on the page. */
+  id: string;
+  /** Drawn above or inside the box; left out when the page's own <label for={id}> names it. */
+  label?: string;
+  /**
+   * above: a small caps label over a 128px box; inside: the label within a
+   * full-width box; outside: no label here, as the page labels the field.
+   */
+  labelAt: 'above' | 'inside' | 'outside';
+  /** A data-* hook on the input, such as { 'data-bet-field': 'stake' }. */
+  hooks: Readonly<Record<`data-${string}`, string>>;
+  inputmode: 'decimal' | 'numeric';
+  prefix?: string;
+  unit?: { readonly symbol: string; readonly spoken: string };
+  placeholder?: string;
+  size?: 'lg' | 'md' | 'sm';
+}
+
+const { id, label, labelAt, hooks, inputmode, prefix, unit, placeholder, size = labelAt === 'above' ? 'sm' : 'md' } =
+  Astro.props;
+const errorId = `${id}-error`;
+---
+
+<div class="number" data-at={labelAt} data-number-field>
+  {labelAt === 'above' && <label class="above" for={id}>{label}</label>}
+  <InputBox
+    id={id}
+    inLabel={labelAt === 'inside' ? label : undefined}
+    prefix={prefix}
+    unit={unit}
+    size={size}
+    inputmode={inputmode}
+    placeholder={placeholder}
+    {...hooks}
+  />
+  <FieldError id={errorId} hooks={{ 'data-field-error': '' }} />
+</div>
+
+<style>
+  .number {
+    min-width: 0;
+  }
+
+  .number[data-at='above'] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+  }
+
+  .above {
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+</style>

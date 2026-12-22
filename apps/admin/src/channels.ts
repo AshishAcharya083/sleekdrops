@@ -9,13 +9,17 @@
  */
 import type {
   Channel,
+  ChannelNetwork,
   DistributionStatus,
   HoldReason,
   LinkPlacement,
   QueueFilter,
   QueueItem,
+  QueueItemDetail,
   QueueRecovery,
+  MetaSignInConnection,
   RecoveryOutcome,
+  SignInCandidate,
   TokenTier,
 } from './api';
 import type { NoticeTone, ToneBadgeValue } from './components.tsx';
@@ -309,12 +313,106 @@ export const HOLD_REASON_COPY: Record<HoldReason, ReasonCopy> = {
   },
 };
 
+/**
+ * The hold copy for this channel. A network with no text-only post cannot fall
+ * back to a post without the image, so its missing image is the whole story -
+ * no budget to wait out, only an image to add.
+ */
+export function holdReasonCopy(reason: HoldReason, channel: Pick<Channel, 'provider' | 'network'>): ReasonCopy {
+  const copy = HOLD_REASON_COPY[reason];
+  if (reason !== 'no_safe_image' || !channel.network.imageRequired) return copy;
+  return {
+    ...copy,
+    detail: `There is no image we may upload for this post, and ${providerLabel(channel.provider)} has no text-only post. Release it to try making an image again.`,
+  };
+}
+
+/** How a network that takes no first comment carries the link: the drawer's Link fact. */
+export function linkFact(network: Pick<ChannelNetwork, 'linkInBio'>): string {
+  return network.linkInBio ? 'In the caption as text, with a link in bio cue' : 'In the caption';
+}
+
+/**
+ * The settings note for a network that takes no first comment: why there is no
+ * placement to pick, and what becomes of a post with no image where the network
+ * has no text-only post.
+ */
+export function networkLinkNote(
+  provider: string,
+  network: Pick<ChannelNetwork, 'linkInBio' | 'imageRequired'>,
+): string {
+  const label = providerLabel(provider);
+  const where = network.linkInBio
+    ? `${label} has no first comment and its captions carry no clickable link, so there is no placement to choose: the article address goes in the caption as text under a link in bio line.`
+    : `${label} has no first comment, so there is no placement to choose: the link goes in the caption.`;
+  return network.imageRequired ? `${where} A post needs an image we may upload; one without is held for you.` : where;
+}
+
+/**
+ * The queue row's placement cell. A network with no first comment has nothing
+ * to choose between, so the row says where the link goes instead of naming a
+ * placement the operator could never pick.
+ */
+export function placementCell(item: Pick<QueueItem, 'placement'>, network: Pick<ChannelNetwork, 'firstComment' | 'linkInBio'>): string {
+  if (network.firstComment) return PLACEMENT_LABEL[item.placement];
+  return network.linkInBio ? 'Link in bio' : PLACEMENT_LABEL.in_body;
+}
+
+/** "262 of 2,200" - a caption's length against the network's limit, in characters as the network counts them. */
+export function captionLength(caption: string, limit: number): string {
+  const count = [...caption].length;
+  return `${count.toLocaleString('en-AU')} of ${limit.toLocaleString('en-AU')}`;
+}
+
+type Reading = QueueItemDetail['metrics'][number];
+export type InsightCounter = Exclude<keyof Reading, 'fetched_at'>;
+
+/** Every counter a reading can carry, in the order the insights table shows them. */
+const INSIGHT_COUNTERS: ReadonlyArray<{ key: InsightCounter; label: string }> = [
+  { key: 'impressions', label: 'Impressions' },
+  { key: 'reach', label: 'Reach' },
+  { key: 'clicks', label: 'Clicks' },
+  { key: 'reactions', label: 'Reactions' },
+  { key: 'likes', label: 'Likes' },
+  { key: 'comments', label: 'Comments' },
+  { key: 'saves', label: 'Saves' },
+  { key: 'shares', label: 'Shares' },
+];
+
+/** The counters a network that sends readers through a link in bio reports in place of clicks. */
+const LINK_IN_BIO_COUNTERS: ReadonlySet<InsightCounter> = new Set(['reach', 'likes', 'comments', 'saves', 'shares']);
+const LINKED_POST_COUNTERS: ReadonlySet<InsightCounter> = new Set(['impressions', 'clicks', 'reactions']);
+
+/**
+ * The insights table's columns: the counters this post's readings carry, or,
+ * before the first reading, the ones its network reports. A counter the
+ * network never sends would only be a column of dashes.
+ */
+export function insightColumns(
+  metrics: readonly Reading[],
+  network: Pick<ChannelNetwork, 'linkInBio'>,
+): Array<{ key: InsightCounter; label: string }> {
+  const reported = INSIGHT_COUNTERS.filter(({ key }) => metrics.some((reading) => reading[key] !== null && reading[key] !== undefined));
+  if (reported.length > 0) return reported;
+  const expected = network.linkInBio ? LINK_IN_BIO_COUNTERS : LINKED_POST_COUNTERS;
+  return INSIGHT_COUNTERS.filter(({ key }) => expected.has(key));
+}
+
 export interface RowReason {
   kind: 'hold' | 'error' | 'degraded' | 'none';
   glyph: string | null;
   heading: string | null;
   /** The agent's own words, when there are any worth showing. */
   detail: string | null;
+}
+
+/**
+ * The agent's own sentence under the drawer's reason heading. A held item's
+ * hold copy already says what its provider's fixed sentence says, so only a
+ * wait that is still checked by itself keeps what the agent last saw.
+ */
+export function drawerReasonDetail(item: Pick<QueueItem, 'status' | 'holdReason'>, reason: RowReason): string | null {
+  return item.holdReason && item.status === 'held' ? null : reason.detail;
 }
 
 export function rowReason(item: Pick<QueueItem, 'status' | 'holdReason' | 'lastError'>): RowReason {
@@ -444,4 +542,177 @@ export function disconnectQueueNote(counts: { pending: number; held: number }): 
     );
   }
   return notes.join(' ');
+}
+
+// ── Continue with Facebook ──────────────────────────────────────────────────
+
+/**
+ * Where Meta sends the operator back to, on the panel's own origin.
+ * Mirrors apps/agent/src/distribution/metaSignIn.ts (META_CALLBACK_PATH);
+ * both copies are pinned to the same literal by their tests.
+ */
+export const META_CALLBACK_PATH = '/channels/meta-callback';
+
+/** The networks a Meta sign-in connects: a Page, and the Instagram account linked to it. */
+const META_SIGN_IN_PROVIDERS: ReadonlySet<string> = new Set(['facebook', 'instagram']);
+
+export function offersMetaSignIn(provider: string): boolean {
+  return META_SIGN_IN_PROVIDERS.has(provider);
+}
+
+/** What Meta sent the operator back with. */
+export type MetaCallback =
+  | { kind: 'code'; code: string; state: string }
+  | { kind: 'cancelled' }
+  | { kind: 'failed'; message: string };
+
+/** Meta's answer when the operator closed the dialog or said no. */
+const META_CANCELLED_ERROR = 'access_denied';
+
+export const SIGN_IN_CANCELLED = 'Sign-in cancelled';
+
+/** The sign-in Meta sent the operator back with, or null when this page is not its callback. */
+export function readMetaCallback(location: Pick<Location, 'pathname' | 'search'>): MetaCallback | null {
+  if (location.pathname !== META_CALLBACK_PATH) return null;
+  const params = new URLSearchParams(location.search);
+  const error = params.get('error');
+  if (error === META_CANCELLED_ERROR) return { kind: 'cancelled' };
+  if (error) {
+    return { kind: 'failed', message: params.get('error_description') || params.get('error_reason') || error };
+  }
+  const code = params.get('code');
+  const state = params.get('state');
+  if (code && state) return { kind: 'code', code, state };
+  return { kind: 'failed', message: 'Meta sent you back without a sign-in code.' };
+}
+
+/** "Not set on the agent: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. Set both, then restart it." */
+export function metaMissingNote(missing: readonly string[]): string {
+  return `Not set on the agent: ${missing.join(' and ')}. Set ${missing.length > 1 ? 'both' : 'it'}, then restart it.`;
+}
+
+/**
+ * Where a listed account stands: posting with a token that needs nothing,
+ * posting with one running out (worth swapping for the sign-in's), back for
+ * a reconnect, new, or not one the operator may post to.
+ */
+export type CandidateState = 'connected' | 'replace' | 'reconnect' | 'available' | 'cannot_post';
+
+export function candidateState(candidate: SignInCandidate): CandidateState {
+  const channel = candidate.channel;
+  if (channel?.status === 'active') return candidate.canPost && channel.tokenTier !== 'ok' ? 'replace' : 'connected';
+  if (!candidate.canPost) return 'cannot_post';
+  return channel ? 'reconnect' : 'available';
+}
+
+/** Whether the picker lets the operator tick this account; ticking a connected one replaces its token. */
+export function candidatePickable(candidate: SignInCandidate): boolean {
+  return candidate.canPost;
+}
+
+/** The pill beside a listed account; a new one has none. */
+export function candidateBadge(candidate: SignInCandidate): ToneBadgeValue | null {
+  switch (candidateState(candidate)) {
+    case 'connected':
+      return { tone: 'green', glyph: '✓', label: 'Connected' };
+    case 'replace':
+      return { tone: 'amber', glyph: '▲', label: 'Replace token' };
+    case 'reconnect':
+      return candidate.channel?.status === 'needs_reauth'
+        ? { tone: 'amber', glyph: '▲', label: 'Needs new token' }
+        : { tone: 'gray', glyph: '⊘', label: 'Disconnected' };
+    case 'cannot_post':
+      return {
+        tone: 'gray',
+        label: 'Cannot post',
+        title: candidate.linkedPageId
+          ? 'You do not have the task that creates content on the Page this account is linked to'
+          : 'You do not have the task that creates content on this Page',
+      };
+    case 'available':
+      return null;
+  }
+}
+
+/** What a screen reader hears for a listed account's checkbox. */
+export function candidateCheckboxLabel(candidate: SignInCandidate): string {
+  const kind = candidate.linkedPageId ? 'account' : 'Page';
+  const name = `${providerLabel(candidate.provider)} ${kind} ${candidate.displayName}`;
+  switch (candidateState(candidate)) {
+    case 'connected':
+      return `${name}, already connected`;
+    case 'replace':
+      return `${name}, replace token`;
+    case 'reconnect':
+    case 'available':
+      return name;
+    case 'cannot_post':
+      return `${name}, you cannot post to it`;
+  }
+}
+
+/** The accounts ticked when the picker opens: the ones whose token Meta stopped accepting or is running out. */
+export function initialPicks(candidates: readonly SignInCandidate[]): Set<string> {
+  return new Set(
+    candidates
+      .filter((candidate) => {
+        const state = candidateState(candidate);
+        return state === 'replace' || (state === 'reconnect' && candidate.channel?.status === 'needs_reauth');
+      })
+      .map((candidate) => candidate.id),
+  );
+}
+
+/** One Page in the picker, with the accounts linked to it beneath. */
+export interface SignInPage {
+  page: SignInCandidate;
+  linked: SignInCandidate[];
+}
+
+/**
+ * The picker's rows: each Page in the order Meta listed them, carrying the
+ * Instagram account linked to it. An account whose Page the sign-in did not
+ * list stands on a row of its own rather than going missing.
+ */
+export function signInPages(candidates: readonly SignInCandidate[]): SignInPage[] {
+  const pages = candidates.filter((candidate) => !candidate.linkedPageId);
+  const listedPages = new Set(pages.map((page) => page.externalAccountId));
+  const rows: SignInPage[] = [];
+  for (const candidate of candidates) {
+    if (!candidate.linkedPageId) {
+      rows.push({
+        page: candidate,
+        linked: candidates.filter((linked) => linked.linkedPageId === candidate.externalAccountId),
+      });
+    } else if (!listedPages.has(candidate.linkedPageId)) {
+      rows.push({ page: candidate, linked: [] });
+    }
+  }
+  return rows;
+}
+
+/** The line under a Page that has no Instagram account linked to it. */
+export const NO_LINKED_ACCOUNT = 'No Instagram professional account linked';
+
+/**
+ * Why the picker lists no Instagram account at all, when the operator declined
+ * what posting to one takes; null when nothing was declined. Said once, in
+ * place of a "none linked" line under every Page that would not be true.
+ */
+export function instagramDeclinedNote(declined: readonly string[]): string | null {
+  if (declined.length === 0) return null;
+  return `No Instagram accounts are listed because Meta was not allowed ${listed(declined)}. To connect one, continue with Facebook again and allow ${declined.length === 1 ? 'it' : 'them'}.`;
+}
+
+/** "A, B and C". */
+function listed(names: readonly string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** The notice after connecting what a sign-in listed: what connected, and what did not and why. */
+export function signInConnectedNotice(outcome: MetaSignInConnection): { tone: NoticeTone; text: string } {
+  const connected = outcome.channels.length > 0 ? `Connected ${listed(outcome.channels.map(channelTitle))}.` : 'Nothing was connected.';
+  if (outcome.failures.length === 0) return { tone: 'ok', text: connected };
+  const failed = outcome.failures.map((failure) => `${failure.displayName}: ${failure.error}`).join(' ');
+  return { tone: 'warn', text: `${connected} Not connected - ${failed}` };
 }

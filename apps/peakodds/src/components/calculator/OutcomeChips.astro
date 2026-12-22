@@ -1,0 +1,63 @@
+---
+// How a selection settled, as a row of pill chips that fill with the result's
+// colour once chosen: Won, Placed (each way only), Lost, Void and Dead heat.
+// The page script hides a chip the bet cannot use, by its data-outcome-chip,
+// and sets the rail's data-count, on data-outcome-chips, to the chips showing.
+import ChipRail from '@components/calculator/ChipRail.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import type { SelectionOutcome } from '@lib/bet-calc';
+
+interface Props {
+  /** The radios' shared name, unique on the page. */
+  name: string;
+  outcomes: readonly SelectionOutcome[];
+  /** A data-* attribute on every radio. */
+  hook: `data-${string}`;
+  /** Chips drawn hidden until the bet can use them, such as 'placed' before each way. */
+  hiddenOutcomes?: readonly SelectionOutcome[];
+}
+
+const CHIPS: Readonly<Record<SelectionOutcome, { readonly label: string; readonly fill: string }>> = {
+  won: { label: 'Won', fill: 'var(--color-lime)' },
+  placed: { label: 'Placed', fill: 'var(--color-mint)' },
+  lost: { label: 'Lost', fill: 'var(--color-flare-soft)' },
+  void: { label: 'Void', fill: 'var(--color-grey-2)' },
+  'dead-heat': { label: 'Dead heat', fill: 'var(--color-yolk)' },
+};
+
+const { name, outcomes, hook, hiddenOutcomes = [] } = Astro.props;
+const chips = outcomes.map((outcome) => ({
+  value: outcome,
+  ...CHIPS[outcome],
+  hidden: hiddenOutcomes.includes(outcome),
+  hooks: { 'data-outcome-chip': outcome },
+}));
+---
+
+<div class="result">
+  <p class="label" id={`${name}-label`}><Eyebrow parts={['Result']} /></p>
+  <ChipRail
+    name={name}
+    options={chips}
+    hook={hook}
+    checked="won"
+    labelledby={`${name}-label`}
+    layout="grid"
+    shape="pill"
+    hooks={{ 'data-outcome-chips': '' }}
+  />
+</div>
+
+<style>
+  .result {
+    min-width: 0;
+    margin: var(--space-3) 0 0;
+  }
+
+  .label {
+    display: flex;
+    margin: 0 0 var(--space-1-5);
+    --eyebrow-color: var(--color-muted);
+    --eyebrow-size: var(--text-label-sm);
+  }
+</style>
