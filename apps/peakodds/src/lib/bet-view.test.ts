@@ -272,3 +272,16 @@ test('a settled Lucky bonus is a row of the working that says when it pays', () 
   assert.ok(bonus);
   assert.ok(bonus.why.includes('It pays on exactly 1 winner (win part at 2× the odds) or all 4 (+10%)'));
 });
+
+test('the bonus terms write the all-winners percentage as every calculator percentage is written', () => {
+  const view = betView({
+    ...multi,
+    edition: 'global',
+    type: 'lucky-15',
+    stake: '1',
+    selections: [selection('4/1'), selection('6/1'), selection('3/1'), selection('7/2')],
+    bonus: { oneWinnerOddsMultiplier: 2, allWinnersPercent: 12.345, allWinnersOn: 'returns' },
+  });
+  const bonus = view.working?.rows.find((row) => row.kind === 'bonus');
+  assert.ok(bonus?.why.includes('It pays on exactly 1 winner (win part at 2× the odds) or all 4 (+12.35%)'));
+});

@@ -30,7 +30,7 @@ import {
 } from './bet-calc.ts';
 import { decodeBet, encodeBet } from './bet-state.ts';
 import type { ResultValue, ShownOddsFormat } from './calculator-view.ts';
-import { formatMoney, plural } from './format.ts';
+import { formatMoney, formatPercent, plural } from './format.ts';
 import { oddsInAllFormats, parseOdds } from './odds-input.ts';
 
 /** Stands for a row's key in the selection template's ids and names. */
@@ -393,7 +393,7 @@ function bonusTerms(bet: Bet): string {
   if (!bet.bonus) return '';
   const { oneWinnerOddsMultiplier, allWinnersPercent } = bet.bonus;
   const all = bet.selections.length;
-  return `It pays on exactly 1 winner (win part at ${oneWinnerOddsMultiplier}× the odds) or all ${all} (+${allWinnersPercent}%)`;
+  return `It pays on exactly 1 winner (win part at ${oneWinnerOddsMultiplier}× the odds) or all ${all} (+${formatPercent(allWinnersPercent)})`;
 }
 
 /** The odds the bonus example starts from when the first selection has none yet. */
