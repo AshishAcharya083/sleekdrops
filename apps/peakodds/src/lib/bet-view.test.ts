@@ -273,6 +273,10 @@ test("the bonus example prices the first selection's boosted win part in the pag
   assert.equal(bonusExample(lucky, 'decimal'), 'Win part only · a 5.00 winner is paid at 9.00');
   const unpriced = { ...lucky, selections: [selection(''), ...lucky.selections.slice(1)] };
   assert.equal(bonusExample(unpriced, 'fractional'), 'Win part only · a 4/1 winner is paid at 8/1');
+  const shortPriced = { ...lucky, selections: [selection('13/8'), ...lucky.selections.slice(1)] };
+  assert.equal(bonusExample(shortPriced, 'fractional'), 'Win part only · a 13/8 winner is paid at 13/4');
+  const elevenEighths = { ...lucky, selections: [selection('11/8'), ...lucky.selections.slice(1)] };
+  assert.equal(bonusExample(elevenEighths, 'decimal'), 'Win part only · a 2.38 winner is paid at 3.75');
   const noMultiplier = { ...lucky, bonus: { ...lucky.bonus!, oneWinnerOddsMultiplier: Number.NaN } };
   assert.equal(bonusExample(noMultiplier, 'fractional'), 'Win part only');
 });

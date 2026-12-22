@@ -2,9 +2,11 @@
 // ([peakodds.bet-calculator]): every bet type, each way, win and place
 // deductions, dead heat, void, tote and the Lucky 15/31/63 bonus, with the
 // working for every line. A deduction comes off a leg's winnings before any
-// dead heat divides its stake.
+// dead heat divides its stake. Each part of a line is settled to the cent, as
+// a bookmaker pays it, before any figure is added up, so the working and the
+// totals agree to the penny.
 import type { EditionId } from '../data/editions.ts';
-import { formatCount, formatMoney, formatPercent, plural } from './format.ts';
+import { formatCount, formatMoney, formatPercent, plural, roundToCents } from './format.ts';
 import { parseDividend, parseOdds, type OddsRefusal, type ParsedOdds } from './odds-input.ts';
 
 export const BET_TYPES = [
@@ -251,8 +253,8 @@ export function calculateBet(bet: Bet): BetResult {
     settleLine(bet, line, legs, stake.unitStake),
   );
   const bonus = takesLuckyBonus(bet.type) && bet.bonus ? luckyBonus(bet, bet.bonus, lines, stake.unitStake) : null;
-  const totalReturn = sum(lines.map((line) => line.return)) + (bonus?.amount ?? 0);
-  return { status: 'settled', stake, totalReturn, profit: totalReturn - stake.total, lines, bonus };
+  const totalReturn = roundToCents(sum(lines.map((line) => line.return)) + (bonus?.amount ?? 0));
+  return { status: 'settled', stake, totalReturn, profit: roundToCents(totalReturn - stake.total), lines, bonus };
 }
 
 type ExpandedLine = { readonly kind: LineKind; readonly selections: readonly number[] };
@@ -381,8 +383,8 @@ function stakeBreakdown(bet: Bet): StakeBreakdown {
   if (!parsed.ok) throw new Error('stakeBreakdown needs a valid stake');
   const lines = lineCount(bet.type, bet.selections.length);
   const factor = eachWayFactor(bet);
-  const unitStake = bet.stakeIs === 'total' ? Math.round((parsed.amount * 100) / (lines * factor)) / 100 : parsed.amount;
-  const total = Math.round(unitStake * lines * factor * 100) / 100;
+  const unitStake = bet.stakeIs === 'total' ? roundToCents(parsed.amount / (lines * factor)) : parsed.amount;
+  const total = roundToCents(unitStake * lines * factor);
   const money = (amount: number): string => formatMoney(amount, bet.edition);
   const eachWay = factor === 2 ? ' × 2 (each way)' : '';
   return {
@@ -619,7 +621,7 @@ function settleLine(bet: Bet, line: ExpandedLine, legs: readonly SettledSelectio
     label: bet.type === 'same-game-multi' ? 'Same game multi' : numbers.join(line.kind === 'single-stakes-about' ? ' then ' : ' + '),
     group: lineGroup(bet, line),
     stake: unitStake * parts.length,
-    return: sum(parts.map((part) => part.return)),
+    return: roundToCents(sum(parts.map((part) => part.return))),
     parts,
   };
 }
@@ -631,7 +633,7 @@ function multiplePart(
   money: (amount: number) => string,
 ): WorkingPart {
   const price = legs.reduce((product, leg) => product * leg.price, 1);
-  const returned = stake * price;
+  const returned = roundToCents(stake * price);
   const prices = legs.map((leg) => formatFactor(leg.price));
   const product = legs.length > 1 ? `${prices.join(' × ')} = ${formatFactor(price)}, ` : '';
   return {
@@ -654,10 +656,10 @@ function stakesAboutPart(
   money: (amount: number) => string,
 ): WorkingPart {
   const [first, second] = legs;
-  const firstReturn = stake * first.price;
+  const firstReturn = roundToCents(stake * first.price);
   const rolled = Math.min(stake, firstReturn);
-  const secondReturn = rolled * second.price;
-  const returned = firstReturn - rolled + secondReturn;
+  const secondReturn = roundToCents(rolled * second.price);
+  const returned = roundToCents(firstReturn - rolled + secondReturn);
   const firstText = `${money(stake)} × ${formatFactor(first.price)} = ${money(firstReturn)}`;
   const text =
     rolled > 0
@@ -681,8 +683,8 @@ function luckyBonus(bet: Bet, bonus: LuckyBonus, lines: readonly WorkingLine[], 
   if (winners === 1 && bonus.oneWinnerOddsMultiplier > 1) {
     const winner = bet.selections.findIndex(paysWinPart) + 1;
     const single = lines.find((line) => line.kind === 'single' && line.selections[0] === winner);
-    const winnings = Math.max(0, (single?.parts[0].return ?? 0) - unitStake);
-    const amount = winnings * (bonus.oneWinnerOddsMultiplier - 1);
+    const winnings = Math.max(0, roundToCents((single?.parts[0].return ?? 0) - unitStake));
+    const amount = roundToCents(winnings * (bonus.oneWinnerOddsMultiplier - 1));
     return {
       amount,
       text: `1 winner: its single pays ${bonus.oneWinnerOddsMultiplier} × the odds, adding ${money(amount)}`,
@@ -694,8 +696,8 @@ function luckyBonus(bet: Bet, bonus: LuckyBonus, lines: readonly WorkingLine[], 
     const winReturns = sum(winParts.map((part) => part.return));
     const winStakes = sum(winParts.map((part) => part.stake));
     // Short-priced dead heats can return less than their stake; a bonus is never negative.
-    const base = bonus.allWinnersOn === 'returns' ? winReturns : Math.max(0, winReturns - winStakes);
-    const amount = (base * bonus.allWinnersPercent) / 100;
+    const base = roundToCents(bonus.allWinnersOn === 'returns' ? winReturns : Math.max(0, winReturns - winStakes));
+    const amount = roundToCents((base * bonus.allWinnersPercent) / 100);
     return {
       amount,
       text: `All ${count} won: ${formatPercent(bonus.allWinnersPercent)} of the win-part ${bonus.allWinnersOn} ${money(base)} adds ${money(amount)}`,

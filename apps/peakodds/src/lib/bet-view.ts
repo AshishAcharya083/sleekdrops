@@ -415,6 +415,9 @@ function bonusTerms(bet: Bet): string {
 /** The odds the bonus example starts from when the first selection has none yet. */
 const SAMPLE_ODDS = '4/1';
 
+// Large enough that settling to the cent cannot move the boosted price's two decimal places.
+const BONUS_EXAMPLE_STAKE = 10_000;
+
 /**
  * The bonus help line: 'Win part only · a 4/1 winner is paid at 8/1', with
  * the first selection's price, or a sample, in the format the page shows.
@@ -427,7 +430,7 @@ export function bonusExample(bet: Bet, format: ShownOddsFormat): string {
   const odds = parseOdds(typed).ok ? typed : SAMPLE_ODDS;
   const loneWinner: Bet = {
     ...bet,
-    stake: '1',
+    stake: String(BONUS_EXAMPLE_STAKE),
     stakeIs: 'per-line',
     eachWay: false,
     placeTerms: null,
@@ -440,7 +443,7 @@ export function bonusExample(bet: Bet, format: ShownOddsFormat): string {
   const parsed = parseOdds(odds);
   if (settled.status !== 'settled' || !parsed.ok) return lead;
   const shown = (decimal: number): string => oddsInAllFormats(decimal)[format];
-  return `${lead} · a ${shown(parsed.decimal)} winner is paid at ${shown(settled.totalReturn)}`;
+  return `${lead} · a ${shown(parsed.decimal)} winner is paid at ${shown(settled.totalReturn / BONUS_EXAMPLE_STAKE)}`;
 }
 
 /** What one selection's card shows. */
