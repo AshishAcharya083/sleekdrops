@@ -38,6 +38,7 @@ import { config } from '../../config.js';
 import { getSetting, q, setSetting } from '../../db/pool.js';
 import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
+import { sleep } from '../../lib/sleep.js';
 import {
   findConnection,
   getConnection,
@@ -828,7 +829,7 @@ interface Runtime {
 function runtimeOf(deps: FacebookDeps): Runtime {
   return {
     fetch: deps.fetch ?? globalThis.fetch,
-    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    sleep: deps.sleep ?? sleep,
     now: deps.now ?? (() => new Date()),
     renderer: deps.renderer ?? databaseRenderer,
   };

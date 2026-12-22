@@ -20,6 +20,7 @@
 //     because a retry would put the same article on the account twice.
 import { createLogger } from '../../lib/log.js';
 import { HOUR_MS, SECOND_MS } from '../../lib/timeUnits.js';
+import { sleep } from '../../lib/sleep.js';
 import { findConnection, getConnection, redactToken, setConnectionStatus } from '../channels.js';
 import {
   PermanentProviderError,
@@ -411,7 +412,7 @@ interface Runtime {
 function runtimeOf(deps: InstagramDeps): Runtime {
   return {
     fetch: deps.fetch ?? globalThis.fetch,
-    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    sleep: deps.sleep ?? sleep,
     now: deps.now ?? (() => new Date()),
     renderer: deps.renderer ?? databaseRenderer,
   };
