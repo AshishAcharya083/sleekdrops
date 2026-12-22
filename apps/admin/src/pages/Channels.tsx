@@ -49,6 +49,7 @@ import {
   credentialBadge,
   credentialLine,
   disconnectQueueNote,
+  drawerReasonDetail,
   FILTERS,
   holdReasonCopy,
   initialPicks,
@@ -1002,6 +1003,7 @@ function ItemDrawer({
   };
 
   const reason = item ? rowReason(item) : null;
+  const reasonDetail = item && reason ? drawerReasonDetail(item, reason) : null;
   return (
     <Drawer
       title={title}
@@ -1070,7 +1072,7 @@ function ItemDrawer({
             </strong>
           )}
           {item.holdReason && <p>{holdReasonCopy(item.holdReason, channel).detail}</p>}
-          {reason.detail && <pre>{reason.detail}</pre>}
+          {reasonDetail && <pre>{reasonDetail}</pre>}
         </div>
       )}
 

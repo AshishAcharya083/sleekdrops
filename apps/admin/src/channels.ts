@@ -406,6 +406,15 @@ export interface RowReason {
   detail: string | null;
 }
 
+/**
+ * The agent's own sentence under the drawer's reason heading. A held item's
+ * hold copy already says what its provider's fixed sentence says, so only a
+ * wait that is still checked by itself keeps what the agent last saw.
+ */
+export function drawerReasonDetail(item: Pick<QueueItem, 'status' | 'holdReason'>, reason: RowReason): string | null {
+  return item.holdReason && item.status === 'held' ? null : reason.detail;
+}
+
 export function rowReason(item: Pick<QueueItem, 'status' | 'holdReason' | 'lastError'>): RowReason {
   if (item.holdReason) {
     const copy = HOLD_REASON_COPY[item.holdReason];

@@ -20,6 +20,7 @@ import {
   credentialBadge,
   credentialLine,
   disconnectQueueNote,
+  drawerReasonDetail,
   expiryPhrase,
   holdReasonCopy,
   HOLD_REASON_COPY,
@@ -222,6 +223,19 @@ test('every hold reason leads with plain language', () => {
   assert.match(failed.detail!, /#200/);
   assert.equal(rowReason(item({ status: 'posted', lastError: 'comment failed; URL appended' })).kind, 'degraded');
   assert.equal(rowReason(item()).kind, 'none');
+});
+
+test('a held item says its hold once in the drawer; a self-checking wait keeps what the agent saw', () => {
+  const held = item({
+    status: 'held',
+    holdReason: 'no_safe_image',
+    lastError: 'there is no image we may upload for this post, and Instagram has no text-only post',
+  });
+  assert.equal(drawerReasonDetail(held, rowReason(held)), null);
+  const waiting = item({ status: 'pending', holdReason: 'site_not_ready', lastError: 'waiting for the site: HTTP 404' });
+  assert.equal(drawerReasonDetail(waiting, rowReason(waiting)), 'waiting for the site: HTTP 404');
+  const failed = item({ status: 'failed', lastError: 'Facebook refused 123/photos: (#200)' });
+  assert.equal(drawerReasonDetail(failed, rowReason(failed)), 'Facebook refused 123/photos: (#200)');
 });
 
 test('status badges pair every tint with a glyph and a word', () => {
