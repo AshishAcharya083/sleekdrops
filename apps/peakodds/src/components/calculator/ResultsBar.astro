@@ -1,0 +1,191 @@
+---
+// A calculator's figures on an ink panel, in one polite live region so a
+// change is announced without moving focus. Above 1020px it is a column that
+// sticks beside the fields; at 1020px and below it is a full-width bar stuck
+// to the foot of the window while the fields scroll, so the figures stay in
+// view while typing. scripts/calculator-shell.ts (showResults) writes each
+// [data-result] figure; a figure stays hidden until it has a value.
+//
+// The default slot holds the page's own lines under the figures. In the
+// panel's flex column the caption is order 0 and the figures order 1; at
+// 1020px and below the figures move to order 3 and the caption to order 5,
+// so slotted lines pick their place around them.
+interface Figure {
+  readonly key: string;
+  readonly label: string;
+  /** The headline figure: full width and lime above 1020px, centred and widest in the bar. */
+  readonly lead?: boolean;
+}
+
+interface Props {
+  /** The honesty label the page needs, such as 'Potential return, not a prediction'. */
+  caption: string;
+  figures: readonly Figure[];
+}
+
+const { caption, figures } = Astro.props;
+---
+
+<section class="results" aria-labelledby="results-caption" data-results>
+  <h2 class="caption" id="results-caption">{caption}</h2>
+  <dl class="figures" role="status" aria-live="polite" aria-atomic="true">
+    {
+      figures.map(({ key, label, lead }) => (
+        <div class="figure" data-result={key} data-lead={lead ? '' : undefined} hidden>
+          <dt>{label}</dt>
+          <dd data-result-value />
+        </div>
+      ))
+    }
+  </dl>
+  <slot />
+</section>
+
+<style>
+  .results {
+    position: sticky;
+    top: var(--space-4);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-ink);
+    color: var(--color-cream);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .caption {
+    order: 0;
+    margin: 0;
+    padding: var(--space-3) var(--space-4-5) 0;
+    color: var(--color-grey-2);
+    font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* Each figure draws a dashed rule on its left and top; the panel clips the
+     ones on its outer edges, so rules only ever fall between figures. */
+  .figures {
+    order: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    overflow: hidden;
+  }
+
+  .figure {
+    min-width: 0;
+    margin: calc(-1 * var(--border-tag)) 0 0 calc(-1 * var(--border-tag));
+    padding: var(--space-4) var(--space-4-5);
+    border-top: var(--border-tag) dashed var(--color-cream-faint);
+    border-left: var(--border-tag) dashed var(--color-cream-faint);
+  }
+
+  .figure[hidden] {
+    display: none;
+  }
+
+  .figure[data-lead] {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+
+  dt {
+    color: var(--color-grey-2);
+    font: 700 var(--text-label-sm) / 1.25 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  dd {
+    margin: var(--space-1-5) 0 0;
+    font: 800 var(--text-title-sm) / 1 var(--font-mono);
+    letter-spacing: var(--tracking-price);
+    white-space: nowrap;
+  }
+
+  .figure[data-lead] dd {
+    color: var(--color-lime);
+    font-size: var(--text-5xl);
+  }
+
+  .figure[data-tone='muted'] dd {
+    color: var(--color-grey-2);
+  }
+
+  .figure[data-tone='ask'] dd {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-base) / 1.3 var(--font-body);
+    letter-spacing: 0;
+    white-space: normal;
+  }
+
+  @media (max-width: 1020px) {
+    .results {
+      top: auto;
+      bottom: 0;
+      margin-inline: calc(-1 * var(--gutter));
+      border-width: var(--border-heavy) 0 0;
+      border-radius: var(--radius-card) var(--radius-card) 0 0;
+      box-shadow: 0 calc(-1 * var(--shadow-offset-sm)) 0 var(--color-halftone);
+    }
+
+    .caption {
+      order: 5;
+      padding: 0 var(--space-4) var(--space-2);
+      font-size: var(--text-label-sm);
+    }
+
+    .figures {
+      order: 3;
+      display: flex;
+      flex-wrap: wrap;
+    }
+
+    .figure {
+      flex: 1 1 0;
+      min-width: 96px;
+      padding: var(--space-2-5) var(--space-4) var(--space-2);
+    }
+
+    .figure[data-lead] {
+      order: 0;
+      flex-grow: 1.25;
+    }
+
+    dd {
+      font-size: var(--text-xl);
+    }
+
+    .figure[data-lead] dd {
+      font-size: 1.625rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .figure {
+      min-width: 88px;
+      padding: var(--space-2) var(--space-2-5) var(--space-1-5);
+    }
+
+    dt {
+      font-size: 0.625rem;
+      letter-spacing: 0.08em;
+    }
+
+    dd {
+      font-size: 1.0625rem;
+    }
+
+    .figure[data-lead] dd {
+      font-size: var(--text-2xl);
+    }
+
+    .figure[data-tone='ask'] dd {
+      font-size: var(--text-caption);
+    }
+  }
+</style>

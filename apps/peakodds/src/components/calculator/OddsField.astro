@@ -1,0 +1,100 @@
+---
+// A price typed in any format: decimal, fractional, American or evens. Beneath
+// it, the price in the other formats and its implied chance, or beside it,
+// why it cannot be read. scripts/calculator-shell.ts (wireOddsFields) keeps
+// both current as the punter types. The input is the field's first input, so
+// a page script can find it as `[its hook] input`.
+import FieldError from '@components/calculator/FieldError.astro';
+import InputBox from '@components/calculator/InputBox.astro';
+import OddsFormatToggle from '@components/calculator/OddsFormatToggle.astro';
+import type { Edition } from '@data/editions';
+import { ODDS_PLACEHOLDER, defaultOddsFormat } from '~/scripts/calculator-shell.ts';
+
+interface Props {
+  /** The input's name; also makes the field's ids unique on the page. */
+  name: string;
+  label: string;
+  edition: Edition;
+  value?: string;
+  /** Draws the Decimal / Fractional toggle beside the field; off where one toggle serves a whole list. */
+  toggle?: boolean;
+  /** md: a selection's price in a list; lg (the default): a calculator's lead field. */
+  size?: 'lg' | 'md';
+}
+
+const { name, label, edition, value = '', toggle = true, size = 'lg' } = Astro.props;
+const id = `odds-${name}`;
+const readoutId = `${id}-readout`;
+---
+
+<div class="odds" data-odds-field>
+  <InputBox
+    id={id}
+    name={name}
+    value={value}
+    inLabel={label}
+    size={size}
+    inputmode="text"
+    placeholder={ODDS_PLACEHOLDER[defaultOddsFormat(edition.id)]}
+    aria-describedby={readoutId}
+    data-odds-input
+  />
+  {
+    toggle && (
+      <div class="toggle">
+        <OddsFormatToggle edition={edition} name={name} />
+      </div>
+    )
+  }
+  <p class="readout" id={readoutId} data-odds-readout hidden>
+    {
+      [0, 1].map((index) => (
+        <span data-odds-other={String(index)}>
+          <span data-odds-other-label /> <b data-odds-other-value />
+        </span>
+      ))
+    }
+    <span class="chance">Chance <b data-odds-chance></b></span>
+  </p>
+  <FieldError id={`${id}-refusal`} hooks={{ 'data-odds-refusal': '' }} />
+</div>
+
+<style>
+  .odds {
+    min-width: 0;
+  }
+
+  .toggle {
+    margin-top: var(--space-2-5);
+  }
+
+  .readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3-5);
+    margin: var(--space-2) 0 0;
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .readout[hidden] {
+    display: none;
+  }
+
+  .readout b {
+    color: var(--color-ink);
+    font-size: var(--text-caption);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  .chance {
+    padding: var(--space-0-5) var(--space-1-5);
+    border-radius: var(--radius-sm);
+    background: var(--color-lime);
+    color: var(--color-ink);
+  }
+</style>

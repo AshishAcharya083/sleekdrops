@@ -1,0 +1,30 @@
+---
+// The one-tap odds format toggle: Decimal or Fractional, as pill radios.
+// scripts/calculator-shell.ts keeps every toggle on a page together and
+// rewrites the page's odds fields into the format chosen. The AU edition
+// starts on decimal and Global on fractional.
+import Segmented from '@components/calculator/Segmented.astro';
+import type { Edition } from '@data/editions';
+import { defaultOddsFormat } from '~/scripts/calculator-shell.ts';
+
+interface Props {
+  edition: Edition;
+  /** Names this toggle's radios apart from any other toggle on the page. */
+  name: string;
+}
+
+const { edition, name } = Astro.props;
+const options = [
+  { value: 'decimal', label: 'Decimal' },
+  { value: 'fractional', label: 'Fractional' },
+] as const;
+---
+
+<Segmented
+  name={`odds-format-${name}`}
+  options={options}
+  checked={defaultOddsFormat(edition.id)}
+  hook="data-odds-format"
+  label="Show odds as"
+  size="sm"
+/>

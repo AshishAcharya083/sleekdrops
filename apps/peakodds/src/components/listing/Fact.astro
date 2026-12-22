@@ -1,14 +1,17 @@
 ---
 // One term and value in a masthead's facts, as a dashed monospace chip: 'Times AEDT'.
+// With termHidden only the value shows, for a fact that reads whole on its
+// own; the term still names it for screen readers.
 interface Props {
   term: string;
+  termHidden?: boolean;
 }
 
-const { term } = Astro.props;
+const { term, termHidden = false } = Astro.props;
 ---
 
 <div class="fact">
-  <dt>{term}</dt>
+  <dt class:list={{ 'visually-hidden': termHidden }}>{term}</dt>
   <dd><slot /></dd>
 </div>
 

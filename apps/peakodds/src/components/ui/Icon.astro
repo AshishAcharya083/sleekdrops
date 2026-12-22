@@ -1,0 +1,29 @@
+---
+// One icon from lib/icons.ts ([code.site-icons]), stroked in the text colour
+// at `size` pixels. Icons are decoration: the control or text beside one
+// carries its meaning, so it is always hidden from assistive tech.
+import { ICONS, type IconName } from '@lib/icons';
+
+interface Props {
+  name: IconName;
+  /** Width and height in pixels. */
+  size?: 16 | 18 | 20;
+}
+
+const { name, size = 20 } = Astro.props;
+---
+
+<svg class="icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  {ICONS[name].map((path) => <path d={path} />)}
+</svg>
+
+<style>
+  .icon {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>

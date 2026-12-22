@@ -1,0 +1,107 @@
+---
+// A pill of radio segments for a small either-or choice: the stake per line
+// or in total, a dead heat for the win or last place, decimal or fractional
+// odds. The checked segment fills ink. Each radio carries the `hook`
+// attribute, valued 'true', so a page script finds the group's radios by it.
+interface Option {
+  readonly value: string;
+  readonly label: string;
+}
+
+interface Props {
+  /** The radios' shared name, unique on the page. */
+  name: string;
+  options: readonly Option[];
+  checked: string;
+  /** A data-* attribute on every radio, such as 'data-bet-stake-is'. */
+  hook: `data-${string}`;
+  /** The group's accessible name, when no visible label names it. */
+  label?: string;
+  /** The id of a visible label naming the group. */
+  labelledby?: string;
+  /** md: 44px segments; sm: 36px segments inside a 44px tap area. */
+  size?: 'md' | 'sm';
+}
+
+const { name, options, checked, hook, label, labelledby, size = 'md' } = Astro.props;
+---
+
+<div class="seg" data-size={size} role="radiogroup" aria-label={label} aria-labelledby={labelledby}>
+  {
+    options.map((option) => (
+      <label>
+        <input type="radio" name={name} value={option.value} checked={option.value === checked} {...{ [hook]: '' }} />
+        <span>{option.label}</span>
+      </label>
+    ))
+  }
+</div>
+
+<style>
+  .seg {
+    display: inline-flex;
+    flex: none;
+    min-width: 0;
+    padding: var(--space-segment-inset);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-cream);
+  }
+
+  label {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .seg[data-size='sm'] label {
+    /* A 44px tap area around the 36px pill. */
+    padding-block: var(--space-1);
+    margin-block: calc(-1 * var(--space-1));
+  }
+
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-3-5);
+    border-radius: var(--radius-full);
+    color: var(--color-ink);
+    font: 800 var(--text-sm) / 1 var(--font-body);
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .seg[data-size='sm'] span {
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 var(--space-3);
+    font-size: var(--text-caption);
+  }
+
+  span:hover {
+    background: var(--color-cream-2);
+  }
+
+  input:checked + span {
+    background: var(--color-ink);
+    color: var(--color-cream);
+  }
+
+  input:focus-visible + span {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+</style>
