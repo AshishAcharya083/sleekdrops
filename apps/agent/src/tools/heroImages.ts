@@ -91,7 +91,17 @@ export function isHeroImageMime(mimeType: string): mimeType is HeroImageMime {
 const SAFE_PATH_SEGMENT = /^[a-z0-9-]+$/;
 
 /** The kinds of object the agent writes to the shared images bucket, each in its own top folder. */
-type BucketObjectKind = 'heroes' | 'social';
+export const BUCKET_OBJECT_KINDS = ['heroes', 'social'] as const;
+export type BucketObjectKind = (typeof BUCKET_OBJECT_KINDS)[number];
+
+export function isBucketObjectKind(value: unknown): value is BucketObjectKind {
+  return typeof value === 'string' && (BUCKET_OBJECT_KINDS as readonly string[]).includes(value);
+}
+
+const BUCKET_OBJECT_NOUN: Record<BucketObjectKind, string> = {
+  heroes: 'a hero image',
+  social: 'a social image',
+};
 
 /**
  * The folder one kind of object lives in for one platform. Every site uploads
@@ -102,9 +112,8 @@ type BucketObjectKind = 'heroes' | 'social';
  */
 function platformFolder(kind: BucketObjectKind, platformId: string): string {
   if (!SAFE_PATH_SEGMENT.test(platformId)) {
-    const what = kind === 'heroes' ? 'a hero image' : 'a social image';
     throw new Error(
-      `cannot name ${what} for platform ${JSON.stringify(platformId)}: a platform id must be lowercase letters, digits and hyphens`,
+      `cannot name ${BUCKET_OBJECT_NOUN[kind]} for platform ${JSON.stringify(platformId)}: a platform id must be lowercase letters, digits and hyphens`,
     );
   }
   return `${kind}/${platformId}`;
