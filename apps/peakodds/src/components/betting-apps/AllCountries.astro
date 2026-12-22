@@ -1,0 +1,46 @@
+---
+// The All page's grid of country cards, three across, two on tablets and one
+// on phones, each card on the next of the six tile fills.
+import CountryCard from '@components/betting-apps/CountryCard.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import { BETTING_COUNTRIES } from '@data/betting-apps';
+import type { Edition } from '@data/editions';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const TILES = [5, 1, 4, 3, 2, 6] as const;
+---
+
+<section aria-labelledby="every-country">
+  <SectionHeading id="every-country" title="Top apps in every country" note="Top 3 shown · full list on each page" />
+  <ol class="countries">
+    {BETTING_COUNTRIES.map((country, index) => <CountryCard country={country} edition={edition} tile={TILES[index % TILES.length]} />)}
+  </ol>
+</section>
+
+<style>
+  .countries {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (max-width: 1020px) {
+    .countries {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .countries {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+</style>
