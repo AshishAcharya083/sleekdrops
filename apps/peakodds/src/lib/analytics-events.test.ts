@@ -101,6 +101,7 @@ const EVENT_PROPERTIES = {
   [EVENTS.advertiseEmailClick]: ['edition', 'source'],
   [EVENTS.advertiseCopy]: ['edition', 'source'],
   [EVENTS.advertiseLinkClick]: ['edition', 'source'],
+  [EVENTS.calculatorUsed]: ['calculator', 'bet_type', 'selections', 'each_way'],
 } satisfies { [Name in EventName]: readonly (keyof EventProperties[Name])[] };
 
 test('every event in EVENTS is documented with its properties, and every documented event is in EVENTS', () => {
@@ -139,6 +140,7 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
     'advertise_email_click is in EVENTS but has no section in the doc',
     'advertise_copy is in EVENTS but has no section in the doc',
     'advertise_link_click is in EVENTS but has no section in the doc',
+    'calculator_used is in EVENTS but has no section in the doc',
     'newsletter_signed_up is documented but not in EVENTS',
     'edition_chosen documents properties [edition, screen], not [edition]',
   ]);

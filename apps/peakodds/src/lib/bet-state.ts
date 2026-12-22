@@ -53,11 +53,17 @@ export function readNumberParam(
   return Number.isFinite(value) && value >= range.min && value <= range.max ? value : null;
 }
 
-export interface BetDefaults {
+/** How a calculator page's bet starts before the punter changes anything. */
+export interface BetPreset {
+  /** The bet type, also used when a link names one this page does not know. */
+  readonly type: BetType;
+  /** Each way on from the start, as on the each way calculator. */
+  readonly eachWay: boolean;
+}
+
+export interface BetDefaults extends BetPreset {
   /** The page's edition: a link never moves a bet between editions. */
   readonly edition: EditionId;
-  /** The page's preset bet type, used when the link names none or one it does not know. */
-  readonly type: BetType;
 }
 
 const KEY = {
@@ -106,7 +112,12 @@ export function encodeBet(bet: Bet): URLSearchParams {
   return params;
 }
 
-/** The bet a link holds, with anything missing or unreadable left empty or at its default. */
+/**
+ * The bet a link holds, with anything missing or unreadable left empty or at
+ * its default. A link without a bet type holds no bet, so it starts on the
+ * preset's each way; every link the calculator writes names its type and
+ * keeps its own each way.
+ */
 export function decodeBet(params: URLSearchParams, defaults: BetDefaults): Bet {
   const typeText = readTextParam(params, KEY.type);
   const type = typeText !== null && isBetType(typeText) ? typeText : defaults.type;
@@ -118,7 +129,7 @@ export function decodeBet(params: URLSearchParams, defaults: BetDefaults): Bet {
     type,
     stake: readTextParam(params, KEY.stake) ?? '',
     stakeIs: readTextParam(params, KEY.stakeIs) === 'total' ? 'total' : 'per-line',
-    eachWay: readTextParam(params, KEY.eachWay) === ON,
+    eachWay: typeText === null ? defaults.eachWay : readTextParam(params, KEY.eachWay) === ON,
     placeTerms: readPlaceTerms(params, KEY.placeTerms),
     selections: Array.from({ length: count }, (_, index) => decodeSelection(params, index + 1)),
     bonus: decodeBonus(params),

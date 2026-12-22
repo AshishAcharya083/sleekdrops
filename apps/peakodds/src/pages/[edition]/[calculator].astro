@@ -1,0 +1,48 @@
+---
+// Every bet calculator page in data/calculators.ts on each edition it lists:
+// the main bet calculator and each bet type's landing page, which opens the
+// same calculator with its bet type chosen. The build fails when a post
+// would share a calculator page's address.
+import type { GetStaticPaths } from 'astro';
+import BetCalculator from '@components/calculator/BetCalculator.astro';
+import BetResults from '@components/calculator/BetResults.astro';
+import CalculatorShell from '@components/calculator/CalculatorShell.astro';
+import Button from '@components/ui/Button.astro';
+import Icon from '@components/ui/Icon.astro';
+import type { CalculatorPage } from '@data/calculators';
+import type { Edition } from '@data/editions';
+import { betView, restoreBet } from '@lib/bet-view';
+import { assertNoCalculatorSlugClash, calculatorRoutes } from '@lib/calculator-pages';
+import { getEditionPosts } from '@lib/posts';
+
+export const getStaticPaths = (async () => {
+  const routes = calculatorRoutes('bet');
+  await Promise.all(
+    [...new Set(routes.map(({ edition }) => edition.id))].map(async (id) =>
+      assertNoCalculatorSlugClash(id, await getEditionPosts(id)),
+    ),
+  );
+  return routes.map(({ edition, page }) => ({
+    params: { edition: edition.id, calculator: page.slug },
+    props: { edition, page },
+  }));
+}) satisfies GetStaticPaths;
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+const { edition, page } = Astro.props;
+if (page.preset === null) throw new Error(`The ${page.slug} page has no preset bet`);
+const preset = page.preset;
+const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
+---
+
+<CalculatorShell edition={edition} page={page}>
+  <Button slot="actions" type="button" compact data-reset-bet>
+    <Icon name="reset" size={16} />Reset
+  </Button>
+  <BetCalculator edition={edition} preset={preset} />
+  <BetResults slot="results" message={start.message ?? ''} />
+</CalculatorShell>

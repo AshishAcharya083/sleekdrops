@@ -13,12 +13,12 @@ import {
   takesLuckyBonus,
   type Bet,
   type BetField,
-  type BetType,
   type LuckyBonus,
   type Selection,
   type SelectionOutcome,
 } from '../lib/bet-calc.ts';
-import { encodeBet } from '../lib/bet-state.ts';
+import { encodeBet, type BetPreset } from '../lib/bet-state.ts';
+import { betCalculatorUse, calculatorUseReporter, type CalculatorUse } from '../lib/calculator-events.ts';
 import {
   ROW_TOKEN,
   betView,
@@ -41,6 +41,7 @@ import {
   applyOddsPlaceholder,
   currentOddsFormat,
   refreshOddsFields,
+  revealCheckedChip,
   setOddsFormat,
   setText,
   showResults,
@@ -54,7 +55,7 @@ interface Page {
   readonly root: HTMLElement;
   readonly document: Document;
   readonly edition: EditionId;
-  readonly preset: BetType;
+  readonly preset: BetPreset;
   readonly list: HTMLElement;
   readonly template: HTMLTemplateElement;
   /** Rows a smaller bet type set aside, put back when the type takes more selections again. */
@@ -62,6 +63,9 @@ interface Page {
   nextRow: number;
   /** Kept from the link: the form has no control for which part of the returns the all-winners bonus is on. */
   allWinnersOn: LuckyBonus['allWinnersOn'];
+  /** The calculator page's slug, which the calculator_used event names; without one the page reports nothing. */
+  readonly calculator: string | null;
+  readonly reportUse: (use: CalculatorUse | null) => void;
 }
 
 /** Wires the bet calculator on `document`: restores the bet from the address, then recalculates on every change. */
@@ -70,8 +74,9 @@ export function wireBetCalculator(document: Document): void {
   const list = root?.querySelector<HTMLElement>('[data-selection-list]');
   const template = root?.querySelector<HTMLTemplateElement>('template[data-selection-template]');
   const edition = root?.dataset.edition;
-  const preset = root?.dataset.preset ?? '';
-  if (!root || !list || !template || (edition !== 'au' && edition !== 'global') || !isBetType(preset)) return;
+  const presetType = root?.dataset.preset ?? '';
+  if (!root || !list || !template || (edition !== 'au' && edition !== 'global') || !isBetType(presetType)) return;
+  const preset: BetPreset = { type: presetType, eachWay: root.dataset.presetEachWay !== undefined };
 
   const page: Page = {
     root,
@@ -83,6 +88,8 @@ export function wireBetCalculator(document: Document): void {
     stash: [],
     nextRow: 1,
     allWinnersOn: 'returns',
+    calculator: document.querySelector<HTMLElement>('[data-calculator]')?.dataset.calculator ?? null,
+    reportUse: calculatorUseReporter(),
   };
   // The page draws the preset's first rows; rows added later are numbered after them.
   page.nextRow = rows(page).length + 1;
@@ -90,6 +97,7 @@ export function wireBetCalculator(document: Document): void {
   const linked = new URLSearchParams(document.location.search);
   applyBet(page, restoreBet(linked, edition, preset));
   render(page, document.location.search !== '');
+  revealBetType(root);
 
   root.addEventListener('input', () => render(page, true));
   root.addEventListener('change', (event) => {
@@ -115,10 +123,17 @@ export function wireBetCalculator(document: Document): void {
     setOddsFormat(document, defaultOddsFormat(edition));
     applyBet(page, restoreBet(new URLSearchParams(), edition, preset));
     render(page, false);
+    revealBetType(root);
     // An empty bet is the page itself, so its link is the bare page address.
     syncUrl(new URLSearchParams());
   });
   document.querySelector('[data-bet-working-toggle]')?.addEventListener('click', () => toggleWorking(document));
+}
+
+/** Brings the chosen bet type into view, which a phone's one-row rail can scroll past. */
+function revealBetType(root: ParentNode): void {
+  const rail = q(root, '[data-bet-type-rail]');
+  if (rail) revealCheckedChip(rail);
 }
 
 // -- Reading the form --
@@ -152,7 +167,7 @@ function typedNumber(text: string, blank: number): number {
 function readBet(page: Page): Bet {
   const { root, edition } = page;
   const type = checkedValue(root, 'data-bet-type');
-  const betType = type !== null && isBetType(type) ? type : page.preset;
+  const betType = type !== null && isBetType(type) ? type : page.preset.type;
   const sameGameMulti = betType === 'same-game-multi';
   const eachWay = !sameGameMulti && Boolean(inputOf(root, '[data-bet-switch="each-way"]')?.checked);
   const deductions = !sameGameMulti && Boolean(inputOf(root, '[data-bet-switch="deductions"]')?.checked);
@@ -238,7 +253,7 @@ function applyBet(page: Page, bet: Bet): void {
     const [selection = EMPTY_SELECTION] = bet.selections;
     setValue(root, '[data-sgm-price] [data-odds-input]', selection.odds);
     setChecked(root, 'data-sgm-outcome', selection.outcome);
-    fitRows(page, selectionLimits(page.preset).min, false);
+    fitRows(page, selectionLimits(page.preset.type).min, false);
     for (const row of rows(page)) applySelection(row, EMPTY_SELECTION, page.edition);
   } else {
     setValue(root, '[data-sgm-price] [data-odds-input]', '');
@@ -413,6 +428,8 @@ function render(page: Page, sync: boolean): void {
 
   drawNotes(page, bet, view.notes);
   drawResults(document, view);
+  const worked = view.message === null && page.calculator !== null;
+  page.reportUse(worked ? betCalculatorUse(page.calculator, bet) : null);
   if (sync) syncUrl(encodeBet(linkableBet(bet)));
 }
 

@@ -1,8 +1,10 @@
 // The header's Sections navigation: the edition home's games board and
-// guides and the betting apps, then one link per sport the edition
-// lists, in listing order.
+// guides, the bet calculator and the betting apps, then one link per sport
+// the edition lists, in listing order.
+import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
 import { editionHref, type EditionId } from '../data/editions.ts';
 import { BETTING_APPS_HREF, BETTING_APPS_NAV_LABEL, bettingAppsCurrent } from './betting-app-pages.ts';
+import { calculatorSectionCurrent } from './calculator-pages.ts';
 import { sportFill, type SportListing } from './listing.ts';
 
 /** The edition home's anchor ids the Previews and Guides links land on. */
@@ -41,6 +43,11 @@ export function sectionsNav(editionId: EditionId, pathname: string, sports: read
     main: [
       { label: 'Previews', href: `${home}#${GAMES_ANCHOR}` },
       { label: 'Guides', href: `${home}#${GUIDES_ANCHOR}` },
+      {
+        label: 'Bet calculator',
+        href: editionHref(editionId, MAIN_CALCULATOR_SLUG),
+        current: calculatorSectionCurrent(editionId, path),
+      },
       // Every edition links the one All page, which covers both editions' countries.
       { label: BETTING_APPS_NAV_LABEL, href: BETTING_APPS_HREF, current: bettingAppsCurrent(path) },
     ],

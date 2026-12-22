@@ -17,7 +17,8 @@ import PlaceTermsRail from '@components/calculator/PlaceTermsRail.astro';
 import Segmented from '@components/calculator/Segmented.astro';
 import SelectionRow from '@components/calculator/SelectionRow.astro';
 import Switch from '@components/calculator/Switch.astro';
-import { selectionLimits, takesLuckyBonus, type BetType } from '@lib/bet-calc';
+import { selectionLimits, takesLuckyBonus } from '@lib/bet-calc';
+import type { BetPreset } from '@lib/bet-state';
 import { DEDUCTION_COPY } from '@data/bet-options';
 import { plural } from '@lib/format';
 import type { Edition } from '@data/editions';
@@ -25,8 +26,8 @@ import { ROW_TOKEN, betTypeChips, betView, currencySymbol, placeTermsOptions, re
 
 interface Props {
   edition: Edition;
-  /** The bet type the page opens on, from data/calculators.ts. */
-  preset: BetType;
+  /** How the page's bet starts, from data/calculators.ts. */
+  preset: BetPreset;
 }
 
 const { edition, preset } = Astro.props;
@@ -37,24 +38,32 @@ const typeChips = chips.map((chip) => ({
   badge: chip.legs === null ? undefined : { text: String(chip.legs), spoken: plural(chip.legs, 'selection') },
 }));
 const deduction = DEDUCTION_COPY[edition.id];
-const sameGameMulti = preset === 'same-game-multi';
+const sameGameMulti = preset.type === 'same-game-multi';
 const offersSameGameMulti = chips.some((chip) => chip.type === 'same-game-multi');
-const firstRows = selectionLimits(preset).min;
+const firstRows = selectionLimits(preset.type).min;
 // What the empty bet shows, so the page reads right before its script runs.
-const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
+const startBet = restoreBet(new URLSearchParams(), edition.id, preset);
+const start = betView(startBet);
 ---
 
-<div class="bet" data-bet-calculator data-edition={edition.id} data-preset={preset}>
+<div
+  class="bet"
+  data-bet-calculator
+  data-edition={edition.id}
+  data-preset={preset.type}
+  data-preset-each-way={preset.eachWay ? '' : undefined}
+>
   <div class="step">
     <p class="label" id="bet-type-label"><Eyebrow parts={['Bet type']} /></p>
     <ChipRail
       name="bet-type"
       options={typeChips}
       hook="data-bet-type"
-      checked={preset}
+      checked={preset.type}
       labelledby="bet-type-label"
       layout="scroll"
       fill="var(--color-flare)"
+      hooks={{ 'data-bet-type-rail': '' }}
     />
     <p class="note" data-bet-rail-note>{start.railNote}</p>
   </div>
@@ -94,6 +103,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
         id="bet-each-way"
         title="Each way"
         note="Win and place parts"
+        checked={startBet.eachWay}
         hooks={{ 'data-bet-switch': 'each-way' }}
       />
       <Switch
@@ -103,7 +113,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
         note={deduction.note}
         hooks={{ 'data-bet-switch': 'deductions' }}
       />
-      <div class="option" data-bet-option="bonus" hidden={!takesLuckyBonus(preset)}>
+      <div class="option" data-bet-option="bonus" hidden={!takesLuckyBonus(preset.type)}>
         <Switch
           look="card"
           id="bet-bonus"
@@ -113,7 +123,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
         />
       </div>
     </div>
-    <div class="sub" data-bet-place-terms-panel hidden>
+    <div class="sub" data-bet-place-terms-panel hidden={!startBet.eachWay}>
       <p class="label" id="bet-terms-label">
         <Eyebrow parts={['Place terms']} />
         <span class="hint"><Eyebrow parts={['For every selection']} /></span>
@@ -125,7 +135,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
         labelledby="bet-terms-label"
       />
       <div role="status">
-        <p class="prompt" data-bet-place-prompt hidden>
+        <p class="prompt" data-bet-place-prompt hidden={!start.placePrompt}>
           <b aria-hidden="true">!</b>Choose place terms to see your return
         </p>
       </div>

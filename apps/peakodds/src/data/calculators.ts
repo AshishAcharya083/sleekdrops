@@ -1,10 +1,11 @@
 // Every calculator page on PunterGang, with the copy each one carries
-// ([peakodds.bet-calculator]): its slug, editions, preset bet type, title,
+// ([peakodds.bet-calculator]): its slug, editions, preset bet, title,
 // description, FAQ, keywords and 'Also searched as' line. Pages, the
 // sitemap and the links between editions all read this one list. The
 // keywords include the typo and casual spellings punters search with; they
 // are shown on the page as 'Also searched as', never hidden.
 import type { BetType } from '../lib/bet-calc.ts';
+import type { BetPreset } from '../lib/bet-state.ts';
 import type { EditionId } from './editions.ts';
 
 export type CalculatorKind = 'bet' | 'odds-converter' | 'lay' | 'exotics';
@@ -18,8 +19,8 @@ export interface CalculatorPage {
   readonly slug: string;
   readonly kind: CalculatorKind;
   readonly editions: readonly EditionId[];
-  /** The bet type the page opens on; null for every kind but 'bet'. */
-  readonly presetBetType: BetType | null;
+  /** How the page's bet starts; null for every kind but 'bet'. */
+  readonly preset: BetPreset | null;
   readonly title: string;
   readonly description: string;
   readonly faq: readonly CalculatorFaq[];
@@ -34,18 +35,25 @@ function page(copy: PageCopy): CalculatorPage {
   return { ...copy, alsoSearchedAs: copy.keywords.join(' · ') };
 }
 
+/** A bet calculator page; a bare bet type starts with each way off. */
 function betPage(
   slug: string,
   editions: readonly EditionId[],
-  presetBetType: BetType,
-  copy: Omit<PageCopy, 'slug' | 'kind' | 'editions' | 'presetBetType'>,
+  preset: BetType | BetPreset,
+  copy: Omit<PageCopy, 'slug' | 'kind' | 'editions' | 'preset'>,
 ): CalculatorPage {
-  return page({ slug, kind: 'bet', editions, presetBetType, ...copy });
+  const start = typeof preset === 'string' ? { type: preset, eachWay: false } : preset;
+  return page({ slug, kind: 'bet', editions, preset: start, ...copy });
 }
+
+/** The edition's main bet calculator, which the Sections nav links and every other calculator page sits under. */
+export const MAIN_CALCULATOR_SLUG = 'bet-calculator';
 
 const AU: readonly EditionId[] = ['au'];
 const GLOBAL: readonly EditionId[] = ['global'];
 const BOTH: readonly EditionId[] = ['au', 'global'];
+
+const EACH_WAY_SINGLE: BetPreset = { type: 'single', eachWay: true };
 
 const MULTI_RETURN_FAQ: CalculatorFaq = {
   question: 'How do I work out the return on a multi?',
@@ -99,7 +107,7 @@ function systemBetPage(
 }
 
 export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
-  betPage('bet-calculator', AU, 'multi', {
+  betPage(MAIN_CALCULATOR_SLUG, AU, 'multi', {
     title: 'Bet Calculator - Multi, Each Way & Same Game Multi',
     description:
       'Work out the return on a single, multi, same game multi or each way bet, with separate place prices, deductions, dead heats, tote dividends and full working.',
@@ -114,7 +122,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     ],
     keywords: ['bet calc', 'betting calculator', 'odds calculator', 'multi calc', 'acca calculator', 'parlay calculator', 'bet calculater', 'accumulater calculator'],
   }),
-  betPage('bet-calculator', GLOBAL, 'multi', {
+  betPage(MAIN_CALCULATOR_SLUG, GLOBAL, 'multi', {
     title: 'Bet Calculator - Each Way, Lucky 15, Accumulator & Odds',
     description:
       'Work out the return on singles, accumulators and every full-cover bet from a Trixie to a Goliath, with each way, Rule 4, dead heats and full working.',
@@ -174,7 +182,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     ],
     keywords: ['sgm calculator', 'same game multi calc', 'sgm calc', 'same game parlay calculator', 'same game mulit calculator'],
   }),
-  betPage('each-way-calculator', AU, 'single', {
+  betPage('each-way-calculator', AU, EACH_WAY_SINGLE, {
     title: 'Each Way Calculator - Place Price & Deductions',
     description:
       'Work out an each way bet with a separate place price or place fraction, win and place deductions in cents, dead heats and tote dividends.',
@@ -196,7 +204,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     ],
     keywords: ['each way calculator', 'e/w calculator', 'each way bet calc', 'each way bet calculater', 'place bet calculator'],
   }),
-  betPage('each-way-calculator', GLOBAL, 'single', {
+  betPage('each-way-calculator', GLOBAL, EACH_WAY_SINGLE, {
     title: 'Each Way Calculator - Place Terms & Rule 4',
     description:
       'Work out an each way bet at any place terms from 1/2 to 1/10 or your own place price, with Rule 4, dead heats for a win or a place and full working.',
@@ -341,7 +349,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     slug: 'odds-calculator',
     kind: 'odds-converter',
     editions: BOTH,
-    presetBetType: null,
+    preset: null,
     title: 'Odds Calculator - Convert Decimal, Fractional & American',
     description:
       'Convert odds between decimal, fractional and American, and see the chance each price implies. Type 5/2, 3.50, +250 or evens.',
@@ -367,7 +375,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     slug: 'lay-calculator',
     kind: 'lay',
     editions: BOTH,
-    presetBetType: null,
+    preset: null,
     title: 'Lay Calculator - Lay Stake, Liability & Commission',
     description:
       'Work out a lay stake from your back stake and odds, the lay odds and the commission rate, with the liability and the result whether the back bet wins or loses.',
@@ -394,7 +402,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     slug: 'flexi-calculator',
     kind: 'exotics',
     editions: AU,
-    presetBetType: null,
+    preset: null,
     title: 'Flexi Calculator - Trifecta, First Four & Quaddie',
     description:
       'Work out the combinations, flexi percentage and an estimated return from the dividend for a trifecta, first four or quaddie.',

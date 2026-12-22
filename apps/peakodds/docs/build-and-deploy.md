@@ -45,6 +45,8 @@ The build runs in three steps:
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
+4. `scripts/check-built-site.mjs` reads `dist/` and checks that every calculator page in `src/data/calculators.ts` was built on each of its editions, is listed in the sitemap, and carries the robots tag `isIndexable` decides.
+   The rule is `src/lib/built-site-check.ts`.
 
 The build stops with a message naming the problem when:
 
@@ -55,6 +57,8 @@ The build stops with a message naming the problem when:
 - a file not written by the scripts sits at `functions/_data/affiliate-links.mjs` or `functions/_data/analytics-config.mjs`;
 - `PEAKODDS_SITE_URL` is not set;
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
+- a post's slug is a calculator page's on its edition, so both would have one address (the message names the slug);
+- a calculator page is missing from `dist/` or the sitemap, or has the wrong robots tag (the message names each page and what is wrong).
 
 `pnpm --filter @hulaki/peakodds dev` fetches the content and generates the Functions' analytics settings the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.

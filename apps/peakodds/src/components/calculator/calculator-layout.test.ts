@@ -18,7 +18,7 @@ const rowSource = readSource('../components/calculator/SelectionRow.astro');
 const chipRailSource = readSource('../components/calculator/ChipRail.astro');
 const chipRail = componentStyles(chipRailSource);
 const oddsField = readSource('../components/calculator/OddsField.astro');
-const page = readSource('../pages/[edition]/bet-calculator.astro');
+const page = readSource('../pages/[edition]/[calculator].astro');
 
 const CALCULATOR_STYLES = [
   'BetCalculator',
@@ -57,7 +57,7 @@ test('at 1020px and below the working opens from a 44px toggle above the figures
 });
 
 test('the place-terms prompt speaks from a status region that is always on the page', () => {
-  assert.match(calculatorSource, /<div role="status">\s*<p class="prompt" data-bet-place-prompt hidden>/);
+  assert.match(calculatorSource, /<div role="status">\s*<p class="prompt" data-bet-place-prompt hidden=\{!start\.placePrompt\}>/);
   assert.match(calculatorSource, /Choose place terms to see your return/);
 });
 

@@ -3,23 +3,30 @@
 // data/calculators.ts and the 'No ads or bookmaker links' chip, the paper
 // panel holding the calculator (default slot) beside its ResultsBar (results
 // slot), the copy-link control, the edition's 18+ notice, the 'Also searched
-// as' line and the FAQ. Page actions beside Copy link, such as Reset, go in
-// the actions slot. The calculation lives in the page address only, so
-// copying the link keeps it; scripts/calculator-shell.ts (syncUrl) points the
-// copy-link control at the current address.
+// as' line, the FAQ and the links to the edition's other calculators - above
+// the rest on the main bet calculator, last everywhere else. Its head carries
+// the page's keywords, hreflang links and structured data (CalculatorHead).
+// Page actions beside Copy link, such as Reset, go in the actions slot. The
+// calculation lives in the page address only, so copying the link keeps it;
+// scripts/calculator-shell.ts (syncUrl) points the copy-link control at the
+// current address.
+import CalculatorHead from '@components/calculator/CalculatorHead.astro';
+import CalculatorLinks from '@components/calculator/CalculatorLinks.astro';
 import CopyButton from '@components/ui/CopyButton.astro';
 import Icon from '@components/ui/Icon.astro';
 import HelpStrip from '@components/layout/HelpStrip.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import Fact from '@components/listing/Fact.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
-import type { CalculatorKind, CalculatorPage } from '@data/calculators';
+import { MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorKind, type CalculatorPage } from '@data/calculators';
 import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
+import { calculatorHref, calculatorName } from '@lib/calculator-pages';
 import { pageMeta } from '@lib/page-meta';
 
 interface Props {
@@ -44,15 +51,26 @@ const PANEL_SUBJECTS: Readonly<Record<CalculatorKind, { readonly label: string; 
 };
 
 const { edition, page } = Astro.props;
-const canonicalPath = editionHref(edition.id, page.slug);
+const canonicalPath = calculatorHref(edition.id, page);
 const pageLink = new URL(canonicalPath, Astro.site).href;
-const { title } = pageMeta(edition, { heading: page.title, summary: page.description });
+const meta = pageMeta(edition, { heading: page.title, summary: page.description });
 const name = CALCULATOR_NAMES[page.kind];
 const subject = PANEL_SUBJECTS[page.kind];
 const edition_ = editionLabel(edition.id);
+const isMain = page.slug === MAIN_CALCULATOR_SLUG;
+const home = { label: edition.name, href: editionHref(edition.id) };
+const mainPage = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
+const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(edition.id, mainPage) };
 ---
 
-<SiteLayout title={title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
+<SiteLayout title={meta.title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
+  <CalculatorHead
+    slot="head"
+    edition={edition}
+    page={page}
+    meta={{ title: meta.title, description: page.description }}
+    canonicalPath={canonicalPath}
+  />
   <ListingPage>
     <Masthead
       size="slim"
@@ -61,13 +79,20 @@ const edition_ = editionLabel(edition.id);
       title={page.title}
       lede={page.description}
     >
+      {
+        isMain ? (
+          <Breadcrumbs slot="crumbs" parent={home} current={calculatorName(page)} />
+        ) : (
+          <Breadcrumbs slot="crumbs" trail={[home]} parent={mainCrumb} current={calculatorName(page)} />
+        )
+      }
       <Fact slot="facts" term="Calculator" termHidden>
         <span class="no-ads"><Icon name="check" size={16} />No ads or bookmaker links</span>
       </Fact>
     </Masthead>
     <div class="wrap">
       <div class="calc">
-        <section class="panel" aria-labelledby="calculator-heading">
+        <section class="panel" aria-labelledby="calculator-heading" data-calculator={page.slug}>
           <h2 class="visually-hidden" id="calculator-heading">{name}</h2>
           <div class="panel-head">
             <span class="panel-label"><Eyebrow parts={[subject.label]} /></span>
@@ -90,6 +115,7 @@ const edition_ = editionLabel(edition.id);
       <div class="notice">
         <HelpStrip edition={edition} look="card" />
       </div>
+      {isMain && <div class="more"><CalculatorLinks edition={edition} page={page} /></div>}
       <p class="also">
         <span class="also-label"><Eyebrow parts={['Also searched as']} /></span>
         {page.alsoSearchedAs}
@@ -112,6 +138,7 @@ const edition_ = editionLabel(edition.id);
           }
         </div>
       </section>
+      {!isMain && <div class="more"><CalculatorLinks edition={edition} page={page} /></div>}
     </div>
   </ListingPage>
 </SiteLayout>
@@ -162,6 +189,10 @@ const edition_ = editionLabel(edition.id);
 
   .notice {
     margin-top: var(--space-8);
+  }
+
+  .more {
+    margin-top: var(--space-12);
   }
 
   .also {
@@ -248,6 +279,7 @@ const edition_ = editionLabel(edition.id);
       padding-inline: var(--space-3-5);
     }
 
+    .more,
     .also {
       margin-top: var(--space-10);
     }

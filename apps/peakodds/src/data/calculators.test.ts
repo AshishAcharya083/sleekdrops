@@ -56,8 +56,8 @@ test('Lucky 15 is the lead Global landing page after the main calculator', () =>
 
 test('bet pages preset a bet type and every other kind presets none', () => {
   for (const page of CALCULATOR_PAGES) {
-    if (page.kind === 'bet') assert.ok(page.presetBetType && BET_TYPES.includes(page.presetBetType), page.slug);
-    else assert.equal(page.presetBetType, null, page.slug);
+    if (page.kind === 'bet') assert.ok(page.preset && BET_TYPES.includes(page.preset.type), page.slug);
+    else assert.equal(page.preset, null, page.slug);
   }
 });
 
@@ -77,7 +77,7 @@ test('the odds, lay and flexi calculators have their reserved slugs, kinds and e
 
 test('the AU edition has no pages for UK system bets', () => {
   for (const page of calculatorPagesFor('au')) {
-    assert.ok(!(page.presetBetType && UK_SYSTEM_BETS.has(page.presetBetType)), page.slug);
+    assert.ok(!(page.preset && UK_SYSTEM_BETS.has(page.preset.type)), page.slug);
   }
 });
 

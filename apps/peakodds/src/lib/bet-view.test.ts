@@ -59,16 +59,23 @@ test('a copied link restores the whole bet on reload', () => {
       selection('4.60', { tote: true, placeOdds: '1.80', placeTerms: { kind: 'fraction', fraction: '1/5' } }),
     ],
   };
-  assert.deepEqual(restoreBet(encodeBet(bet), 'au', 'multi'), bet);
+  assert.deepEqual(restoreBet(encodeBet(bet), 'au', { type: 'multi', eachWay: false }), bet);
 });
 
 test('an empty address opens the page preset with its fewest selections, empty', () => {
-  const bet = restoreBet(new URLSearchParams(), 'global', 'lucky-15');
+  const bet = restoreBet(new URLSearchParams(), 'global', { type: 'lucky-15', eachWay: false });
   assert.equal(bet.type, 'lucky-15');
   assert.equal(bet.selections.length, 4);
   assert.equal(bet.stake, '');
   assert.equal(bet.bonus, null);
   assert.ok(bet.selections.every((restored) => restored.odds === ''));
+});
+
+test('the each way page opens with each way on, asking for place terms rather than showing a return', () => {
+  const bet = restoreBet(new URLSearchParams(), 'au', { type: 'single', eachWay: true });
+  assert.equal(bet.eachWay, true);
+  assert.equal(bet.placeTerms, null, 'place terms are never preset');
+  assert.equal(betView({ ...bet, stake: '10', selections: [{ ...bet.selections[0], odds: '5.00' }] }).placePrompt, true);
 });
 
 test('a link naming a bet type the edition does not offer opens on the page preset, keeping its selections', () => {
@@ -78,7 +85,7 @@ test('a link naming a bet type the edition does not offer opens on the page pres
     type: 'trebles',
     selections: [selection('2.00'), selection('3.00'), selection('4.00')],
   });
-  const onAu = restoreBet(trebles, 'au', 'multi');
+  const onAu = restoreBet(trebles, 'au', { type: 'multi', eachWay: false });
   assert.equal(onAu.type, 'multi', 'trebles are a Global chip only');
   assert.deepEqual(
     onAu.selections.map((restored) => restored.odds),
@@ -91,7 +98,7 @@ test('a restored bet keeps only what its form can show', () => {
   const noEachWay = restoreBet(
     encodeBet({ ...multi, selections: [selection('2.00', { outcome: 'placed' }), selection('3.00', { deadHeatFor: 'place' })] }),
     'au',
-    'multi',
+    { type: 'multi', eachWay: false },
   );
   assert.equal(noEachWay.selections[0].outcome, 'lost', 'placed pays nothing without each way');
   assert.equal(noEachWay.selections[1].deadHeatFor, 'win');
@@ -99,7 +106,7 @@ test('a restored bet keeps only what its form can show', () => {
   const sameGameMulti = restoreBet(
     encodeBet({ ...multi, type: 'same-game-multi', eachWay: true, selections: [selection('7.50', { outcome: 'dead-heat', tote: true })] }),
     'au',
-    'multi',
+    { type: 'multi', eachWay: false },
   );
   assert.equal(sameGameMulti.eachWay, false);
   assert.deepEqual(sameGameMulti.selections, [selection('7.50')]);
@@ -139,7 +146,7 @@ test('a settled bet shows its stake, potential return, profit and every line of 
 });
 
 test('an empty bet says what to enter, with no figure but dashes', () => {
-  const view = betView(restoreBet(new URLSearchParams(), 'au', 'trixie'));
+  const view = betView(restoreBet(new URLSearchParams(), 'au', { type: 'trixie', eachWay: false }));
   assert.equal(view.message, 'Enter a stake and odds for 3 selections to see your return');
   assert.deepEqual(view.figures, {
     stake: { text: '-', tone: 'muted' },
@@ -247,7 +254,7 @@ test('the working names a dead heat for last place and what it divides', () => {
 });
 
 test('a Lucky 15 caps its selections at 4 and explains why more cannot be added', () => {
-  const view = betView(restoreBet(new URLSearchParams(), 'global', 'lucky-15'));
+  const view = betView(restoreBet(new URLSearchParams(), 'global', { type: 'lucky-15', eachWay: false }));
   assert.equal(view.count, '· 4 for a Lucky 15');
   assert.equal(view.addBlocked, 'A Lucky 15 takes 4 selections');
   assert.equal(view.canRemove, false);
