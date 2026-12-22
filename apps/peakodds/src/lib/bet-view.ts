@@ -142,11 +142,15 @@ export function normaliseBet(bet: Bet): Bet {
   return { ...bet, eachWay, selections, bonus: takesLuckyBonus(bet.type) ? bet.bonus : null };
 }
 
-/** `bet` ready for its link: a deduction or bonus that is not a number yet is left out rather than written as NaN. */
+/**
+ * `bet` ready for its link: a deduction or bonus that is not a number yet is
+ * left out rather than written as NaN, and a same game multi carries no place terms.
+ */
 export function linkableBet(bet: Bet): Bet {
   const finite = (value: number, fallback: number): number => (Number.isFinite(value) ? value : fallback);
   return {
     ...bet,
+    placeTerms: bet.type === 'same-game-multi' ? null : bet.placeTerms,
     selections: bet.selections.map((selection) => ({
       ...selection,
       winDeduction: finite(selection.winDeduction, 0),

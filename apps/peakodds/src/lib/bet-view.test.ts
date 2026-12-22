@@ -116,6 +116,16 @@ test('a deduction or bonus that is not a number yet stays out of the link', () =
   assert.doesNotMatch(encodeBet(linked).toString(), /NaN/);
 });
 
+test("a same game multi's link drops the place terms left over from an each way bet", () => {
+  const linked = linkableBet({
+    ...multi,
+    type: 'same-game-multi',
+    placeTerms: { kind: 'fraction', fraction: '1/4' },
+    selections: [selection('7.50')],
+  });
+  assert.equal(encodeBet(linked).has('pt'), false);
+});
+
 // ---- What the page shows ----
 
 test('a settled bet shows its stake, potential return, profit and every line of working', () => {
