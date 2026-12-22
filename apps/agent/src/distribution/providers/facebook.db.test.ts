@@ -30,7 +30,7 @@ const { BODY_LINK_BUDGET_SETTING, createFacebookProvider, FACEBOOK_PROVIDER } = 
   './facebook.js'
 );
 
-import type { PayloadRenderer } from './facebook.js';
+import type { PayloadRenderer } from './payloadRenderer.js';
 import type {
   DistributableArticle,
   DistributionItem,

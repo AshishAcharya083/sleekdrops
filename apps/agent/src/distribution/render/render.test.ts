@@ -12,9 +12,9 @@ import assert from 'node:assert/strict';
 
 process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 
-const { render, needsDisclosure, AFFILIATE_DISCLOSURE, FIRST_COMMENT_CUE, channelSpec } =
+const { render, needsDisclosure, AFFILIATE_DISCLOSURE, FIRST_COMMENT_CUE, LINK_IN_BIO_CUE, channelSpec } =
   await import('./index.js');
-const { clamp, fallbackHeadline, headlineTrip, HEADLINE_MAX_CHARS } = await import('./copy.js');
+const { clamp, fallbackHeadline, headlineTrip, HEADLINE_MAX_CHARS, withinTagLimits } = await import('./copy.js');
 const { detectSlop, houseBlock } = await import('../../content/slop.js');
 const { recordingLogger } = await import('../../lib/recordingLogger.js');
 
@@ -84,6 +84,13 @@ function cardStub(): {
     imageModelFor: async () => NANO_BANANA,
     keys,
   };
+}
+
+const BUCKET = 'https://example.supabase.co/storage/v1/object/public/images';
+
+/** An uploaded object name or URL without the random part that makes each upload's name its own. */
+function withoutSuffix(name: string | null): string {
+  return (name ?? '').replace(/-[0-9a-f]{8}(\.[a-z]+)$/, '$1');
 }
 
 const failingCard: CardRenderer = async () => {
@@ -263,8 +270,8 @@ test('a hero we did not make is replaced by a card, never uploaded', async () =>
     });
 
     assert.notEqual(payload.imageUrl, HERO, `a ${source} hero is not ours to sublicense`);
-    assert.equal(payload.imageUrl, 'https://example.supabase.co/storage/v1/object/public/images/social/quiet-commutes-facebook.png');
-    assert.deepEqual(card.keys, ['social/quiet-commutes-facebook.png']);
+    assert.equal(withoutSuffix(payload.imageUrl), `${BUCKET}/social/sleekdrops/quiet-commutes-facebook.png`);
+    assert.deepEqual(card.keys.map(withoutSuffix), ['social/sleekdrops/quiet-commutes-facebook.png']);
     assert.equal(payload.imageSource, source, 'the provenance still travels, for the panel');
     assert.equal(payload.placement, 'first_comment');
     assert.equal(
@@ -302,7 +309,7 @@ test('an article with no hero at all still gets a card', async () => {
   );
 
   assert.equal(payload.imageSource, null, 'there is no hero to report a provenance for');
-  assert.equal(payload.imageUrl, 'https://example.supabase.co/storage/v1/object/public/images/social/quiet-commutes-facebook.png');
+  assert.equal(withoutSuffix(payload.imageUrl), `${BUCKET}/social/sleekdrops/quiet-commutes-facebook.png`);
   assert.equal(payload.expected.ogImage, null, 'nothing to wait for on the live page');
 });
 
@@ -325,7 +332,7 @@ test("a card is generated with the article's platform image model", async () => 
   });
 
   assert.deepEqual(asked, [{ platformId: 'peakodds' }, { model: 'imagen-4.0-generate-001' }]);
-  assert.deepEqual(card.keys, ['social/quiet-commutes-facebook.png']);
+  assert.deepEqual(card.keys.map(withoutSuffix), ['social/peakodds/quiet-commutes-facebook.png']);
   const rendered = lines.find((line) => line.message === 'social card rendered');
   assert.deepEqual(rendered?.fields, { slug: 'quiet-commutes', channel: 'facebook', image_model: 'imagen-4.0-generate-001' });
 });
@@ -347,7 +354,7 @@ test('a card whose chosen model fails is made by Nano Banana, and the log says s
   });
 
   assert.deepEqual(models, ['gemini-3-pro-image-preview', NANO_BANANA]);
-  assert.deepEqual(card.keys, ['social/quiet-commutes-facebook.png']);
+  assert.deepEqual(card.keys.map(withoutSuffix), ['social/sleekdrops/quiet-commutes-facebook.png']);
   assert.equal(payload.placement, 'first_comment', 'the fallback card keeps the placement');
   const rendered = lines.find((line) => line.message === 'social card rendered');
   assert.deepEqual(rendered?.fields, {
@@ -514,4 +521,110 @@ test('a caption with no clean headline still carries its fixtures', async () => 
   );
 
   assert.equal(payload.caption, `${FIRST_COMMENT_CUE}\n\n${AFFILIATE_DISCLOSURE}`);
+});
+
+// ── Instagram: a JPEG photo and a link-in-bio caption ───────────────────────
+
+/** A real 4x3 PNG: what an image model hands back, which Instagram will not take as it is. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAIAAAA7ljmRAAAAEElEQVR4nGM4oSEHRww4OQD+6wyplxsryQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
+
+/** Uploads with what was uploaded, so a test can see the bytes and their type. */
+function photoStub(card: Buffer = PNG) {
+  const uploads: Array<{ objectName: string; contentType: string; data: Buffer }> = [];
+  const downloads: string[] = [];
+  return {
+    uploads,
+    downloads,
+    deps: {
+      writeCopy: writer(CLEAN),
+      imageModelFor: async () => NANO_BANANA,
+      renderCard: (async () => ({ data: card, mimeType: 'image/png' })) as CardRenderer,
+      uploadCard: (async (objectName, data, contentType) => {
+        uploads.push({ objectName, contentType, data });
+        return `${BUCKET}/${objectName}`;
+      }) as CardUploader,
+      downloadImage: async (url: string) => {
+        downloads.push(url);
+        return PNG;
+      },
+    },
+  };
+}
+
+test('an Instagram caption leads with the disclosure and ends on the address as text under the link-in-bio cue', async () => {
+  const { deps: photoDeps } = photoStub();
+  const payload = await render(article(), SITE, 'instagram', 'first_comment', photoDeps);
+  const [disclosure, headline, linkLines, ...rest] = payload.caption.split('\n\n');
+
+  assert.equal(disclosure, AFFILIATE_DISCLOSURE);
+  assert.ok(payload.caption.indexOf(AFFILIATE_DISCLOSURE) + AFFILIATE_DISCLOSURE.length <= 125, 'visible before the cut');
+  assert.equal(headline, CLEAN);
+  assert.equal(linkLines, `${LINK_IN_BIO_CUE}\n${payload.url}`);
+  assert.deepEqual(rest, []);
+  assert.ok(!payload.caption.includes(FIRST_COMMENT_CUE), 'Instagram has no first comment to point at');
+  assert.equal(payload.placement, 'in_body');
+  const url = new URL(payload.url);
+  assert.equal(url.searchParams.get('utm_source'), 'instagram');
+  assert.equal(url.searchParams.get('utm_content'), 'in_body');
+  assert.ok(payload.caption.length <= channelSpec('instagram').captionLimit);
+});
+
+test('an Instagram caption owes no disclosure on a piece that makes no endorsement', async () => {
+  const { deps: photoDeps } = photoStub();
+  const payload = await render(article({ keyword_plan: { intent: 'Informational' } }), SITE, 'instagram', 'in_body', photoDeps);
+  assert.ok(payload.caption.startsWith(`${CLEAN}\n\n${LINK_IN_BIO_CUE}\n`));
+});
+
+test('a generated hero goes to Instagram as a JPEG copy with a name of its own', async () => {
+  const photo = photoStub();
+  const payload = await render(article(), SITE, 'instagram', 'in_body', photo.deps);
+
+  assert.deepEqual(photo.downloads, [HERO]);
+  assert.equal(photo.uploads.length, 1);
+  const [upload] = photo.uploads;
+  assert.match(upload.objectName, /^social\/sleekdrops\/quiet-commutes-instagram-[0-9a-f]{8}\.jpg$/);
+  assert.equal(upload.contentType, 'image/jpeg');
+  assert.ok(upload.data.subarray(0, 3).equals(JPEG_MAGIC), 'the bytes are a JPEG, not the PNG hero');
+  assert.equal(payload.imageUrl, `${BUCKET}/${upload.objectName}`);
+  assert.equal(payload.imageSource, 'generated');
+});
+
+test('a hero we did not make becomes a card, uploaded to Instagram only as a JPEG', async () => {
+  const photo = photoStub();
+  const payload = await render(article({ hero_image_source: 'found' }), SITE, 'instagram', 'in_body', photo.deps);
+
+  assert.deepEqual(photo.downloads, [], 'a found photograph is never fetched to be uploaded');
+  assert.equal(photo.uploads.length, 1, 'the card is not uploaded twice');
+  assert.equal(photo.uploads[0].contentType, 'image/jpeg');
+  assert.equal(payload.imageUrl, `${BUCKET}/${photo.uploads[0].objectName}`);
+  assert.equal(payload.imageSource, 'found');
+});
+
+test('with no card and no hero of ours, an Instagram post has no image rather than a text-only post', async () => {
+  const photo = photoStub();
+  const payload = await render(article({ hero_image_source: 'found' }), SITE, 'instagram', 'in_body', {
+    ...photo.deps,
+    renderCard: failingCard,
+  });
+  assert.equal(payload.imageUrl, null);
+  assert.deepEqual(photo.uploads, []);
+});
+
+test('a card that is not an image is not uploaded to Instagram', async () => {
+  const photo = photoStub(Buffer.from('not an image'));
+  const payload = await render(article({ hero_image_source: 'operator' }), SITE, 'instagram', 'in_body', photo.deps);
+  assert.equal(payload.imageUrl, null);
+  assert.deepEqual(photo.uploads, []);
+});
+
+test('hashtags and mentions past the network limit lose their sigil, not their word', () => {
+  const tags = Array.from({ length: 32 }, (_, n) => `#tag${n}`).join(' ');
+  const capped = withinTagLimits(`${tags} @a @b @c write@me.com`, { hashtags: 30, mentions: 2 });
+  assert.equal((capped.match(/#tag/g) ?? []).length, 30);
+  assert.ok(capped.includes(' tag30 tag31 '));
+  assert.ok(capped.endsWith('@a @b c write@me.com'), 'an address is not a mention');
 });

@@ -218,7 +218,7 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     const note = receipt.degraded
       ? redactToken(receipt.note ?? 'posted in a reduced form', accessToken)
       : undefined;
-    await markPosted(item.id, receipt.remotePostId, note);
+    await markPosted(item.id, receipt.remotePostId, note, receipt.remoteUrl);
     log.info('distributed', {
       queue_item_id: item.id,
       slug: item.slug,

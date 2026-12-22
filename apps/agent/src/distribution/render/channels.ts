@@ -11,6 +11,7 @@
 // So a channel is a small record, the renderer budgets against it, and a new
 // network is one more entry here.
 import type { LinkPlacement } from '../types.js';
+import type { JpegFit } from './jpeg.js';
 
 export interface ChannelSpec {
   /** The `channel_connections.provider` value this spec is for. */
@@ -23,16 +24,47 @@ export interface ChannelSpec {
    * that cannot exist is a post with no destination.
    */
   supportsFirstComment: boolean;
+  /**
+   * Links in a caption are not clickable here, so the caption carries the
+   * article address as plain text under a link-in-bio line, and the
+   * disclosure leads the caption rather than following the headline.
+   */
+  linkInBio?: boolean;
+  /**
+   * The network has no text-only post: an item with no image we may upload is
+   * held for an operator rather than posted without one.
+   */
+  imageRequired?: boolean;
+  /** The network takes a photo only as a JPEG inside this frame and size. */
+  photo?: JpegFit;
+  /** Characters shown before the caption is cut off: the disclosure must sit inside them. */
+  visibleCaptionChars?: number;
+  /** The most hashtags and @mentions one caption may carry. */
+  tagLimits?: { hashtags: number; mentions: number };
 }
 
 /**
- * The networks we know the shape of. Facebook is the one connected today; the
- * other two are the candidates the adapter interface was validated against,
- * and they are here because a 300-character channel is exactly the case this
- * module exists to make cheap.
+ * The networks we know the shape of. Facebook and Instagram are the ones
+ * connected today; the other two are the candidates the adapter interface was
+ * validated against, and they are here because a 300-character channel is
+ * exactly the case this module exists to make cheap.
+ *
+ * Instagram's numbers are its content publishing API's: a 2,200-character
+ * caption with at most 30 hashtags and 20 mentions, cut off after about 125
+ * characters in the feed, and a JPEG of at most 8 MB between 4:5 and 1.91:1.
  */
 export const CHANNEL_SPECS: readonly ChannelSpec[] = [
   { name: 'facebook', captionLimit: 63_206, supportsFirstComment: true },
+  {
+    name: 'instagram',
+    captionLimit: 2_200,
+    supportsFirstComment: false,
+    linkInBio: true,
+    imageRequired: true,
+    photo: { minAspect: 4 / 5, maxAspect: 1.91, maxBytes: 8 * 1024 * 1024, maxWidth: 1440 },
+    visibleCaptionChars: 125,
+    tagLimits: { hashtags: 30, mentions: 20 },
+  },
   { name: 'threads', captionLimit: 500, supportsFirstComment: true },
   { name: 'bluesky', captionLimit: 300, supportsFirstComment: true },
 ];

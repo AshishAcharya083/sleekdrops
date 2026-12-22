@@ -13,9 +13,10 @@
 //      pasted token does, and the row, tokens included, is deleted.
 //
 // Every expiry is decided by the database clock, and a row past it is purged.
-// A candidate is a provider, an account id, a name and a token: another
-// network that Meta's sign-in reaches adds candidates in metaCandidates and
-// needs nothing else here, in the routes or in the panel's picker.
+// A candidate is a provider, an account id, a name and a token: each Page the
+// operator manages, and the Instagram professional account linked to it, which
+// posts with the Page's token. Another network that Meta's sign-in reaches adds
+// candidates in metaCandidates and needs nothing else here or in the routes.
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -30,6 +31,7 @@ import {
   type MetaApp,
   type MetaSignInGraph,
 } from './providers/facebook.js';
+import { INSTAGRAM_PROVIDER } from './providers/instagram.js';
 import { PermanentProviderError, type ChannelStatus } from './types.js';
 
 const log = createLogger('distribution');
@@ -57,6 +59,8 @@ export const META_CALLBACK_PATH = '/channels/meta-callback';
 /**
  * What the Meta dialog asks for. pages_manage_engagement is what puts the link
  * in the first comment, the default placement, so it is asked for with the rest.
+ * The instagram_ three read, post to and read the numbers of the Instagram
+ * professional account linked to each Page, through that Page's token.
  */
 export const META_SIGN_IN_SCOPES = [
   'pages_show_list',
@@ -65,16 +69,30 @@ export const META_SIGN_IN_SCOPES = [
   'pages_manage_engagement',
   'read_insights',
   'business_management',
+  'instagram_basic',
+  'instagram_content_publish',
+  'instagram_manage_insights',
 ] as const;
 
 export type MetaSignInScope = (typeof META_SIGN_IN_SCOPES)[number];
 
 /**
+ * What posting to the Instagram account linked to a Page takes. Declining any
+ * of them still connects Pages: the sign-in just lists no Instagram account.
+ */
+export const INSTAGRAM_SIGN_IN_SCOPES: readonly MetaSignInScope[] = [
+  'instagram_basic',
+  'instagram_content_publish',
+  'instagram_manage_insights',
+];
+
+/**
  * The permissions a sign-in is refused without. business_management only
- * matters for a Page a business portfolio owns, so declining it is allowed.
+ * matters for a Page a business portfolio owns, and the Instagram ones only for
+ * an operator connecting an Instagram account, so declining those is allowed.
  */
 export const META_REQUIRED_SCOPES: readonly MetaSignInScope[] = META_SIGN_IN_SCOPES.filter(
-  (scope) => scope !== 'business_management',
+  (scope) => scope !== 'business_management' && !INSTAGRAM_SIGN_IN_SCOPES.includes(scope),
 );
 
 /** The agent settings a Meta sign-in needs, by their environment names. */
@@ -161,6 +179,8 @@ interface SignInCandidate {
   displayName: string;
   canPost: boolean;
   token: string;
+  /** For an account reached through a Page (Instagram), that Page's id. */
+  pageId?: string;
 }
 
 /** A candidate as the panel's picker shows it. No token. */
@@ -170,6 +190,8 @@ export interface CandidateView {
   externalAccountId: string;
   displayName: string;
   canPost: boolean;
+  /** The Facebook Page an Instagram account is linked to; null for a Page itself. */
+  linkedPageId: string | null;
   /** This site's channel for the account, when it has one, with how near its token is to expiring. */
   channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
 }
@@ -178,6 +200,18 @@ export interface SignInExchange {
   id: string;
   expiresAt: string;
   candidates: CandidateView[];
+  /**
+   * The Instagram permissions the operator turned down in Meta's dialog. When
+   * any is, no Instagram account is listed - which says nothing about whether
+   * a Page has one linked.
+   */
+  instagramDeclined: MetaSignInScope[];
+}
+
+/** What a code turned into: the accounts it can connect, and the Instagram permissions it was refused. */
+interface MetaListing {
+  candidates: SignInCandidate[];
+  instagramDeclined: MetaSignInScope[];
 }
 
 export interface SignInConnection {
@@ -270,9 +304,9 @@ export async function exchangeSignIn(
   );
   if (!signIn) throw new ChannelAdminError(409, SIGN_IN_GONE_ERROR);
 
-  let candidates: SignInCandidate[];
+  let listing: MetaListing;
   try {
-    candidates = await metaCandidates(input.code, signIn.redirect_uri, deps);
+    listing = await metaCandidates(input.code, signIn.redirect_uri, deps);
   } catch (err) {
     await q('DELETE FROM channel_sign_ins WHERE id = $1', [signIn.id]);
     log.warn('meta sign-in refused', {
@@ -282,6 +316,7 @@ export async function exchangeSignIn(
     });
     throw err;
   }
+  const { candidates, instagramDeclined } = listing;
   await q('UPDATE channel_sign_ins SET candidates = $2::jsonb WHERE id = $1', [
     signIn.id,
     JSON.stringify(candidates),
@@ -295,6 +330,7 @@ export async function exchangeSignIn(
     id: signIn.id,
     expiresAt: signIn.expires_at.toISOString(),
     candidates: await candidateViews(platformId, candidates),
+    instagramDeclined,
   };
 }
 
@@ -303,7 +339,7 @@ export async function exchangeSignIn(
  * refusal on the way is the operator's to see, scrubbed of the code, the app
  * secret and every token.
  */
-async function metaCandidates(code: string, redirectUri: string, deps: MetaSignInDeps): Promise<SignInCandidate[]> {
+async function metaCandidates(code: string, redirectUri: string, deps: MetaSignInDeps): Promise<MetaListing> {
   const app = metaApp(deps);
   const missing = missingSettings(app);
   if (missing.length > 0) throw new ChannelAdminError(409, metaAppMissingMessage(missing));
@@ -315,14 +351,29 @@ async function metaCandidates(code: string, redirectUri: string, deps: MetaSignI
     const granted = new Set(await graph.grantedScopes(userToken));
     const declined = META_REQUIRED_SCOPES.filter((scope) => !granted.has(scope));
     if (declined.length > 0) throw new ChannelAdminError(400, declinedScopesMessage(declined));
+    const instagramDeclined = INSTAGRAM_SIGN_IN_SCOPES.filter((scope) => !granted.has(scope));
     const pages = await graph.managedPages(userToken);
-    return pages.map((page) => ({
-      provider: FACEBOOK_PROVIDER,
-      externalAccountId: page.id,
-      displayName: page.name,
-      canPost: page.canPost,
-      token: page.accessToken,
-    }));
+    const candidates = pages.flatMap((page) => {
+      const pageCandidate: SignInCandidate = {
+        provider: FACEBOOK_PROVIDER,
+        externalAccountId: page.id,
+        displayName: page.name,
+        canPost: page.canPost,
+        token: page.accessToken,
+      };
+      if (!page.instagramAccount || instagramDeclined.length > 0) return [pageCandidate];
+      // Posted to with the Page's own token, so it can post where the Page can.
+      const linkedAccount: SignInCandidate = {
+        provider: INSTAGRAM_PROVIDER,
+        externalAccountId: page.instagramAccount.id,
+        displayName: page.instagramAccount.username,
+        canPost: page.canPost,
+        token: page.accessToken,
+        pageId: page.id,
+      };
+      return [pageCandidate, linkedAccount];
+    });
+    return { candidates, instagramDeclined };
   } catch (err) {
     if (err instanceof ChannelAdminError) throw err;
     const message = redactToken(errorText(err), code, app.appSecret, userToken);
@@ -349,6 +400,7 @@ async function candidateViews(platformId: string, candidates: SignInCandidate[])
       externalAccountId: candidate.externalAccountId,
       displayName: candidate.displayName,
       canPost: candidate.canPost,
+      linkedPageId: candidate.pageId ?? null,
       channel: channel ? { id: channel.id, status: channel.status, tokenTier: tokenTier(channel.expires_at) } : null,
     };
   });

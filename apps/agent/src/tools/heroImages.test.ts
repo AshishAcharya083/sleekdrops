@@ -9,6 +9,7 @@ import {
   MAX_HERO_IMAGE_BYTES,
   heroImageObjectName,
   pipelineHeroObjectName,
+  socialImageObjectName,
   readHeroImageUpload,
   sniffImageMime,
 } from './heroImages.js';
@@ -100,6 +101,16 @@ test('a hostile owner id cannot escape the uploads prefix', () => {
   const name = heroImageObjectName('sleekdrops', 'article', '../../public/index', 'image/png');
   assert.equal(name.includes('..'), false);
   assert.match(name, /^heroes\/sleekdrops\/uploads\/article-/);
+});
+
+test('a social image is filed under its platform and channel with a name of its own', () => {
+  const first = socialImageObjectName('sleekdrops', 'quiet-commutes', 'instagram', 'image/jpeg');
+  const second = socialImageObjectName('sleekdrops', 'quiet-commutes', 'instagram', 'image/jpeg');
+
+  assert.match(first, /^social\/sleekdrops\/quiet-commutes-instagram-[0-9a-f]{8}\.jpg$/);
+  assert.notEqual(first, second, 'a re-rendered post never reuses a cached name');
+  assert.match(socialImageObjectName('peakodds', '../x', 'facebook', 'image/png'), /^social\/peakodds\/x-facebook-[0-9a-f]{8}\.png$/);
+  assert.throws(() => socialImageObjectName('../sleekdrops', 'slug', 'facebook', 'image/png'), /platform id must be lowercase/);
 });
 
 test('the pipeline hero for one slug gets a different path on each site', () => {

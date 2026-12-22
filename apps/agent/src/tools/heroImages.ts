@@ -1,6 +1,7 @@
 // Operator-supplied hero images — the file an admin drops in the panel when the
-// image agent's own pick isn't good enough. This module also names every hero
-// object in the shared images bucket, the image agent's included.
+// image agent's own pick isn't good enough. This module also names every
+// object the agent writes to the shared images bucket: heroes, the image
+// agent's included, and the images made for social posts.
 //
 // Validation is deliberately strict about what earns a URL in a world-readable
 // bucket: the declared content type must be one the website renders AND the
@@ -88,19 +89,50 @@ export function isHeroImageMime(mimeType: string): mimeType is HeroImageMime {
 
 const SAFE_PATH_SEGMENT = /^[a-z0-9-]+$/;
 
+/** The kinds of object the agent writes to the shared images bucket, each in its own top folder. */
+type BucketObjectKind = 'heroes' | 'social';
+
 /**
- * The folder a platform's heroes live in. Every site uploads into the one
- * shared bucket with upsert on, so a hero outside its platform's folder could
- * replace another site's image for the same slug; an id that is not safe to
- * use as a path segment is refused rather than replaced by a shared default.
+ * The folder one kind of object lives in for one platform. Every site uploads
+ * into the one shared bucket with upsert on, so an object outside its
+ * platform's folder could replace another site's image for the same slug; an
+ * id that is not safe to use as a path segment is refused rather than replaced
+ * by a shared default.
  */
-function platformHeroFolder(platformId: string): string {
+function platformFolder(kind: BucketObjectKind, platformId: string): string {
   if (!SAFE_PATH_SEGMENT.test(platformId)) {
+    const what = kind === 'heroes' ? 'a hero image' : 'a social image';
     throw new Error(
-      `cannot name a hero image for platform ${JSON.stringify(platformId)}: a platform id must be lowercase letters, digits and hyphens`,
+      `cannot name ${what} for platform ${JSON.stringify(platformId)}: a platform id must be lowercase letters, digits and hyphens`,
     );
   }
-  return `heroes/${platformId}`;
+  return `${kind}/${platformId}`;
+}
+
+function platformHeroFolder(platformId: string): string {
+  return platformFolder('heroes', platformId);
+}
+
+/** A slug or channel name cut down to what is safe in an object name. */
+function objectNamePart(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80) || 'unknown';
+}
+
+/**
+ * Object name for an image made to post on one social channel: a social card,
+ * or a copy of the hero re-encoded for a network. Unique per upload, like an
+ * uploaded hero, because a re-rendered post must never be served the bytes a
+ * year-long cache header kept from the last one.
+ */
+export function socialImageObjectName(
+  platformId: string,
+  slug: string,
+  channel: string,
+  mimeType: string,
+): string {
+  const extension = isHeroImageMime(mimeType) ? EXTENSION[mimeType] : 'png';
+  const name = `${objectNamePart(slug)}-${objectNamePart(channel)}-${randomBytes(4).toString('hex')}`;
+  return `${platformFolder('social', platformId)}/${name}.${extension}`;
 }
 
 /**

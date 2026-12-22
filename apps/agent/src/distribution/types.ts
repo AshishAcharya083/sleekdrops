@@ -214,6 +214,7 @@ export interface DistributionQueueRow {
   attempts: number;
   last_error: string | null;
   remote_post_id: string | null;
+  remote_url?: string | null;
   readiness_started_at: string | null;
   claimed_by: string | null;
   claimed_at: string | null;
@@ -299,6 +300,11 @@ export interface ProviderInsightsContext extends ProviderCredentials {
 export interface PostReceipt {
   remotePostId: string;
   /**
+   * Where the post lives, when the network says so and it cannot be derived
+   * from the id (an Instagram permalink). Kept on the row for the panel's link.
+   */
+  remoteUrl?: string;
+  /**
    * True when the post went out in a reduced form the caller should know
    * about - a first-comment link that had to be appended to the caption
    * instead, say. The item is still 'posted'; `note` says what happened.
@@ -318,11 +324,22 @@ export interface LinkBudget {
   exhausted: boolean;
 }
 
-/** One aggregate reading. Null is "the provider did not report it", not zero. */
+/**
+ * One aggregate reading. Null is "the provider did not report it", not zero.
+ *
+ * The first three are Facebook's and feed the placement comparison; the
+ * optional five are what Instagram reports instead, and a network that does
+ * not report them leaves them out.
+ */
 export interface InsightSnapshot {
   impressions: number | null;
   clicks: number | null;
   reactions: number | null;
+  reach?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  saves?: number | null;
+  shares?: number | null;
   fetchedAt: string;
 }
 

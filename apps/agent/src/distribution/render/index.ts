@@ -17,9 +17,12 @@ import { channelSpec, placementFor, type ChannelSpec } from './channels.js';
 import {
   AFFILIATE_DISCLOSURE,
   composeCaption,
+  composeLinkInBioCaption,
   FIRST_COMMENT_CUE,
   headlineBudget,
+  LINK_IN_BIO_CUE,
   modelWriter,
+  withinTagLimits,
   writeHeadline,
   type CopyWriter,
 } from './copy.js';
@@ -35,6 +38,7 @@ export { channelSpec, CHANNEL_SPECS, type ChannelSpec } from './channels.js';
 export {
   AFFILIATE_DISCLOSURE,
   FIRST_COMMENT_CUE,
+  LINK_IN_BIO_CUE,
   authorshipClaim,
   headlineTrip,
   type CopySource,
@@ -85,13 +89,15 @@ export async function render(
   const slug = article.slug;
   if (!slug) throw new Error(`article ${article.id} has no slug, so there is nothing to link to`);
 
-  const image = await resolveImage(article, spec.name, placementFor(spec, placement), deps);
+  const image = await resolveImage(article, spec, placementFor(spec, placement), deps);
   const resolved = image.placement;
   const url = taggedUrl(target, slug, spec.name, resolved);
 
-  const cue = resolved === 'first_comment' ? FIRST_COMMENT_CUE : null;
+  // A network whose links cannot be clicked carries the address as text under
+  // the link-in-bio cue, and has no first comment to point at.
+  const cue = spec.linkInBio ? LINK_IN_BIO_CUE : resolved === 'first_comment' ? FIRST_COMMENT_CUE : null;
   const disclosure = needsDisclosure(article) ? AFFILIATE_DISCLOSURE : null;
-  const bodyUrl = resolved === 'in_body' ? url : null;
+  const bodyUrl = spec.linkInBio || resolved === 'in_body' ? url : null;
 
   const frontmatter = article.frontmatter ?? {};
   const copy = await writeHeadline(
@@ -105,6 +111,7 @@ export async function render(
     },
     deps.writeCopy ?? modelWriter,
   );
+  const headline = spec.tagLimits ? withinTagLimits(copy.headline, spec.tagLimits) : copy.headline;
 
   log.info('rendered social copy', {
     slug,
@@ -116,7 +123,9 @@ export async function render(
   });
 
   return {
-    caption: composeCaption({ headline: copy.headline, cue, disclosure, url: bodyUrl }),
+    caption: spec.linkInBio
+      ? composeLinkInBioCaption({ headline, disclosure, url })
+      : composeCaption({ headline, cue, disclosure, url: bodyUrl }),
     url,
     placement: resolved,
     commentText: url,

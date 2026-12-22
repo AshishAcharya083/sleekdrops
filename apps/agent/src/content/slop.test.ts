@@ -680,7 +680,7 @@ test('registered social house text is exempt wherever it appears', () => {
   }
   assert.ok(
     SOCIAL_HOUSE_BLOCKS.every((entry) => entry.mandated),
-    'both are owed to the reader whatever else the caption has room for',
+    'every one is owed to the reader whatever else the caption has room for',
   );
   assert.equal(
     new Set([...HOUSE_BLOCKS, ...SOCIAL_HOUSE_BLOCKS].map((entry) => entry.id)).size,
