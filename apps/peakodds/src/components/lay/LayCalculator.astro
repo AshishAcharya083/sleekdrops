@@ -20,7 +20,7 @@ const { edition } = Astro.props;
   <fieldset class="step">
     <legend><Eyebrow parts={['Back bet']} /></legend>
     <div class="fields">
-      <AmountField name="backStake" label="Back stake" placeholder="Stake" />
+      <AmountField name="backStake" label="Back stake" placeholder="e.g. 20.00" />
       <div data-lay-odds="backOdds"><OddsField name="backOdds" label="Back odds" edition={edition} /></div>
     </div>
   </fieldset>
@@ -64,6 +64,7 @@ const { edition } = Astro.props;
     clear: both;
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    align-items: start;
     gap: var(--space-3-5) var(--space-3);
   }
 
@@ -74,6 +75,10 @@ const { edition } = Astro.props;
   @media (max-width: 640px) {
     .step {
       padding-inline: var(--space-3-5);
+    }
+
+    .fields {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

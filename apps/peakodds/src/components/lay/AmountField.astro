@@ -20,23 +20,24 @@ const refusalId = `${id}-refusal`;
 ---
 
 <div class="amount" data-amount-field={name}>
-  <label class="label" for={id}>
-    <Eyebrow parts={[label]} />
-    {unit && <span class="visually-hidden">, {unit.spoken}</span>}
+  <label class="field">
+    <span class="in-label"><Eyebrow parts={[label]} /></span>
+    <input id={id} name={name} inputmode="decimal" autocomplete="off" spellcheck="false" placeholder={placeholder} aria-describedby={refusalId} />
+    {
+      unit && (
+        <>
+          <span class="unit" aria-hidden="true">{unit.symbol}</span>
+          <span class="visually-hidden">{unit.spoken}</span>
+        </>
+      )
+    }
   </label>
-  <span class="field">
-    <input id={id} name={name} inputmode="decimal" autocomplete="off" placeholder={placeholder} aria-describedby={refusalId} />
-    {unit && <span class="unit" aria-hidden="true">{unit.symbol}</span>}
-  </span>
   <p class="refusal" id={refusalId} data-amount-refusal hidden></p>
 </div>
 
 <style>
   .amount {
-    display: grid;
-    gap: var(--space-2-5);
     min-width: 0;
-    --eyebrow-color: var(--color-ink);
   }
 
   .field {
@@ -44,11 +45,19 @@ const refusalId = `${id}-refusal`;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
-    height: 56px;
+    height: var(--size-calc-field);
     padding: 0 var(--space-3-5);
     border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-tile);
     background: var(--color-paper);
+    cursor: text;
+  }
+
+  .in-label {
+    display: flex;
+    flex: none;
+    --eyebrow-color: var(--color-muted);
+    --eyebrow-size: var(--text-label-sm);
   }
 
   .field:focus-within {
@@ -58,10 +67,12 @@ const refusalId = `${id}-refusal`;
 
   .field:has([aria-invalid='true']) {
     border-style: dashed;
+    background: var(--color-flare-soft);
   }
 
   input {
     flex: 1;
+    width: 100%;
     min-width: 0;
     height: 100%;
     padding: 0;
@@ -74,8 +85,14 @@ const refusalId = `${id}-refusal`;
   }
 
   input::placeholder {
-    color: var(--color-ink-faint);
+    color: var(--color-muted);
+    font-size: var(--text-base);
     font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .refusal[hidden] {
+    display: none;
   }
 
   .unit {
@@ -84,12 +101,19 @@ const refusalId = `${id}-refusal`;
   }
 
   .refusal {
-    margin: 0;
+    margin: var(--space-2) 0 0;
     padding: var(--space-2) var(--space-2-5);
-    border-left: 5px solid var(--color-flare);
+    border-left: var(--border-calc-accent) solid var(--color-flare);
+    border-radius: 0 var(--radius-badge) var(--radius-badge) 0;
     background: var(--color-paper);
     font-size: var(--text-sm);
     font-weight: 700;
     line-height: 1.4;
+  }
+
+  @media (max-width: 640px) {
+    input {
+      font-size: var(--text-2xl);
+    }
   }
 </style>
