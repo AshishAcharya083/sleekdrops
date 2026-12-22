@@ -158,7 +158,7 @@ test('a post creates a container from the photo and caption, waits for it, publi
   assert.ok(calls.every((call) => !call.url.includes(PAGE_TOKEN)), 'and never part of a URL');
 });
 
-test('an account at its daily publishing limit retries later and creates nothing', { skip }, async () => {
+test('an account at its daily publishing limit waits and creates nothing', { skip }, async () => {
   const { id, accountId } = await connected();
   const { fetch, calls } = mockGraph(instagram(accountId, ['FINISHED'], { used: 100, total: 100 }));
   const { stub, asked } = renderer(payload(PHOTO));

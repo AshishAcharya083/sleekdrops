@@ -616,8 +616,9 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   `INSTAGRAM_ACCOUNT_TOKEN` a deployment mounts). Both adapters share one Graph
   client, `distribution/providers/metaGraph.ts` - the organic-only path check,
   the bearer header, the call timeout and the token classification. A post
-  first reads `content_publishing_limit` and, at the daily limit, retries later
-  without creating anything; it then creates a media container from the
+  first reads `content_publishing_limit` and, at the daily limit, waits an hour
+  and checks again without creating anything or spending one of the item's
+  attempts (`ProviderWaitError`); it then creates a media container from the
   payload's `image_url` and caption, polls the container a bounded number of
   times until its status is `FINISHED`, publishes it on `media_publish`, and
   records the media id and its permalink on the queue row (`remote_url`,

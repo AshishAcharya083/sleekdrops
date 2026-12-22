@@ -14,15 +14,17 @@
 //     a bounded number of polls, well inside one posting lease.
 //   * An account may publish a limited number of posts through the API in any
 //     24 hours. The allowance is read before anything is created, and an
-//     account at its limit retries later instead of spending a rejection.
+//     account at its limit waits for it without spending an attempt.
 //   * A media id is not an address. The permalink is read once the post is
 //     live and kept on the row; nothing after the publish call may throw,
 //     because a retry would put the same article on the account twice.
 import { createLogger } from '../../lib/log.js';
+import { HOUR_MS, SECOND_MS } from '../../lib/timeUnits.js';
 import { findConnection, getConnection, redactToken, setConnectionStatus } from '../channels.js';
 import {
   PermanentProviderError,
   ProviderHoldError,
+  ProviderWaitError,
   type AuthenticateParams,
   type AuthTokenDetails,
   type ChannelConnectionRow,
@@ -70,13 +72,23 @@ export const NO_INSTAGRAM_IMAGE_MESSAGE =
   'without one. Add a hero image to the article in the panel, then release it.';
 
 /**
- * The account has published as many posts through the API as Instagram allows
- * in 24 hours. Nothing is wrong and nothing was created: the item retries later.
+ * How long an account at its publishing limit waits before its allowance is
+ * read again. The limit is a rolling 24 hours, so a slot frees whenever the
+ * oldest post in the window ages out - Instagram does not say when.
  */
-export class InstagramPublishingLimitError extends Error {
+export const PUBLISHING_LIMIT_RETRY_SECONDS = HOUR_MS / SECOND_MS;
+
+/**
+ * The account has published as many posts through the API as Instagram allows
+ * in 24 hours. Nothing is wrong and nothing was created: the item waits for
+ * the allowance without spending an attempt.
+ */
+export class InstagramPublishingLimitError extends ProviderWaitError {
   constructor(used: number, total: number) {
     super(
-      `the Instagram account has published ${used} of the ${total} posts Instagram allows through the API in 24 hours; retrying later`,
+      `the Instagram account has published ${used} of the ${total} posts Instagram allows through the API in 24 hours; ` +
+        'waiting for its allowance and checking again in an hour',
+      PUBLISHING_LIMIT_RETRY_SECONDS,
     );
     this.name = 'InstagramPublishingLimitError';
   }

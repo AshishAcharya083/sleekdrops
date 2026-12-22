@@ -51,6 +51,7 @@ import {
   itemSpanAttributes,
   PermanentProviderError,
   ProviderHoldError,
+  ProviderWaitError,
   type DistributionItem,
   type SocialProvider,
 } from './types.js';
@@ -63,10 +64,11 @@ const MAX_ITEMS_PER_TICK = 5;
 /**
  * What happened to one item.
  *
- * 'waiting' is the readiness gate still closed, 'retry' a spent attempt that
- * has more, 'blocked' a connection that cannot post at all until an operator
- * acts, 'held' an item a provider's ladder parked for one. Returned rather
- * than only logged so the loop is testable without reading the database back.
+ * 'waiting' is the readiness gate still closed, or an unspent wait for a hold
+ * or a network allowance; 'retry' a spent attempt that has more, 'blocked' a
+ * connection that cannot post at all until an operator acts, 'held' an item a
+ * provider's ladder parked for one. Returned rather than only logged so the
+ * loop is testable without reading the database back.
  */
 export type ItemOutcome = 'posted' | 'waiting' | 'retry' | 'failed' | 'blocked' | 'held';
 
@@ -243,6 +245,19 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
       return 'waiting';
     }
     const message = redactToken(err instanceof Error ? err.message : String(err), accessToken);
+    if (err instanceof ProviderWaitError) {
+      // The network has no allowance left and nothing was sent: the attempt is
+      // handed back, so waiting out a slow refill never runs out of retries.
+      await releaseItemForHold(item.id, err.retryAfterSeconds, message, true);
+      log.warn('distribution item waiting for the network allowance', {
+        queue_item_id: item.id,
+        slug: item.slug,
+        provider: item.provider,
+        retry_in_seconds: err.retryAfterSeconds,
+        reason: message,
+      });
+      return 'waiting';
+    }
     if (err instanceof ProviderHoldError) {
       // Not a failure: the provider is telling us this item must not go out as
       // it stands and that no retry changes that. It waits in the panel.

@@ -450,10 +450,10 @@ export async function releaseItem(
 }
 
 /**
- * Put a claimed item back for the Claude usage hold, due again when it ends,
- * and hand back the attempt startPostAttempt spent on it: nothing was posted,
- * and nothing about the item or the network failed - its copy model is paused.
- * With `refund` false no attempt had been spent.
+ * Put a claimed item back for a wait - the Claude usage hold, or a network
+ * allowance that has run out - due again when it ends, and hand back the
+ * attempt startPostAttempt spent on it: nothing was posted, and nothing about
+ * the item failed. With `refund` false no attempt had been spent.
  */
 export async function releaseItemForHold(
   id: string,

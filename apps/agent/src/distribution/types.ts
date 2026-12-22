@@ -391,6 +391,21 @@ export class PermanentProviderError extends Error {
 }
 
 /**
+ * The network has no allowance for this post right now, and nothing was sent:
+ * the item waits `retryAfterSeconds` and tries again without spending one of
+ * its attempts, so an allowance that refills slowly never fails an item.
+ */
+export class ProviderWaitError extends Error {
+  readonly retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = 'ProviderWaitError';
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/**
  * This item cannot be posted as it stands, and no number of retries will
  * change that - but nothing is wrong either. A provider's ladder throws this
  * when it has run out of ways to post an item safely (no image it may upload
