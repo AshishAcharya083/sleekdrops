@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultOddsFormat, oddsInFormat, oddsReadout } from './calculator-view.ts';
+import { defaultOddsFormat, oddsInFormat, oddsReadout, scrollLeftToReveal } from './calculator-view.ts';
 
 test('the AU edition starts odds in decimal and Global in fractional', () => {
   assert.equal(defaultOddsFormat('au'), 'decimal');
@@ -31,4 +31,11 @@ test('the format toggle rewrites only odds that convert back to exactly the same
   assert.equal(oddsInFormat('11/8', 'decimal'), null, '2.375 would show as 2.38, a different price');
   assert.equal(oddsInFormat('2.50', 'decimal'), null, 'already in that format');
   assert.equal(oddsInFormat('5/0', 'decimal'), null);
+});
+
+test('a chip past the edge of a scrolled rail is centred in it, and one in full view is left alone', () => {
+  const rail = { left: 16, right: 371, scrollLeft: 0 };
+  assert.equal(scrollLeftToReveal(rail, { left: 952, right: 1052 }), 808.5, 'Lucky 15 off the right edge of a phone rail');
+  assert.equal(scrollLeftToReveal({ ...rail, scrollLeft: 900 }, { left: -40, right: 60 }), 716.5, 'cut off at the left edge');
+  assert.equal(scrollLeftToReveal(rail, { left: 16, right: 100 }), null);
 });

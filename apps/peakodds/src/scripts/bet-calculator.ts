@@ -41,6 +41,7 @@ import {
   applyOddsPlaceholder,
   currentOddsFormat,
   refreshOddsFields,
+  revealCheckedChip,
   setOddsFormat,
   setText,
   showResults,
@@ -96,6 +97,7 @@ export function wireBetCalculator(document: Document): void {
   const linked = new URLSearchParams(document.location.search);
   applyBet(page, restoreBet(linked, edition, preset));
   render(page, document.location.search !== '');
+  revealBetType(root);
 
   root.addEventListener('input', () => render(page, true));
   root.addEventListener('change', (event) => {
@@ -121,10 +123,17 @@ export function wireBetCalculator(document: Document): void {
     setOddsFormat(document, defaultOddsFormat(edition));
     applyBet(page, restoreBet(new URLSearchParams(), edition, preset));
     render(page, false);
+    revealBetType(root);
     // An empty bet is the page itself, so its link is the bare page address.
     syncUrl(new URLSearchParams());
   });
   document.querySelector('[data-bet-working-toggle]')?.addEventListener('click', () => toggleWorking(document));
+}
+
+/** Brings the chosen bet type into view, which a phone's one-row rail can scroll past. */
+function revealBetType(root: ParentNode): void {
+  const rail = q(root, '[data-bet-type-rail]');
+  if (rail) revealCheckedChip(rail);
 }
 
 // -- Reading the form --

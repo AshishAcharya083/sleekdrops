@@ -8,6 +8,7 @@ import {
   isShownOddsFormat,
   oddsInFormat,
   oddsReadout,
+  scrollLeftToReveal,
   type ResultValue,
   type ShownOddsFormat,
 } from '../lib/calculator-view.ts';
@@ -119,6 +120,19 @@ export function showResults(root: ParentNode, values: Readonly<Record<string, Re
     if (typeof value === 'string') delete figure.dataset.tone;
     else figure.dataset.tone = value.tone;
   }
+}
+
+/**
+ * Scrolls a sideways-scrolling chip rail so its checked chip shows, as on a
+ * phone, where a landing page's preset can sit past the rail's edge. The
+ * page itself never scrolls.
+ */
+export function revealCheckedChip(rail: HTMLElement): void {
+  const chip = rail.querySelector('input:checked')?.parentElement;
+  if (!chip) return;
+  const box = rail.getBoundingClientRect();
+  const scrollLeft = scrollLeftToReveal({ left: box.left, right: box.right, scrollLeft: rail.scrollLeft }, chip.getBoundingClientRect());
+  if (scrollLeft !== null) rail.scrollLeft = scrollLeft;
 }
 
 /** The browser objects syncUrl writes to; tests pass fakes. */

@@ -77,3 +77,19 @@ export type ResultValue = string | null | { readonly text: string; readonly tone
 
 /** A figure with nothing to work it out from yet: a muted dash, so the bar keeps its shape. */
 export const NO_FIGURE: ResultValue = { text: '-', tone: 'muted' };
+
+/** A box's left and right edges, as getBoundingClientRect gives them. */
+export interface HorizontalSpan {
+  readonly left: number;
+  readonly right: number;
+}
+
+/**
+ * The scrollLeft that centres `item` in a sideways-scrolling `rail` when the
+ * rail cuts it off, or null when it is already in full view.
+ */
+export function scrollLeftToReveal(rail: HorizontalSpan & { readonly scrollLeft: number }, item: HorizontalSpan): number | null {
+  if (item.left >= rail.left && item.right <= rail.right) return null;
+  const offCentre = (item.left + item.right) / 2 - (rail.left + rail.right) / 2;
+  return rail.scrollLeft + offCentre;
+}
