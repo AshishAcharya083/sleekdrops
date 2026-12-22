@@ -23,7 +23,7 @@ import { formatCount, formatMoney, formatPercent, plural } from '../lib/format.t
 /** The ResultsBar figures, in the order the page shows them. */
 export const EXOTICS_FIGURES = [
   { key: 'combinations', label: 'Combinations' },
-  { key: 'estimatedReturn', label: 'Estimated return' },
+  { key: 'estimated-return', label: 'Estimated return' },
   { key: 'flexi', label: 'Flexi' },
 ] as const;
 export type ExoticsFigure = (typeof EXOTICS_FIGURES)[number]['key'];
@@ -117,7 +117,7 @@ export function exoticsView(state: ExoticsState): ExoticsView {
     dividendRefusal: !result.dividend.ok && result.dividend.refusal.code === 'invalid' ? result.dividend.refusal.reason : null,
     figures: {
       combinations: count.status === 'counted' || count.status === 'blocked' ? formatCount(combinations) : null,
-      estimatedReturn: returned,
+      'estimated-return': returned,
       flexi: flexiText,
     },
     askForDividend: flexi !== null && returned === null,
