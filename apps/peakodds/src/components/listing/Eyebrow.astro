@@ -1,6 +1,7 @@
 ---
 // A monospace small-caps label, its parts joined by a dot. A parent sets
-// --eyebrow-color for a label darker than muted. As pills, each part sits on
+// --eyebrow-color for a label darker than muted and --eyebrow-size for one
+// smaller than --text-label. As pills, each part sits on
 // its own paper pill and the dots stay in the text, unseen, so the label still
 // copies as one string. Pills given a label render as a list named by it, and
 // a parent can fill the pills after the first with --eyebrow-accent-fill.
@@ -40,7 +41,7 @@ const asList = look === 'pills' && label !== undefined;
 
 <style>
   .eyebrow {
-    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    font: 700 var(--eyebrow-size, var(--text-label)) / 1.4 var(--font-mono);
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
     color: var(--eyebrow-color, var(--color-muted));

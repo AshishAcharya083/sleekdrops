@@ -1,6 +1,7 @@
 ---
 // A country's licensed apps in rank order, each a plain name with the
 // regulator and the licence its register shows. No link, logo or offer.
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import type { BettingCountry } from '@data/betting-apps';
 
 interface Props {
@@ -15,7 +16,7 @@ const { country } = Astro.props;
     country.apps.map((app) => (
       <li class="app">
         <div class="stub" aria-hidden="true">
-          <small>Rank</small>
+          <Eyebrow parts={['Rank']} />
           <b>{app.rank}</b>
         </div>
         <div class="body">
@@ -25,11 +26,11 @@ const { country } = Astro.props;
           </h3>
           <dl class="licence">
             <div>
-              <dt>Regulator</dt>
+              <dt><Eyebrow parts={['Regulator']} /></dt>
               <dd>{country.regulator}</dd>
             </div>
             <div>
-              <dt>Licence</dt>
+              <dt><Eyebrow parts={['Licence']} /></dt>
               <dd>{app.licenceRef}</dd>
             </div>
           </dl>
@@ -56,6 +57,7 @@ const { country } = Astro.props;
     border-radius: var(--radius-card);
     background: var(--color-paper);
     box-shadow: var(--shadow-hard-md);
+    --eyebrow-size: var(--text-label-sm);
   }
 
   .stub {
@@ -67,17 +69,11 @@ const { country } = Astro.props;
     padding: var(--space-3) 0;
     border-right: var(--rule-thin) dashed var(--color-ink);
     background: var(--color-cream-2);
+    --eyebrow-color: var(--color-ink);
   }
 
   .app:first-child .stub {
     background: var(--color-lime);
-  }
-
-  .stub small {
-    color: var(--color-ink);
-    font: 700 var(--text-label-sm) / 1 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   .stub b {
@@ -109,13 +105,6 @@ const { country } = Astro.props;
 
   .licence div {
     min-width: 0;
-  }
-
-  dt {
-    color: var(--color-muted);
-    font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   dd {

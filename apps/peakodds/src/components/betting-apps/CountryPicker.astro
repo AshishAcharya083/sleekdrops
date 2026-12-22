@@ -1,6 +1,7 @@
 ---
 // The best-betting-apps pages' country picker: plain links to All and every
 // country, the page's own marked current. Wraps onto as many rows as it needs.
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import { countryPickerLinks } from '@lib/betting-app-pages';
 import { pagePath } from '@lib/sections-nav';
 
@@ -8,7 +9,7 @@ const links = countryPickerLinks(pagePath(Astro.url.pathname));
 ---
 
 <nav class="picker" aria-labelledby="country-picker-label">
-  <p class="label" id="country-picker-label">Pick a country</p>
+  <p class="label" id="country-picker-label"><Eyebrow parts={['Pick a country']} /></p>
   <ul>
     {
       links.map((link, index) => (
@@ -34,10 +35,6 @@ const links = countryPickerLinks(pagePath(Astro.url.pathname));
 
   .label {
     margin: 0 0 var(--space-3);
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.3 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   ul {
