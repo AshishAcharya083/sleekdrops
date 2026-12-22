@@ -21,7 +21,7 @@ import { debugToken, graphError, mockGraph, type Reply, type RecordedCall } from
 
 const scratch = scratchDatabase('agent_meta_channels');
 if (reachable) await scratch.create();
-/** SleekDrops' publish target; the token is never sent anywhere, GitHub is faked. */
+/** SleekDrops' publish target, for the publish stage and the worker; the token is never sent anywhere, GitHub is faked. */
 const SLEEKDROPS_TARGET_ENV = {
   SITE_URL: 'https://sleekdrops.com',
   GITHUB_REPO: 'example/sleekdrops',
@@ -274,7 +274,7 @@ test('one Meta sign-in connects a Page and its Instagram account, and a publishe
   );
 
   // The worker: readiness, composition and the two networks.
-  const outcomes = await distributionTick({ fetchPage: async () => livePage });
+  const outcomes = await withEnv(SLEEKDROPS_TARGET_ENV, () => distributionTick({ fetchPage: async () => livePage }));
   assert.deepEqual(outcomes, ['posted', 'posted']);
 
   const posted = await q<DistributionQueueRow>('SELECT * FROM distribution_queue WHERE article_id = $1 ORDER BY provider', [row.id]);
