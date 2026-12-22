@@ -4,6 +4,8 @@
 // register did not show is left out, never guessed. Apps carry no address,
 // logo or offer: the pages name them and nothing more. Change a list only
 // after checking it against the register again, and move lastChecked with it.
+// Order each list on the basis the pages state, RANKING_BASIS in
+// lib/betting-app-pages.ts.
 import type { EditionId } from './editions.ts';
 
 export type BettingCountrySlug =

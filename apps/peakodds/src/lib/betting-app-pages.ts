@@ -143,6 +143,16 @@ export function rankNote(country: BettingCountry): string | null {
   return country.market === 'monopoly' ? 'The one licensed operator' : `Ranked 1 to ${country.apps.length}`;
 }
 
+/** What decides the order of a country's apps: the same for every ranked list, and offers never count. */
+export const RANKING_BASIS =
+  'We rank the apps on their range of sports and markets, app quality and safer-gambling tools. Bonuses and offers count for nothing.';
+
+/** The ranking basis where a page has an order to explain: every page but a one-operator or empty list. */
+export function rankingBasisLine(country?: BettingCountry): string | null {
+  if (country && (country.market !== 'licensed' || country.apps.length < 2)) return null;
+  return RANKING_BASIS;
+}
+
 /** Why a market with no apps lists none, for its card and its empty list. */
 export function emptyListLine(country: BettingCountry): string | null {
   if (country.apps.length > 0) return null;

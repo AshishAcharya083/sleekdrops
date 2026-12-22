@@ -18,6 +18,7 @@ import {
   lastCheckedSpan,
   legalityAnswer,
   rankNote,
+  rankingBasisLine,
   regulatorAnswer,
 } from './betting-app-pages.ts';
 
@@ -105,6 +106,14 @@ test("a country's lede, rank note and empty-list line follow its market", () => 
   const kenya = bettingCountry('kenya');
   assert.equal(countryLede(kenya), 'Every betting licence in Kenya is being reissued, so none is listed for now.');
   assert.equal(emptyListLine(kenya), 'Every licence is being reissued.');
+});
+
+test('the ranking basis is stated on the All page and every ranked list, never for one operator or none', () => {
+  const basis = rankingBasisLine();
+  assert.match(basis ?? '', /range of sports and markets, app quality and safer-gambling tools\. Bonuses and offers count for nothing\.$/);
+  assert.equal(rankingBasisLine(bettingCountry('united-kingdom')), basis);
+  assert.equal(rankingBasisLine(bettingCountry('new-zealand')), null);
+  assert.equal(rankingBasisLine(bettingCountry('brazil')), null);
 });
 
 test("the regulator answer names a short name only when it differs from the regulator's name", () => {

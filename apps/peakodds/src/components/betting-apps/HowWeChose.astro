@@ -1,9 +1,11 @@
 ---
 // How the lists are made, in three cards: licensed in the country, nobody
-// paid, checked on a day. For one country, or for every country on All.
+// paid and what decides the order, checked on a day. For one country, or for
+// every country on All.
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import type { BettingCountry } from '@data/betting-apps';
 import type { Edition } from '@data/editions';
+import { rankingBasisLine } from '@lib/betting-app-pages';
 import { formatPubDate } from '@lib/format';
 
 interface Props {
@@ -18,6 +20,7 @@ const licensedLine = country
     ? `Every app here is on the public register of the ${country.regulator}. An app the register did not show is left out.`
     : `We list only apps we find on the ${country.regulatorShortName} public register, so there is none to list for now.`
   : "Every app is on its own country's public register. Each country page names the regulator and links its register.";
+const rankingBasis = rankingBasisLine(country);
 ---
 
 <section aria-labelledby="how-we-chose">
@@ -31,7 +34,7 @@ const licensedLine = country
     <li>
       <span class="step" aria-hidden="true">02</span>
       <h3>Nobody paid to be here</h3>
-      <p>No app paid to be on this list or for its place.</p>
+      <p>No app paid to be on this list or for its place.{rankingBasis && ` ${rankingBasis}`}</p>
     </li>
     <li>
       <span class="step" aria-hidden="true">03</span>
