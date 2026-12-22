@@ -3,6 +3,8 @@ import type { GetStaticPaths } from 'astro';
 import CalculatorShell from '@components/calculator/CalculatorShell.astro';
 import ExoticsCalculator from '@components/exotics/ExoticsCalculator.astro';
 import ExoticsResults from '@components/exotics/ExoticsResults.astro';
+import Button from '@components/ui/Button.astro';
+import Icon from '@components/ui/Icon.astro';
 import { calculatorPage, type CalculatorPage } from '@data/calculators';
 import { getEdition, type Edition } from '@data/editions';
 
@@ -25,6 +27,9 @@ const { edition, page } = Astro.props;
 ---
 
 <CalculatorShell edition={edition} page={page}>
+  <Button slot="actions" type="button" compact data-exotics-reset>
+    <Icon name="reset" size={16} />Reset
+  </Button>
   <ExoticsCalculator />
   <ExoticsResults slot="results" />
 </CalculatorShell>

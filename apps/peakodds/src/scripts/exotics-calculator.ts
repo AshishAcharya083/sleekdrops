@@ -360,10 +360,10 @@ export function wireExoticsCalculator(document: Document, shell: ShellOutput): v
     else if (button.matches('[data-exotics-all]') && card) update(withPicks(state, card, everyRunner(state, card)));
     else if (button.matches('[data-exotics-clear]') && card) update(withPicks(state, card, []));
     else if (button.matches('[data-exotics-use-stake]')) useLowestStake(calculator, button, update, state);
-    else if (button.matches('[data-exotics-reset]')) {
-      update(EMPTY_EXOTICS);
-      writeTypedFields(calculator, EMPTY_EXOTICS);
-    }
+  });
+  document.querySelector('[data-exotics-reset]')?.addEventListener('click', () => {
+    update(EMPTY_EXOTICS);
+    writeTypedFields(calculator, EMPTY_EXOTICS);
   });
 
   writeTypedFields(calculator, state);
