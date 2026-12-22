@@ -21,7 +21,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BETTING_COUNTRIES } from '../data/betting-apps.ts';
 
@@ -366,6 +366,107 @@ test('an import from apps/sleekdrops is caught in the go-link modules too', () =
     importsLeavingApp(join(APP_ROOT, 'src/lib/go-redirect.ts'), "import { goHref } from '@hulaki/sleekdrops/src/lib/affiliates';"),
     ['@hulaki/sleekdrops/src/lib/affiliates'],
   );
+});
+
+// [peakodds.monetisation] over the calculator pages: a page framed by
+// CalculatorShell, and every component it draws, holds no offer card, offer
+// board or rail, ad space, PartnerTile, ad code or /go/ link. The walk follows
+// .astro imports alone: a script or lib module, such as the offer boards'
+// settling step SiteLayout runs, draws nothing.
+const CALCULATOR_FRAME = 'src/components/calculator/CalculatorShell.astro';
+const CALCULATOR_PAGE_FILES = [
+  'src/pages/[edition]/[calculator].astro',
+  'src/pages/[edition]/odds-calculator.astro',
+  'src/pages/[edition]/lay-calculator.astro',
+  'src/pages/[edition]/flexi-calculator.astro',
+];
+const MONEY_COMPONENT = /^src\/components\/(?:offers\/|ui\/PartnerTile\.astro$)/;
+const COMPONENT_ALIASES: readonly (readonly [string, string])[] = [
+  ['@components/', 'src/components/'],
+  ['@layouts/', 'src/layouts/'],
+  ['~/', 'src/'],
+];
+
+/** The app-relative paths of the .astro files `source`, the file at app path `from`, imports. */
+function componentImports(from: string, source: string): string[] {
+  return [...source.matchAll(SPECIFIER)]
+    .map((match) => match[1])
+    .filter((specifier) => specifier.endsWith('.astro'))
+    .flatMap((specifier) => {
+      const alias = COMPONENT_ALIASES.find(([prefix]) => specifier.startsWith(prefix));
+      if (alias) return [alias[1] + specifier.slice(alias[0].length)];
+      return specifier.startsWith('.') ? [posix.join(posix.dirname(from), specifier)] : [];
+    });
+}
+
+/** The calculator pages among `sources` (app path to source): the pages that import CalculatorShell. */
+function calculatorPages(sources: ReadonlyMap<string, string>): string[] {
+  return [...sources]
+    .filter(([path, source]) => path.startsWith('src/pages/') && componentImports(path, source).includes(CALCULATOR_FRAME))
+    .map(([path]) => path)
+    .sort();
+}
+
+/** The [peakodds.monetisation] breaches in every calculator page among `sources` and the components it draws. */
+function calculatorPageBreaches(sources: ReadonlyMap<string, string>): string[] {
+  return calculatorPages(sources).flatMap((page) => {
+    const drawn = new Set<string>();
+    const pending = [page];
+    for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+      if (drawn.has(path)) continue;
+      drawn.add(path);
+      pending.push(...componentImports(path, sources.get(path) ?? ''));
+    }
+    const rule = 'calculator pages carry no offers, ad spaces, partner tiles or bookmaker links';
+    return [...drawn].sort().flatMap((path) => {
+      const source = sources.get(path);
+      if (source === undefined) return [`[peakodds.monetisation] calculator page ${page} draws ${path}, which the check cannot find`];
+      return [
+        ...(MONEY_COMPONENT.test(path) ? [`[peakodds.monetisation] calculator page ${page} draws ${path} - ${rule}`] : []),
+        ...source.split('\n').flatMap((line, index) =>
+          GO_LINK_CODE.test(line) || AD_CODE.test(line) || OPEN_SPACE_COPY.test(line)
+            ? [`[peakodds.monetisation] calculator page ${page} draws ${path}:${index + 1}, which has a go-link, ad or ad space - ${rule}`]
+            : [],
+        ),
+      ];
+    });
+  });
+}
+
+test('calculator pages draw no offer, ad space, partner tile or /go/ link', async () => {
+  const files = (await sourceFiles(APP_ROOT)).filter((file) => extname(file) === '.astro');
+  const sources = new Map(
+    await Promise.all(files.map(async (file) => [relative(APP_ROOT, file).split(sep).join('/'), await readFile(file, 'utf8')] as const)),
+  );
+  assert.deepEqual(calculatorPages(sources), [...CALCULATOR_PAGE_FILES].sort(), 'every calculator page is found by its CalculatorShell import');
+  assert.deepEqual(calculatorPageBreaches(sources), []);
+});
+
+test('an offer, partner tile, ad space or /go/ link on a calculator page is caught however deep it is drawn', () => {
+  const sources = new Map([
+    [
+      'src/pages/[edition]/[calculator].astro',
+      "import CalculatorShell from '@components/calculator/CalculatorShell.astro';\nimport Board from '@components/offers/OfferBoard.astro';",
+    ],
+    [CALCULATOR_FRAME, "import Rail from './BookieRail.astro';\nimport Layout from '@layouts/SiteLayout.astro';"],
+    [
+      'src/components/calculator/BookieRail.astro',
+      "import PartnerTile from '../ui/PartnerTile.astro';\nimport Lost from '~/components/calculator/Gone.astro';\n<a href=\"/go/sportsbet-au\">Bet now</a>\n<p>Your brand here</p>",
+    ],
+    ['src/components/offers/OfferBoard.astro', '<ul></ul>'],
+    ['src/components/ui/PartnerTile.astro', '<div></div>'],
+    ['src/layouts/SiteLayout.astro', "<script>import { settleOfferBoards } from '~/scripts/offer-boards.ts';</script>"],
+    ['src/pages/[edition]/index.astro', "import Board from '@components/offers/OfferBoard.astro';"],
+  ]);
+  const page = '[peakodds.monetisation] calculator page src/pages/[edition]/[calculator].astro draws';
+  const rule = 'calculator pages carry no offers, ad spaces, partner tiles or bookmaker links';
+  assert.deepEqual(calculatorPageBreaches(sources), [
+    `${page} src/components/calculator/BookieRail.astro:3, which has a go-link, ad or ad space - ${rule}`,
+    `${page} src/components/calculator/BookieRail.astro:4, which has a go-link, ad or ad space - ${rule}`,
+    `${page} src/components/calculator/Gone.astro, which the check cannot find`,
+    `${page} src/components/offers/OfferBoard.astro - ${rule}`,
+    `${page} src/components/ui/PartnerTile.astro - ${rule}`,
+  ]);
 });
 
 test('only scripts/analytics.ts imports the analytics SDK, and only the analytics-events module calls track()', async () => {
