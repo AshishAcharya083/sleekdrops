@@ -91,6 +91,17 @@ test('bet type chips wrap on wider screens and scroll in one row on phones', () 
   assert.match(phone, /overflow-x:\s*auto/);
 });
 
+test('a chip drawn hidden stays hidden in every rail layout', () => {
+  assert.match(cssRule(chipRail, '.chip[hidden]'), /display:\s*none/);
+  const chipDisplays = [...chipRail.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+    .filter(({ selector, body }) => /\.chip(?::not\(\[hidden\]\))?$/.test(selector) && /(?<![\w-])display:/.test(body));
+  assert.ok(chipDisplays.length > 0);
+  for (const { selector } of chipDisplays) {
+    assert.ok(selector === '.chip' || selector.endsWith(':not([hidden])'), `${selector} would outrank .chip[hidden]`);
+  }
+});
+
 test('press transitions run only where motion is welcome', () => {
   for (const css of CALCULATOR_STYLES) assert.doesNotMatch(withoutMotionBlocks(css), /transition/);
 });

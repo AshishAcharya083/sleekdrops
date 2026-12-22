@@ -140,7 +140,8 @@ const shown = options.filter((option) => !option.hidden).length;
     min-width: 0;
   }
 
-  .rail[data-layout='grid'] .chip {
+  /* Kept off hidden chips, which this would otherwise outrank. */
+  .rail[data-layout='grid'] .chip:not([hidden]) {
     display: block;
   }
 
