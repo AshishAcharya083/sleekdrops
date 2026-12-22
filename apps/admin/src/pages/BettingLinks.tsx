@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useState, type ChangeEvent } from 'react';
 import { openSpacesBadge, adSlotKey, adSlotSpaces, adSlotWaiting } from '../ad-slots';
-import { ACTIONS, EVENTS } from '../analytics';
+import { advertiseLink } from '../advertise-link';
+import { ACTIONS, EVENTS, LIVE_LINK_TARGETS, SURFACES, track } from '../analytics';
 import {
   AD_SLOTS_PATH,
   ADVERTISING_PATH,
@@ -54,7 +55,7 @@ import {
   ToneBadge,
 } from '../components';
 import { useAction, useFieldErrors, usePlatform, usePoll } from '../hooks';
-import { fmtCalendarDay, siteAdvertiseUrl } from '../platform';
+import { fmtCalendarDay } from '../platform';
 import '../betting-links.css';
 
 type Editor = { mode: 'add' } | { mode: 'edit'; link: BettingLink };
@@ -362,13 +363,19 @@ function AdSlots({
   failed: boolean;
   onRetry: () => void;
 }) {
-  const advertiseUrl = siteAdvertiseUrl(platform);
+  const advertise = advertiseLink(platform, { target: LIVE_LINK_TARGETS.siteAdvertise, surface: SURFACES.bettingLinks });
   return (
     <section className="section ad-slots" aria-labelledby={AD_SLOTS_HEADING_ID}>
       <div className="section-head">
         <h2 id={AD_SLOTS_HEADING_ID}>Ad slots</h2>
-        {advertiseUrl && (
-          <a className="advertise-link" href={advertiseUrl} target="_blank" rel="noopener noreferrer">
+        {advertise && (
+          <a
+            className="advertise-link"
+            href={advertise.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => track(EVENTS.liveLinkOpened, advertise.openedProps)}
+          >
             View the Advertise page{'\u2060'}
             <span className="ext" aria-hidden="true">
               ↗

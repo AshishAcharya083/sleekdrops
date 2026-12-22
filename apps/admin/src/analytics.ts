@@ -77,6 +77,7 @@ export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
  * apps/admin/docs/analytics-events.md lists each one.
  */
 export const SURFACES = {
+  bettingLinks: 'betting-links',
   channels: 'channels',
   draftRow: 'draft-row',
   manualDrawer: 'manual-drawer',
@@ -148,6 +149,20 @@ export const META_SIGN_IN_OUTCOMES = {
   cancelled: 'cancelled',
   refused: 'refused',
 } as const;
+
+/**
+ * The `target` of a Live Link Opened event: what the operator opened outside
+ * the panel. apps/admin/docs/analytics-events.md lists each one on its event.
+ */
+export const LIVE_LINK_TARGETS = {
+  siteArticle: 'site_article',
+  socialPost: 'social_post',
+  siteProduction: 'site_production',
+  siteDevelopment: 'site_development',
+  siteAdvertise: 'site_advertise',
+} as const;
+
+export type LiveLinkTarget = (typeof LIVE_LINK_TARGETS)[keyof typeof LIVE_LINK_TARGETS];
 
 /** What a failure report may carry: structural props, with its action named from ACTIONS. */
 export type ErrorAttributes = EventProps & { action?: ErrorAction };
