@@ -323,7 +323,7 @@ export function holdReasonCopy(reason: HoldReason, channel: Pick<Channel, 'provi
   if (reason !== 'no_safe_image' || !channel.network.imageRequired) return copy;
   return {
     ...copy,
-    detail: `There is no image we may upload for this post, and ${providerLabel(channel.provider)} has no text-only post. Add a hero image to the article, then release it.`,
+    detail: `There is no image we may upload for this post, and ${providerLabel(channel.provider)} has no text-only post. Release it to try making an image again.`,
   };
 }
 

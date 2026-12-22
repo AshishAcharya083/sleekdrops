@@ -503,7 +503,7 @@ test('an Instagram item is held for its image with no budget to wait out, and it
   assert.deepEqual(holdReasonCopy('no_safe_image', instagram), {
     ...HOLD_REASON_COPY.no_safe_image,
     detail:
-      'There is no image we may upload for this post, and Instagram has no text-only post. Add a hero image to the article, then release it.',
+      'There is no image we may upload for this post, and Instagram has no text-only post. Release it to try making an image again.',
   });
   assert.equal(holdReasonCopy('no_safe_image', channel()), HOLD_REASON_COPY.no_safe_image, 'Facebook keeps its own wording');
   assert.equal(holdReasonCopy('site_not_ready', instagram), HOLD_REASON_COPY.site_not_ready);

@@ -20,8 +20,8 @@
 //     because a retry would put the same article on the account twice.
 import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
-import { HOUR_MS, SECOND_MS } from '../../lib/timeUnits.js';
 import { sleep } from '../../lib/sleep.js';
+import { HOUR_MS, SECOND_MS } from '../../lib/timeUnits.js';
 import { findConnection, getConnection, redactToken, setConnectionStatus } from '../channels.js';
 import {
   PermanentProviderError,
@@ -71,7 +71,7 @@ const INSIGHT_METRICS = ['reach', 'likes', 'comments', 'saved', 'shares'] as con
 /** What the panel and the worker are told when an item has no image Instagram may take. */
 export const NO_INSTAGRAM_IMAGE_MESSAGE =
   'there is no image we may upload for this post, and Instagram has no text-only post - held rather than posted ' +
-  'without one. Add a hero image to the article in the panel, then release it.';
+  'without one. Release it to try making an image again.';
 
 /**
  * How long an account at its publishing limit waits before its allowance is
