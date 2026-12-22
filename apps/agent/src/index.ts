@@ -8,6 +8,7 @@ import { databaseConnectionHint, isDatabaseConnectionError, waitForDatabase } fr
 import { startInsightsCollector, stopInsightsCollector } from './distribution/insights.js';
 import { registerProvider } from './distribution/providers.js';
 import { facebookProvider } from './distribution/providers/facebook.js';
+import { instagramProvider } from './distribution/providers/instagram.js';
 import { startDistributionWorker, stopDistributionWorker } from './distribution/worker.js';
 import { startScheduler } from './pipeline/scheduler.js';
 import { startScoutWorker, stopScoutWorker } from './pipeline/scout.js';
@@ -135,6 +136,7 @@ async function main(): Promise<void> {
   // distribution worker's claim filter reads, so which adapters exist is a
   // decision this file makes out loud.
   registerProvider(facebookProvider);
+  registerProvider(instagramProvider);
   startDistributionWorker();
   // Its own interval, so a network that is slow to answer for insights cannot
   // hold up the queue that is trying to post.

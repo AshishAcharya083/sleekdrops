@@ -609,6 +609,35 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   `needs_reauth` instead of failing silently, and no error message or log line
   carries a token - calls are authorised with a bearer header rather than a
   query parameter, and everything the adapter writes down is scrubbed of it.
+- **The Instagram adapter.** `distribution/providers/instagram.ts` posts to an
+  Instagram professional account as the Facebook Page it is linked to: the
+  connection's external account id is the Instagram user id, and its credential
+  is that Page's token, kept under `instagram-account-token` (or the
+  `INSTAGRAM_ACCOUNT_TOKEN` a deployment mounts). Both adapters share one Graph
+  client, `distribution/providers/metaGraph.ts` - the organic-only path check,
+  the bearer header, the call timeout and the token classification. A post
+  first reads `content_publishing_limit` and, at the daily limit, waits an hour
+  and checks again without creating anything or spending one of the item's
+  attempts (`ProviderWaitError`); it then creates a media container from the
+  payload's `image_url` and caption, polls the container a bounded number of
+  times until its status is `FINISHED`, publishes it on `media_publish`, and
+  records the media id and its permalink on the queue row (`remote_url`,
+  migration 032). Instagram has no text-only post and no first comment: every
+  placement resolves to `in_body`, and an item with no image we may upload is
+  held (`no_safe_image`) rather than posted without one. The caption leads with
+  the affiliate disclosure so it sits inside the first 125 characters the feed
+  shows, keeps to 2,200 characters, 30 hashtags and 20 mentions, and ends with
+  a `Full guide: link in bio.` line over the tagged article address as plain
+  text. A rejected token sets `needs_reauth` exactly as a Page's does. Insights
+  are read through the same collector as Facebook's and stored as reach, likes,
+  comments, saves and shares (`distribution_metrics`, migration 032).
+- **The Instagram image.** Instagram takes a JPEG between 4:5 and 1.91:1 of at
+  most 8 MB. `distribution/render/jpeg.ts` is the only module that imports the
+  image library (`sharp`): it crops the hero or the social card to that frame,
+  scales it to at most 1,440 px wide and steps the quality down until it fits.
+  The result is uploaded under the site's own social folder with a name of its
+  own (`social/<platform>/<slug>-<channel>-<suffix>.jpg`, from
+  `tools/heroImages.ts`), never over an existing object.
 - **The body-link budget.** Meta caps a non-subscribing Page at roughly two
   organic link posts a month (`FACEBOOK_BODY_LINK_CAP`, default 2), so a body
   link is a counted resource. The count is derived from the posted `in_body`
@@ -676,17 +705,23 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   works once and expires 10 minutes after it is issued on the database clock, and
   answers with Meta's dialog address for `FACEBOOK_GRAPH_VERSION`, asking for
   `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`,
-  `pages_manage_engagement`, `read_insights` and `business_management`. Meta
+  `pages_manage_engagement`, `read_insights`, `instagram_basic`,
+  `instagram_content_publish`, `instagram_manage_insights` and
+  `business_management`. Meta
   sends the operator back to the panel, which takes the code and state off the
   address bar and posts them to `POST /api/distribution/meta/sign-ins/exchange`:
   the state is used up, the code becomes a long-lived user token and that the
-  Pages on `me/accounts`, whose Page tokens never expire. Those stay on the
-  sign-in row; the reply lists each Page's id, name, whether the operator can
-  post to it (`CREATE_CONTENT`) and whether it is already connected, and no
-  token. A sign-in missing any of the permissions but `business_management` is
-  refused naming what is missing. `POST .../sign-ins/:id/connect` connects the
-  ticked Pages through the same `connectChannel` a pasted token goes through, so
-  the Page token lands in `channel_credentials` exactly as a pasted one does and
+  Pages on `me/accounts`, whose Page tokens never expire, each with the
+  Instagram professional account linked to it. Those stay on the sign-in row;
+  the reply lists each Page's id, name, whether the operator can post to it
+  (`CREATE_CONTENT`) and whether it is already connected, then the linked
+  Instagram account's id and username with the Page it is linked to
+  (`linkedPageId`) - and no token. A Page with no linked account lists none. A sign-in missing any of the Page permissions is refused naming what is
+  missing; declining `business_management` is allowed, and declining an
+  `instagram_` one still connects Pages but lists no Instagram account, and
+  the reply names what was declined (`instagramDeclined`). `POST .../sign-ins/:id/connect` connects the
+  ticked Pages and Instagram accounts through the same `connectChannel` a pasted
+  token goes through, so the Page token lands in `channel_credentials` exactly as a pasted one does and
   a `needs_reauth` channel comes back with its credential replaced, then deletes
   the sign-in. An unknown, used, expired or other site's sign-in is refused with
   one message, and a row past its expiry is deleted by the next sign-in and by

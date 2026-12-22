@@ -1405,14 +1405,20 @@ details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-
   display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) auto; gap: 12px; align-items: center;
   padding: 12px 14px; min-height: 64px; cursor: pointer;
 }
+.pick-line + .pick-line { border-top: 1px solid var(--border); background: var(--panel-2); }
 .pick-line.off { cursor: not-allowed; }
 .pick-line.off .pick-name { color: var(--muted); }
 .pick-line input { accent-color: var(--ink); width: 20px; height: 20px; margin: 0; }
 .pick-name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .pick-id { display: block; color: var(--muted); font: 12px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+.pick-none {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 62px;
+  border-top: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 12.5px;
+}
 @media (max-width: 520px) {
   .pick-line { grid-template-columns: 24px 36px minmax(0, 1fr); }
   .pick-line .badge { grid-column: 3; justify-self: start; }
+  .pick-none { padding-left: 16px; }
 }
 
 /* Distribution settings. */

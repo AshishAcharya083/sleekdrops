@@ -38,7 +38,7 @@ import { config } from '../../config.js';
 import { getSetting, q, setSetting } from '../../db/pool.js';
 import { errorText } from '../../lib/errorText.js';
 import { createLogger } from '../../lib/log.js';
-import { siteTargetFor } from '../../platform/publishTarget.js';
+import { sleep } from '../../lib/sleep.js';
 import {
   findConnection,
   getConnection,
@@ -46,8 +46,9 @@ import {
   redactToken,
   setConnectionStatus,
 } from '../channels.js';
-import { storeRenderedPayload } from '../queue.js';
-import { render, renderForItem } from '../render/index.js';
+import { graph, GraphCallError, inspectToken, PERMISSION_CODES, TOKEN_CODES } from './metaGraph.js';
+import { LINKED_ACCOUNT_FIELD } from './instagram.js';
+import { databaseRenderer, type PayloadRenderer } from './payloadRenderer.js';
 import {
   PermanentProviderError,
   ProviderHoldError,
@@ -55,7 +56,6 @@ import {
   type AuthTokenDetails,
   type ChannelConnectionRow,
   type ChannelStatus,
-  type DistributableArticle,
   type DistributionItem,
   type InsightSnapshot,
   type LinkBudget,
@@ -71,11 +71,6 @@ const log = createLogger('distribution');
 
 /** The `provider` value this adapter's connections and queue items carry. */
 export const FACEBOOK_PROVIDER = 'facebook';
-
-const GRAPH_HOST = 'https://graph.facebook.com';
-
-/** One Graph call's wall-clock budget. Comfortably inside the posting lease. */
-const CALL_TIMEOUT_MS = 20_000;
 
 /**
  * How many times the first comment is attempted before the caption edit takes
@@ -103,114 +98,6 @@ export const BODY_LINK_BUDGET_SETTING = 'facebook_body_link_budget';
 /** One Page's exhausted month, as the settings row holds it. */
 interface BudgetState {
   [pageId: string]: { month: string; exhaustedAt: string };
-}
-
-// ── The Graph client ────────────────────────────────────────────────────────
-
-/** What Graph puts in the `error` object of a failed call. */
-interface GraphErrorBody {
-  message?: string;
-  type?: string;
-  code?: number;
-  error_subcode?: number;
-  error_user_msg?: string;
-}
-
-/**
- * A call Graph refused. Carries the codes the mapping below turns into an
- * actionable message, and a `detail` that is Meta's own wording - which is the
- * part an operator searches for.
- */
-class GraphCallError extends Error {
-  readonly code: number | null;
-  readonly subcode: number | null;
-  readonly status: number;
-  readonly detail: string;
-
-  constructor(path: string, status: number, error: GraphErrorBody | null, body: string) {
-    const detail = error?.error_user_msg || error?.message || body.slice(0, 300) || `HTTP ${status}`;
-    super(`Facebook refused ${path}: ${detail}`);
-    this.name = 'GraphCallError';
-    this.status = status;
-    this.code = typeof error?.code === 'number' ? error.code : null;
-    this.subcode = typeof error?.error_subcode === 'number' ? error.error_subcode : null;
-    this.detail = detail;
-  }
-}
-
-/** Codes Graph uses for a credential that will not work again as it is. */
-const TOKEN_CODES = new Set([102, 190, 463, 467]);
-
-/** Codes Graph uses for a call this token is not scoped for. */
-const PERMISSION_CODES = new Set([3, 10, 200, 299]);
-
-interface GraphCall {
-  path: string;
-  method?: 'GET' | 'POST';
-  /** The credential, sent as a bearer header. Null for the OAuth endpoints. */
-  token: string | null;
-  params?: Record<string, string>;
-}
-
-/**
- * Every Graph path this adapter may call: the token and Page lookups, and a
- * Page's or post's own feed, photos, comments and insights. An ads account
- * (`act_...`) or any promotion edge is outside it, which is what keeps every
- * post organic.
- */
-const ORGANIC_PATH =
-  /^(?:debug_token|me|me\/accounts|me\/permissions|oauth\/access_token|(?!act_)[\w-]+(?:\/(?:feed|photos|comments|insights))?)$/;
-
-/** Whether `path` is one of the organic Page calls above. */
-export function isOrganicGraphPath(path: string): boolean {
-  return ORGANIC_PATH.test(path);
-}
-
-/**
- * One Graph call. Parameters go in the query on a GET and in a form body on a
- * POST, and the credential authorising the call goes in neither: it is a bearer
- * header, so a URL that ends up in a log or an error carries no token.
- */
-async function graph<T>(call: GraphCall, rt: Runtime): Promise<T> {
-  if (!isOrganicGraphPath(call.path)) {
-    throw new PermanentProviderError(
-      `refusing the Facebook Graph call ${call.path}: distribution posts organically and never calls an ads or promotion endpoint`,
-    );
-  }
-  const method = call.method ?? 'GET';
-  const url = new URL(`${GRAPH_HOST}/${config.facebook.graphVersion}/${call.path}`);
-  const params = new URLSearchParams(call.params ?? {});
-  if (method === 'GET') for (const [key, value] of params) url.searchParams.set(key, value);
-
-  let res: Response;
-  try {
-    res = await rt.fetch(url.toString(), {
-      method,
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-      headers: {
-        ...(call.token ? { Authorization: `Bearer ${call.token}` } : {}),
-        ...(method === 'POST' ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
-        accept: 'application/json',
-      },
-      body: method === 'POST' ? params.toString() : undefined,
-    });
-  } catch (err) {
-    // A transport failure, not an answer: worth another attempt later.
-    throw new Error(
-      `the Facebook Graph call ${call.path} could not be made: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-
-  const text = await res.text();
-  let body: unknown = null;
-  try {
-    body = text === '' ? null : JSON.parse(text);
-  } catch {
-    body = null;
-  }
-  const error = (body as { error?: GraphErrorBody } | null)?.error ?? null;
-  if (!res.ok || error) throw new GraphCallError(call.path, res.status, error, text);
-  return (body ?? {}) as T;
 }
 
 /**
@@ -351,105 +238,7 @@ async function recordBudgetExhausted(pageId: string, now: Date): Promise<void> {
   await setSetting(platformId, BODY_LINK_BUDGET_SETTING, next);
 }
 
-// ── What this adapter is allowed to post ────────────────────────────────────
-
-/**
- * The payload an item ships, and the re-composition the ladder needs when the
- * placement it was rendered for turns out to be unaffordable.
- *
- * A port rather than a direct call so the flow can be driven without a copy
- * model, an image model or a bucket.
- */
-export interface PayloadRenderer {
-  /** Rendered on the first attempt, read back on every one after it. */
-  forItem(item: DistributionItem): Promise<RenderedPayload>;
-  /**
-   * Re-compose this item for `placement` and keep the result on the row. The
-   * placement of what comes back is not necessarily the one asked for: a post
-   * with no image we may upload resolves back to 'in_body'. Null when there is
-   * no article left to render from.
-   */
-  forPlacement(item: DistributionItem, placement: LinkPlacement): Promise<RenderedPayload | null>;
-}
-
-/** The article a queued item points at, in the shape the renderer reads. */
-async function distributableArticle(item: DistributionItem): Promise<DistributableArticle | null> {
-  if (!item.articleId) return null;
-  const [row] = await q<DistributableArticle>(
-    `SELECT id, platform_id, slug, title, frontmatter, hero_image_url, hero_image_source, keyword_plan
-       FROM articles WHERE id = $1`,
-    [item.articleId],
-  );
-  return row ?? null;
-}
-
-/**
- * The real renderer. An article that has been deleted since the item was queued
- * leaves the baseline payload the publish stage wrote, which is still postable -
- * it just cannot be re-composed for another placement.
- */
-const databaseRenderer: PayloadRenderer = {
-  async forItem(item) {
-    const article = await distributableArticle(item);
-    if (!article) return item.payload;
-    return renderForItem(item, article, await siteTargetFor(article.platform_id, item.slug));
-  },
-  async forPlacement(item, placement) {
-    const article = await distributableArticle(item);
-    if (!article) return null;
-    const target = await siteTargetFor(article.platform_id, item.slug);
-    const payload = await render(article, target, FACEBOOK_PROVIDER, placement);
-    await storeRenderedPayload(item.id, payload);
-    return payload;
-  },
-};
-
 // ── Token expiry, read back on every call ───────────────────────────────────
-
-interface TokenInspection {
-  /** False when Meta would not tell us, which is not the same as invalid. */
-  known: boolean;
-  valid: boolean;
-  /** Seconds from now, or null for a token that does not expire. */
-  expiresIn: number | null;
-}
-
-/**
- * What Meta says about this token.
- *
- * `debug_token` wants an app access token, and with FACEBOOK_APP_ID/SECRET set
- * that is exactly what it gets. Without them the token inspects itself, which
- * Meta answers for a token minted by an app the caller has a role on and
- * refuses otherwise. A refusal is not a failure: a Business Manager System User
- * Page token never expires at all, so "no expiry could be read" must never be
- * what stops a post going out.
- */
-async function inspectToken(token: string, rt: Runtime): Promise<TokenInspection> {
-  const { appId, appSecret } = config.facebook;
-  const inspector = appId && appSecret ? `${appId}|${appSecret}` : token;
-  try {
-    const body = await graph<{ data?: { is_valid?: boolean; expires_at?: number } }>(
-      { path: 'debug_token', params: { input_token: token }, token: inspector },
-      rt,
-    );
-    const data = body.data ?? {};
-    const expiresAt = typeof data.expires_at === 'number' ? data.expires_at : 0;
-    return {
-      known: true,
-      valid: data.is_valid !== false,
-      // 0 is Meta's "this one does not expire", which is `expires_at` NULL here.
-      expiresIn: expiresAt > 0 ? Math.max(0, Math.round(expiresAt - rt.now().getTime() / 1000)) : null,
-    };
-  } catch (err) {
-    log.info('facebook token expiry could not be read', {
-      reason: redactToken(
-        err instanceof GraphCallError ? err.detail : 'the debug_token call failed',
-        token,
-      ),
-    });
-    return { known: false, valid: true, expiresIn: null };
-  }
-}
 
 /**
  * Move what Meta says about the token onto the connection, on every call that
@@ -578,7 +367,7 @@ async function postWithFirstComment(
   }
   const remotePostId = created.post_id ?? created.id;
 
-  const refusal = await postFirstComment(remotePostId, payload.commentText, ctx, rt);
+  const refusal = await postFirstComment(remotePostId, payload.commentText ?? payload.url, ctx, rt);
   if (!refusal) return { remotePostId };
   // Quoted into the note the panel shows, so scrubbed before it goes anywhere.
   const failure = redactToken(refusal, ctx.accessToken);
@@ -888,6 +677,8 @@ export interface ManagedPage {
   accessToken: string;
   /** Whether the person may create content on the Page (Meta's CREATE_CONTENT task). */
   canPost: boolean;
+  /** The Instagram professional account linked to the Page, or null for none. */
+  instagramAccount: { id: string; username: string } | null;
 }
 
 /** The Graph calls a Meta sign-in makes, from the dialog's code to the Pages it can connect. */
@@ -969,7 +760,13 @@ async function signInScopes(userToken: string, rt: Runtime): Promise<string[]> {
 }
 
 interface AccountsPage {
-  data?: Array<{ id?: string; name?: string; access_token?: string; tasks?: unknown }>;
+  data?: Array<{
+    id?: string;
+    name?: string;
+    access_token?: string;
+    tasks?: unknown;
+    instagram_business_account?: { id?: string; username?: string };
+  }>;
   paging?: { next?: string; cursors?: { after?: string } };
 }
 
@@ -977,18 +774,23 @@ async function signInPages(userToken: string, rt: Runtime): Promise<ManagedPage[
   const pages: ManagedPage[] = [];
   let after: string | undefined;
   for (let list = 0; list < MANAGED_PAGE_LISTS; list++) {
-    const params: Record<string, string> = { fields: 'id,name,access_token,tasks', limit: MANAGED_PAGES_PER_LIST };
+    const params: Record<string, string> = {
+      fields: `id,name,access_token,tasks,${LINKED_ACCOUNT_FIELD}`,
+      limit: MANAGED_PAGES_PER_LIST,
+    };
     if (after) params.after = after;
     const body = await signInCall('the Page list', [userToken], () =>
       graph<AccountsPage>({ path: 'me/accounts', params, token: userToken }, rt),
     );
     for (const page of body.data ?? []) {
       if (!page.id || !page.access_token) continue;
+      const linked = page.instagram_business_account;
       pages.push({
         id: page.id,
         name: page.name ?? page.id,
         accessToken: page.access_token,
         canPost: Array.isArray(page.tasks) && page.tasks.includes('CREATE_CONTENT'),
+        instagramAccount: linked?.id ? { id: linked.id, username: linked.username ?? linked.id } : null,
       });
     }
     after = body.paging?.next ? body.paging.cursors?.after : undefined;
@@ -1027,7 +829,7 @@ interface Runtime {
 function runtimeOf(deps: FacebookDeps): Runtime {
   return {
     fetch: deps.fetch ?? globalThis.fetch,
-    sleep: deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    sleep: deps.sleep ?? sleep,
     now: deps.now ?? (() => new Date()),
     renderer: deps.renderer ?? databaseRenderer,
   };

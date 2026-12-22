@@ -765,6 +765,20 @@ export interface Channel {
   placement: { value: LinkPlacement; setting: string };
   linkBudget: { used: number; cap: number; exhausted: boolean } | null;
   counts: Record<QueueFilter, number>;
+  /** How the network takes a link and an image, from the agent's channel rules. */
+  network: ChannelNetwork;
+}
+
+/**
+ * What a network's posts can carry. Instagram, for one, has no first comment
+ * to put a link in and no text-only post, so its link rides in the caption as
+ * text and a post with no image we may upload is held.
+ */
+export interface ChannelNetwork {
+  firstComment: boolean;
+  linkInBio: boolean;
+  imageRequired: boolean;
+  captionLimit: number;
 }
 
 export interface DistributionOverview {
@@ -809,6 +823,11 @@ export interface QueueItemDetail {
     impressions: number | null;
     clicks: number | null;
     reactions: number | null;
+    reach: number | null;
+    likes: number | null;
+    comments: number | null;
+    saves: number | null;
+    shares: number | null;
   }>;
 }
 
@@ -853,6 +872,8 @@ export interface SignInCandidate {
   displayName: string;
   /** Whether the operator may create content on it. */
   canPost: boolean;
+  /** For an Instagram account, the Page it is linked to; null for a Page. */
+  linkedPageId: string | null;
   /** This site's channel for the account, when it has one, with how near its token is to expiring. */
   channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
 }
@@ -861,6 +882,8 @@ export interface MetaSignInExchange {
   id: string;
   expiresAt: string;
   candidates: SignInCandidate[];
+  /** The Instagram permissions declined in Meta's dialog; while any is, no Instagram account is listed. */
+  instagramDeclined: string[];
 }
 
 export interface MetaSignInConnection {
