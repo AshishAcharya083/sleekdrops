@@ -148,6 +148,7 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(14, 'expired preview'), '14 expired previews');
   assert.equal(plural(0, 'guide'), '0 guides');
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
+  assert.equal(plural(1680, 'combination'), '1,680 combinations', 'thousands are grouped');
 });
 
 test('money is shown to the cent in dollars on AU and pounds on Global', () => {
@@ -170,6 +171,14 @@ test('a percentage is shown to at most two places', () => {
   assert.equal(formatPercent(200 / 3), '66.67%');
   assert.equal(formatPercent(10), '10%');
   assert.throws(() => formatPercent(Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('a percent with fixed decimals always shows two places and never reads as the 1% it is under', () => {
+  assert.equal(formatPercent((5 / 840) * 100, { fixedDecimals: true }), '0.60%');
+  assert.equal(formatPercent(0.5, { fixedDecimals: true }), '0.50%');
+  assert.equal(formatPercent(0.996, { fixedDecimals: true }), '0.99%');
+  assert.equal(formatPercent(1, { fixedDecimals: true }), '1.00%');
+  assert.equal(formatPercent(200 / 3, { fixedDecimals: true }), '66.67%');
 });
 
 test('a whole number is grouped in thousands', () => {

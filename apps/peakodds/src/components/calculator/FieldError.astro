@@ -1,7 +1,8 @@
 ---
 // Why a calculator field cannot be read, beside the field: a flare-edged note
 // a script fills and reveals. The field's input names it in aria-describedby
-// while it shows.
+// while it shows. Anything slotted in follows the reason, stacked under it,
+// such as a button that puts things right.
 interface Props {
   id: string;
   /** data-* hooks the field's script finds the note by. */
@@ -9,11 +10,21 @@ interface Props {
 }
 
 const { id, hooks } = Astro.props;
+const hasMore = Astro.slots.has('default');
 ---
 
 <p class="error" id={id} hidden {...hooks}>
   <span class="mark" aria-hidden="true">!</span>
-  <span data-field-error-text></span>
+  {
+    hasMore ? (
+      <span class="stack">
+        <span data-field-error-text></span>
+        <slot />
+      </span>
+    ) : (
+      <span data-field-error-text></span>
+    )
+  }
 </p>
 
 <style>
@@ -46,5 +57,12 @@ const { id, hooks } = Astro.props;
     border-radius: 50%;
     background: var(--color-flare);
     font: 900 var(--text-label) / 1 var(--font-display);
+  }
+
+  .stack {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-2);
+    min-width: 0;
   }
 </style>

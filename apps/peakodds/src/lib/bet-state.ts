@@ -21,6 +21,15 @@ import {
   type Selection,
   type SelectionOutcome,
 } from './bet-calc.ts';
+import {
+  MAX_RUNNERS,
+  MIN_LEG_RUNNERS,
+  QUADDIE_LEGS,
+  isExoticType,
+  placesIn,
+  type ExoticEntry,
+  type ExoticType,
+} from './flexi-calc.ts';
 import { COMMISSION_PERCENT_RANGE, STAKE_RANGE } from './lay-calc.ts';
 
 /** Longer than any price, stake or dividend a punter types. */
@@ -234,4 +243,131 @@ function setOptionalText(params: URLSearchParams, key: string, text: string): vo
 
 function setOptionalNumber(params: URLSearchParams, key: string, value: number | null): void {
   if (value !== null) params.set(key, String(value));
+}
+
+// ---- Exotics flexi calculator (SLE-613) ----
+
+export interface ExoticsLeg {
+  /** Runners in the leg's race. */
+  readonly runners: number;
+  /** Runner numbers picked, ascending. */
+  readonly picks: readonly number[];
+}
+
+/**
+ * The flexi calculator's bet. Picks for every position, the box and every
+ * leg are kept while the punter moves between bet types; a link holds only
+ * those the bet type and entry use.
+ */
+export interface ExoticsState {
+  readonly type: ExoticType;
+  readonly entry: ExoticEntry;
+  /** Runners in the race, for a trifecta or first four. */
+  readonly runners: number;
+  /** Standout picks for 1st to 4th, ascending; a trifecta uses the first three. */
+  readonly positions: readonly (readonly number[])[];
+  /** Boxed picks, ascending. */
+  readonly box: readonly number[];
+  /** The quaddie's legs. */
+  readonly legs: readonly ExoticsLeg[];
+  /** The outlay as typed. */
+  readonly outlay: string;
+  /** The dividend as typed, '' before the race. */
+  readonly dividend: string;
+}
+
+/** Runners in a race until the punter changes it. */
+export const DEFAULT_EXOTICS_RUNNERS = 12;
+const STANDOUT_POSITIONS = placesIn('first-four');
+
+/** A fresh flexi calculator: a standout trifecta in a 12-runner race with nothing picked. */
+export const EMPTY_EXOTICS: ExoticsState = {
+  type: 'trifecta',
+  entry: 'standout',
+  runners: DEFAULT_EXOTICS_RUNNERS,
+  positions: Array.from({ length: STANDOUT_POSITIONS }, () => []),
+  box: [],
+  legs: Array.from({ length: QUADDIE_LEGS }, () => ({ runners: DEFAULT_EXOTICS_RUNNERS, picks: [] })),
+  outlay: '',
+  dividend: '',
+};
+
+const EXOTICS_KEY = {
+  type: 't',
+  boxed: 'box',
+  runners: 'r',
+  box: 'b',
+  outlay: 'o',
+  dividend: 'd',
+} as const;
+
+/** Numbered from 1: 'p1' is 1st's picks, 'l2' leg 2's picks and 'lr2' its runners. */
+const EXOTICS_NUMBERED_KEY = { position: 'p', leg: 'l', legRunners: 'lr' } as const;
+
+/** Runner numbers in a link: '3-5-11'. */
+const RUNNER_SEPARATOR = '-';
+
+/** The flexi bet as URL search params, holding only what its bet type and entry use. */
+export function encodeExotics(state: ExoticsState): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set(EXOTICS_KEY.type, state.type);
+  if (state.type === 'quaddie') {
+    state.legs.forEach((leg, index) => {
+      params.set(`${EXOTICS_NUMBERED_KEY.legRunners}${index + 1}`, String(leg.runners));
+      setRunnerList(params, `${EXOTICS_NUMBERED_KEY.leg}${index + 1}`, leg.picks);
+    });
+  } else {
+    params.set(EXOTICS_KEY.runners, String(state.runners));
+    if (state.entry === 'boxed') {
+      params.set(EXOTICS_KEY.boxed, ON);
+      setRunnerList(params, EXOTICS_KEY.box, state.box);
+    } else {
+      state.positions.slice(0, placesIn(state.type)).forEach((picks, index) => {
+        setRunnerList(params, `${EXOTICS_NUMBERED_KEY.position}${index + 1}`, picks);
+      });
+    }
+  }
+  if (state.outlay.trim() !== '') params.set(EXOTICS_KEY.outlay, state.outlay.trim());
+  if (state.dividend.trim() !== '') params.set(EXOTICS_KEY.dividend, state.dividend.trim());
+  return params;
+}
+
+/** The flexi bet a link holds, with anything missing or unreadable left empty or at its default. */
+export function decodeExotics(params: URLSearchParams): ExoticsState {
+  const typeText = readTextParam(params, EXOTICS_KEY.type);
+  const type = typeText !== null && isExoticType(typeText) ? typeText : EMPTY_EXOTICS.type;
+  const runners = readRunnerCount(params, EXOTICS_KEY.runners, type === 'quaddie' ? MIN_LEG_RUNNERS : placesIn(type));
+  return {
+    type,
+    entry: readTextParam(params, EXOTICS_KEY.boxed) === ON ? 'boxed' : 'standout',
+    runners,
+    positions: Array.from({ length: STANDOUT_POSITIONS }, (_, index) =>
+      readRunnerList(params, `${EXOTICS_NUMBERED_KEY.position}${index + 1}`, runners),
+    ),
+    box: readRunnerList(params, EXOTICS_KEY.box, runners),
+    legs: Array.from({ length: QUADDIE_LEGS }, (_, index): ExoticsLeg => {
+      const legRunners = readRunnerCount(params, `${EXOTICS_NUMBERED_KEY.legRunners}${index + 1}`, MIN_LEG_RUNNERS);
+      return { runners: legRunners, picks: readRunnerList(params, `${EXOTICS_NUMBERED_KEY.leg}${index + 1}`, legRunners) };
+    }),
+    outlay: readTextParam(params, EXOTICS_KEY.outlay) ?? '',
+    dividend: readTextParam(params, EXOTICS_KEY.dividend) ?? '',
+  };
+}
+
+function setRunnerList(params: URLSearchParams, key: string, picks: readonly number[]): void {
+  if (picks.length > 0) params.set(key, picks.join(RUNNER_SEPARATOR));
+}
+
+function readRunnerCount(params: URLSearchParams, key: string, min: number): number {
+  const count = readNumberParam(params, key, { min, max: MAX_RUNNERS });
+  return count !== null && Number.isInteger(count) ? count : DEFAULT_EXOTICS_RUNNERS;
+}
+
+/** The runner numbers in `key` that a race of `runners` has, once each and ascending. */
+function readRunnerList(params: URLSearchParams, key: string, runners: number): number[] {
+  const text = readTextParam(params, key);
+  if (text === null) return [];
+  const numbers = text.split(RUNNER_SEPARATOR).map(Number);
+  const valid = numbers.filter((runner) => Number.isInteger(runner) && runner >= 1 && runner <= runners);
+  return [...new Set(valid)].sort((a, b) => a - b);
 }

@@ -402,17 +402,22 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       {
         question: 'What is a flexi bet?',
         answer:
-          'A flexi bet pays a percentage of the full cost of covering every combination, and returns the same percentage of the dividend. $12.00 on 18 combinations at a $1 unit is 66.67% flexi.',
+          'A flexi bet covers every combination for the amount you choose. Your outlay divided by the number of combinations gives your flexi percentage, and you are paid that percentage of the $1 dividend. $9.00 on 18 combinations is 50% flexi.',
       },
       {
         question: 'How is the estimated return worked out?',
         answer:
-          'The dividend for a $1 unit multiplied by your flexi percentage. It is an estimate because the pool sets the final dividend.',
+          'The dividend for a $1 bet multiplied by your flexi percentage. It stays an estimate: the tote sets the dividend, and some totes round flexi payouts.',
       },
       {
-        question: 'How many combinations do I have?',
+        question: 'What is the difference between boxed and standout?',
         answer:
-          "Pick runners for each position or leg. A runner can't fill two positions in a trifecta or first four, and a quaddie multiplies the runners picked in each leg.",
+          'Boxed covers your runners finishing in any order. Standout lets you pick different runners for each position, such as one runner to win with four to run second or third. A runner is never counted in two positions of the same combination.',
+      },
+      {
+        question: 'How are quaddie combinations counted?',
+        answer:
+          'Multiply the number of runners picked in each of the four legs. Two, three, one and four runners make 2 × 3 × 1 × 4 = 24 combinations.',
       },
     ],
     keywords: ['flexi calculator', 'trifecta calculator', 'first four calculator', 'quaddie calculator', 'flexi bet calc', 'trifecta calculater', 'quadie calculator'],

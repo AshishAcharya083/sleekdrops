@@ -265,6 +265,9 @@
   --size-calc-field-md: 52px; /* a selection's price box */
   --size-calc-box: 128px; /* a deduction or bonus box */
   --size-calc-box-sm: 112px;
+  --size-calc-tile: 46px; /* a runner tile in the flexi calculator */
+  --size-calc-tile-max: 60px;
+  --text-calc-tile: 1.0625rem; /* 17, a runner number */
   --border-calc-accent: 5px; /* the coloured edge of a calculator note or error */
   --border-calc-prompt: 6px; /* the ink edge of the place-terms prompt */
   --text-calc-lead: 1.625rem; /* 26, the potential return in the results bar */

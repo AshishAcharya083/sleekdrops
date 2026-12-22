@@ -1,0 +1,146 @@
+---
+// One position, box or quaddie leg of the flexi calculator: an ink pill
+// naming it, how many runners are picked, All and Clear, and a grid of runner
+// tiles to tap. Every tile up to the most runners a race can have is drawn;
+// scripts/exotics-calculator.ts hides those past the race's runners, and the
+// cards the bet does not use.
+import ChipRail from '@components/calculator/ChipRail.astro';
+import FieldError from '@components/calculator/FieldError.astro';
+import RunnerStepper from '@components/exotics/RunnerStepper.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { MAX_RUNNERS, MIN_LEG_RUNNERS } from '@lib/flexi-calc';
+
+interface Props {
+  /** The card's data-exotics-card hook: 'p1', 'box' or 'l1'. */
+  id: string;
+  /** '1st', 'Box' or 'Leg 1'. */
+  label: string;
+  /** Runners in the race when the page loads. */
+  runners: number;
+  /** Shown when the page loads, before the script has read the link. */
+  shown: boolean;
+  /** A quaddie leg sets its own race's runners. */
+  leg?: boolean;
+}
+
+const { id, label, runners, shown, leg = false } = Astro.props;
+const headingId = `exotics-${id}-heading`;
+const errorId = `exotics-${id}-error`;
+const isBox = id === 'box';
+const groupName = isBox ? 'Runners in the box' : `Runners for ${label}`;
+const allLabel = isBox ? 'Pick every runner for the box' : `Pick every runner for ${label}`;
+const clearLabel = isBox ? 'Clear the box' : `Clear ${label}`;
+const tiles = Array.from({ length: MAX_RUNNERS }, (_, index) => index + 1).map((runner) => ({
+  value: String(runner),
+  label: String(runner),
+  spoken: `Runner ${runner}`,
+  hidden: runner > runners,
+  hooks: { 'data-exotics-tile': '' },
+}));
+---
+
+<li class="card" data-exotics-card={id} hidden={!shown}>
+  <div class="head">
+    <h3 class="place" id={headingId}>{label}</h3>
+    <span class="count">
+      <Eyebrow parts={[]}><span data-exotics-picked>0 picked{isBox && ' · any order'}</span></Eyebrow>
+    </span>
+    <div class="acts">
+      <button class="act" type="button" aria-label={allLabel} data-exotics-all>All</button>
+      <button class="act" type="button" aria-label={clearLabel} data-exotics-clear>Clear</button>
+    </div>
+  </div>
+  {leg && <RunnerStepper kind="leg" runners={runners} min={MIN_LEG_RUNNERS} label={`Runners in ${label}`} />}
+  <ChipRail
+    name={`exotics-${id}`}
+    options={tiles}
+    hook="data-exotics-runner"
+    multiple
+    layout="tiles"
+    label={groupName}
+    describedby={errorId}
+  />
+  <FieldError id={errorId} hooks={{ 'data-exotics-card-error': '' }} />
+</li>
+
+<style>
+  .card {
+    min-width: 0;
+    padding: var(--space-3) var(--space-3-5) var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+  }
+
+  .card[hidden] {
+    display: none;
+  }
+
+  .card[data-invalid] {
+    border-style: dashed;
+    background: var(--color-flare-soft);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5) var(--space-2-5);
+    margin: calc(-1 * var(--space-1)) 0 var(--space-2-5);
+  }
+
+  .place {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: var(--tap-target);
+    height: 30px;
+    margin: 0;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-ink);
+    color: var(--color-cream);
+    font: 800 var(--text-sm) / 1 var(--font-mono);
+    letter-spacing: 0;
+  }
+
+  .count {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    --eyebrow-color: var(--color-ink-2);
+    --eyebrow-tracking: 0.08em;
+  }
+
+  .acts {
+    display: flex;
+    gap: var(--space-3-5);
+    margin-left: auto;
+  }
+
+  .act {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font: 800 var(--text-sm) / 1 var(--font-body);
+    text-decoration: underline;
+    text-decoration-color: var(--color-flare);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+    cursor: pointer;
+  }
+
+  @media (max-width: 640px) {
+    .card {
+      padding: var(--space-2-5) var(--space-2-5) var(--space-3);
+    }
+
+    .acts {
+      gap: var(--space-3);
+    }
+  }
+</style>

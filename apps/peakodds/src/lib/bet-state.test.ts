@@ -2,14 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EMPTY_SELECTION, type Bet } from './bet-calc.ts';
 import {
+  EMPTY_EXOTICS,
   decodeBet,
+  decodeExotics,
   decodeLay,
   decodeOddsConverter,
   encodeBet,
+  encodeExotics,
   encodeLay,
   encodeOddsConverter,
   readNumberParam,
   readTextParam,
+  type ExoticsState,
   type LayState,
 } from './bet-state.ts';
 
@@ -131,6 +135,48 @@ test('a number param reads as null when missing, not a number or out of range', 
   assert.equal(readNumberParam(params, 'd', range), null);
   assert.equal(readNumberParam(params, 'e', range), 0);
   assert.equal(readNumberParam(params, 'missing', range), null);
+});
+
+test('a standout trifecta round-trips through the link, holding only its three positions', () => {
+  const state: ExoticsState = {
+    ...EMPTY_EXOTICS,
+    positions: [[3, 5], [3, 5, 7, 8], [3, 5, 7, 8, 11], []],
+    outlay: '9.00',
+    dividend: '245.60',
+  };
+  const params = encodeExotics(state);
+  assert.equal(params.toString(), 't=trifecta&r=12&p1=3-5&p2=3-5-7-8&p3=3-5-7-8-11&o=9.00&d=245.60');
+  assert.deepEqual(decodeExotics(params), state);
+});
+
+test('a boxed first four and a quaddie round-trip through the link', () => {
+  const boxed: ExoticsState = { ...EMPTY_EXOTICS, type: 'first-four', entry: 'boxed', runners: 14, box: [2, 4, 6, 9, 10], outlay: '30' };
+  assert.equal(encodeExotics(boxed).toString(), 't=first-four&r=14&box=1&b=2-4-6-9-10&o=30');
+  assert.deepEqual(decodeExotics(encodeExotics(boxed)), boxed);
+
+  const quaddie: ExoticsState = {
+    ...EMPTY_EXOTICS,
+    type: 'quaddie',
+    legs: [
+      { runners: 10, picks: [1, 4] },
+      { runners: 12, picks: [3, 6, 9] },
+      { runners: 8, picks: [2] },
+      { runners: 14, picks: [1, 5, 7, 11] },
+    ],
+  };
+  assert.deepEqual(decodeExotics(encodeExotics(quaddie)), quaddie);
+});
+
+test('a flexi link drops runners the race does not have, repeats and anything unreadable', () => {
+  const state = decodeExotics(new URLSearchParams('t=exacta&r=8&p1=9-2-2-x-0&p2=1.5-3&lr1=99&l1=30-1&o=%20&d=' + 'x'.repeat(80)));
+  assert.equal(state.type, 'trifecta');
+  assert.equal(state.runners, 8);
+  assert.deepEqual(state.positions[0], [2]);
+  assert.deepEqual(state.positions[1], [3]);
+  assert.deepEqual(state.legs[0], { runners: 12, picks: [1] });
+  assert.equal(state.outlay, '');
+  assert.equal(state.dividend, '');
+  assert.deepEqual(decodeExotics(new URLSearchParams('')), EMPTY_EXOTICS);
 });
 
 test('a typed price survives the odds converter address as the punter typed it', () => {

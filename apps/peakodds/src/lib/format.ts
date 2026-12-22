@@ -170,9 +170,9 @@ export function formatYear(at: Date, edition: Zone): string {
   return parts(at, edition, { year: 'numeric' }).year;
 }
 
-/** `${n} ${n === 1 ? one : many}`; many defaults to one + 's'. '14 expired previews', '1 guide'. */
+/** A count and its noun, thousands grouped; many defaults to one + 's'. '14 expired previews', '1 guide', '1,680 combinations'. */
 export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
 /**
@@ -187,10 +187,17 @@ export function formatMoney(amount: number, edition: EditionId): string {
   return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
 }
 
-/** A value already in percent units, to at most two places: 37.5 is '37.5%', 66.666 is '66.67%'. */
-export function formatPercent(value: number): string {
+/**
+ * A value already in percent units. By default to at most two places: 37.5 is
+ * '37.5%', 66.666 is '66.67%'. With fixedDecimals always two places, so a
+ * flexi under the 1% TAB minimum reads '0.60%'; a value under 1 then never
+ * rounds up to read '1.00%'.
+ */
+export function formatPercent(value: number, options: { readonly fixedDecimals?: boolean } = {}): string {
   if (!Number.isFinite(value)) throw new RangeError(`${value} is not a percentage`);
-  return `${Number(value.toFixed(2))}%`;
+  if (!options.fixedDecimals) return `${Number(value.toFixed(2))}%`;
+  const rounded = Math.round(value * 100) / 100;
+  return `${(value < 1 ? Math.min(rounded, 0.99) : rounded).toFixed(2)}%`;
 }
 
 /** A whole number with thousands grouped, as a limit reads in a message: 1000000 is '1,000,000'. */

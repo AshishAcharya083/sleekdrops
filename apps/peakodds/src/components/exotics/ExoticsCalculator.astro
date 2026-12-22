@@ -1,0 +1,208 @@
+---
+// The flexi calculator's panel body: bet type, how runners are entered, the
+// runner cards, the outlay with its flexi sum and the dividend. The page
+// loads on a fresh standout trifecta; scripts/exotics-calculator.ts then
+// restores the bet in the link and follows every change. Its figures show in
+// ExoticsResults.
+import ChipRail from '@components/calculator/ChipRail.astro';
+import FieldError from '@components/calculator/FieldError.astro';
+import NumberField from '@components/calculator/NumberField.astro';
+import Segmented from '@components/calculator/Segmented.astro';
+import RunnerCard from '@components/exotics/RunnerCard.astro';
+import RunnerStepper from '@components/exotics/RunnerStepper.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Button from '@components/ui/Button.astro';
+import { EMPTY_EXOTICS } from '@lib/bet-state';
+import { currencySymbol } from '@lib/bet-view';
+import { placesIn } from '@lib/flexi-calc';
+import { EXOTICS_CARDS } from '~/scripts/exotics-calculator.ts';
+
+const BET_TYPES = [
+  { value: 'trifecta', label: 'Trifecta', badge: { text: '3', spoken: '3 positions' } },
+  { value: 'first-four', label: 'First four', badge: { text: '4', spoken: '4 positions' } },
+  { value: 'quaddie', label: 'Quaddie', badge: { text: '4', spoken: '4 legs' } },
+] as const;
+
+const ENTRIES = [
+  { value: 'standout', label: 'Standout' },
+  { value: 'boxed', label: 'Boxed' },
+] as const;
+
+const fresh = EMPTY_EXOTICS;
+const freshPlaces = fresh.type === 'quaddie' ? 0 : placesIn(fresh.type);
+const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice(1)) <= freshPlaces;
+const currency = currencySymbol('au');
+---
+
+<div class="exotics" data-exotics-calculator>
+  <div class="step">
+    <p class="label" id="exotics-type-label"><Eyebrow parts={['Bet type']} /></p>
+    <ChipRail
+      name="exotics-type"
+      options={BET_TYPES}
+      hook="data-exotics-type"
+      checked={fresh.type}
+      labelledby="exotics-type-label"
+      fill="var(--color-flare)"
+    />
+    <p class="note" data-exotics-rail-note>3 positions in order</p>
+  </div>
+
+  <div class="step">
+    <div class="label">
+      <Eyebrow parts={['Runners']} />
+      <span class="entry" data-exotics-placed-only>
+        <Segmented name="exotics-entry" options={ENTRIES} checked={fresh.entry} hook="data-exotics-entry" label="Entry" size="sm" />
+      </span>
+      <span class="legs" data-exotics-quaddie-only hidden><Eyebrow parts={['4 legs']} /></span>
+    </div>
+    <div class="size" data-exotics-placed-only>
+      <RunnerStepper kind="race" runners={fresh.runners} min={freshPlaces} label="Runners in the race" />
+    </div>
+    <ol class="cards">
+      {
+        EXOTICS_CARDS.map((card) => (
+          <RunnerCard id={card.id} label={card.label} runners={fresh.runners} shown={shownOnLoad(card.id)} leg={card.id.startsWith('l')} />
+        ))
+      }
+    </ol>
+    <p class="help" data-exotics-count hidden></p>
+  </div>
+
+  <div class="step">
+    <p class="label"><label for="exotics-outlay"><Eyebrow parts={['Outlay']} /></label></p>
+    <NumberField
+      id="exotics-outlay"
+      labelAt="outside"
+      inputmode="decimal"
+      prefix={currency}
+      placeholder="e.g. 10.00"
+      size="lg"
+      hooks={{ 'data-exotics-outlay': '' }}
+    />
+    <p class="help" id="exotics-flexi-line" data-exotics-flexi-line data-waiting>0 combinations · enter an outlay</p>
+    <FieldError id="exotics-minimum" hooks={{ 'data-exotics-minimum': '' }}>
+      <Button type="button" compact class="use" data-exotics-use-stake=""></Button>
+      <span class="minimum-note">Some bookmakers set different minimums, for example $1.</span>
+    </FieldError>
+  </div>
+
+  <div class="step">
+    <p class="label">
+      <label for="exotics-dividend"><Eyebrow parts={['Dividend']} /></label>
+      <span class="aside"><Eyebrow parts={['Per $1, after the race']} /></span>
+    </p>
+    <NumberField
+      id="exotics-dividend"
+      labelAt="outside"
+      inputmode="decimal"
+      prefix={currency}
+      placeholder="e.g. 245.60"
+      size="lg"
+      hooks={{ 'data-exotics-dividend': '' }}
+    />
+  </div>
+</div>
+
+<style>
+  .exotics {
+    --button-min-width: 0;
+  }
+
+  .step {
+    padding: var(--space-4-5) var(--space-5) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .step:last-child {
+    border-bottom: 0;
+  }
+
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin: 0 0 var(--space-2-5);
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .label label,
+  .aside,
+  .legs:not([hidden]) {
+    display: flex;
+  }
+
+  .aside,
+  .legs {
+    --eyebrow-color: var(--color-ink-2);
+  }
+
+  .legs[hidden],
+  .entry[hidden],
+  .size[hidden] {
+    display: none;
+  }
+
+  .note,
+  .help,
+  .minimum-note {
+    margin: var(--space-1-5) 0 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .size {
+    margin: 0 0 var(--space-3-5);
+  }
+
+  .cards {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .help {
+    margin-top: var(--space-2-5);
+  }
+
+  .help[data-waiting] {
+    color: var(--color-muted);
+  }
+
+  .cards + .help {
+    margin-top: var(--space-3);
+  }
+
+  .help[hidden] {
+    display: none;
+  }
+
+  /* Below the 1% TAB minimum: the lowest valid stake, offered and never applied for them */
+  .use {
+    --button-fill: var(--color-lime);
+    --button-hover-fill: var(--color-lime);
+  }
+
+  .minimum-note {
+    margin: 0;
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+  }
+</style>
+
+<script>
+  import { showResults, syncUrl } from '~/scripts/calculator-shell.ts';
+  import { wireExoticsCalculator } from '~/scripts/exotics-calculator.ts';
+
+  wireExoticsCalculator(document, { showResults, syncUrl });
+</script>

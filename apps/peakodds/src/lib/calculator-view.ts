@@ -74,3 +74,6 @@ export function isShownOddsFormat(value: string): value is ShownOddsFormat {
 
 /** A figure's text, with a tone for one that is not a worked-out amount: muted for a dash, ask for a prompt. */
 export type ResultValue = string | null | { readonly text: string; readonly tone: 'muted' | 'ask' };
+
+/** A figure with nothing to work it out from yet: a muted dash, so the bar keeps its shape. */
+export const NO_FIGURE: ResultValue = { text: '-', tone: 'muted' };
