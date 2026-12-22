@@ -1,24 +1,26 @@
 // The header's Sections navigation: the edition home's games board and
-// guides, then one link per sport the edition lists, in listing order.
+// guides and the best betting apps, then one link per sport the edition
+// lists, in listing order.
 import { editionHref, type EditionId } from '../data/editions.ts';
+import { BETTING_APPS_HREF, BETTING_APPS_TITLE, bettingAppsCurrent } from './betting-app-pages.ts';
 import { sportFill, type SportListing } from './listing.ts';
 
 /** The edition home's anchor ids the Previews and Guides links land on. */
 const GAMES_ANCHOR = 'games';
 const GUIDES_ANCHOR = 'guides';
 
-/** 'page' on the sport's own page, 'true' on a page within it, such as a round or a preview. */
+/** 'page' on the section's own page, 'true' on a page within it, such as a round, a preview or a country. */
 export type SectionCurrent = 'page' | 'true';
 
 export interface SectionLink {
   readonly label: string;
   readonly href: string;
+  readonly current?: SectionCurrent;
 }
 
 export interface SportSectionLink extends SectionLink {
   /** The sport fill token, such as 'var(--sport-cricket)'. */
   readonly fill: string;
-  readonly current?: SectionCurrent;
 }
 
 export interface SectionsNav {
@@ -39,6 +41,8 @@ export function sectionsNav(editionId: EditionId, pathname: string, sports: read
     main: [
       { label: 'Previews', href: `${home}#${GAMES_ANCHOR}` },
       { label: 'Guides', href: `${home}#${GUIDES_ANCHOR}` },
+      // Every edition links the one All page, which covers both editions' countries.
+      { label: BETTING_APPS_TITLE, href: BETTING_APPS_HREF, current: bettingAppsCurrent(path) },
     ],
     sports: sports.map((sport) => {
       const href = editionHref(editionId, sport.slug);

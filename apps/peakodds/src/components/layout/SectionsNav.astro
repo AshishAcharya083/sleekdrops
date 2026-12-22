@@ -1,6 +1,6 @@
 ---
-// The header's Sections row: the edition home's games board and guides, then
-// one chip per sport the edition lists, filled with its sport colour. Every
+// The header's Sections row: the edition home's games board and guides and
+// the best betting apps, then one chip per sport the edition lists, filled with its sport colour. Every
 // link stays in the tab order at every width; on phones the row scrolls
 // sideways, and the browser scrolls a focused chip into view.
 import type { Edition } from '@data/editions';
@@ -24,7 +24,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
       {
         main.map((link) => (
           <li>
-            <a class="sec-link" href={link.href}>
+            <a class="sec-link" href={link.href} aria-current={link.current}>
               {link.label}
             </a>
           </li>
@@ -109,6 +109,14 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
 
   .sec-link:hover {
     background: var(--color-cream-2);
+  }
+
+  /* Like the current sport chip, never by colour alone: a thick underline on cream-2. */
+  .sec-link[aria-current] {
+    background: var(--color-cream-2);
+    text-decoration: underline;
+    text-decoration-thickness: var(--rule-thin);
+    text-underline-offset: var(--space-1);
   }
 
   .chip {
