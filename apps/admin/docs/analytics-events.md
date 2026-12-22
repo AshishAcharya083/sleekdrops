@@ -392,18 +392,19 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Live Link Opened
 
-The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, or one of the site's two deployed copies from the Overview's site card.
-A copy with no address configured is not a link and reports nothing.
+The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, one of the site's two deployed copies from the Overview's site card, or the site's Advertise page from the Betting links tab.
+A copy with no address configured is not a link and reports nothing, and neither is the Advertise page of a site with no live address.
+Each `target` is named from the `LIVE_LINK_TARGETS` map in `src/analytics.ts`.
 
 | Property | Type | Notes |
 |---|---|---|
-| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy) or `site_development` (its development copy). |
+| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy), `site_development` (its development copy) or `site_advertise` (the live site's Advertise page). |
 | `slug` | string | `site_article` only: the article's slug. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
-| `platform_id` | string | `site_production` and `site_development` only: the site whose copy was opened. Never the copy's address. |
-| `surface` | string | `published`, `channels` or `overview-site-card`. |
+| `platform_id` | string | `site_production`, `site_development` and `site_advertise` only: the site whose page was opened. Never its address. |
+| `surface` | string | `published`, `channels`, `overview-site-card` or `betting-links`. |
 
-Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`.
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`, `pages/BettingLinks.tsx`.
 
 ### Betting Link Removed
 
@@ -471,6 +472,7 @@ Every event and failure report that says where in the panel it happened names it
 - `offers` - the offer coverage and editor.
 - `published` - the Published tab.
 - `channels` - the Channels tab and its distribution queue.
+- `betting-links` - the Betting links tab and its Ad slots.
 - `settings` - the Settings tab and the platform profile.
 
 ## Error actions

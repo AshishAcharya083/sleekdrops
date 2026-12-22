@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ACTIONS, EVENTS, META_SIGN_IN_OUTCOMES, SURFACES, captureError, track, type ErrorAction } from '../analytics';
+import {
+  ACTIONS,
+  EVENTS,
+  LIVE_LINK_TARGETS,
+  META_SIGN_IN_OUTCOMES,
+  SURFACES,
+  captureError,
+  track,
+  type ErrorAction,
+} from '../analytics';
 import type {
   Channel,
   DistributionOverview,
@@ -776,7 +785,7 @@ function QueueRow({
               href={url}
               target="_blank"
               rel="noreferrer"
-              onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug: item.slug, surface: SURFACES.channels })}
+              onClick={() => track(EVENTS.liveLinkOpened, { target: LIVE_LINK_TARGETS.siteArticle, slug: item.slug, surface: SURFACES.channels })}
             >
               {item.slug}
               <span className="sr"> (opens the live article in a new tab)</span>
@@ -812,7 +821,7 @@ function QueueRow({
             href={item.remoteUrl}
             target="_blank"
             rel="noreferrer"
-            onClick={() => track(EVENTS.liveLinkOpened, { target: 'social_post', provider: item.provider, surface: SURFACES.channels })}
+            onClick={() => track(EVENTS.liveLinkOpened, { target: LIVE_LINK_TARGETS.socialPost, provider: item.provider, surface: SURFACES.channels })}
           >
             View post <span aria-hidden="true">↗</span>
             <span className="sr"> (opens on {providerLabel(item.provider)})</span>
@@ -1100,7 +1109,7 @@ function ItemDrawer({
                   rel="noreferrer"
                   onClick={() =>
                     track(EVENTS.liveLinkOpened, {
-                      target: 'social_post',
+                      target: LIVE_LINK_TARGETS.socialPost,
                       provider: channel.provider,
                       surface: SURFACES.channels,
                     })

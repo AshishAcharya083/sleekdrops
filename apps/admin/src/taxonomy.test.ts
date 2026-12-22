@@ -58,3 +58,9 @@ test('every Meta sign-in outcome is documented on its event', () => {
   assert.ok(section, 'no "### Meta Sign-In Completed" section in docs/analytics-events.md');
   for (const outcome of mapValues('META_SIGN_IN_OUTCOMES')) assert.match(section[1], new RegExp(`\`${outcome}\``));
 });
+
+test('every Live Link Opened target is documented on its event', () => {
+  const section = /\n### Live Link Opened\n([\s\S]*?)(?=\n### )/.exec(doc);
+  assert.ok(section, 'no "### Live Link Opened" section in docs/analytics-events.md');
+  for (const target of mapValues('LIVE_LINK_TARGETS')) assert.match(section[1], new RegExp(`\`${target}\``));
+});

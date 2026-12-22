@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ACTIONS, EVENTS, SURFACES, track, type ErrorAction } from '../analytics';
+import { ACTIONS, EVENTS, LIVE_LINK_TARGETS, SURFACES, track, type ErrorAction } from '../analytics';
 import {
   api,
   apiUpload,
@@ -241,7 +241,7 @@ function PostLink({ url, slug }: { url: string | null; slug: string }) {
       href={url}
       target="_blank"
       rel="noreferrer"
-      onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug, surface: SURFACES.published })}
+      onClick={() => track(EVENTS.liveLinkOpened, { target: LIVE_LINK_TARGETS.siteArticle, slug, surface: SURFACES.published })}
     >
       <span className="slug-text">{slug}</span>
       {'\u2060'}
