@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ACTIONS, EVENTS, META_SIGN_IN_OUTCOMES, SURFACES, captureError, track, type ErrorAction } from '../analytics';
+import {
+  ACTIONS,
+  EVENTS,
+  LIVE_LINK_TARGETS,
+  META_SIGN_IN_OUTCOMES,
+  SURFACES,
+  captureError,
+  track,
+  type ErrorAction,
+} from '../analytics';
 import type {
   Channel,
+  ChannelNetwork,
   DistributionOverview,
   LinkPlacement,
   MetaSignInConnection,
@@ -13,6 +23,7 @@ import type {
   QueueItemDetail,
   QueueRecovery,
   RecoveryOutcome,
+  SignInCandidate,
 } from '../api';
 import {
   api,
@@ -40,19 +51,27 @@ import {
   candidateBadge,
   candidateCheckboxLabel,
   candidatePickable,
+  captionLength,
   channelBadge,
   channelName,
   channelTitle,
   credentialBadge,
   credentialLine,
   disconnectQueueNote,
+  drawerReasonDetail,
   FILTERS,
-  HOLD_REASON_COPY,
+  holdReasonCopy,
   initialPicks,
+  insightColumns,
+  instagramDeclinedNote,
+  linkFact,
   metaMissingNote,
+  networkLinkNote,
+  NO_LINKED_ACCOUNT,
   offersMetaSignIn,
   PLACEMENT_HINT,
   PLACEMENT_LABEL,
+  placementCell,
   placementEditable,
   providerLabel,
   pruneSelection,
@@ -65,6 +84,7 @@ import {
   selectableIds,
   SIGN_IN_CANCELLED,
   signInConnectedNotice,
+  signInPages,
   stalenessBanners,
   summariseSelection,
   tokenBadge,
@@ -435,17 +455,26 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
       <h2>Distribution settings · {label}</h2>
       <div className="card">
         <div className="settings-grid">
-          <label htmlFor={selectId}>Link placement for new {label} posts</label>
-          <select
-            id={selectId}
-            className="select"
-            value={channel.placement.value}
-            disabled={action.busy !== null}
-            onChange={(e) => void save(e.target.value as LinkPlacement)}
-          >
-            <option value="first_comment">first comment - no link in the caption (recommended)</option>
-            <option value="in_body">in body - link preview card, spends body-link budget</option>
-          </select>
+          {channel.network.firstComment ? (
+            <>
+              <label htmlFor={selectId}>Link placement for new {label} posts</label>
+              <select
+                id={selectId}
+                className="select"
+                value={channel.placement.value}
+                disabled={action.busy !== null}
+                onChange={(e) => void save(e.target.value as LinkPlacement)}
+              >
+                <option value="first_comment">first comment - no link in the caption (recommended)</option>
+                <option value="in_body">in body - link preview card, spends body-link budget</option>
+              </select>
+            </>
+          ) : (
+            <>
+              <span className="settings-label">Link in new {label} posts</span>
+              <span>{linkFact(channel.network)}</span>
+            </>
+          )}
           {budget && (
             <>
               <span className="settings-label">Body links this month</span>
@@ -464,14 +493,18 @@ function ChannelSettings({ channel, onSaved }: { channel: Channel; onSaved: () =
             </>
           )}
         </div>
-        <p className="settings-note">
-          {PLACEMENT_HINT[channel.placement.value]}{' '}
-          {inherited
-            ? 'Currently inherited from the default placement in Settings → Distribution.'
-            : 'Also under Settings → Distribution.'}{' '}
-          Queued items keep the placement they were queued with; change one from its row.
-          {saved.shown && <span className="saved"> Saved ✓</span>}
-        </p>
+        {channel.network.firstComment ? (
+          <p className="settings-note">
+            {PLACEMENT_HINT[channel.placement.value]}{' '}
+            {inherited
+              ? 'Currently inherited from the default placement in Settings → Distribution.'
+              : 'Also under Settings → Distribution.'}{' '}
+            Queued items keep the placement they were queued with; change one from its row.
+            {saved.shown && <span className="saved"> Saved ✓</span>}
+          </p>
+        ) : (
+          <p className="settings-note">{networkLinkNote(channel.provider, channel.network)}</p>
+        )}
         {action.error && (
           <p className="field-error" role="alert">
             {agentRefusalText(action.error)}
@@ -692,6 +725,7 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
                 <QueueRow
                   key={item.id}
                   item={item}
+                  network={channel.network}
                   checked={selected.has(item.id)}
                   busy={moves.busy === item.id || moves.busy === BULK_MOVE}
                   onToggle={(on) => toggle(item.id, on)}
@@ -731,6 +765,7 @@ function QueuePanel({ channel, onChanged }: { channel: Channel; onChanged: () =>
 
 function QueueRow({
   item,
+  network,
   checked,
   busy,
   onToggle,
@@ -738,6 +773,7 @@ function QueueRow({
   onOpen,
 }: {
   item: QueueItem;
+  network: ChannelNetwork;
   checked: boolean;
   busy: boolean;
   onToggle: (on: boolean) => void;
@@ -749,7 +785,7 @@ function QueueRow({
   const reason = rowReason(item);
   const title = item.title ?? item.slug;
   const url = siteArticleUrl(platform, item.slug, item.editionId);
-  const resolvedAway = item.payload.renderedAt && item.payload.placement !== item.placement;
+  const resolvedAway = network.firstComment && item.payload.renderedAt && item.payload.placement !== item.placement;
   return (
     <tr>
       <td className="chk stack-media" data-label="Select">
@@ -776,7 +812,7 @@ function QueueRow({
               href={url}
               target="_blank"
               rel="noreferrer"
-              onClick={() => track(EVENTS.liveLinkOpened, { target: 'site_article', slug: item.slug, surface: SURFACES.channels })}
+              onClick={() => track(EVENTS.liveLinkOpened, { target: LIVE_LINK_TARGETS.siteArticle, slug: item.slug, surface: SURFACES.channels })}
             >
               {item.slug}
               <span className="sr"> (opens the live article in a new tab)</span>
@@ -790,7 +826,7 @@ function QueueRow({
         <ToneBadge value={queueStatusBadge(item)} live={item.status === 'posting'} />
       </td>
       <td data-label="Placement">
-        <span className="q-placement">{PLACEMENT_LABEL[item.placement]}</span>
+        <span className="q-placement">{placementCell(item, network)}</span>
         {resolvedAway && (
           <span className="q-sub">composed {PLACEMENT_LABEL[item.payload.placement].toLowerCase()}</span>
         )}
@@ -812,7 +848,7 @@ function QueueRow({
             href={item.remoteUrl}
             target="_blank"
             rel="noreferrer"
-            onClick={() => track(EVENTS.liveLinkOpened, { target: 'social_post', provider: item.provider, surface: SURFACES.channels })}
+            onClick={() => track(EVENTS.liveLinkOpened, { target: LIVE_LINK_TARGETS.socialPost, provider: item.provider, surface: SURFACES.channels })}
           >
             View post <span aria-hidden="true">↗</span>
             <span className="sr"> (opens on {providerLabel(item.provider)})</span>
@@ -945,8 +981,10 @@ function ItemDrawer({
 
   const item = detail?.item ?? null;
   const metrics = detail?.metrics ?? [];
+  const counters = insightColumns(metrics, channel.network);
   const action = item ? recoveryAction(item) : null;
-  const editable = item ? placementEditable(item) : false;
+  const network = channel.network;
+  const editable = item ? network.firstComment && placementEditable(item) : false;
   const title = item ? (item.title ?? item.slug) : 'Queue item';
 
   const move = async (what: ItemMove) => {
@@ -974,6 +1012,7 @@ function ItemDrawer({
   };
 
   const reason = item ? rowReason(item) : null;
+  const reasonDetail = item && reason ? drawerReasonDetail(item, reason) : null;
   return (
     <Drawer
       title={title}
@@ -1041,42 +1080,44 @@ function ItemDrawer({
               <span aria-hidden="true">{reason.glyph}</span> {reason.heading}
             </strong>
           )}
-          {item.holdReason && <p>{HOLD_REASON_COPY[item.holdReason].detail}</p>}
-          {reason.detail && <pre>{reason.detail}</pre>}
+          {item.holdReason && <p>{holdReasonCopy(item.holdReason, channel).detail}</p>}
+          {reasonDetail && <pre>{reasonDetail}</pre>}
         </div>
       )}
 
       {item && (
         <>
-          <div className="field">
-            <span className="field-label" id={`placement-label-${item.id}`}>
-              Placement <span className="opt">{editable ? 'change before it is sent' : 'fixed - already sent or sending'}</span>
-            </span>
-            <div className="placement-options" role="radiogroup" aria-labelledby={`placement-label-${item.id}`}>
-              {(['first_comment', 'in_body'] as const).map((value) => (
-                <label key={value} className="placement-option">
-                  <input
-                    type="radio"
-                    name={`placement-${item.id}`}
-                    value={value}
-                    checked={placement === value}
-                    disabled={!editable || busy !== null}
-                    onChange={() => setPlacement(value)}
-                  />
-                  <span>
-                    <b>{PLACEMENT_LABEL[value]}</b>
-                    <span className="hint">{PLACEMENT_HINT[value]}</span>
-                  </span>
-                </label>
-              ))}
+          {network.firstComment && (
+            <div className="field">
+              <span className="field-label" id={`placement-label-${item.id}`}>
+                Placement <span className="opt">{editable ? 'change before it is sent' : 'fixed - already sent or sending'}</span>
+              </span>
+              <div className="placement-options" role="radiogroup" aria-labelledby={`placement-label-${item.id}`}>
+                {(['first_comment', 'in_body'] as const).map((value) => (
+                  <label key={value} className="placement-option">
+                    <input
+                      type="radio"
+                      name={`placement-${item.id}`}
+                      value={value}
+                      checked={placement === value}
+                      disabled={!editable || busy !== null}
+                      onChange={() => setPlacement(value)}
+                    />
+                    <span>
+                      <b>{PLACEMENT_LABEL[value]}</b>
+                      <span className="hint">{PLACEMENT_HINT[value]}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {item.payload.renderedAt && item.payload.placement !== item.placement && (
+                <p className="hint">
+                  Composed as {PLACEMENT_LABEL[item.payload.placement].toLowerCase()}: the renderer could not keep the
+                  placement it was queued with.
+                </p>
+              )}
             </div>
-            {item.payload.renderedAt && item.payload.placement !== item.placement && (
-              <p className="hint">
-                Composed as {PLACEMENT_LABEL[item.payload.placement].toLowerCase()}: the renderer could not keep the
-                placement it was queued with.
-              </p>
-            )}
-          </div>
+          )}
 
           <dl className="item-facts">
             <dt>Attempts</dt>
@@ -1100,7 +1141,7 @@ function ItemDrawer({
                   rel="noreferrer"
                   onClick={() =>
                     track(EVENTS.liveLinkOpened, {
-                      target: 'social_post',
+                      target: LIVE_LINK_TARGETS.socialPost,
                       provider: channel.provider,
                       surface: SURFACES.channels,
                     })
@@ -1113,11 +1154,21 @@ function ItemDrawer({
                 <span className="muted">not posted yet</span>
               )}
             </dd>
+            {!network.firstComment && (
+              <>
+                <dt>Link</dt>
+                <dd>{linkFact(network)}</dd>
+              </>
+            )}
           </dl>
 
           <div className="field">
             <span className="field-label">
-              Caption <span className="opt">{item.payload.renderedAt ? 'as it will be sent' : 'baseline - composed on the first attempt'}</span>
+              Caption{' '}
+              <span className="opt">
+                {item.payload.renderedAt ? 'as it will be sent' : 'baseline - composed on the first attempt'} ·{' '}
+                {captionLength(item.payload.caption, network.captionLimit)}
+              </span>
             </span>
             <pre>{item.payload.caption}</pre>
           </div>
@@ -1134,9 +1185,11 @@ function ItemDrawer({
                   <thead>
                     <tr>
                       <th scope="col">Read at</th>
-                      <th scope="col">Impressions</th>
-                      <th scope="col">Clicks</th>
-                      <th scope="col">Reactions</th>
+                      {counters.map((counter) => (
+                        <th key={counter.key} scope="col">
+                          {counter.label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
@@ -1145,15 +1198,11 @@ function ItemDrawer({
                         <td className="stack-lead" data-label="Read at">
                           {fmtTime(m.fetched_at)}
                         </td>
-                        <td className="mono" data-label="Impressions">
-                          {m.impressions ?? '—'}
-                        </td>
-                        <td className="mono" data-label="Clicks">
-                          {m.clicks ?? '—'}
-                        </td>
-                        <td className="mono" data-label="Reactions">
-                          {m.reactions ?? '—'}
-                        </td>
+                        {counters.map((counter) => (
+                          <td key={counter.key} className="mono" data-label={counter.label}>
+                            {m[counter.key] ?? '—'}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -1562,6 +1611,7 @@ function MetaSignInDrawer({
 
   const busy = connect.busy !== null;
   const candidates = signIn?.candidates ?? [];
+  const declinedNote = instagramDeclinedNote(signIn?.instagramDeclined ?? []);
 
   const toggle = (id: string, on: boolean) => {
     setPicked((current) => {
@@ -1604,6 +1654,11 @@ function MetaSignInDrawer({
   return (
     <Drawer
       title={signIn ? 'Choose what to connect' : 'Continue with Facebook'}
+      intro={
+        signIn && candidates.length > 0
+          ? 'Pages you manage on Meta, and the Instagram professional account linked to each.'
+          : undefined
+      }
       busy={busy}
       onClose={onClose}
       footer={
@@ -1655,35 +1710,22 @@ function MetaSignInDrawer({
       {candidates.length > 0 && (
         <FieldGroup
           id="meta-signin-pages"
-          legend="Pages you manage on Meta"
+          legend="Pages and Instagram accounts"
           error={connect.error ? agentRefusalText(connect.error) : undefined}
         >
+          {declinedNote && <p className="hint">{declinedNote}</p>}
           <ul className="pick-list">
-            {candidates.map((candidate) => {
-              const pickable = candidatePickable(candidate);
-              const badge = candidateBadge(candidate);
-              return (
-                <li key={candidate.id} className="pick-page">
-                  <label className={`pick-line${pickable ? '' : ' off'}`}>
-                    <input
-                      type="checkbox"
-                      aria-label={candidateCheckboxLabel(candidate)}
-                      checked={picked.has(candidate.id)}
-                      disabled={!pickable || busy}
-                      onChange={(e) => toggle(candidate.id, e.target.checked)}
-                    />
-                    <span className="chan-glyph" aria-hidden="true">
-                      {providerLabel(candidate.provider).charAt(0)}
-                    </span>
-                    <span>
-                      <span className="pick-name">{candidate.displayName}</span>
-                      <span className="pick-id">{candidate.externalAccountId}</span>
-                    </span>
-                    {badge && <ToneBadge value={badge} />}
-                  </label>
-                </li>
-              );
-            })}
+            {signInPages(candidates).map(({ page, linked }) => (
+              <li key={page.id} className="pick-page">
+                <CandidateLine candidate={page} picked={picked} busy={busy} onToggle={toggle} />
+                {linked.map((account) => (
+                  <CandidateLine key={account.id} candidate={account} picked={picked} busy={busy} onToggle={toggle} />
+                ))}
+                {!page.linkedPageId && linked.length === 0 && !declinedNote && (
+                  <div className="pick-none">{NO_LINKED_ACCOUNT}</div>
+                )}
+              </li>
+            ))}
           </ul>
         </FieldGroup>
       )}
@@ -1691,3 +1733,37 @@ function MetaSignInDrawer({
   );
 }
 
+/** One account in the picker: a Page, or the Instagram account linked to it on the line beneath. */
+function CandidateLine({
+  candidate,
+  picked,
+  busy,
+  onToggle,
+}: {
+  candidate: SignInCandidate;
+  picked: ReadonlySet<string>;
+  busy: boolean;
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  const pickable = candidatePickable(candidate);
+  const badge = candidateBadge(candidate);
+  return (
+    <label className={`pick-line${pickable ? '' : ' off'}`}>
+      <input
+        type="checkbox"
+        aria-label={candidateCheckboxLabel(candidate)}
+        checked={picked.has(candidate.id)}
+        disabled={!pickable || busy}
+        onChange={(e) => onToggle(candidate.id, e.target.checked)}
+      />
+      <span className="chan-glyph" aria-hidden="true">
+        {providerLabel(candidate.provider).charAt(0)}
+      </span>
+      <span>
+        <span className="pick-name">{candidate.displayName}</span>
+        <span className="pick-id">{candidate.externalAccountId}</span>
+      </span>
+      {badge && <ToneBadge value={badge} />}
+    </label>
+  );
+}

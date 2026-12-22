@@ -3,6 +3,7 @@
  * and Development links, and what opening one reports. Pure, so platform.test.ts-style unit tests pin them
  * (see site-links.test.ts).
  */
+import type { LiveLinkTarget } from './analytics';
 import type { EditionInfo, SiteLink, SiteLinks } from './platform';
 
 /** The two copies of a site the card links to, in the order it shows them. */
@@ -39,11 +40,11 @@ export function siteLinkLabel(siteName: string, environment: SiteEnvironment, ur
 export const siteLinkList = (links: SiteLinks): Array<SiteLink & { environment: SiteEnvironment }> =>
   SITE_ENVIRONMENTS.map((environment) => ({ environment, ...links[environment] }));
 
-/** The Live Link Opened `target` for each copy of the site. */
+/** The Live Link Opened `target` for each copy of the site, as LIVE_LINK_TARGETS in analytics.ts names it. */
 export const SITE_LINK_TARGET = {
   production: 'site_production',
   development: 'site_development',
-} as const satisfies Record<SiteEnvironment, string>;
+} as const satisfies Record<SiteEnvironment, LiveLinkTarget>;
 
 /** What opening one copy of the site reports, as Live Link Opened properties. */
 export const siteLinkOpenedProps = (platformId: string, environment: SiteEnvironment) => ({

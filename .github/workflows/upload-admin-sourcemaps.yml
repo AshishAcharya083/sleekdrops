@@ -11,15 +11,18 @@ name: Upload admin source maps (Test)
 # refused upload, leaves a warning on the run instead.
 #
 # Test deploys every develop commit, whatever it changes, as its own release,
-# so this runs on every develop push with no paths filter, and each commit's
-# run has its own concurrency group so a newer push never cancels it.
+# and a tagged release (v*) under its tag, so this runs on every develop push
+# and every release tag with no paths filter. Each ref and commit has its own
+# concurrency group, so a newer push never cancels a run, and a tag run never
+# cancels the develop run of the same commit.
 on:
   push:
     branches: [develop]
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
-  group: upload-admin-sourcemaps-${{ github.sha }}
+  group: upload-admin-sourcemaps-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:
@@ -31,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: test
+    # A manual run uploads only what Test can deploy: develop or a release tag.
+    if: github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')
 
     steps:
       # GitHub reads a local action from the workspace, so fetch the shared
@@ -74,6 +79,7 @@ jobs:
           DEVTEAM_ANALYTICS_SOURCEMAP_KEY: ${{ secrets.DEVTEAM_ANALYTICS_SOURCEMAP_KEY }}
           DEVTEAM_ANALYTICS_HOST: ${{ vars.DEVTEAM_ANALYTICS_HOST }}
           COMMIT_SHA: ${{ steps.release.outputs.commit }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           DIST_DIR: apps/admin/dist
           UPLOAD_TIMEOUT_SECONDS: 120
           ERROR_BODY_CHARS: 300
@@ -81,9 +87,9 @@ jobs:
           host=$(printf '%s' "$DEVTEAM_ANALYTICS_HOST" | tr -d '[:space:]')
 
           # The portal reports DEVTEAM_RELEASE_VERSION, else the commit's first
-          # 7 characters (apps/admin/src/runtime-env.ts). Test deploys develop
-          # commits untagged, so Hera leaves the version empty there.
-          release="${COMMIT_SHA:0:7}"
+          # 7 characters (apps/admin/src/runtime-env.ts). Hera sets the version
+          # to the tag on a tagged release and leaves it empty on a develop commit.
+          release="${RELEASE_TAG:-${COMMIT_SHA:0:7}}"
 
           mapfile -t maps < <(find "$DIST_DIR" -type f -name '*.map' | sort)
           if [ "${#maps[@]}" -eq 0 ]; then

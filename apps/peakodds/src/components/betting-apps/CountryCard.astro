@@ -1,0 +1,189 @@
+---
+// One country on the All page: its code tile, regulator and minimum age, its
+// top three apps as plain names, then a link to its full page and the day its
+// list was last checked.
+import type { BettingCountry } from '@data/betting-apps';
+import type { Edition } from '@data/editions';
+import { bettingCountryHref, emptyListLine } from '@lib/betting-app-pages';
+import { formatPubDate } from '@lib/format';
+
+interface Props {
+  country: BettingCountry;
+  /** The page's edition, whose locale writes the date. */
+  edition: Edition;
+  /** One of the six --tile-* fills, cycled down the grid. */
+  tile: 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+const { country, edition, tile } = Astro.props;
+const topApps = country.apps.slice(0, 3);
+const emptyLine = emptyListLine(country);
+---
+
+<li class="card" style={`--card-tile: var(--tile-${tile})`}>
+  <div class="head">
+    <span class="code" aria-hidden="true">{country.code}</span>
+    <h3>{country.name}</h3>
+  </div>
+  <p class="meta">
+    {country.regulatorShortName}<span class="sep" aria-hidden="true"> · </span><span class="visually-hidden">, </span><b
+      >{country.legalAge}+</b
+    >
+  </p>
+  {
+    topApps.length > 0 ? (
+      <ol class="top">
+        {topApps.map((app) => (
+          <li>
+            <span class="rank" aria-hidden="true">
+              {app.rank}
+            </span>
+            <span class="visually-hidden">{app.rank}. </span>
+            {app.name}
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <p class="empty">{emptyLine}</p>
+    )
+  }
+  <div class="foot">
+    <a class="more" href={bettingCountryHref(country)}>
+      Full {country.name} list<span class="arrow" aria-hidden="true">→</span>
+    </a>
+    <span class="checked">Checked <time datetime={country.lastChecked}>{formatPubDate(country.lastChecked, edition)}</time></span>
+  </div>
+</li>
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-5) var(--space-5) var(--space-4);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .code {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-12);
+    height: var(--space-12);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--card-tile);
+    font: 900 var(--text-md) / 1 var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  h3 {
+    min-width: 0;
+    margin: 0;
+    font: 900 var(--text-xl) / 1.05 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    overflow-wrap: normal;
+  }
+
+  .meta {
+    margin: 0;
+    color: var(--color-muted);
+    font: 700 var(--text-label) / 1.5 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .meta b {
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+
+  .sep {
+    color: var(--color-flare);
+  }
+
+  .top {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .top li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--tap-target);
+    padding: var(--space-1) 0;
+    border-top: var(--border-tag) dashed var(--color-rule);
+    font-size: var(--text-base);
+    font-weight: 800;
+  }
+
+  .rank {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--color-ink);
+    color: var(--color-cream);
+    font: 800 var(--text-caption) / 1 var(--font-mono);
+  }
+
+  .empty {
+    margin: 0;
+    padding-top: var(--space-2);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.5;
+  }
+
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    margin-top: auto;
+    padding-top: var(--space-3);
+    border-top: var(--border-ink) solid var(--color-ink);
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    min-height: var(--tap-target);
+    color: var(--color-grape);
+    font-size: var(--text-md);
+    font-weight: 800;
+    text-decoration: underline;
+    text-decoration-thickness: var(--border-tag);
+    text-underline-offset: 3px;
+  }
+
+  .more:hover {
+    color: var(--color-ink);
+  }
+
+  .checked {
+    color: var(--color-muted);
+    font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+</style>

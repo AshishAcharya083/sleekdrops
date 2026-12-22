@@ -19,6 +19,7 @@ import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { siteTargetFor, type ResolvedPublishTarget } from '../platform/publishTarget.js';
 import { activeConnections } from './channels.js';
+import { channelSpec } from './render/channels.js';
 import {
   isLinkPlacement,
   toDistributionItem,
@@ -28,6 +29,7 @@ import {
   type DistributionStatus,
   type HeroImageSource,
   type HoldReason,
+  type InsightSnapshot,
   type LinkPlacement,
   type RenderedPayload,
 } from './types.js';
@@ -177,7 +179,7 @@ export function renderPayload(
     caption,
     url,
     placement,
-    commentText: url,
+    commentText: channelSpec(provider).supportsFirstComment ? url : null,
     ...uploadableImage(article),
     expected: expectedOpenGraph(article),
   };
@@ -449,10 +451,10 @@ export async function releaseItem(
 }
 
 /**
- * Put a claimed item back for the Claude usage hold, due again when it ends,
- * and hand back the attempt startPostAttempt spent on it: nothing was posted,
- * and nothing about the item or the network failed - its copy model is paused.
- * With `refund` false no attempt had been spent.
+ * Put a claimed item back for a wait - the Claude usage hold, or a network
+ * allowance that has run out - due again when it ends, and hand back the
+ * attempt startPostAttempt spent on it: nothing was posted, and nothing about
+ * the item failed. With `refund` false no attempt had been spent.
  */
 export async function releaseItemForHold(
   id: string,
@@ -489,13 +491,18 @@ export async function startPostAttempt(id: string): Promise<number> {
   return row.attempts;
 }
 
-export async function markPosted(id: string, remotePostId: string, note?: string): Promise<void> {
+export async function markPosted(
+  id: string,
+  remotePostId: string,
+  note?: string,
+  remoteUrl?: string,
+): Promise<void> {
   await q(
     `UPDATE distribution_queue
-     SET status = 'posted', remote_post_id = $2, posted_at = now(), last_error = $3,
+     SET status = 'posted', remote_post_id = $2, remote_url = $4, posted_at = now(), last_error = $3,
          claimed_by = NULL, claimed_at = NULL, updated_at = now()
      WHERE id = $1`,
-    [id, remotePostId, note ?? null],
+    [id, remotePostId, note ?? null, remoteUrl ?? null],
   );
 }
 
@@ -619,11 +626,22 @@ export async function recentItems(platformId: string, limit = 50): Promise<Distr
 /** Record one aggregate insights reading against a posted item. */
 export async function recordMetrics(
   queueItemId: string,
-  metrics: { impressions: number | null; clicks: number | null; reactions: number | null },
+  metrics: Omit<InsightSnapshot, 'fetchedAt'>,
 ): Promise<void> {
   await q(
-    `INSERT INTO distribution_metrics (queue_item_id, impressions, clicks, reactions)
-     VALUES ($1, $2, $3, $4)`,
-    [queueItemId, metrics.impressions, metrics.clicks, metrics.reactions],
+    `INSERT INTO distribution_metrics
+       (queue_item_id, impressions, clicks, reactions, reach, likes, comments, saves, shares)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      queueItemId,
+      metrics.impressions,
+      metrics.clicks,
+      metrics.reactions,
+      metrics.reach ?? null,
+      metrics.likes ?? null,
+      metrics.comments ?? null,
+      metrics.saves ?? null,
+      metrics.shares ?? null,
+    ],
   );
 }

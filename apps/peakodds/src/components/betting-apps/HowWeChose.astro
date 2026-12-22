@@ -1,0 +1,106 @@
+---
+// How the lists are made, in three cards: licensed in the country, nobody
+// paid and what decides the order, checked on a day. For one country, or for
+// every country on All.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { BettingCountry } from '@data/betting-apps';
+import type { Edition } from '@data/editions';
+import { rankingBasisLine, regulatorInSentence } from '@lib/betting-app-pages';
+import { formatPubDate } from '@lib/format';
+
+interface Props {
+  /** The country the page lists; omitted on the All page. */
+  country?: BettingCountry;
+  edition: Edition;
+}
+
+const { country, edition } = Astro.props;
+const licensedLine = country
+  ? country.apps.length > 0
+    ? `Every app here is on the public register of ${regulatorInSentence(country)}. An app the register did not show is left out.`
+    : `We list only apps we find on the ${country.regulatorShortName} public register, so there is none to list for now.`
+  : "Every app is on its own country's public register. Each country page names the regulator and links its register.";
+const rankingBasis = rankingBasisLine(country);
+---
+
+<section aria-labelledby="how-we-chose">
+  <SectionHeading id="how-we-chose" title="How we chose these apps" />
+  <ol class="method">
+    <li>
+      <span class="step" aria-hidden="true">01</span>
+      <h3>Licensed in-country</h3>
+      <p>{licensedLine}</p>
+    </li>
+    <li>
+      <span class="step" aria-hidden="true">02</span>
+      <h3>Nobody paid to be here</h3>
+      <p>No app paid to be on this list or for its place.{rankingBasis && ` ${rankingBasis}`}</p>
+    </li>
+    <li>
+      <span class="step" aria-hidden="true">03</span>
+      <h3>Checked and dated</h3>
+      <p>
+        {
+          country ? (
+            <>
+              We last checked this list against the {country.regulatorShortName} register on{' '}
+              <time datetime={country.lastChecked}>{formatPubDate(country.lastChecked, edition)}</time>.
+            </>
+          ) : (
+            "Each country's list shows the day we last checked it against the regulator's register."
+          )
+        }
+      </p>
+    </li>
+  </ol>
+</section>
+
+<style>
+  .method {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    min-width: 0;
+    padding: var(--space-5) var(--space-5) var(--space-6);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+  }
+
+  .step {
+    display: inline-block;
+    padding: 3px var(--space-2);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-sm);
+    background: var(--color-lime);
+    font: 800 var(--text-label-sm) / 1.2 var(--font-mono);
+    letter-spacing: 0.1em;
+  }
+
+  h3 {
+    margin: var(--space-3) 0 var(--space-2);
+    font: 900 var(--text-lg) / 1.1 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    overflow-wrap: normal;
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.6;
+  }
+
+  @media (max-width: 1020px) {
+    .method {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

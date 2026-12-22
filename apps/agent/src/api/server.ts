@@ -153,6 +153,7 @@ import {
   queueItemBelongs,
   topicBelongs,
 } from './scope.js';
+import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
 import { configuredSiteUrl, publishTargetFor, siteLinks } from '../platform/publishTarget.js';
 
@@ -161,7 +162,7 @@ const log = createLogger('api');
 /** Reference-material limits - mirror the admin upload guard (multiple .md,
  *  up to 5 files, 2 MB each) so the API is safe even without the UI. */
 const MAX_REFERENCES = 5;
-const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
+const MAX_REFERENCE_BYTES = 2 * MIB_BYTES;
 
 type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -446,7 +447,7 @@ function validateReferences(input: unknown): Validated<ReferenceMaterial[]> {
 const MAX_ALT_CHARS = 300;
 
 /** Room for the multipart envelope on top of the image itself. */
-const MULTIPART_OVERHEAD = 64 * 1024;
+const MULTIPART_OVERHEAD = 64 * KIB_BYTES;
 
 const NO_IMAGE_STORAGE =
   'hero-image storage is not configured - set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the agent platform';
