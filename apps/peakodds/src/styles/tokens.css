@@ -81,6 +81,7 @@
   --tracking-label: 0.12em;
   --leading-display: 0.9;
   --leading-body: 1.65;
+  --text-label-xs: 0.625rem; /* 10, a results bar label on phones */
   --text-label-sm: 0.6875rem; /* 11, as-at stamps and tags */
   --text-label: 0.75rem; /* 12 */
   --text-label-lg: 0.8125rem; /* 13, the pick badge */

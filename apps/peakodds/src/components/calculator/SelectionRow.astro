@@ -6,6 +6,7 @@
 // a <template> with `row` set to a token; scripts/bet-calculator.ts clones
 // that copy for each added row and draws which parts each row shows.
 import Icon from '@components/ui/Icon.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import NumberField from '@components/calculator/NumberField.astro';
 import OddsField from '@components/calculator/OddsField.astro';
 import OutcomeChips from '@components/calculator/OutcomeChips.astro';
@@ -34,7 +35,9 @@ const global = edition.id === 'global';
 <li class="selection" data-selection data-runners="2">
   <div class="head">
     <span class="number" aria-hidden="true" data-sel-number>{number}</span>
-    <h3 class="name" data-sel-name>Selection {number}</h3>
+    <h3 class="name">
+      <Eyebrow parts={['Selection']}>{' '}<span data-sel-name-number>{number}</span></Eyebrow>
+    </h3>
     <Switch look="mini" title="Tote" label={`Selection ${number} is a tote bet`} hooks={{ 'data-sel-field': 'tote' }} />
     <button class="remove" type="button" aria-label={`Remove selection ${number}`} data-sel-remove hidden>
       <Icon name="close" size={18} />
@@ -193,13 +196,10 @@ const global = edition.id === 'global';
     flex: 1;
     min-width: 0;
     margin: 0;
+    display: flex;
     overflow: hidden;
-    color: var(--color-ink);
-    font: 700 var(--text-label) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-overflow: ellipsis;
-    text-transform: uppercase;
     white-space: nowrap;
+    --eyebrow-color: var(--color-ink);
   }
 
   .remove {
@@ -419,7 +419,7 @@ const global = edition.id === 'global';
     }
 
     .name {
-      letter-spacing: 0.04em;
+      --eyebrow-tracking: 0.04em;
     }
   }
 </style>

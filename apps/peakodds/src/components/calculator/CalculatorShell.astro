@@ -91,7 +91,7 @@ const edition_ = editionLabel(edition.id);
         <HelpStrip edition={edition} look="card" />
       </div>
       <p class="also">
-        <span class="also-label">Also searched as</span>
+        <span class="also-label"><Eyebrow parts={['Also searched as']} /></span>
         {page.alsoSearchedAs}
       </p>
       <section aria-labelledby="calculator-faq">
@@ -175,12 +175,8 @@ const edition_ = editionLabel(edition.id);
   }
 
   .also-label {
-    display: block;
+    display: flex;
     margin-bottom: var(--space-1);
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.4 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   .faq {

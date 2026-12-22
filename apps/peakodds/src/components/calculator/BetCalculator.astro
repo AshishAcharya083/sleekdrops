@@ -6,6 +6,7 @@
 // the preset's first rows and a template for more; scripts/bet-calculator.ts
 // restores the bet from the address and draws everything that follows from it.
 import Button from '@components/ui/Button.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import Icon from '@components/ui/Icon.astro';
 import NumberField from '@components/calculator/NumberField.astro';
 import OddsField from '@components/calculator/OddsField.astro';
@@ -38,7 +39,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
 
 <div class="bet" data-bet-calculator data-edition={edition.id} data-preset={preset}>
   <div class="step">
-    <p class="label" id="bet-type-label"><b>Bet type</b></p>
+    <p class="label" id="bet-type-label"><Eyebrow parts={['Bet type']} /></p>
     <div class="rail" role="radiogroup" aria-labelledby="bet-type-label">
       {
         chips.map((chip) => (
@@ -61,7 +62,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
   </div>
 
   <div class="step">
-    <p class="label"><label for="bet-stake"><b>Stake</b></label></p>
+    <p class="label"><label for="bet-stake"><Eyebrow parts={['Stake']} /></label></p>
     <div class="stake">
       <Segmented
         name="bet-stake-is"
@@ -115,7 +116,10 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
       </div>
     </div>
     <div class="sub" data-bet-place-terms-panel hidden>
-      <p class="label" id="bet-terms-label"><b>Place terms</b><span>For every selection</span></p>
+      <p class="label" id="bet-terms-label">
+        <Eyebrow parts={['Place terms']} />
+        <span class="hint"><Eyebrow parts={['For every selection']} /></span>
+      </p>
       <PlaceTermsRail
         name="bet-place-terms"
         options={placeTermsOptions(edition.id)}
@@ -153,7 +157,9 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
 
   <div class="step" data-bet-step="selections" hidden={sameGameMulti}>
     <div class="label">
-      <span><b>Selections</b> <span class="count" data-bet-count>{start.count}</span></span>
+      <Eyebrow parts={['Selections']}>
+        {' '}<span class="count" data-bet-count>{start.count}</span>
+      </Eyebrow>
       <OddsFormatToggle edition={edition} name="selections" />
     </div>
     <ol class="list" data-selection-list>
@@ -179,7 +185,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
       <div class="step" data-bet-step="sgm" hidden={!sameGameMulti}>
         <div class="label">
           <label for="odds-sgm">
-            <b>Quoted SGM price</b>
+            <Eyebrow parts={['Quoted SGM price']} />
           </label>
           <OddsFormatToggle edition={edition} name="sgm" />
         </div>
@@ -226,15 +232,7 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     margin: 0 0 var(--space-2-5);
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  .label b {
-    color: var(--color-ink);
-    font-weight: 700;
+    --eyebrow-color: var(--color-ink);
   }
 
   .count {
@@ -371,8 +369,13 @@ const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
     margin-bottom: var(--space-2);
   }
 
-  .sub .label span {
-    color: var(--color-muted);
+  .label label,
+  .hint {
+    display: flex;
+  }
+
+  .hint {
+    --eyebrow-color: var(--color-muted);
   }
 
   .prompt {

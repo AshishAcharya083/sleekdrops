@@ -421,7 +421,7 @@ function show(scope: ParentNode, selector: string, shown: boolean): void {
 
 function drawSelection(row: HTMLElement, number: number, view: SelectionView, canRemove: boolean): void {
   setText(row, '[data-sel-number]', String(number));
-  setText(row, '[data-sel-name]', `Selection ${number}`);
+  setText(row, '[data-sel-name-number]', String(number));
   q(row, '[data-sel-remove]')?.setAttribute('aria-label', `Remove selection ${number}`);
   show(row, '[data-sel-remove]', canRemove);
   q(row, '[data-sel-field="tote"]')?.setAttribute('aria-label', `Selection ${number} is a tote bet`);
