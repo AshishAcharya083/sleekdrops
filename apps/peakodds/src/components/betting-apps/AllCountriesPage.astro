@@ -1,0 +1,60 @@
+---
+// The All page: every country's top three apps beside its regulator, minimum
+// age and last-checked day, each linking its full list, after the country
+// picker and before how the lists are made.
+import AllCountries from '@components/betting-apps/AllCountries.astro';
+import CountryPicker from '@components/betting-apps/CountryPicker.astro';
+import HowWeChose from '@components/betting-apps/HowWeChose.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import { BETTING_COUNTRIES } from '@data/betting-apps';
+import { editionLabel } from '@data/edition-labels';
+import type { Edition } from '@data/editions';
+import { BETTING_APPS_TITLE, lastCheckedSpan } from '@lib/betting-app-pages';
+import { formatPubDate, plural } from '@lib/format';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const checked = lastCheckedSpan();
+const countryCount = plural(BETTING_COUNTRIES.length, 'country', 'countries');
+---
+
+<ListingPage>
+  <div class="betting-apps">
+    <Masthead
+      titleScale="round"
+      eyebrow={[editionLabel(edition.id), countryCount]}
+      title={`${BETTING_APPS_TITLE} by country`}
+      highlight="country"
+      lede={`The licensed betting apps in ${countryCount}, each taken from its own regulator's public register.`}
+    >
+      <Fact slot="facts" term="Countries">{BETTING_COUNTRIES.length}</Fact>
+      <Fact slot="facts" term="Last checked">
+        <time datetime={checked.first}>{formatPubDate(checked.first, edition)}</time>
+        {
+          checked.last !== checked.first && (
+            <>
+              {' to '}
+              <time datetime={checked.last}>{formatPubDate(checked.last, edition)}</time>
+            </>
+          )
+        }
+      </Fact>
+    </Masthead>
+    <div class="wrap">
+      <CountryPicker />
+      <AllCountries edition={edition} />
+      <HowWeChose edition={edition} />
+    </div>
+  </div>
+</ListingPage>
+
+<style>
+  .betting-apps {
+    --eyebrow-accent-fill: var(--color-lime);
+  }
+</style>

@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BETTING_COUNTRIES } from '../data/betting-apps.ts';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const APP_ROOT = resolve(dirname(THIS_FILE), '../..');
@@ -956,4 +957,78 @@ test('an email address or a partner offer on the Advertise page is caught howeve
   assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/advertise.ts'), 'return editionHref(editionId, "advertise");'), []);
   assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/scripts/advertise-clicks.test.ts'), "const email = 'ads@example.test';"), []);
   assert.deepEqual(advertiseBreaches(join(APP_ROOT, 'src/lib/offers.test.ts'), "contact_email: 'ads@example.test'"), []);
+});
+
+// [peakodds.betting-apps]: country app lists, regulators and registers come
+// only from data/betting-apps.ts, so no page, layout or component writes an
+// app or regulator name, and the best-betting-apps pages and components
+// write no web address or image of their own: every link they draw is a
+// country's register or help notice from the data, and no app gets a logo.
+const BETTING_DATA_NAMES = [
+  ...new Set(
+    BETTING_COUNTRIES.flatMap((country) => [country.regulator, country.regulatorShortName, ...country.apps.map((app) => app.name)]),
+  ),
+];
+const BETTING_NAME = new RegExp(
+  `(?<![\\w-])(?:${BETTING_DATA_NAMES.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\w-])`,
+);
+const MARKUP_FOLDERS = ['src/components/', 'src/layouts/', 'src/pages/'];
+const BETTING_PAGE_FOLDERS = ['src/components/betting-apps/', 'src/pages/[edition]/best-betting-apps/'];
+const ADDRESS_OR_IMAGE = /https?:\/\/|\bwww\.|<img\b|<picture\b/i;
+
+/** The [peakodds.betting-apps] breaches in `source`, a file at `file`. */
+function bettingAppsBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (path.endsWith('.test.ts')) return [];
+  const isMarkup = MARKUP_FOLDERS.some((folder) => path.startsWith(folder));
+  const isBettingPage = BETTING_PAGE_FOLDERS.some((folder) => path.startsWith(folder));
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    const name = isMarkup ? BETTING_NAME.exec(line) : null;
+    return [
+      ...(name ? [`[peakodds.betting-apps] ${at} writes '${name[0]}' - take app and regulator names from src/data/betting-apps.ts`] : []),
+      ...(isBettingPage && ADDRESS_OR_IMAGE.test(line)
+        ? [`[peakodds.betting-apps] ${at} writes a web address or image - link only a register or notice from the data`]
+        : []),
+    ];
+  });
+}
+
+test('no page, layout or component names a betting app or regulator, and the betting-apps pages write no address or image', async () => {
+  const files = await sourceFiles(join(APP_ROOT, 'src'));
+  const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
+  assert.ok(paths.includes('src/components/betting-apps/AppRankList.astro'), 'the betting-apps components are walked');
+  assert.ok(paths.includes('src/pages/[edition]/best-betting-apps/[country].astro'), 'the betting-apps pages are walked');
+  const breaches = (await Promise.all(files.map(async (file) => bettingAppsBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('an app or regulator name, an address or a logo on a betting-apps page is caught however it is written', () => {
+  const list = join(APP_ROOT, 'src/components/betting-apps/AppRankList.astro');
+  assert.deepEqual(
+    bettingAppsBreaches(
+      list,
+      [
+        '<li>Sportsbet</li>',
+        "const regulator = 'Gambling Commission';",
+        '<a href="https://www.bet365.com">Join</a>',
+        '<img src="/brand/apps/betano.svg" alt="" />',
+        '<a href={country.registerUrl}>{country.regulatorShortName} public register</a>',
+        '<h3>{app.name}</h3>',
+      ].join('\n'),
+    ),
+    [
+      "[peakodds.betting-apps] src/components/betting-apps/AppRankList.astro:1 writes 'Sportsbet' - take app and regulator names from src/data/betting-apps.ts",
+      "[peakodds.betting-apps] src/components/betting-apps/AppRankList.astro:2 writes 'Gambling Commission' - take app and regulator names from src/data/betting-apps.ts",
+      "[peakodds.betting-apps] src/components/betting-apps/AppRankList.astro:3 writes 'bet365' - take app and regulator names from src/data/betting-apps.ts",
+      '[peakodds.betting-apps] src/components/betting-apps/AppRankList.astro:3 writes a web address or image - link only a register or notice from the data',
+      '[peakodds.betting-apps] src/components/betting-apps/AppRankList.astro:4 writes a web address or image - link only a register or notice from the data',
+    ],
+  );
+  assert.deepEqual(
+    bettingAppsBreaches(join(APP_ROOT, 'src/pages/[edition]/[slug].astro'), '<p>Ladbrokes and Neds</p>'),
+    ["[peakodds.betting-apps] src/pages/[edition]/[slug].astro:1 writes 'Ladbrokes' - take app and regulator names from src/data/betting-apps.ts"],
+  );
+  assert.deepEqual(bettingAppsBreaches(join(APP_ROOT, 'src/data/betting-apps.ts'), "['Sportsbet', 'Sportsbet Pty Ltd'],"), []);
+  assert.deepEqual(bettingAppsBreaches(join(APP_ROOT, 'src/components/layout/SiteFooter.astro'), '<img class="mark" src="/brand/x.svg" />'), []);
 });
