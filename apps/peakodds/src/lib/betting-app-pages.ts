@@ -21,6 +21,9 @@ export const BETTING_APPS_HREF = editionHref(BETTING_APPS_HOME_EDITION, BETTING_
 
 export const BETTING_APPS_TITLE = 'Best betting apps';
 
+/** The Sections link to the All page, short enough to keep the row on one line on desktop. */
+export const BETTING_APPS_NAV_LABEL = 'Betting apps';
+
 /** One page: the All overview, or one country's list. */
 export type BettingAppsPage = { readonly kind: 'all' } | { readonly kind: 'country'; readonly country: BettingCountry };
 

@@ -1,8 +1,10 @@
 ---
 // The header's Sections row: the edition home's games board and guides and
-// the best betting apps, then one chip per sport the edition lists, filled with its sport colour. Every
-// link stays in the tab order at every width; on phones the row scrolls
-// sideways, and the browser scrolls a focused chip into view.
+// the betting apps, then one chip per sport the edition lists, filled with its
+// sport colour. On desktop the row fits the AU edition's ten sports on one
+// line, which the tiles' and chips' padding is sized for. Every link stays in
+// the tab order at every width; on phones the row scrolls sideways, and the
+// browser scrolls a focused chip into view.
 import type { Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { editionListing } from '@lib/listing';
@@ -54,7 +56,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
   .sections-in {
     display: flex;
     align-items: flex-start;
-    gap: var(--space-3);
+    gap: var(--space-2);
     padding: var(--space-3) 0 var(--space-3-5);
   }
 
@@ -74,6 +76,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
   .sec-sports {
     flex: 1 1 0;
     min-width: 0;
+    gap: var(--space-1-5) var(--space-1);
   }
 
   .sec-div {
@@ -100,7 +103,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
   }
 
   .sec-link {
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-3);
     border-radius: var(--radius-tile);
     background: var(--color-paper);
     font-size: var(--text-md);
@@ -121,7 +124,7 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
 
   .chip {
     gap: var(--space-1-5);
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-2-5);
     border-radius: var(--radius-full);
     background: var(--chip-fill, var(--sport-other));
     font-size: var(--text-sm);
@@ -183,7 +186,6 @@ const { main, sports } = sectionsNav(edition.id, Astro.url.pathname, listing.spo
      chip cut off at the edge is the cue that more follow. */
   @media (max-width: 640px) {
     .sections-in {
-      gap: var(--space-2);
       margin-inline: calc(-1 * var(--gutter));
       padding: var(--space-2-5) var(--gutter) var(--space-3);
       overflow-x: auto;

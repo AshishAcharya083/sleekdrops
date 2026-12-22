@@ -49,11 +49,11 @@ for (const { id } of EDITIONS) {
     );
   });
 
-  test(`the ${id} Previews and Guides links land on the edition home's anchors, then Best betting apps on the All page`, () => {
+  test(`the ${id} Previews and Guides links land on the edition home's anchors, then Betting apps on the All page`, () => {
     assert.deepEqual(sectionsNav(id, `/${id}/cookies`, editionSports(id)).main, [
       { label: 'Previews', href: `/${id}#games` },
       { label: 'Guides', href: `/${id}#guides` },
-      { label: 'Best betting apps', href: '/global/best-betting-apps', current: undefined },
+      { label: 'Betting apps', href: '/global/best-betting-apps', current: undefined },
     ]);
   });
 }
@@ -88,9 +88,9 @@ test('the edition home, a trust page, the 404 page and the other edition mark no
   }
 });
 
-test('the Best betting apps link is the current page on the built All page and current within on a built country page', () => {
+test('the Betting apps link is the current page on the built All page and current within on a built country page', () => {
   const link = (editionId: EditionId, pathname: string) =>
-    sectionsNav(editionId, pathname, editionSports(editionId)).main.find((section) => section.label === 'Best betting apps');
+    sectionsNav(editionId, pathname, editionSports(editionId)).main.find((section) => section.label === 'Betting apps');
   assert.equal(link('global', '/global/best-betting-apps.html')?.current, 'page');
   assert.equal(link('global', '/global/best-betting-apps/ireland.html')?.current, 'true');
   assert.equal(link('au', '/au/best-betting-apps.html')?.current, 'true');
