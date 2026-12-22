@@ -1,0 +1,289 @@
+---
+// The bet calculator's results: total stake, potential return and profit in
+// the ResultsBar, the stake breakdown or what to enter next, and 'How this
+// was worked out' - every line's working from lib/bet-calc.ts, with the
+// total. Above 1020px the working shows under the figures; at 1020px and
+// below it opens above them from a toggle in the bar.
+// scripts/bet-calculator.ts writes the figures and fills the working table.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Icon from '@components/ui/Icon.astro';
+import ResultsBar from '@components/calculator/ResultsBar.astro';
+
+interface Props {
+  /** What to enter first, shown until the script draws the bet. */
+  message: string;
+}
+
+const { message } = Astro.props;
+const FIGURES = [
+  { key: 'stake', label: 'Total stake' },
+  { key: 'return', label: 'Potential return', lead: true },
+  { key: 'profit', label: 'Profit' },
+] as const;
+const WORKING_COLUMNS = ['Line', 'Stake', 'Return'] as const;
+---
+
+<ResultsBar caption="Potential return, not a prediction" figures={FIGURES}>
+  <p class="breakdown" data-bet-breakdown hidden></p>
+  <p class="message" data-bet-message>{message}</p>
+  <button
+    class="toggle"
+    type="button"
+    aria-expanded="false"
+    aria-controls="bet-working"
+    disabled
+    data-bet-working-toggle
+  >
+    <span data-bet-working-label>How this was worked out</span>
+    <span class="chevron"><Icon name="chevron" size={18} /></span>
+  </button>
+  <div class="working" id="bet-working" data-bet-working>
+    <div class="working-head">
+      <h3><Eyebrow parts={['How this was worked out']} /></h3>
+      <span class="as-set"><Eyebrow parts={['If every result goes as set', 'not a prediction']} /></span>
+    </div>
+    <p class="empty" data-bet-working-empty>Nothing to work out yet.</p>
+    <table data-bet-working-table hidden>
+      <thead>
+        <tr>
+          {
+            WORKING_COLUMNS.map((column) => (
+              <th scope="col">
+                <Eyebrow parts={[column]} />
+              </th>
+            ))
+          }
+        </tr>
+      </thead>
+      <tbody data-bet-working-rows></tbody>
+      <tfoot>
+        <tr>
+          <td>Total</td>
+          <td data-bet-working-total="stake"></td>
+          <td data-bet-working-total="return"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</ResultsBar>
+
+<style>
+  .breakdown,
+  .message {
+    order: 2;
+    margin: 0;
+    padding: var(--space-2-5) var(--space-4-5);
+    border-top: var(--border-tag) dashed var(--color-cream-faint);
+  }
+
+  .breakdown {
+    color: var(--color-cream);
+    font: 700 var(--text-label) / 1.45 var(--font-mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .message {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-sm) / 1.4 var(--font-body);
+  }
+
+  .breakdown[hidden],
+  .message[hidden] {
+    display: none;
+  }
+
+  /* Above 1020px the working always shows, so its toggle is not needed. */
+  .toggle {
+    display: none;
+  }
+
+  .working {
+    order: 3;
+    min-width: 0;
+    max-height: 440px;
+    overflow: auto;
+    border-top: var(--border-tag) solid var(--color-cream);
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .working-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-0-5) var(--space-3);
+    padding: var(--space-3) var(--space-3-5) var(--space-2);
+  }
+
+  .working-head h3,
+  .as-set {
+    display: flex;
+  }
+
+  .working-head h3 {
+    margin: 0;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-caption);
+  }
+
+  .as-set {
+    --eyebrow-color: var(--color-muted);
+    --eyebrow-size: var(--text-label-sm);
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--space-3-5) var(--space-4);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  .empty[hidden],
+  table[hidden] {
+    display: none;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 700 var(--text-sm) / 1.3 var(--font-mono);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-tag) solid var(--color-ink);
+    background: var(--color-cream-2);
+    font-size: var(--text-label-sm);
+    text-align: right;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-label-sm);
+  }
+
+  /* The body rows are drawn by the script, so they carry no scoped attribute;
+     they are reached through the table body this component renders. */
+  td,
+  tbody :global(td) {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-width) dashed var(--color-rule);
+    text-align: right;
+    vertical-align: top;
+  }
+
+  th:first-child,
+  td:first-child,
+  tbody :global(td:first-child) {
+    text-align: left;
+  }
+
+  tbody :global(tr.group td) {
+    border-bottom: var(--border-tag) solid var(--color-ink);
+    background: var(--color-cream);
+    font: 800 var(--text-caption) / 1.3 var(--font-body);
+  }
+
+  tbody :global(td.nothing) {
+    color: var(--color-muted);
+  }
+
+  tbody :global(.why) {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--color-ink-2);
+    font: 600 var(--text-label) / 1.4 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+
+  tfoot td {
+    border-bottom: 0;
+    background: var(--color-lime);
+    font-weight: 800;
+  }
+
+  @media (max-width: 1020px) {
+    .breakdown,
+    .message {
+      order: 4;
+      padding: var(--space-1-5) var(--space-4) var(--space-2-5);
+      border-top: 0;
+    }
+
+    .breakdown {
+      font-size: var(--text-label-sm);
+    }
+
+    .message {
+      font-size: var(--text-caption);
+    }
+
+    .toggle {
+      order: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      min-height: var(--tap-target);
+      padding: 0 var(--space-4);
+      border: 0;
+      border-bottom: var(--border-tag) solid var(--color-cream-faint);
+      border-radius: var(--radius-card) var(--radius-card) 0 0;
+      background: transparent;
+      color: var(--color-cream);
+      font: 800 var(--text-sm) / 1 var(--font-body);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .toggle:focus-visible {
+      outline: var(--focus-ring-on-ink);
+      outline-offset: calc(-1 * var(--space-1));
+    }
+
+    .toggle:disabled {
+      color: var(--color-grey-2);
+      cursor: not-allowed;
+    }
+
+    .chevron {
+      display: inline-flex;
+      transform: rotate(180deg);
+    }
+
+    .toggle[aria-expanded='true'] .chevron {
+      transform: none;
+    }
+
+    .working {
+      order: 2;
+      display: none;
+      max-height: min(46vh, 340px);
+      border-top: 0;
+      border-bottom: var(--border-tag) solid var(--color-cream);
+      border-radius: 0;
+    }
+
+    .working[data-open] {
+      display: block;
+    }
+
+    .working-head h3 {
+      display: none;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .breakdown,
+    .message {
+      padding-inline: var(--space-2-5);
+    }
+
+    .toggle {
+      padding-inline: var(--space-3);
+    }
+  }
+</style>
