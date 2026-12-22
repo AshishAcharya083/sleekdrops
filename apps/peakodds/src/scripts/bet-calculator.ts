@@ -13,12 +13,11 @@ import {
   takesLuckyBonus,
   type Bet,
   type BetField,
-  type BetType,
   type LuckyBonus,
   type Selection,
   type SelectionOutcome,
 } from '../lib/bet-calc.ts';
-import { encodeBet } from '../lib/bet-state.ts';
+import { encodeBet, type BetPreset } from '../lib/bet-state.ts';
 import { betCalculatorUse, calculatorUseReporter, type CalculatorUse } from '../lib/calculator-events.ts';
 import {
   ROW_TOKEN,
@@ -55,7 +54,7 @@ interface Page {
   readonly root: HTMLElement;
   readonly document: Document;
   readonly edition: EditionId;
-  readonly preset: BetType;
+  readonly preset: BetPreset;
   readonly list: HTMLElement;
   readonly template: HTMLTemplateElement;
   /** Rows a smaller bet type set aside, put back when the type takes more selections again. */
@@ -74,8 +73,9 @@ export function wireBetCalculator(document: Document): void {
   const list = root?.querySelector<HTMLElement>('[data-selection-list]');
   const template = root?.querySelector<HTMLTemplateElement>('template[data-selection-template]');
   const edition = root?.dataset.edition;
-  const preset = root?.dataset.preset ?? '';
-  if (!root || !list || !template || (edition !== 'au' && edition !== 'global') || !isBetType(preset)) return;
+  const presetType = root?.dataset.preset ?? '';
+  if (!root || !list || !template || (edition !== 'au' && edition !== 'global') || !isBetType(presetType)) return;
+  const preset: BetPreset = { type: presetType, eachWay: root.dataset.presetEachWay !== undefined };
 
   const page: Page = {
     root,
@@ -158,7 +158,7 @@ function typedNumber(text: string, blank: number): number {
 function readBet(page: Page): Bet {
   const { root, edition } = page;
   const type = checkedValue(root, 'data-bet-type');
-  const betType = type !== null && isBetType(type) ? type : page.preset;
+  const betType = type !== null && isBetType(type) ? type : page.preset.type;
   const sameGameMulti = betType === 'same-game-multi';
   const eachWay = !sameGameMulti && Boolean(inputOf(root, '[data-bet-switch="each-way"]')?.checked);
   const deductions = !sameGameMulti && Boolean(inputOf(root, '[data-bet-switch="deductions"]')?.checked);
@@ -244,7 +244,7 @@ function applyBet(page: Page, bet: Bet): void {
     const [selection = EMPTY_SELECTION] = bet.selections;
     setValue(root, '[data-sgm-price] [data-odds-input]', selection.odds);
     setChecked(root, 'data-sgm-outcome', selection.outcome);
-    fitRows(page, selectionLimits(page.preset).min, false);
+    fitRows(page, selectionLimits(page.preset.type).min, false);
     for (const row of rows(page)) applySelection(row, EMPTY_SELECTION, page.edition);
   } else {
     setValue(root, '[data-sgm-price] [data-odds-input]', '');

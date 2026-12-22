@@ -12,11 +12,13 @@ interface Props {
   id?: string;
   /** The mini switch's accessible name, such as 'Selection 1 is a tote bet'. */
   label?: string;
+  /** On at first render. */
+  checked?: boolean;
   /** data-* hooks on the checkbox. */
   hooks: Readonly<Record<`data-${string}`, string>>;
 }
 
-const { look, title, note, id, label, hooks } = Astro.props;
+const { look, title, note, id, label, checked = false, hooks } = Astro.props;
 const titleId = id && `${id}-title`;
 const noteId = id && note ? `${id}-note` : undefined;
 ---
@@ -31,14 +33,21 @@ const noteId = id && note ? `${id}-note` : undefined;
         </span>
       )}
       <span class="switch">
-        <input type="checkbox" role="switch" aria-labelledby={titleId} aria-describedby={noteId} {...hooks} />
+        <input
+          type="checkbox"
+          role="switch"
+          checked={checked}
+          aria-labelledby={titleId}
+          aria-describedby={noteId}
+          {...hooks}
+        />
       </span>
     </label>
   ) : (
     <label class="mini">
       {title}
       <span class="switch">
-        <input type="checkbox" role="switch" aria-label={label} {...hooks} />
+        <input type="checkbox" role="switch" checked={checked} aria-label={label} {...hooks} />
       </span>
     </label>
   )

@@ -20,10 +20,15 @@ test('there is one route for every calculator page on every edition it lists', (
 });
 
 test('the bet routes open each landing page on its own preset bet type', () => {
-  const presets = calculatorRoutes('bet').map(({ edition, page }) => `${edition.id} ${page.slug} ${page.presetBetType}`);
+  const presets = calculatorRoutes('bet').map(
+    ({ edition, page }) => `${edition.id} ${page.slug} ${page.preset?.type}${page.preset?.eachWay ? ' each way' : ''}`,
+  );
   assert.ok(presets.includes('global lucky-15-calculator lucky-15'));
   assert.ok(presets.includes('au same-game-multi-calculator same-game-multi'));
   assert.ok(presets.includes('au multi-calculator multi'));
+  assert.ok(presets.includes('au each-way-calculator single each way'));
+  assert.ok(presets.includes('global each-way-calculator single each way'));
+  assert.equal(presets.filter((preset) => preset.endsWith('each way')).length, 2, 'only the each way pages start each way');
   assert.ok(calculatorRoutes('bet').every(({ page }) => page.kind === 'bet'));
 });
 

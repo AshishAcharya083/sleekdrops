@@ -17,11 +17,11 @@ import {
   type LayState,
 } from './bet-state.ts';
 
-const GLOBAL_MULTI = { edition: 'global', type: 'multi' } as const;
+const GLOBAL_MULTI = { edition: 'global', type: 'multi', eachWay: false } as const;
 
 function roundTrip(bet: Bet): Bet {
   const link = `?${encodeBet(bet).toString()}`;
-  return decodeBet(new URLSearchParams(link), { edition: bet.edition, type: 'single' });
+  return decodeBet(new URLSearchParams(link), { edition: bet.edition, type: 'single', eachWay: false });
 }
 
 test('a bet with every field set comes back from its link unchanged', () => {
@@ -73,12 +73,19 @@ test('odds with spaces and symbols survive the link as typed', () => {
 });
 
 test('a link with no params opens the page\'s preset bet type, empty', () => {
-  const bet = decodeBet(new URLSearchParams(), { edition: 'au', type: 'lucky-15' });
+  const bet = decodeBet(new URLSearchParams(), { edition: 'au', type: 'lucky-15', eachWay: false });
   assert.equal(bet.edition, 'au');
   assert.equal(bet.type, 'lucky-15');
   assert.equal(bet.stake, '');
   assert.deepEqual(bet.selections, [EMPTY_SELECTION, EMPTY_SELECTION, EMPTY_SELECTION, EMPTY_SELECTION]);
   assert.equal(bet.bonus, null);
+});
+
+test('a link with no bet type starts on the preset each way, and a written link keeps its own', () => {
+  const eachWayPreset = { edition: 'global', type: 'single', eachWay: true } as const;
+  assert.equal(decodeBet(new URLSearchParams(), eachWayPreset).eachWay, true);
+  const turnedOff = encodeBet({ ...decodeBet(new URLSearchParams(), eachWayPreset), eachWay: false });
+  assert.equal(decodeBet(turnedOff, eachWayPreset).eachWay, false, 'a punter who turns each way off keeps it off on reload');
 });
 
 test('unknown or invalid values are ignored and fall back to an empty field', () => {

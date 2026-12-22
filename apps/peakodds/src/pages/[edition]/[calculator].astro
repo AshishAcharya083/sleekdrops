@@ -34,8 +34,8 @@ interface Props {
 }
 
 const { edition, page } = Astro.props;
-if (page.presetBetType === null) throw new Error(`The ${page.slug} page has no preset bet type`);
-const preset = page.presetBetType;
+if (page.preset === null) throw new Error(`The ${page.slug} page has no preset bet`);
+const preset = page.preset;
 const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
 ---
 
