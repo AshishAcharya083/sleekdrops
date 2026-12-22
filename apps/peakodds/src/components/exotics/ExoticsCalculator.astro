@@ -4,6 +4,8 @@
 // loads on a fresh standout trifecta; scripts/exotics-calculator.ts then
 // restores the bet in the link and follows every change. Its figures show in
 // ExoticsResults.
+import ChipRail from '@components/calculator/ChipRail.astro';
+import Segmented from '@components/calculator/Segmented.astro';
 import Button from '@components/ui/Button.astro';
 import MoneyField from '@components/exotics/MoneyField.astro';
 import RunnerCard from '@components/exotics/RunnerCard.astro';
@@ -13,9 +15,9 @@ import { placesIn } from '@lib/flexi-calc';
 import { EXOTICS_CARDS } from '~/scripts/exotics-calculator.ts';
 
 const BET_TYPES = [
-  { value: 'trifecta', label: 'Trifecta', size: 3 },
-  { value: 'first-four', label: 'First four', size: 4 },
-  { value: 'quaddie', label: 'Quaddie', size: 4 },
+  { value: 'trifecta', label: 'Trifecta', badge: { text: '3', spoken: '3 positions' } },
+  { value: 'first-four', label: 'First four', badge: { text: '4', spoken: '4 positions' } },
+  { value: 'quaddie', label: 'Quaddie', badge: { text: '4', spoken: '4 legs' } },
 ] as const;
 
 const ENTRIES = [
@@ -33,35 +35,23 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     <div class="label">
       <b id="exotics-type-label">Bet type</b>
     </div>
-    <div class="rail" role="radiogroup" aria-labelledby="exotics-type-label">
-      {
-        BET_TYPES.map((type) => (
-          <label class="chip">
-            <input type="radio" name="exotics-type" value={type.value} checked={type.value === fresh.type} data-exotics-type />
-            <span>
-              {type.label}
-              <i aria-hidden="true">{type.size}</i>
-            </span>
-          </label>
-        ))
-      }
-    </div>
+    <ChipRail
+      name="exotics-type"
+      options={BET_TYPES}
+      hook="data-exotics-type"
+      checked={fresh.type}
+      labelledby="exotics-type-label"
+      fill="var(--color-flare)"
+    />
     <p class="note" data-exotics-rail-note>3 positions in order</p>
   </div>
 
   <div class="step">
     <div class="label">
       <b>Runners</b>
-      <div class="segments" role="radiogroup" aria-label="Entry" data-exotics-placed-only>
-        {
-          ENTRIES.map((entry) => (
-            <label>
-              <input type="radio" name="exotics-entry" value={entry.value} checked={entry.value === fresh.entry} data-exotics-entry />
-              <span>{entry.label}</span>
-            </label>
-          ))
-        }
-      </div>
+      <span class="entry" data-exotics-placed-only>
+        <Segmented name="exotics-entry" options={ENTRIES} checked={fresh.entry} hook="data-exotics-entry" label="Entry" size="sm" />
+      </span>
       <span class="legs" data-exotics-quaddie-only hidden>4 legs</span>
     </div>
     <div class="size" data-exotics-placed-only>
@@ -140,92 +130,9 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
   }
 
   .legs[hidden],
-  .segments[hidden],
+  .entry[hidden],
   .size[hidden] {
     display: none;
-  }
-
-  /* Bet type chips: native radios */
-  .rail {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding: var(--space-0-5) 0 var(--space-1-5);
-  }
-
-  .chip,
-  .segments label {
-    position: relative;
-    display: inline-flex;
-    flex: none;
-  }
-
-  .chip input,
-  .segments input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .chip span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--tap-target);
-    padding: 0 var(--space-3-5);
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-chip);
-    background: var(--color-paper);
-    color: var(--color-ink);
-    font: 800 var(--text-md) / 1 var(--font-body);
-    letter-spacing: 0;
-    text-transform: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .chip span:hover {
-    background: var(--color-cream-2);
-  }
-
-  .chip i {
-    display: inline-grid;
-    place-items: center;
-    min-width: 22px;
-    height: 22px;
-    padding: 0 5px;
-    border: var(--border-tag) solid var(--color-ink);
-    border-radius: var(--radius-sm);
-    background: var(--color-cream-2);
-    font: 800 var(--text-label-sm) / 1 var(--font-mono);
-    font-style: normal;
-  }
-
-  .chip input:checked + span {
-    background: var(--color-flare);
-    box-shadow: var(--shadow-hard-xs);
-    transform: translate(-1px, -1px);
-  }
-
-  .chip input:checked + span::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--color-ink);
-  }
-
-  .chip input:checked + span i {
-    background: var(--color-paper);
-  }
-
-  .chip input:focus-visible + span,
-  .segments input:focus-visible + span {
-    outline: var(--focus-ring);
-    outline-offset: var(--focus-offset);
   }
 
   .note {
@@ -234,45 +141,6 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     font: 700 var(--text-label) / 1.4 var(--font-mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
-  }
-
-  /* Standout or Boxed: segmented radios */
-  .segments {
-    display: inline-flex;
-    flex: none;
-    padding: 3px;
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-full);
-    background: var(--color-cream);
-  }
-
-  .segments label {
-    padding-block: var(--space-1);
-    margin-block: calc(-1 * var(--space-1));
-  }
-
-  .segments span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 36px;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-full);
-    color: var(--color-ink);
-    font: 800 var(--text-caption) / 1 var(--font-body);
-    letter-spacing: 0;
-    text-transform: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .segments span:hover {
-    background: var(--color-cream-2);
-  }
-
-  .segments input:checked + span {
-    background: var(--color-ink);
-    color: var(--color-cream);
   }
 
   .size {
@@ -364,14 +232,6 @@ const shownOnLoad = (id: string): boolean => /^p\d$/.test(id) && Number(id.slice
     }
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .chip span {
-      transition:
-        transform var(--motion-press) var(--ease-out),
-        box-shadow var(--motion-press) var(--ease-out),
-        background-color var(--motion-press) var(--ease-out);
-    }
-  }
 </style>
 
 <script>
