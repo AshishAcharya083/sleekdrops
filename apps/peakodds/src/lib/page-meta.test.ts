@@ -41,4 +41,5 @@ test('the All, Global country and AU country pages are titled and described in t
   assert.equal(australia.canonicalPath, '/au/best-betting-apps');
   assert.match(bettingAppsMeta({ kind: 'country', country: bettingCountry('kenya') }).description, /^Why no betting app is listed in Kenya for now/);
   assert.match(bettingAppsMeta({ kind: 'country', country: bettingCountry('new-zealand') }).description, /^The one betting operator licensed in New Zealand/);
+  assert.match(bettingAppsMeta({ kind: 'country', country: bettingCountry('canada') }).description, /, with the AGCO and iGO register, /);
 });

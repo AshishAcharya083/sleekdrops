@@ -20,6 +20,7 @@ import {
   rankNote,
   rankingBasisLine,
   regulatorAnswer,
+  regulatorInSentence,
 } from './betting-app-pages.ts';
 
 const SITE = new URL('https://puntergang.example');
@@ -182,4 +183,13 @@ test("a country that takes 'the' reads with it in its heading and sentences, and
     legalityAnswer(bettingCountry('united-states')),
     'Yes, with an app licensed by the New Jersey Division of Gaming Enforcement. Sports betting is legal state by state, and each app may only take bets from people inside a state that has licensed it.',
   );
+});
+
+test("a regulator named as a proper noun reads without 'the', every other regulator with it", () => {
+  const sweden = bettingCountry('sweden');
+  assert.equal(countryLede(sweden), `${sweden.apps.length} betting apps licensed by Spelinspektionen, ranked.`);
+  assert.match(legalityAnswer(bettingCountry('colombia')), /^Yes, with an app licensed by Coljuegos\. /);
+  assert.equal(regulatorInSentence(bettingCountry('netherlands')), 'Kansspelautoriteit');
+  assert.equal(regulatorInSentence(bettingCountry('denmark')), 'Spillemyndigheden');
+  assert.equal(regulatorInSentence(bettingCountry('united-kingdom')), 'the Gambling Commission');
 });

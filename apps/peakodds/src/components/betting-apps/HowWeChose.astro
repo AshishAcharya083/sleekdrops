@@ -5,7 +5,7 @@
 import SectionHeading from '@components/listing/SectionHeading.astro';
 import type { BettingCountry } from '@data/betting-apps';
 import type { Edition } from '@data/editions';
-import { rankingBasisLine } from '@lib/betting-app-pages';
+import { rankingBasisLine, regulatorInSentence } from '@lib/betting-app-pages';
 import { formatPubDate } from '@lib/format';
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
 const { country, edition } = Astro.props;
 const licensedLine = country
   ? country.apps.length > 0
-    ? `Every app here is on the public register of the ${country.regulator}. An app the register did not show is left out.`
+    ? `Every app here is on the public register of ${regulatorInSentence(country)}. An app the register did not show is left out.`
     : `We list only apps we find on the ${country.regulatorShortName} public register, so there is none to list for now.`
   : "Every app is on its own country's public register. Each country page names the regulator and links its register.";
 const rankingBasis = rankingBasisLine(country);

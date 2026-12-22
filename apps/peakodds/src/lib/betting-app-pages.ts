@@ -1,4 +1,4 @@
-// The best-betting-apps pages ([peakodds.betting-apps]): where each one lives,
+// The best-betting-apps pages ([peakodds.betting-app-pages]): where each one lives,
 // the country picker, which page the Sections link marks, the words each page
 // derives from its country's data, the build guard against a post or sport
 // taking the pages' address, and their structured data. The All page lists
@@ -123,6 +123,14 @@ export function countryInSentence(country: Pick<BettingCountry, 'slug' | 'name'>
   return NAMES_WITH_THE.has(country.slug) ? `the ${country.name}` : country.name;
 }
 
+/** The countries whose regulator's own name is used bare, as a proper noun: 'licensed by Spelinspektionen'. */
+const REGULATORS_WITHOUT_THE: ReadonlySet<BettingCountrySlug> = new Set(['netherlands', 'sweden', 'denmark', 'colombia']);
+
+/** The regulator as it reads mid-sentence: 'the Gambling Commission', 'Coljuegos'. */
+export function regulatorInSentence(country: Pick<BettingCountry, 'slug' | 'regulator'>): string {
+  return REGULATORS_WITHOUT_THE.has(country.slug) ? country.regulator : `the ${country.regulator}`;
+}
+
 /** 'Best betting apps in the United Kingdom', each country page's heading and title. */
 export function countryHeading(country: Pick<BettingCountry, 'slug' | 'name'>): string {
   return `${BETTING_APPS_TITLE} in ${countryInSentence(country)}`;
@@ -132,7 +140,7 @@ export function countryHeading(country: Pick<BettingCountry, 'slug' | 'name'>): 
 export function countryLede(country: BettingCountry): string {
   const where = countryInSentence(country);
   const lede: Record<BettingMarket, () => string> = {
-    licensed: () => `${plural(country.apps.length, 'betting app')} licensed by the ${country.regulator}, ranked.`,
+    licensed: () => `${plural(country.apps.length, 'betting app')} licensed by ${regulatorInSentence(country)}, ranked.`,
     monopoly: () => `${country.apps[0]?.name ?? 'One operator'} is the only betting operator licensed in ${where}.`,
     suspended: () => `Betting apps are banned in ${where} for now, so none is listed.`,
     relicensing: () => `Every betting licence in ${where} is being reissued, so none is listed for now.`,
@@ -165,7 +173,7 @@ export function emptyListLine(country: BettingCountry): string | null {
 /** 'Is online betting legal in <country>?', answered from the country's market and regulator. */
 export function legalityAnswer(country: BettingCountry): string {
   const answers: Record<BettingMarket, string> = {
-    licensed: `Yes, with an app licensed by the ${country.regulator}. ${country.localNotes[0]}`,
+    licensed: `Yes, with an app licensed by ${regulatorInSentence(country)}. ${country.localNotes[0]}`,
     monopoly: `Yes, but only with ${country.apps[0]?.name ?? 'the one licensed operator'}, the one operator the law allows.`,
     suspended: `Not for now. ${country.localNotes[0]}`,
     relicensing: `Only with a licensed operator, and every licence is being reissued. ${country.localNotes[0]}`,

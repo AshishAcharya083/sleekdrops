@@ -182,7 +182,7 @@ export const BETTING_COUNTRIES: readonly BettingCountry[] = [
     code: 'CA',
     edition: 'global',
     regulator: 'Alcohol and Gaming Commission of Ontario and iGaming Ontario',
-    regulatorShortName: 'AGCO, Ontario',
+    regulatorShortName: 'AGCO and iGO',
     registerUrl: 'https://igamingontario.ca/en/player/regulated-igaming-market',
     legalAge: 19,
     localNotes: [
