@@ -4,6 +4,7 @@
 // the calculator shell's showResults and syncUrl, so this module stays free of
 // the shell and its view can be tested on its own.
 import { EMPTY_EXOTICS, decodeExotics, encodeExotics, type ExoticsLeg, type ExoticsState } from '../lib/bet-state.ts';
+import { NO_FIGURE, type ResultValue } from '../lib/calculator-view.ts';
 import {
   EXOTIC_ENTRIES,
   MAX_RUNNERS,
@@ -23,7 +24,7 @@ import { formatCount, formatMoney, formatPercent, plural } from '../lib/format.t
 /** The ResultsBar figures, in the order the page shows them. */
 export const EXOTICS_FIGURES = [
   { key: 'combinations', label: 'Combinations' },
-  { key: 'estimated-return', label: 'Estimated return' },
+  { key: 'estimated-return', label: 'Estimated return', lead: true },
   { key: 'flexi', label: 'Flexi' },
 ] as const;
 export type ExoticsFigure = (typeof EXOTICS_FIGURES)[number]['key'];
@@ -44,6 +45,8 @@ const RAIL_NOTES = {
 } as const;
 
 const EDITION = 'au';
+
+const ASK_FOR_DIVIDEND: ResultValue = { text: 'Enter the dividend', tone: 'ask' };
 
 export interface CardView {
   /** The card's data-exotics-card hook: 'p1' to 'p4', 'box' or 'l1' to 'l4'. */
@@ -73,9 +76,8 @@ export interface ExoticsView {
   /** The offer of the lowest valid stake while the flexi is under the TAB minimum. */
   readonly belowMinimum: { readonly sentence: string; readonly useLabel: string; readonly outlay: string } | null;
   readonly dividendRefusal: string | null;
-  readonly figures: Readonly<Record<ExoticsFigure, string | null>>;
-  /** Ask for the dividend where the return would be: there is a flexi but no dividend. */
-  readonly askForDividend: boolean;
+  /** Every figure always shows: a dash until it can be worked out, and the return asks for the dividend once there is a flexi. */
+  readonly figures: Readonly<Record<ExoticsFigure, ResultValue>>;
   readonly breakdown: string | null;
   /** What to do next while there is no flexi. */
   readonly message: string | null;
@@ -116,11 +118,10 @@ export function exoticsView(state: ExoticsState): ExoticsView {
         : null,
     dividendRefusal: !result.dividend.ok && result.dividend.refusal.code === 'invalid' ? result.dividend.refusal.reason : null,
     figures: {
-      combinations: count.status === 'counted' || count.status === 'blocked' ? formatCount(combinations) : null,
-      'estimated-return': returned,
-      flexi: flexiText,
+      combinations: count.status === 'counted' || count.status === 'blocked' ? formatCount(combinations) : NO_FIGURE,
+      'estimated-return': returned ?? (flexi ? ASK_FOR_DIVIDEND : NO_FIGURE),
+      flexi: flexiText ?? NO_FIGURE,
     },
-    askForDividend: flexi !== null && returned === null,
     breakdown: sum,
     message: flexi ? null : nextStep(state, count, outlayRefusal !== null),
     working: count.status === 'counted' ? working(state, count, result, { flexiText, outlay, returned }) : null,
@@ -312,7 +313,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /** What the calculator shell gives the page script. */
 export interface ShellOutput {
-  showResults(root: ParentNode, values: Readonly<Record<string, string | null>>): void;
+  showResults(root: ParentNode, values: Readonly<Record<string, ResultValue>>): void;
   syncUrl(params: URLSearchParams): void;
 }
 
@@ -451,7 +452,6 @@ function showView(document: Document, calculator: HTMLElement, view: ExoticsView
   describeOutlay(calculator, view);
   showDividendRefusal(calculator, view.dividendRefusal);
 
-  setText(document, '[data-exotics-ask]', view.askForDividend ? 'Enter the dividend' : null);
   setText(document, '[data-exotics-breakdown]', view.breakdown);
   setText(document, '[data-exotics-message]', view.message);
   showWorking(document, view.working);

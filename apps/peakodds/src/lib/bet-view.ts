@@ -29,7 +29,7 @@ import {
   type WorkingLine,
 } from './bet-calc.ts';
 import { decodeBet, encodeBet } from './bet-state.ts';
-import type { ResultValue, ShownOddsFormat } from './calculator-view.ts';
+import { NO_FIGURE, type ResultValue, type ShownOddsFormat } from './calculator-view.ts';
 import { formatMoney, formatPercent, plural } from './format.ts';
 import { oddsInAllFormats, parseOdds } from './odds-input.ts';
 
@@ -214,8 +214,6 @@ export interface BetView {
   readonly working: Working | null;
 }
 
-const DASH: ResultValue = { text: '-', tone: 'muted' };
-
 /** Everything the page shows for `bet` beyond the fields themselves. */
 export function betView(bet: Bet): BetView {
   const result = calculateBet(bet);
@@ -225,7 +223,7 @@ export function betView(bet: Bet): BetView {
   const name = betTypeName(bet.type, bet.edition);
   const money = (amount: number): string => formatMoney(amount, bet.edition);
   const eachWay = bet.eachWay && bet.type !== 'same-game-multi';
-  const stakeShown = result.stake ? money(result.stake.total) : DASH;
+  const stakeShown = result.stake ? money(result.stake.total) : NO_FIGURE;
 
   return {
     railNote: railNote(bet, lines, eachWay),
@@ -244,8 +242,8 @@ export function betView(bet: Bet): BetView {
       result.status === 'settled'
         ? { stake: money(result.stake.total), return: money(result.totalReturn), profit: money(result.profit) }
         : result.status === 'needs-place-terms'
-          ? { stake: stakeShown, return: { text: 'Choose place terms', tone: 'ask' }, profit: DASH }
-          : { stake: stakeShown, return: DASH, profit: DASH },
+          ? { stake: stakeShown, return: { text: 'Choose place terms', tone: 'ask' }, profit: NO_FIGURE }
+          : { stake: stakeShown, return: NO_FIGURE, profit: NO_FIGURE },
     breakdown: result.stake?.text ?? null,
     message: result.status === 'incomplete' ? incompleteMessage(bet, result.issues) : null,
     notes: fieldNotes(bet, result),

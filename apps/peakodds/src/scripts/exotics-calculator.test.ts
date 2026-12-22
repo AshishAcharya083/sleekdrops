@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { EMPTY_EXOTICS, type ExoticsState } from '../lib/bet-state.ts';
 import { everyRunner, exoticsView, withPicks, withRunners, withType } from './exotics-calculator.ts';
 
+const DASH = { text: '-', tone: 'muted' };
+
 const STANDOUT: ExoticsState = {
   ...EMPTY_EXOTICS,
   positions: [[3, 5], [3, 5, 7, 8], [3, 5, 7, 8, 11], []],
@@ -25,7 +27,6 @@ test('a standout trifecta with a dividend shows combinations, flexi, an estimate
   assert.equal(view.countLine, '18 combinations · no runner counted twice');
   assert.deepEqual(view.flexiLine, { text: '$9.00 ÷ 18 combinations = 50% flexi', waiting: false });
   assert.equal(view.breakdown, '$9.00 ÷ 18 combinations = 50% flexi');
-  assert.equal(view.askForDividend, false);
   assert.equal(view.belowMinimum, null);
   assert.deepEqual(view.working, {
     note: 'An estimate from the dividend you entered',
@@ -41,18 +42,17 @@ test('a standout trifecta with a dividend shows combinations, flexi, an estimate
   });
 });
 
-test('with no dividend the return is never shown: the calculator asks for the dividend instead', () => {
+test('with no dividend the return is never shown: its figure asks for the dividend instead', () => {
   const view = exoticsView({ ...STANDOUT, dividend: '' });
-  assert.equal(view.figures['estimated-return'], null);
+  assert.deepEqual(view.figures['estimated-return'], { text: 'Enter the dividend', tone: 'ask' });
   assert.equal(view.figures.flexi, '50%');
-  assert.equal(view.askForDividend, true);
   assert.equal(view.working?.total, null);
   assert.equal(view.working?.note, 'No dividend yet, so no return');
 });
 
-test('a fresh calculator has no figures and asks for runners for every position', () => {
+test('a fresh calculator shows a dash for every figure and asks for runners for every position', () => {
   const view = exoticsView(EMPTY_EXOTICS);
-  assert.deepEqual(view.figures, { combinations: null, 'estimated-return': null, flexi: null });
+  assert.deepEqual(view.figures, { combinations: DASH, 'estimated-return': DASH, flexi: DASH });
   assert.deepEqual(view.flexiLine, { text: '0 combinations · enter an outlay', waiting: true });
   assert.equal(view.message, 'Pick runners for 1st, 2nd and 3rd to count combinations');
   assert.deepEqual(
@@ -68,7 +68,7 @@ test('a position that cannot make a combination and an outlay that cannot be rea
   assert.equal(view.cards[0].error, null);
   assert.equal(view.outlayRefusal, 'Use numbers only, like 10 or 2.50.');
   assert.equal(view.flexiLine, null);
-  assert.equal(view.figures.combinations, '0');
+  assert.deepEqual(view.figures, { combinations: '0', 'estimated-return': DASH, flexi: DASH });
   assert.equal(view.message, 'Fix 2nd and the outlay to see your flexi');
 });
 
@@ -81,7 +81,7 @@ test('a boxed first four under 1% flexi offers the lowest valid stake but keeps 
     useLabel: 'Use $8.50',
     outlay: '8.50',
   });
-  assert.deepEqual(view.figures, { combinations: '840', 'estimated-return': null, flexi: '0.60%' });
+  assert.deepEqual(view.figures, { combinations: '840', 'estimated-return': { text: 'Enter the dividend', tone: 'ask' }, flexi: '0.60%' });
   assert.equal(view.breakdown, '$5.00 ÷ 840 combinations = 0.60% flexi');
   assert.deepEqual(view.working?.rows[1], { step: 'Flexi', why: ['$5.00 ÷ 840 combinations × 100'], result: '0.60%' });
 

@@ -1,8 +1,8 @@
 ---
 // The flexi calculator's figures, labelled as an estimate: combinations,
-// estimated return and flexi in the calculator's ResultsBar, then the ask
-// for a dividend, the flexi sum or what to do next, and how the figures were
-// worked out, all in the bar's slot so they stick with it. Above 1020px the
+// estimated return and flexi in the calculator's ResultsBar, then the flexi
+// sum or what to do next, and how the figures were worked out, all in the
+// bar's slot so they stick with it. Above 1020px the
 // working shows under the figures; at 1020px and below it opens above them
 // from a toggle in the bar. scripts/exotics-calculator.ts fills every line; a
 // line with nothing to say stays hidden.
@@ -12,7 +12,6 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
 ---
 
 <ResultsBar caption="Estimate" figures={EXOTICS_FIGURES}>
-  <p class="ask" data-exotics-ask hidden></p>
   <p class="line" data-exotics-breakdown hidden></p>
   <p class="message" data-exotics-message>Pick runners for 1st, 2nd and 3rd to count combinations</p>
   <div class="working" data-exotics-working>
@@ -59,18 +58,12 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     display: contents;
   }
 
-  .ask,
   .line,
   .message {
     order: 2;
     margin: 0;
     padding: var(--space-2-5) var(--space-4-5);
     border-top: var(--border-tag) dashed var(--color-cream-faint);
-  }
-
-  .ask {
-    color: var(--color-yolk-2);
-    font: 800 var(--text-body) / 1.3 var(--font-body);
   }
 
   .line {
@@ -84,7 +77,6 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
     font: 800 var(--text-sm) / 1.4 var(--font-body);
   }
 
-  .ask[hidden],
   .line[hidden],
   .message[hidden],
   .empty[hidden],
@@ -242,7 +234,6 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
       display: none;
     }
 
-    .ask,
     .line,
     .message {
       order: 4;
@@ -256,11 +247,6 @@ import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
   }
 
   @media (max-width: 640px) {
-    .ask {
-      font-size: var(--text-caption);
-    }
-
-    .ask,
     .line,
     .message {
       padding-inline: var(--space-2-5);
