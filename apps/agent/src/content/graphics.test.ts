@@ -415,6 +415,28 @@ test('a graphic fenced any other way a markdown processor would read is refused,
   assert.deepEqual(graphicBlocks('```graphics\n{}\n```'), []);
 });
 
+test('a graphic fenced inside nested lists and quotes is refused, not skipped', () => {
+  const json = JSON.stringify(takeaways);
+  for (const opening of ['- - ```graphic', '- > ```graphic', '1. > ```graphic']) {
+    assert.deepEqual(
+      graphicProblems(['Intro.', opening, json, '```'].join('\n'), sleekdrops()),
+      ['graphic 1 (line 2): must open with a line of exactly ```graphic, outside any list or quote'],
+      opening,
+    );
+  }
+});
+
+test('a graphic is found on lines ended by a lone carriage return', () => {
+  const body = ['Intro.', '- > ```graphic', JSON.stringify(takeaways), '```'].join('\r');
+  assert.deepEqual(graphicProblems(body, sleekdrops()), [
+    'graphic 1 (line 2): must open with a line of exactly ```graphic, outside any list or quote',
+  ]);
+  const invented = { ...takeaways, alt: 'Takeaways with 999 in them.' };
+  assert.deepEqual(graphicProblems(['Intro.', fenced(invented)].join('\r').replaceAll('\n', '\r'), sleekdrops()), [
+    "graphic 1 (line 2): alt quotes 999, which is not in the research notes or the graphic's assumptions",
+  ]);
+});
+
 // ------------------------------------------------------------------ the publish check
 
 const SCORECARD_URL = 'https://www.espncricinfo.com/series/scorecard';

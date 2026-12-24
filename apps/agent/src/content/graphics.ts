@@ -555,24 +555,27 @@ function fitsSport(sports: readonly string[] | 'all', sport: string | null): boo
 export interface GraphicFenceBlock {
   /** The 1-based line of the opening fence. */
   line: number;
-  /** Opened by a bare ```graphic line at the start of a line, the only form a site draws. */
+  /** Opened by a bare ```graphic line at the start of a line, the only form a publish accepts. */
   canonical: boolean;
   /** The JSON between the fences; null when the block is never closed. */
   json: string | null;
 }
 
 const CANONICAL_FENCE = new RegExp(`^\`\`\`${GRAPHIC_FENCE}[ \\t]*$`);
+/** What a markdown line can open with before its content: indents, quote markers and list markers, nested in any mix. */
+const CONTAINER_PREFIX = String.raw`(?:[ \t]|>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*`;
 /**
  * Any line a markdown processor could open a graphic code block with: ``` or
- * ~~~, indented, quoted or in a list item. Each one is checked, so a graphic
- * can never reach a site in a form this module did not see.
+ * ~~~, indented, quoted or in a list item, however deeply nested. Each one is
+ * checked, so a graphic can never reach a site in a form this module did not see.
  */
-const ANY_GRAPHIC_FENCE = new RegExp(`^[ \\t>]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)?(\`{3,}|~{3,})[ \\t]*${GRAPHIC_FENCE}(?![^ \\t])`);
-const CLOSING_FENCE = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
+const ANY_GRAPHIC_FENCE = new RegExp(String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*${GRAPHIC_FENCE}(?![^ \t])`);
+const CLOSING_FENCE = new RegExp(String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*$`);
 
 /** Every graphic block in a markdown body, in order. */
 export function graphicBlocks(body: string): GraphicFenceBlock[] {
-  const lines = body.split(/\r?\n/);
+  // CommonMark ends a line at \r\n, \n or a lone \r.
+  const lines = body.split(/\r\n?|\n/);
   const blocks: GraphicFenceBlock[] = [];
   for (let i = 0; i < lines.length; i++) {
     const opening = ANY_GRAPHIC_FENCE.exec(lines[i])?.[1];
