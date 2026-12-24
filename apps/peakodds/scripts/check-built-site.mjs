@@ -1,5 +1,6 @@
-// Fails the build when a calculator page is missing from dist/, from the
-// sitemap, or carries the wrong robots tag. The checks live in
+// Fails the build when the calculator pages in dist/ and the sitemap are not
+// the ones data/calculators.ts lists per edition, or carry the wrong robots
+// tag, hreflang links, Sections nav state or calculator links. The checks live in
 // src/lib/built-site-check.ts; this script reads the finished build for them.
 // Run by the build script after astro build.
 //
@@ -32,8 +33,8 @@ try {
   };
 
   const problems = calculatorBuildProblems({ page, sitemapUrls }, origin, isIndexable(process.env));
-  if (problems.length > 0) throw new Error(`The calculator pages are not all published:\n  - ${problems.join('\n  - ')}`);
-  console.log('[check-built-site] every calculator page is built, in the sitemap and tagged for robots');
+  if (problems.length > 0) throw new Error(`The calculator pages do not match data/calculators.ts:\n  - ${problems.join('\n  - ')}`);
+  console.log('[check-built-site] every calculator page is built on its own editions only, in the sitemap, tagged for robots and hreflang, and linked');
 } catch (error) {
   console.error(`\n[check-built-site] ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);
