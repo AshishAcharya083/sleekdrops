@@ -4,10 +4,12 @@ import { EMPTY_SELECTION, type Bet } from './bet-calc.ts';
 import {
   EMPTY_EXOTICS,
   decodeBet,
+  decodeDutching,
   decodeExotics,
   decodeLay,
   decodeOddsConverter,
   encodeBet,
+  encodeDutching,
   encodeExotics,
   encodeLay,
   encodeOddsConverter,
@@ -223,4 +225,18 @@ test('a lay address with a broken or out-of-range stake or commission opens thos
     layOdds: '',
     commissionPercent: null,
   });
+});
+
+test('a dutching bet comes back from its link with its stake and every row, empty rows kept in place', () => {
+  const state = { stake: '85', odds: ['6/4', '', '4.00'] };
+  const link = encodeDutching(state);
+  assert.equal(link.toString(), 's=85&n=3&o1=6%2F4&o3=4.00');
+  assert.deepEqual(decodeDutching(new URLSearchParams(link.toString())), state);
+});
+
+test('a dutching link with no rows, or a row count outside 2 to 20, opens two empty rows', () => {
+  assert.deepEqual(decodeDutching(new URLSearchParams('')), { stake: '', odds: ['', ''] });
+  for (const count of ['1', '21', '2.5', 'many']) {
+    assert.deepEqual(decodeDutching(new URLSearchParams(`n=${count}&o1=3.00`)).odds, ['3.00', ''], count);
+  }
 });

@@ -28,7 +28,7 @@ import {
   type SelectionOutcome,
   type WorkingLine,
 } from './bet-calc.ts';
-import { decodeBet, encodeBet, type BetPreset } from './bet-state.ts';
+import { decodeBet, encodeBet, type BetTypePreset } from './bet-state.ts';
 import { NO_FIGURE, type ResultValue, type ShownOddsFormat } from './calculator-view.ts';
 import { formatMoney, formatPercent, plural } from './format.ts';
 import { oddsInAllFormats, parseOdds } from './odds-input.ts';
@@ -112,7 +112,7 @@ const SAME_GAME_MULTI_OUTCOMES: readonly SelectionOutcome[] = ['won', 'lost', 'v
  * page's preset when the link names a type this edition does not offer, and
  * with every field the form cannot show set back to what it means.
  */
-export function restoreBet(params: URLSearchParams, edition: EditionId, preset: BetPreset): Bet {
+export function restoreBet(params: URLSearchParams, edition: EditionId, preset: BetTypePreset): Bet {
   const defaults = { edition, ...preset };
   const decoded = decodeBet(params, defaults);
   const onEdition = EDITION_BET_TYPES[edition].includes(decoded.type)

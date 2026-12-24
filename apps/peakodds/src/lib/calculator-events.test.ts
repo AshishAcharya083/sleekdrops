@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEventQueue, type EventClient } from './analytics-events.ts';
 import { EMPTY_SELECTION, type Bet } from './bet-calc.ts';
-import { betCalculatorUse, calculatorUseReporter, flexiCalculatorUse, type CalculatorUse } from './calculator-events.ts';
+import { betCalculatorUse, calculatorUseReporter, dutchingUseReporter, flexiCalculatorUse, type CalculatorUse } from './calculator-events.ts';
 
 const ODDS = ['5/2', '3.40', '+150', 'evens'];
 
@@ -87,4 +87,21 @@ test('the event goes through the consent queue: dropped before an accept, sent w
   report(betCalculatorUse('bet-calculator', luckyFifteen({ type: 'yankee' })));
   assert.deepEqual(client.sent, [['calculator_used', { calculator: 'bet-calculator', bet_type: 'yankee', selections: 4, each_way: true }]]);
   assert.deepEqual(Object.keys(client.sent[0][1]).sort(), ['bet_type', 'calculator', 'each_way', 'selections']);
+});
+
+test('dutching is reported once per selection count, only after an accept, with the calculator and selections alone', () => {
+  const queue = createEventQueue();
+  const client = recorder();
+  const report = dutchingUseReporter({ trackEvent: queue.track });
+  report({ calculator: 'dutching-calculator', selections: 2 });
+  queue.hold();
+  queue.deliverTo(client);
+  report({ calculator: 'dutching-calculator', selections: 3 });
+  report({ calculator: 'dutching-calculator', selections: 3 });
+  report(null);
+  report({ calculator: 'dutching-calculator', selections: 4 });
+  assert.deepEqual(client.sent, [
+    ['dutching_used', { calculator: 'dutching-calculator', selections: 3 }],
+    ['dutching_used', { calculator: 'dutching-calculator', selections: 4 }],
+  ]);
 });

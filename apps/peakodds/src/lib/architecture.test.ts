@@ -378,6 +378,7 @@ test('an import from apps/sleekdrops is caught in the go-link modules too', () =
 const CALCULATOR_FRAME = 'src/components/calculator/CalculatorShell.astro';
 const CALCULATOR_PAGE_FILES = [
   'src/pages/[edition]/[calculator].astro',
+  'src/pages/[edition]/dutching-calculator.astro',
   'src/pages/[edition]/odds-calculator.astro',
   'src/pages/[edition]/lay-calculator.astro',
   'src/pages/[edition]/flexi-calculator.astro',

@@ -18,7 +18,7 @@ import Segmented from '@components/calculator/Segmented.astro';
 import SelectionRow from '@components/calculator/SelectionRow.astro';
 import Switch from '@components/calculator/Switch.astro';
 import { selectionLimits, takesLuckyBonus } from '@lib/bet-calc';
-import type { BetPreset } from '@lib/bet-state';
+import type { BetTypePreset } from '@lib/bet-state';
 import { DEDUCTION_COPY } from '@data/bet-options';
 import { plural } from '@lib/format';
 import type { Edition } from '@data/editions';
@@ -27,7 +27,7 @@ import { ROW_TOKEN, betTypeChips, betView, currencySymbol, placeTermsOptions, re
 interface Props {
   edition: Edition;
   /** How the page's bet starts, from data/calculators.ts. */
-  preset: BetPreset;
+  preset: BetTypePreset;
 }
 
 const { edition, preset } = Astro.props;

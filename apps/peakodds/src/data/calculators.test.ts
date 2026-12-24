@@ -12,6 +12,8 @@ import {
   type PlaceTerms,
   type Selection,
 } from '../lib/bet-calc.ts';
+import { isBetTypePreset } from '../lib/bet-state.ts';
+import { calculateDutch, type DutchResult } from '../lib/dutch-calc.ts';
 import { calculateFlexi, type FlexiSelection } from '../lib/flexi-calc.ts';
 import { formatMoney, formatPercent } from '../lib/format.ts';
 import { calculateLay } from '../lib/lay-calc.ts';
@@ -26,7 +28,7 @@ import {
 } from './calculators.ts';
 import { EDITIONS, type EditionId } from './editions.ts';
 
-const RESERVED_SLUGS = ['odds-calculator', 'lay-calculator', 'flexi-calculator'];
+const RESERVED_SLUGS = ['odds-calculator', 'lay-calculator', 'flexi-calculator', 'dutching-calculator'];
 const UK_SYSTEM_BETS = new Set([
   'round-robin',
   'trixie',
@@ -179,7 +181,7 @@ test('every bet-type page links 3 or 4 other bet-type pages on each of its editi
 
 test('the bet-type table counts agree with the bet maths', () => {
   for (const page of CALCULATOR_PAGES) {
-    if (page.layout !== 'bet-type' || page.preset === null || page.preset.type === 'same-game-multi') continue;
+    if (page.layout !== 'bet-type' || page.preset === null || !isBetTypePreset(page.preset) || page.preset.type === 'same-game-multi') continue;
     const { min, max } = selectionLimits(page.preset.type);
     assert.equal(page.reference.selections, min === max ? `${min}` : `${min} to ${max}`, at(page));
     if (min === max) assert.equal(page.reference.bets, `${lineCount(page.preset.type, min)}`, at(page));
@@ -263,14 +265,15 @@ test('Lucky 15 is the lead Global landing page after the main calculator', () =>
   );
 });
 
-test('bet pages preset a bet type and every other kind presets none', () => {
+test('bet pages preset a bet type, dutching pages a dutching start and every other kind none', () => {
   for (const page of CALCULATOR_PAGES) {
-    if (page.kind === 'bet') assert.ok(page.preset && BET_TYPES.includes(page.preset.type), page.slug);
+    if (page.kind === 'bet') assert.ok(page.preset && isBetTypePreset(page.preset) && BET_TYPES.includes(page.preset.type), page.slug);
+    else if (page.kind === 'dutching') assert.equal(page.preset?.type, 'dutching', page.slug);
     else assert.equal(page.preset, null, page.slug);
   }
 });
 
-test('the odds, lay and flexi calculators have their reserved slugs, kinds and editions', () => {
+test('the odds, lay, flexi and dutching calculators have their reserved slugs, kinds and editions', () => {
   assert.deepEqual(
     EDITIONS.map((edition) =>
       calculatorPagesFor(edition.id)
@@ -278,8 +281,8 @@ test('the odds, lay and flexi calculators have their reserved slugs, kinds and e
         .map(({ slug, kind }) => `${edition.id} ${slug} ${kind}`),
     ),
     [
-      ['au odds-calculator odds-converter', 'au lay-calculator lay', 'au flexi-calculator exotics'],
-      ['global odds-calculator odds-converter', 'global lay-calculator lay'],
+      ['au odds-calculator odds-converter', 'au lay-calculator lay', 'au flexi-calculator exotics', 'au dutching-calculator dutching'],
+      ['global odds-calculator odds-converter', 'global lay-calculator lay', 'global dutching-calculator dutching'],
     ],
   );
   for (const page of CALCULATOR_PAGES.filter((candidate) => candidate.kind === 'bet')) {
@@ -656,7 +659,42 @@ const FAQ_EXAMPLES: Readonly<Record<string, () => FaqExample>> = {
   'global lay-calculator How is the lay stake worked out?': () => layExample(),
   'au flexi-calculator What is a flexi bet?': () => ({ inputs: [1], figures: [] }),
   'au flexi-calculator How is a flexi bet worked out?': () => flexiExample({ kind: 'legs', legs: [[1, 2, 3], [1, 2, 3], [1, 2], [1]] }, 9, 120, 18),
+  ...dutchingExamples('au', ['2.50', '4.00', '5.00'], ['1.80', '2.00']),
+  ...dutchingExamples('global', ['6/4', '3/1', '4/1'], ['4/5', 'evens']),
 };
+
+function dutch(stake: string, odds: readonly string[]): DutchResult {
+  const outcome = calculateDutch({ stake, odds });
+  if (!outcome.ok) throw new Error(`The example dutch has no figures: ${JSON.stringify(outcome.issues)}`);
+  return outcome.result;
+}
+
+/** The dutching FAQs on `edition`: 85 split across `odds`, and 100 across `over`, whose combined chance is over 100%. */
+function dutchingExamples(edition: EditionId, odds: readonly string[], over: readonly string[]): Record<string, () => FaqExample> {
+  const key = (question: string): string => `${edition} dutching-calculator ${question}`;
+  const split = (): DutchResult => dutch('85', odds);
+  return {
+    [key('What is dutching?')]: () => ({ inputs: [85], figures: [split().lossIfNoneWin] }),
+    [key('How is a dutching stake split?')]: () => {
+      const result = split();
+      return {
+        inputs: [85],
+        figures: [...result.selections.map((selection) => selection.stake), result.lowestReturn, result.lowestProfit],
+        phrases: [`on ${odds.join(', ').replace(/, ([^,]+)$/, ' and $1')} splits into`],
+      };
+    },
+    [key('What are the pros and cons of dutching?')]: () => ({ inputs: [85], figures: [split().lossIfNoneWin] }),
+    [key('How can I tell if dutching can make a profit?')]: () => {
+      const result = dutch('100', over);
+      assert.ok(result.noProfit, `${edition}: the over-100% example must make no profit`);
+      return {
+        inputs: [100],
+        figures: result.selections.map((selection) => selection.return),
+        phrases: [`adds up to ${formatPercent(split().combinedChance)}`, `on ${over.join(' and ')} returns`],
+      };
+    },
+  };
+}
 
 /** £10 or $10 at `price` and at +250, the same price, which returns the same. */
 function oddsExample(edition: EditionId, price: string): FaqExample {
