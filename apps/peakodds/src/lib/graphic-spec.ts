@@ -9,7 +9,6 @@
 // left out. graphic-spec.test.ts pins the same literal blocks as the agent's
 // graphics.test.ts.
 import { z } from 'zod';
-import { isDecimalOdds } from './odds.ts';
 
 export const GRAPHIC_FENCE = 'graphic';
 
@@ -101,7 +100,13 @@ const timeZone = () =>
       return false;
     }
   });
-const decimalOdds = () => z.number().max(1001).refine(isDecimalOdds);
+/** A decimal price as the agent's picks table quotes it: at most two places, 1.01 or more. */
+const QUOTED_DECIMAL_ODDS = /^\d{1,4}(?:\.\d{1,2})?$/;
+const decimalOdds = () =>
+  z
+    .number()
+    .max(1001)
+    .refine((value) => QUOTED_DECIMAL_ODDS.test(String(value)) && value >= 1.01);
 
 const keyTakeawaysData = z.object({ points: z.array(text(200)).min(2).max(5) }).strict();
 
