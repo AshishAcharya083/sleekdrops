@@ -234,7 +234,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       },
       {
         title: 'Mark each result',
-        body: 'Choose Won, Placed, Lost, Void or Dead heat for every leg. Switch on Tote to settle a runner at its dividends.',
+        body: 'Choose Won, Lost, Void or Dead heat for every leg, or Placed when Each way is on. Switch on Tote to settle a runner at its dividends.',
       },
       {
         title: 'Read your return',
@@ -344,7 +344,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       },
       {
         title: 'Mark each result',
-        body: 'Choose Won, Placed, Lost, Void or Dead heat for every selection, and for a dead heat set how many runners tied.',
+        body: 'Choose Won, Lost, Void or Dead heat for every selection, or Placed when Each way is on, and for a dead heat set how many runners tied.',
       },
       {
         title: 'Read your return',
@@ -550,7 +550,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     title: 'Each Way Calculator - Place Terms, Rule 4 & Dead Heats',
     heading: 'Each Way Calculator',
     description:
-      'An each way calculator for any place terms from 1/2 to 1/10 or your own place price, with Rule 4, dead heats and the working for both parts.',
+      'A bet calculator for each way bets on any place terms from 1/2 to 1/10 or your own place price, with Rule 4, dead heats and the working for both parts.',
     intro:
       'Enter the odds, your stake and the place terms to see what an each way bet costs and what it returns if it wins or only places. Each way works on every bet type here too: choose one under Bet type.',
     summary: 'Win and place returns on an each way bet, with place terms from 1/2 to 1/10 or your own place price, Rule 4 and dead heats.',
@@ -1128,7 +1128,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     description:
       'Work out a lay stake from your back stake and odds, the lay odds and the commission rate, with the liability and the result whether the back bet wins or loses.',
     intro:
-      'Enter your back stake and odds, the lay odds and your exchange commission to see the lay stake that leaves the same result whichever way the bet goes, and the liability it carries.',
+      'Enter your back stake and odds, the lay odds and your exchange commission to see the lay stake that leaves almost the same result whichever way the bet goes, and the liability it carries.',
     summary: 'The lay stake, liability and result either way when you lay a selection you have backed.',
     reference: { selections: '1', bets: '1 back, 1 lay', covers: 'The lay stake and liability that match a back bet.' },
     related: ['odds-calculator', 'each-way-calculator', 'multi-calculator'],
@@ -1163,7 +1163,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     description:
       'Work out a lay stake from your back stake and odds, the lay odds and the commission rate, with the liability and the result whether the back bet wins or loses.',
     intro:
-      'Enter your back stake and odds, the lay odds and your exchange commission to see the lay stake that leaves the same result whichever way the bet goes, and the liability it carries.',
+      'Enter your back stake and odds, the lay odds and your exchange commission to see the lay stake that leaves almost the same result whichever way the bet goes, and the liability it carries.',
     summary: 'The lay stake, liability and result either way when you lay a selection you have backed.',
     reference: { selections: '1', bets: '1 back, 1 lay', covers: 'The lay stake and liability that match a back bet.' },
     related: ['odds-calculator', 'each-way-calculator', 'accumulator-calculator'],
