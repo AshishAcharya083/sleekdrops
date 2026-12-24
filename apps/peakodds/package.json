@@ -23,7 +23,8 @@
     "@astrojs/sitemap": "catalog:",
     "@getdevteam/analytics-web": "catalog:",
     "astro": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
