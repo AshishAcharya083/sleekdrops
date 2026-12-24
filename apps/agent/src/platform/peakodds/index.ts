@@ -18,6 +18,28 @@ import type { PlatformSeed } from '../types.js';
 // build's reads of the shared content tables by this id.
 export const PEAKODDS_PLATFORM_ID = 'peakodds';
 
+// Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives every
+// sport a sport page, published or not. peakodds.test.ts and the site's
+// site.test.ts assert the same literals.
+export const PEAKODDS_SPORTS = [
+  'AFL',
+  'NRL',
+  'Cricket',
+  'Football',
+  'Rugby Union',
+  'Basketball',
+  'Tennis',
+  'Golf',
+  'NFL',
+  'Combat Sports',
+] as const;
+
+export type PeakoddsSport = (typeof PEAKODDS_SPORTS)[number];
+
+export function isPeakoddsSport(value: unknown): value is PeakoddsSport {
+  return typeof value === 'string' && (PEAKODDS_SPORTS as readonly string[]).includes(value);
+}
+
 /**
  * Bare hostnames; a subdomain of one is blocked too. Licensed Australian
  * wagering operators and the major UK, US and NZ books and exchanges.
@@ -154,21 +176,7 @@ PunterGang may earn from, and no pick, price or opinion is chosen because of
 them.`,
     audience:
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',
-    // Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives
-    // every category a sport page, published or not. peakodds.test.ts and the
-    // site's site.test.ts assert the same literals.
-    categories: [
-      'AFL',
-      'NRL',
-      'Cricket',
-      'Football',
-      'Rugby Union',
-      'Basketball',
-      'Tennis',
-      'Golf',
-      'NFL',
-      'Combat Sports',
-    ],
+    categories: [...PEAKODDS_SPORTS],
     postTypes: ['article', 'guide', 'preview'],
     articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
     editorialRules: EDITORIAL_RULES,
