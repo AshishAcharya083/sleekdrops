@@ -9,7 +9,7 @@ import {
   operatorBrief,
   promptContextFromSeed,
 } from './context.js';
-import { AUTHORS, authorById } from '../content/contract.js';
+import { AUTHORS, voiceById } from '../content/contract.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { Edition } from '../platform/types.js';
 import type { EditorialAngle, TopicRow } from '../pipeline/types.js';
@@ -116,7 +116,7 @@ test('a voice brief carries one beat, never the roster', () => {
   // The rule this protects: hand a writer four voices and it writes the
   // average of them, which is the single house voice the beats exist to
   // break up.
-  const home = authorById('home');
+  const home = voiceById(platform, 'home');
   assert.ok(home);
   const brief = authorVoiceBrief(home, platform);
   assert.match(brief, /publishes as SleekDrops Editorial Team - Home \(beat id: home\)/);

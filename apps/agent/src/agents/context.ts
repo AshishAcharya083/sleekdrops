@@ -6,8 +6,9 @@
 // platform profile. The audience's day, time zone and currency come from the
 // edition the piece is written for. Output formats and grounding rules stay
 // here in code: they are the contract every platform's pieces are held to.
-import { AUTHORS, type AuthorProfile, bylineFor, todayIn } from '../content/contract.js';
+import { type AuthorProfile, bylineFor, todayIn, voicesFor } from '../content/contract.js';
 import { getPostTypes, shapeById } from '../content/catalogue.js';
+import { READABILITY_LIMITS } from '../content/readability.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
 import { getEdition, loadPlatform } from '../platform/registry.js';
 import type { AgentId, Edition, MonetisationMode, Platform, PlatformSeed } from '../platform/types.js';
@@ -69,13 +70,24 @@ Post types the pipeline may produce: ${postTypes.map((type) => type.id).join(', 
 ${postTypes.map((type) => `- ${type.id}: ${type.description}`).join('\n')}
 (Never produce postType "review" — reviews require weeks of hands-on use and are human-written.)
 
-Byline. Every piece publishes under one accountable entity, ${platform.bylineName},
+${bylineContext(platform)}
+`.trim();
+}
+
+/** Who the piece publishes as, and the voices it may be written in. */
+function bylineContext(platform: Platform): string {
+  const voices = voicesFor(platform);
+  if (voices.length === 1) {
+    return `Byline. Every piece publishes under one accountable entity, ${platform.bylineName},
+in one house voice. There are no named desks and no invented people: never
+claim hands-on testing, a personal history or a credential.`;
+  }
+  return `Byline. Every piece publishes under one accountable entity, ${platform.bylineName},
 tagged with the beat it was written on. There are no named desks and no
 invented people: never claim hands-on testing, a personal history or a
 credential. The angle stage picks which beat voice carries a piece, on the
 beat and the thesis.
-${AUTHORS.map((a) => `- ${a.id}: ${a.label || 'house voice'} — ${a.beat}`).join('\n')}
-`.trim();
+${voices.map((a) => `- ${a.id}: ${a.label || 'house voice'} — ${a.beat}`).join('\n')}`;
 }
 
 /**
@@ -575,9 +587,6 @@ same running order under both.`,
  */
 export function authorVoiceBrief(author: AuthorProfile, platform: Platform): string {
   const byline = `BYLINE VOICE - this piece publishes as ${bylineFor(author, platform.bylineName)} (beat id: ${author.id}).`;
-  // The shopping specimens quote currency amounts and the value beat
-  // explicitly requests a retail price. Only the rhythm carries across.
-  if (platform.monetisation === 'betting') return `${byline}\nSentence rhythm: ${author.voice.rhythm}`;
   return `${byline}
 Write it in that beat's voice, not the site's generic one.
 Beat: ${author.beat}
@@ -587,6 +596,20 @@ What this beat always checks: ${author.voice.cares}
 
 A paragraph in this voice. Match its texture - sentence lengths, where it
 breaks, how it states a figure. Never reuse its facts: they are illustrative
-and belong to another product.
+and belong to another piece.
 "${author.voice.specimen}"`;
 }
+
+const { paragraphSentences, paragraphWords, paragraphsBetweenBreaks } = READABILITY_LIMITS;
+
+/** What the readability check bounces, as the writer and the editor are told it. */
+export const READABILITY_RULES = `
+Readability - checked automatically after every draft, and a draft that breaks
+it goes back for a rewrite:
+- A paragraph is one to three sentences, and never more than ${paragraphSentences} sentences or
+  ${paragraphWords} words.
+- Never more than ${paragraphsBetweenBreaks} paragraphs in a row: break them up with a bulleted or
+  numbered list or a table. A heading is not a break.
+- Steps, options, figures and comparisons go in a list or a table, not strung
+  through a paragraph.
+`.trim();

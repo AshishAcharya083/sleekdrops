@@ -1,4 +1,4 @@
-// Every SleekDrops agent prompt, and PeakOdds' compliance repair prompt, pinned byte for byte.
+// Every SleekDrops agent prompt, and PeakOdds' guide and compliance repair prompts, pinned byte for byte.
 //
 // Each case drives a real agent entry point with fixed inputs, a fixed clock
 // and a model stub that records what the agent sent - system text and prompt -
@@ -514,4 +514,158 @@ test('compliance repair', async () => {
     ...asProblems('2027 PGA Tour schedule: a lock for the majors', 'title'),
   ];
   await capture('compliance_repair', () => runComplianceFixer(peakodds, problems, MODEL, tracker()));
+});
+
+// PunterGang's guide prompts: its own shape, voice and byline, and the
+// readability issue class the editor is told how to fix.
+const puntergang = promptContextFromSeed(peakoddsSeed, 'au');
+
+const pgDossier: ResearchDossier = {
+  summary: 'The January transfer window opens on 1 January 2027; two clubs have already signed strikers.',
+  facts: [
+    {
+      fact: 'The Premier League January transfer window runs from 1 January to 2 February 2027.',
+      sourceUrl: 'https://www.premierleague.com/news/transfer-window-dates',
+      tier: 'primary',
+      date: '2026-11',
+      publisher: 'Premier League',
+    },
+    {
+      fact: 'Arsenal have scored 31 league goals in 17 matches this season.',
+      sourceUrl: 'https://www.premierleague.com/stats/clubs',
+      tier: 'primary',
+      date: '2026-12',
+      publisher: 'Premier League',
+    },
+  ],
+  products: [],
+  failureModes: [],
+  whoShouldNotBuy: [],
+  ownerComplaints: [],
+  priceObservations: [],
+  testedClaims: [],
+  keywords: { primary: 'january transfer window team totals', secondary: ['premier league team goals'] },
+  competitorNotes: 'Top pages list rumours and skip the scoring numbers.',
+  faqIdeas: [{ question: 'When does the January window close?', answerHint: '2 February 2027' }],
+};
+
+const pgPlan: KeywordPlan = {
+  ...plan,
+  primaryKeyword: 'january transfer window team totals',
+  rationale: 'Top results are rumour lists.',
+  intent: 'Informational',
+  winningFormat: 'Season guide',
+  wordCountTarget: 1100,
+  secondaryKeywords: ['premier league team goals'],
+  paaQuestions: ['When does the January transfer window close?'],
+  entities: ['Premier League', 'Arsenal'],
+  contentGaps: ['Goals per match before and after the window'],
+  snippetTarget: { question: 'When does the January transfer window close?', format: 'list', answer: '2 February 2027' },
+  titleOptions: ['January transfer window and Premier League team totals'],
+  metaDescription: 'What the January window means for team goal totals.',
+  rejected: [],
+};
+
+const pgAngle: EditorialAngle = {
+  thesis: 'A January striker signing rarely moves a team total in its first month.',
+  reader: 'Someone who bets team goal totals through the winter fixtures.',
+  contrarianTake: 'New signings take weeks to change scoring rates.',
+  defensible: true,
+  weakness: '',
+  informationGain: [],
+  shape: 'punter-guide',
+  shapeRationale: 'The numbers table carries the argument.',
+  byline: 'puntergang',
+  bylineRationale: 'PunterGang has one voice.',
+};
+
+const pgShape = shapeRecord(
+  selectShape({ platform: puntergang.platform, postType: 'guide', angle: pgAngle, winningFormat: pgPlan.winningFormat }),
+);
+
+const pgBrief: ContentBrief = {
+  seoTitle: 'January transfer window and Premier League team totals',
+  dek: 'What a new striker does to a team total, and when.',
+  slug: 'january-transfer-window-team-totals',
+  author: 'puntergang',
+  kind: 'Guide',
+  searchIntent: 'Informational',
+  primaryKeyword: 'january transfer window team totals',
+  secondaryKeywords: ['premier league team goals'],
+  tags: ['premier league'],
+  wordCountTarget: 1100,
+  sections: [{ heading: 'Key takeaways', kind: 'key-takeaways', points: ['Window dates', 'Scoring rates'] }],
+  faq: [],
+  structureShape: pgShape,
+} as ContentBrief;
+
+const pgDraft = `## Key takeaways
+
+- The window runs from 1 January to 2 February 2027.[1]
+- Arsenal have 31 league goals in 17 matches.[2]
+- A new striker rarely changes a total in the first month.
+
+## Where things stand
+
+The window opens on 1 January.[1]`;
+
+const pgArticle = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
+  article({
+    title: 'January transfer window and Premier League team totals',
+    slug: 'january-transfer-window-team-totals',
+    category: 'Football',
+    post_type: 'guide',
+    research: pgDossier,
+    keyword_plan: pgPlan,
+    editorial_angle: pgAngle,
+    ...overrides,
+  });
+
+test('puntergang angle', async () => {
+  await capture('puntergang-angle', () => runAngleEditor(puntergang, pgArticle(), null, MODEL, tracker()));
+});
+
+test('puntergang outline', async () => {
+  await capture('puntergang-outline', () => runOutliner(puntergang, pgArticle(), MODEL, tracker()));
+});
+
+test('puntergang write', async () => {
+  await capture('puntergang-write', () => runWriter(puntergang, pgArticle({ outline: pgBrief }), null, MODEL, tracker()));
+});
+
+test('puntergang seo_review', async () => {
+  await withEmptyCorpus(() =>
+    capture('puntergang-seo_review', () =>
+      runSeoReviewer(puntergang, pgArticle({ outline: pgBrief, draft_md: pgDraft, structure_shape: pgShape }), MODEL, tracker()),
+    ),
+  );
+});
+
+test('puntergang edit', async () => {
+  await withEmptyCorpus(() =>
+    capture('puntergang-edit', () =>
+      runEditor(
+        puntergang,
+        pgArticle({
+          outline: pgBrief,
+          draft_md: pgDraft,
+          structure_shape: pgShape,
+          seo_review: {
+            score: 70,
+            pass: false,
+            dimensions: { evidence: 80 },
+            issues: [
+              {
+                severity: 'high',
+                issue: 'Readability - 6 paragraphs in a row from line 9 with no list, table or graphic between them.',
+                fix: 'Break the run so no more than 4 paragraphs follow each other.',
+              },
+            ],
+          } as never,
+        }),
+        MODEL,
+        tracker(),
+      ),
+    ),
+  );
 });

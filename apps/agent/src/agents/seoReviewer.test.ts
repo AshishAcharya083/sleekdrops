@@ -21,6 +21,7 @@ import {
   type PositionCheck,
   type ReviewAudits,
 } from './seoReviewer.js';
+import { readabilityProblems } from '../content/readability.js';
 import { detectSlop } from '../content/slop.js';
 import type { SeoReview } from '../pipeline/types.js';
 
@@ -454,4 +455,40 @@ test('planned keywords the draft misses are filed as Keyword issues that name th
   );
   assert.match(keywordIssues[0].fix, /^Work "cordless stick vacuum" into the SEO title .* strongest signal/);
   assert.equal(review.pass, false, 'a missing primary keyword is high severity, so the review fails');
+});
+
+test('a wall of text is filed as Readability issues and sends the draft back, however the model scored it', () => {
+  const wall = Array.from({ length: 6 }, (_, i) => `## Part ${i}\n\nOne short sentence here. Another short one.`).join('\n\n');
+  const review = finalizeReview(verdict(), detectSlop(CLEAN), {
+    ...passingAudits(),
+    readability: readabilityProblems(wall, { opensWithTakeaways: true }),
+  });
+  const readability = review.issues.filter((issue) => issue.issue.startsWith(ISSUE_PREFIX.readability));
+  assert.deepEqual(
+    readability.map((issue) => [issue.severity, issue.issue]),
+    [
+      ['high', `${ISSUE_PREFIX.readability}the draft does not open with a "## Key takeaways" heading followed by a bulleted list.`],
+      ['high', `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 3 with no list, table or graphic between them.`],
+    ],
+  );
+  assert.match(readability[1].fix, /bulleted or numbered list, or a table/);
+  assert.equal(review.pass, false);
+
+  const broken = finalizeReview(verdict(), detectSlop(CLEAN), {
+    ...passingAudits(),
+    readability: readabilityProblems(`One paragraph.\n\n- a list\n\nAnother paragraph.`, { opensWithTakeaways: false }),
+  });
+  assert.equal(broken.pass, true, 'a scannable draft is not held back');
+});
+
+test('readability issues past the cap are rolled up into one', () => {
+  const long = Array.from({ length: 100 }, () => 'word').join(' ');
+  const walls = Array.from({ length: 10 }, () => long).join('\n\n- break\n\n');
+  const review = finalizeReview(verdict(), detectSlop(CLEAN), {
+    ...passingAudits(),
+    readability: readabilityProblems(walls, { opensWithTakeaways: false }),
+  });
+  const readability = review.issues.filter((issue) => issue.issue.startsWith(ISSUE_PREFIX.readability));
+  assert.equal(readability.length, 9);
+  assert.equal(readability.at(-1)?.issue, `${ISSUE_PREFIX.readability}2 further paragraph(s) or run(s) over the limits.`);
 });

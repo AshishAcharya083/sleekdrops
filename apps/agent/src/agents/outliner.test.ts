@@ -5,10 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finaliseBrief } from './outliner.js';
 import { shapeById } from '../content/catalogue.js';
+import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { ArticleShape } from '../content/shapes.js';
 import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
 
 const shape = (id: string): ArticleShape => shapeById(id) as ArticleShape;
+const platform = sleekdropsSeed.platform;
 
 function anArticle(overrides: Partial<ArticleRow> = {}): ArticleRow {
   return {
@@ -78,6 +80,7 @@ test('the brief carries the shape downstream', () => {
   // The writer and the SEO reviewer both serialise the whole brief into their
   // prompt, so this embedding is the only thing that gets the shape to them.
   const brief = finaliseBrief(aBrief(), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('ranked-list'),
@@ -93,7 +96,7 @@ test('the deterministic post-processing survives the rewrite', () => {
   const article = anArticle({
     editorial_angle: { byline: 'home' } as ArticleRow['editorial_angle'],
   });
-  const brief = finaliseBrief(aBrief(), { article, plan: plan(), shape: shape('ranked-list') });
+  const brief = finaliseBrief(aBrief(), { platform, article, plan: plan(), shape: shape('ranked-list') });
   assert.equal(brief.slug, 'best-cordless-stick-vacuums');
   assert.equal(brief.author, 'home', 'the byline is the angle stage\'s pick');
   assert.equal(brief.primaryKeyword, 'best cordless stick vacuum australia');
@@ -105,12 +108,13 @@ test('an unknown byline falls back to the beat that owns the category', () => {
     category: 'Home',
     editorial_angle: { byline: 'nobody' } as ArticleRow['editorial_angle'],
   });
-  const brief = finaliseBrief(aBrief(), { article, plan: null, shape: shape('ranked-list') });
+  const brief = finaliseBrief(aBrief(), { platform, article, plan: null, shape: shape('ranked-list') });
   assert.equal(brief.author, 'home');
 });
 
 test('the slug falls back to the title when the model returned none', () => {
   const brief = finaliseBrief(aBrief({ slug: '' }), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('ranked-list'),
@@ -125,6 +129,7 @@ test('the passage budget is a hard cap, not a suggestion', () => {
   // section - which is the uniform per-H2 block the library replaced.
   const sections = aBrief().sections.map((s) => ({ ...s, extractable: true }));
   const brief = finaliseBrief(aBrief({ sections }), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('ranked-list'),
@@ -140,6 +145,7 @@ test('the passage budget is a hard cap, not a suggestion', () => {
 
 test('every section carries an explicit extractable flag once finalised', () => {
   const brief = finaliseBrief(aBrief(), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('ranked-list'),
@@ -149,6 +155,7 @@ test('every section carries an explicit extractable flag once finalised', () => 
 
 test('a model that flagged nothing still gets its budget spent', () => {
   const brief = finaliseBrief(aBrief(), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('verdict-first'),
@@ -162,6 +169,7 @@ test('sections the model marked false are not overridden into the budget', () =>
     extractable: s.kind === 'ranking' || s.kind === 'cut',
   }));
   const brief = finaliseBrief(aBrief({ sections }), {
+    platform,
     article: anArticle(),
     plan: null,
     shape: shape('ranked-list'),
@@ -175,7 +183,7 @@ test('sections the model marked false are not overridden into the budget', () =>
 test('headless sections are dropped rather than outlined', () => {
   const brief = finaliseBrief(
     aBrief({ sections: [...aBrief().sections, { heading: '  ', points: [] }] }),
-    { article: anArticle(), plan: null, shape: shape('ranked-list') },
+    { platform, article: anArticle(), plan: null, shape: shape('ranked-list') },
   );
   assert.equal(brief.sections.length, 5);
 });
@@ -186,6 +194,7 @@ test('a shape that requires an FAQ never gets an empty one', () => {
   // The site parses the visible "## FAQ" into FAQPage markup, so a shape that
   // promises one has to deliver questions.
   const brief = finaliseBrief(aBrief({ faq: [] }), {
+    platform,
     article: anArticle(),
     plan: plan(),
     shape: shape('ranked-list'),
@@ -199,6 +208,7 @@ test('a shape that omits the FAQ gets none, whatever the model returned', () => 
   // would put a populated faq[] on a piece whose H2s are already questions,
   // the writer would emit the section, and the uniformity would come back.
   const brief = finaliseBrief(aBrief({ faq: [{ question: 'Do these last?' }] }), {
+    platform,
     article: anArticle({ post_type: 'article' }),
     plan: plan(),
     shape: shape('question-led'),
@@ -208,6 +218,7 @@ test('a shape that omits the FAQ gets none, whatever the model returned', () => 
 
 test('an optional FAQ is left exactly as the outline judged it', () => {
   const withEntries = finaliseBrief(aBrief({ faq: [{ question: 'Does it clog?' }] }), {
+    platform,
     article: anArticle(),
     plan: plan(),
     shape: shape('verdict-first'),
@@ -215,6 +226,7 @@ test('an optional FAQ is left exactly as the outline judged it', () => {
   assert.deepEqual(withEntries.faq, [{ question: 'Does it clog?' }]);
 
   const withNone = finaliseBrief(aBrief({ faq: [] }), {
+    platform,
     article: anArticle(),
     plan: plan(),
     shape: shape('verdict-first'),
@@ -225,13 +237,14 @@ test('an optional FAQ is left exactly as the outline judged it', () => {
 test('blank FAQ entries are dropped', () => {
   const brief = finaliseBrief(
     aBrief({ faq: [{ question: '  ' }, { question: 'Does it clog?' }] }),
-    { article: anArticle(), plan: plan(), shape: shape('segmented-buyers') },
+    { platform, article: anArticle(), plan: plan(), shape: shape('segmented-buyers') },
   );
   assert.deepEqual(brief.faq, [{ question: 'Does it clog?' }]);
 });
 
 test('a required FAQ with no PAA questions to fall back on comes back empty, not invented', () => {
   const brief = finaliseBrief(aBrief({ faq: [] }), {
+    platform,
     article: anArticle(),
     plan: plan({ paaQuestions: [] }),
     shape: shape('ranked-list'),

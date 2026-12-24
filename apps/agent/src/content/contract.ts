@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { CLAIM_TIERS, claimProblems } from './claims.js';
 
 import { SOURCE_TIERS } from './sources.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
+import { PUNTERGANG_VOICES } from '../platform/peakodds/voice.js';
 import type { Platform } from '../platform/types.js';
 
 /**
@@ -183,20 +185,46 @@ export const AUTHORS: readonly AuthorProfile[] = [
   },
 ];
 
-/** The beat voice with this id, or null. Ids come out of a model, so nothing is assumed. */
-export function authorById(id: unknown): AuthorProfile | null {
-  return AUTHORS.find((a) => a.id === id) ?? null;
+/**
+ * The voices each platform writes in, keyed by platform id. SleekDrops writes
+ * in the beats above; a platform with voices of its own declares them in its
+ * platform/<brand>/ module and is listed here.
+ */
+const PLATFORM_VOICES: ReadonlyMap<string, readonly AuthorProfile[]> = new Map([
+  [PEAKODDS_PLATFORM_ID, PUNTERGANG_VOICES],
+]);
+
+/** Every voice id any platform publishes under - what frontmatter may carry. */
+const VOICE_IDS = [...AUTHORS, ...[...PLATFORM_VOICES.values()].flat()].map((voice) => voice.id);
+
+/** The voices a platform's angle stage may commission a piece in. */
+export function voicesFor(platform: Pick<Platform, 'id'>): readonly AuthorProfile[] {
+  return PLATFORM_VOICES.get(platform.id) ?? AUTHORS;
 }
 
 /**
- * The beat that owns a category, deterministically. This is the fallback when
- * the angle stage names a voice that does not exist - a beat match beats
- * defaulting everything to the house voice, which is how every piece ended up
- * sounding the same in the first place.
+ * The platform's voice with this id, or null. Ids come out of a model and out
+ * of stored briefs, so nothing is assumed - and the lookup is scoped to the
+ * platform, so one platform's beat never selects another platform's voice.
  */
-export function defaultAuthorFor(category: string): AuthorProfile {
-  const match = AUTHORS.find((a) => a.covers.includes(category));
-  return match ?? AUTHORS.find((a) => a.covers.length === 0) ?? AUTHORS[0];
+export function voiceById(platform: Pick<Platform, 'id'>, id: unknown): AuthorProfile | null {
+  return voicesFor(platform).find((voice) => voice.id === id) ?? null;
+}
+
+/**
+ * The voice recorded on a piece, or else the platform's voice that owns the
+ * category, deterministically. A beat match beats defaulting everything to the
+ * house voice, which is how every piece ended up sounding the same in the
+ * first place.
+ */
+export function voiceFor(platform: Pick<Platform, 'id'>, id: unknown, category: string): AuthorProfile {
+  const voices = voicesFor(platform);
+  return (
+    voiceById(platform, id) ??
+    voices.find((voice) => voice.covers.includes(category)) ??
+    voices.find((voice) => voice.covers.length === 0) ??
+    voices[0]
+  );
 }
 
 /**
@@ -390,7 +418,8 @@ export const frontmatterSchema = z.object({
   /** One of the publishing platform's post types - checked by validateArticle. */
   postType: z.string().min(1),
   kind: z.string().optional(),
-  author: z.enum(AUTHORS.map((a) => a.id) as [string, ...string[]]),
+  /** One of the publishing platform's voices - checked by validateArticle. */
+  author: z.enum(VOICE_IDS as [string, ...string[]]),
   tags: z.array(z.string()).min(1),
   pubDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   updatedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -703,6 +732,11 @@ export function validateArticle(
     if (!platform.postTypes.includes(fm.data.postType)) {
       problems.push(
         `frontmatter.postType: "${fm.data.postType}" is not a ${platform.name} post type (${platform.postTypes.join(', ')})`,
+      );
+    }
+    if (!voiceById(platform, fm.data.author)) {
+      problems.push(
+        `frontmatter.author: "${fm.data.author}" is not a ${platform.name} voice (${voicesFor(platform).map((voice) => voice.id).join(', ')})`,
       );
     }
   }

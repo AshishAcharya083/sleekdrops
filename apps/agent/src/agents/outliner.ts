@@ -13,7 +13,7 @@
 // running order of an article is a decision on the row, reproducible and
 // visible in the admin panel, instead of whatever the outliner improvised.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor, slugify } from '../content/contract.js';
+import { slugify, voiceFor } from '../content/contract.js';
 import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
 import type { ShapeRecord } from '../content/shapes.js';
 import {
@@ -27,6 +27,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
+import type { Platform } from '../platform/types.js';
 
 export async function runOutliner(
   ctx: PromptContext,
@@ -117,7 +118,7 @@ Return JSON:
     requireKeys<ContentBrief>('seoTitle', 'slug', 'sections'),
   );
 
-  return finaliseBrief(brief, { article, plan, shape });
+  return finaliseBrief(brief, { platform: ctx.platform, article, plan, shape });
 }
 
 /** What to ask the model for under "faq", given the shape's rule. */
@@ -144,16 +145,15 @@ function faqInstruction(shape: ShapeRecord, plan: KeywordPlan | null): string {
  */
 export function finaliseBrief(
   brief: ContentBrief,
-  opts: { article: ArticleRow; plan: KeywordPlan | null; shape: ShapeRecord },
+  opts: { platform: Pick<Platform, 'id'>; article: ArticleRow; plan: KeywordPlan | null; shape: ShapeRecord },
 ): ContentBrief {
-  const { article, plan, shape } = opts;
+  const { platform, article, plan, shape } = opts;
 
   brief.slug = slugify(brief.slug || brief.seoTitle || article.title);
   // The byline belongs to the angle stage, which picked it against the thesis
   // and the beat; the outliner is not asked for one. An article that predates
   // the angle stage falls back to the beat that owns its category.
-  brief.author = (authorById(article.editorial_angle?.byline) ?? defaultAuthorFor(article.category))
-    .id;
+  brief.author = voiceFor(platform, article.editorial_angle?.byline, article.category).id;
   // The plan's keyword is the decision of record: the outliner may reword the
   // title, but it does not get to re-target the piece.
   if (plan?.primaryKeyword) brief.primaryKeyword = plan.primaryKeyword;

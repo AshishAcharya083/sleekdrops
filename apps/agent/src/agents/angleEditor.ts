@@ -17,8 +17,8 @@
 // the writer than a manufactured contrarian claim it would then have to
 // defend with invented reasons.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
-import { AUTHORS, authorById, defaultAuthorFor } from '../content/contract.js';
-import { getArticleShapes } from '../content/catalogue.js';
+import { voiceFor, voicesFor } from '../content/contract.js';
+import { shapesForPostType } from '../content/shapes.js';
 import {
   editionMarket,
   keywordPlanBrief,
@@ -30,6 +30,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, EditorialAngle, TopicRow } from '../pipeline/types.js';
+import type { Platform } from '../platform/types.js';
 
 /**
  * The shape a post type falls back to when the model names one the platform
@@ -55,7 +56,8 @@ export async function runAngleEditor(
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
   const brief = operatorBrief(topic);
-  const shapes = getArticleShapes(ctx.platform);
+  const shapes = shapesForPostType(ctx.platform, article.post_type);
+  const voices = voicesFor(ctx.platform);
   const thresholdPrice = moneyExample(ctx.edition, 300);
   const market = editionMarket(ctx.edition);
 
@@ -107,10 +109,15 @@ roundup. Every article on this site currently opens the same way, and that
 sameness is the defect this stage exists to fix.
 ${shapes.map((shape) => `  - ${shape.id}: ${shape.description}`).join('\n')}
 
-BYLINE. The piece publishes as ${ctx.platform.bylineName} whatever you choose; what you
+${
+  voices.length === 1
+    ? `BYLINE. The piece publishes as ${ctx.platform.bylineName} in its one house voice, so
+the byline is always "${voices[0].id}".`
+    : `BYLINE. The piece publishes as ${ctx.platform.bylineName} whatever you choose; what you
 are picking is which beat's voice writes it, judged on the thesis and the
 subject. The beat becomes a tag on the byline, never a byline of its own.
-${AUTHORS.map((a) => `  - ${a.id}: ${a.label || 'house voice'} - ${a.beat}. Cares about: ${a.voice.cares}`).join('\n')}
+${voices.map((a) => `  - ${a.id}: ${a.label || 'house voice'} - ${a.beat}. Cares about: ${a.voice.cares}`).join('\n')}`
+}
 
 Return JSON:
 {"thesis": string (one sentence, arguable, provable from the dossier),
@@ -121,7 +128,7 @@ Return JSON:
  "informationGain": [{"claim": string, "absentFrom": string (a competitor URL from the plan), "evidence": string (what in the dossier proves it)}],
  "shape": one of ${shapes.map((shape) => `"${shape.id}"`).join(' | ')},
  "shapeRationale": string (1-2 sentences: why this shape beats the others here),
- "byline": one of ${AUTHORS.map((a) => `"${a.id}"`).join(' | ')} (the beat voice),
+ "byline": one of ${voices.map((a) => `"${a.id}"`).join(' | ')} (the beat voice),
  "bylineRationale": string (one sentence)}`,
     },
     tracker,
@@ -135,6 +142,7 @@ Return JSON:
     category: article.category,
     competitorUrls: (plan?.competitors ?? []).map((c) => c.url),
     shapes: shapes.map((shape) => shape.id),
+    platform: ctx.platform,
   });
 }
 
@@ -164,8 +172,10 @@ export function normaliseAngle(
     postType: string;
     category: string;
     competitorUrls: string[];
-    /** The shape ids the platform publishes - the only ones an angle may record. */
+    /** The shape ids the platform offers for the post type - the only ones an angle may record. */
     shapes: readonly string[];
+    /** The platform whose voices are the only ones an angle may commission. */
+    platform: Pick<Platform, 'id'>;
   },
 ): EditorialAngle {
   const record = (value: unknown): Record<string, unknown> =>
@@ -197,7 +207,7 @@ export function normaliseAngle(
     .filter((g) => g.claim !== '');
 
   const shape = text(a.shape);
-  const byline = authorById(text(a.byline)) ?? defaultAuthorFor(opts.category);
+  const byline = voiceFor(opts.platform, text(a.byline), opts.category);
 
   return {
     thesis,

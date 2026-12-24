@@ -29,6 +29,7 @@ import {
   pickCover,
   storedHeroAlt,
   validateArticle,
+  voiceFor,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
 import {
@@ -189,7 +190,9 @@ export async function runAssembler(
     category: article.category,
     postType: article.post_type,
     kind: brief.kind,
-    author: brief.author,
+    // A brief outlined before the platform had voices of its own names another
+    // platform's beat; it publishes in this platform's voice instead.
+    author: voiceFor(ctx.platform, brief.author, article.category).id,
     tags: brief.tags,
     pubDate,
     ...(pubDate !== today ? { updatedDate: today } : {}),

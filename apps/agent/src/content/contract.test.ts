@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 
 import {
   AUTHORS,
-  authorById,
   BADGE_KINDS,
   BYLINE_NAME,
   bylineFor,
@@ -24,8 +23,11 @@ import {
   sourceSchema,
   SUB_SCORE_TOLERANCE,
   validateArticle,
+  voiceById,
+  voiceFor,
 } from './contract.js';
 import { promptContextFromSeed } from '../agents/context.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import { beats, EDITORIAL_TEAM, listBeats } from '../../../sleekdrops/src/data/authors.ts';
 import * as trust from '../../../sleekdrops/src/lib/trust.ts';
@@ -33,7 +35,7 @@ import * as trust from '../../../sleekdrops/src/lib/trust.ts';
 test('the site publishes under one byline, and the beat is a tag on it', () => {
   assert.equal(EDITORIAL_TEAM.name, BYLINE_NAME);
   assert.equal(bylineFor(AUTHORS[0]), BYLINE_NAME, 'the house voice adds no tag');
-  const tech = authorById('tech');
+  const tech = voiceById(sleekdropsSeed.platform, 'tech');
   assert.ok(tech);
   assert.equal(bylineFor(tech), 'SleekDrops Editorial Team - Tech');
   // A named desk or a "staff" byline promises a staffed team behind it.
@@ -85,7 +87,7 @@ test('a URL the browser would execute rather than follow never reaches frontmatt
 });
 
 test('a byline belongs to the platform publishing it', () => {
-  const tech = authorById('tech');
+  const tech = voiceById(sleekdropsSeed.platform, 'tech');
   assert.ok(tech);
   assert.equal(bylineFor(tech, 'Testbrand Desk'), 'Testbrand Desk - Tech');
   assert.equal(bylineFor(AUTHORS[0], 'Testbrand Desk'), 'Testbrand Desk');
@@ -118,6 +120,31 @@ test('the category and post type are checked against the platform publishing the
     'frontmatter.category: "Home" is not a Narrow category (Tech)',
     'frontmatter.postType: "guide" is not a Narrow post type (article)',
   ]);
+});
+
+test("the author is one of the publishing platform's own voices", () => {
+  const sleekdrops = promptContextFromSeed(sleekdropsSeed, 'au').platform;
+  const puntergang = promptContextFromSeed(peakoddsSeed, 'au').platform;
+  const frontmatter = (author: string, category: string) => ({
+    title: 'T',
+    dek: 'D',
+    category,
+    postType: 'guide',
+    author,
+    tags: ['t'],
+    pubDate: '2026-07-13',
+    readTime: 3,
+    cover: 'fill-1',
+  });
+  assert.deepEqual(validateArticle('Body.', frontmatter('puntergang', 'Football'), [], puntergang), []);
+  assert.deepEqual(validateArticle('Body.', frontmatter('value', 'Football'), [], puntergang), [
+    'frontmatter.author: "value" is not a PunterGang voice (puntergang)',
+  ]);
+  assert.deepEqual(validateArticle('Body.', frontmatter('puntergang', 'Home'), [], sleekdrops), [
+    'frontmatter.author: "puntergang" is not a SleekDrops voice (desk, tech, home, value)',
+  ]);
+  assert.equal(voiceById(puntergang, 'value'), null, "a SleekDrops beat is no PunterGang voice");
+  assert.equal(bylineFor(voiceFor(puntergang, 'value', 'Football'), puntergang.bylineName), 'PunterGang Editorial Team');
 });
 
 test("the trust vocabulary mirrors the site's", () => {
