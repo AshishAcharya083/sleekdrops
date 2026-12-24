@@ -1,17 +1,23 @@
 ---
-// Every calculator page's frame: the slim masthead with the page's title from
-// data/calculators.ts and the 'No ads or bookmaker links' chip, the paper
-// panel holding the calculator (default slot) beside its ResultsBar (results
-// slot), the copy-link control, the edition's 18+ notice, the 'Also searched
-// as' line, the FAQ and the links to the edition's other calculators - above
-// the rest on the main bet calculator, last everywhere else. Its head carries
+// Every calculator page's frame: the slim masthead with the page's heading
+// and intro from data/calculators.ts and the 'No ads or bookmaker links'
+// chip, the paper panel holding the calculator (default slot) beside its
+// ResultsBar (results slot), the copy-link control and the edition's 18+
+// notice. A hub then adds, in order, the bet-type table above the panel, its
+// explainers, how-to steps, the 'Also searched as' line, the FAQ and its
+// related calculators; a bet-type page has its related calculators, its
+// explainers, the 'Also searched as' line and its four FAQs. Its head carries
 // the page's keywords, hreflang links and structured data (CalculatorHead).
 // Page actions beside Copy link, such as Reset, go in the actions slot. The
 // calculation lives in the page address only, so copying the link keeps it;
 // scripts/calculator-shell.ts (syncUrl) points the copy-link control at the
 // current address.
+import BetTypeTable from '@components/calculator/BetTypeTable.astro';
+import CalculatorExplainer from '@components/calculator/CalculatorExplainer.astro';
+import CalculatorFaq from '@components/calculator/CalculatorFaq.astro';
 import CalculatorHead from '@components/calculator/CalculatorHead.astro';
-import CalculatorLinks from '@components/calculator/CalculatorLinks.astro';
+import CalculatorSteps from '@components/calculator/CalculatorSteps.astro';
+import RelatedCalculators from '@components/calculator/RelatedCalculators.astro';
 import CopyButton from '@components/ui/CopyButton.astro';
 import Icon from '@components/ui/Icon.astro';
 import HelpStrip from '@components/layout/HelpStrip.astro';
@@ -20,7 +26,6 @@ import Eyebrow from '@components/listing/Eyebrow.astro';
 import Fact from '@components/listing/Fact.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
-import SectionHeading from '@components/listing/SectionHeading.astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import { MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorKind, type CalculatorPage } from '@data/calculators';
 import { editionLabel } from '@data/edition-labels';
@@ -57,10 +62,11 @@ const meta = pageMeta(edition, { heading: page.title, summary: page.description 
 const name = CALCULATOR_NAMES[page.kind];
 const subject = PANEL_SUBJECTS[page.kind];
 const edition_ = editionLabel(edition.id);
-const isMain = page.slug === MAIN_CALCULATOR_SLUG;
 const home = { label: edition.name, href: editionHref(edition.id) };
 const mainPage = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
 const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(edition.id, mainPage) };
+const faqHeading = `${page.layout === 'hub' ? name : calculatorName(page)} questions`;
+const explainerId = (index: number): string => `calculator-explainer-${index + 1}`;
 ---
 
 <SiteLayout title={meta.title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
@@ -76,11 +82,11 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
       size="slim"
       eyebrow={[SITE_NAME, edition_]}
       eyebrowLabel={`${SITE_NAME} ${edition_}`}
-      title={page.title}
-      lede={page.description}
+      title={page.heading}
+      lede={page.intro}
     >
       {
-        isMain ? (
+        page.layout === 'hub' ? (
           <Breadcrumbs slot="crumbs" parent={home} current={calculatorName(page)} />
         ) : (
           <Breadcrumbs slot="crumbs" trail={[home]} parent={mainCrumb} current={calculatorName(page)} />
@@ -91,6 +97,7 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
       </Fact>
     </Masthead>
     <div class="wrap">
+      {page.layout === 'hub' && <BetTypeTable edition={edition} />}
       <div class="calc">
         <section class="panel" aria-labelledby="calculator-heading" data-calculator={page.slug}>
           <h2 class="visually-hidden" id="calculator-heading">{name}</h2>
@@ -115,30 +122,15 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
       <div class="notice">
         <HelpStrip edition={edition} look="card" />
       </div>
-      {isMain && <div class="more"><CalculatorLinks edition={edition} page={page} /></div>}
+      {page.layout === 'bet-type' && <RelatedCalculators edition={edition} page={page} />}
+      {page.explainers.map((explainer, index) => <CalculatorExplainer explainer={explainer} id={explainerId(index)} />)}
+      {page.layout === 'hub' && <CalculatorSteps steps={page.steps} />}
       <p class="also">
         <span class="also-label"><Eyebrow parts={['Also searched as']} /></span>
         {page.alsoSearchedAs}
       </p>
-      <section aria-labelledby="calculator-faq">
-        <SectionHeading id="calculator-faq" title={`${name} questions`} />
-        <div class="faq">
-          {
-            page.faq.map((item, index) => (
-              <details open={index === 0}>
-                <summary>
-                  {item.question}
-                  <span class="chevron">
-                    <Icon name="chevron" />
-                  </span>
-                </summary>
-                <p>{item.answer}</p>
-              </details>
-            ))
-          }
-        </div>
-      </section>
-      {!isMain && <div class="more"><CalculatorLinks edition={edition} page={page} /></div>}
+      <CalculatorFaq heading={faqHeading} faq={page.faq} />
+      {page.layout === 'hub' && <RelatedCalculators edition={edition} page={page} />}
     </div>
   </ListingPage>
 </SiteLayout>
@@ -191,10 +183,6 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
     margin-top: var(--space-8);
   }
 
-  .more {
-    margin-top: var(--space-12);
-  }
-
   .also {
     margin: var(--space-12) 0 0;
     padding: var(--space-4) var(--space-4-5);
@@ -208,55 +196,6 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
   .also-label {
     display: flex;
     margin-bottom: var(--space-1);
-  }
-
-  .faq {
-    display: grid;
-    gap: var(--space-3);
-  }
-
-  details {
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-chip);
-    background: var(--color-paper);
-  }
-
-  summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    min-height: var(--size-calc-field);
-    padding: var(--space-2-5) var(--space-4);
-    font: 800 var(--text-prose) / 1.3 var(--font-body);
-    list-style: none;
-    cursor: pointer;
-  }
-
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .chevron {
-    display: inline-flex;
-    flex: none;
-  }
-
-  details[open] summary {
-    border-bottom: var(--border-tag) dashed var(--color-rule);
-  }
-
-  details[open] .chevron {
-    transform: rotate(180deg);
-  }
-
-  details p {
-    max-width: var(--max-prose);
-    margin: 0;
-    padding: var(--space-3) var(--space-4) var(--space-4);
-    color: var(--color-ink-2);
-    font-size: var(--text-base);
-    line-height: var(--leading-body);
   }
 
   @media (max-width: 1020px) {
@@ -279,13 +218,8 @@ const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(editio
       padding-inline: var(--space-3-5);
     }
 
-    .more,
     .also {
       margin-top: var(--space-10);
-    }
-
-    summary {
-      font-size: var(--text-base);
     }
   }
 </style>

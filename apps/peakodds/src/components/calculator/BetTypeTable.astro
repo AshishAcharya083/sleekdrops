@@ -1,0 +1,181 @@
+---
+// The hub's reference table: every other calculator on the edition, from
+// calculatorReference, with the selections it takes, the bets they make and
+// what it covers, each name linking its page. At 640px and below each row
+// stacks into a card whose cells carry their column name.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { Edition } from '@data/editions';
+import { calculatorReference } from '@lib/calculator-pages';
+
+interface Props {
+  edition: Edition;
+}
+
+const { edition } = Astro.props;
+const rows = calculatorReference(edition.id);
+const COLUMNS = { selections: 'Selections', bets: 'Bets', covers: 'What it covers' } as const;
+---
+
+<section aria-labelledby="calculator-table">
+  <SectionHeading id="calculator-table" title="Bet types and what they cover" lead />
+  <div class="reference">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Calculator</th>
+          <th scope="col">{COLUMNS.selections}</th>
+          <th scope="col">{COLUMNS.bets}</th>
+          <th scope="col">{COLUMNS.covers}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((row) => (
+            <tr>
+              <th scope="row">
+                <a href={row.href}>{row.name}</a>
+              </th>
+              <td class="count" data-label={COLUMNS.selections}>
+                {row.selections}
+              </td>
+              <td class="count" data-label={COLUMNS.bets}>
+                {row.bets}
+              </td>
+              <td data-label={COLUMNS.covers}>{row.covers}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<style>
+  .reference {
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
+    overflow: hidden;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: var(--space-3-5) var(--space-5);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  thead th {
+    border-bottom: var(--border-ink) solid var(--color-ink);
+    background: var(--color-cream-2);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  tbody tr + tr > * {
+    border-top: var(--border-tag) dashed var(--color-rule);
+  }
+
+  tbody th {
+    font: 800 var(--text-base) / 1.35 var(--font-body);
+  }
+
+  tbody th a {
+    color: var(--color-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--color-flare);
+    text-decoration-thickness: var(--border-tag);
+    text-underline-offset: var(--space-1);
+  }
+
+  tbody th a:hover {
+    background: var(--color-lime);
+  }
+
+  td {
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.5;
+  }
+
+  td.count {
+    color: var(--color-ink);
+    font: 700 var(--text-sm) / 1.5 var(--font-mono);
+  }
+
+  @media (min-width: 641px) {
+    tbody th {
+      width: 24%;
+    }
+
+    td.count {
+      width: 15%;
+    }
+  }
+
+  /* A card per row: the column names move beside each value. */
+  @media (max-width: 640px) {
+    .reference {
+      box-shadow: var(--shadow-hard-sm);
+    }
+
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    table,
+    tbody,
+    tr,
+    th,
+    td {
+      display: block;
+    }
+
+    tbody tr {
+      padding: var(--space-3-5) var(--space-4);
+    }
+
+    tbody tr + tr {
+      border-top: var(--border-tag) dashed var(--color-rule);
+    }
+
+    tbody tr + tr > * {
+      border-top: 0;
+    }
+
+    th,
+    td {
+      padding: 0;
+    }
+
+    td {
+      display: flex;
+      gap: var(--space-3);
+      margin-top: var(--space-1);
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: none;
+      width: 7.5em;
+      padding-top: var(--space-0-5);
+      color: var(--color-muted);
+      font: 700 var(--text-label-sm) / 1.5 var(--font-mono);
+      letter-spacing: var(--tracking-label);
+      text-transform: uppercase;
+    }
+  }
+</style>
