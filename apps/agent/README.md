@@ -50,6 +50,8 @@ The card carries both the class and the attempt count, so the board says whether
 
 With `publish_mode = approval` (default) the article parks at
 `waiting_approval` until you hit **Approve & publish** in the admin panel.
+With `publish_mode = auto` it parks there too when its SEO review still failed
+after `max_revision_rounds`, and the image session says why.
 
 Every stage runs under a wall-clock budget - `AGENT_RUN_TIMEOUT_SECONDS`
 (default 3600s), capped by a hard ceiling in code that no configuration can
