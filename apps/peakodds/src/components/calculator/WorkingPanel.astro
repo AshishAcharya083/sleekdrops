@@ -1,16 +1,22 @@
 ---
-// How each lay figure was worked out, one line per figure, shown once every
-// field reads. scripts/lay-calculator.ts fills each [data-working-line].
+// Every calculator's 'How this was worked out' ([peakodds.calculator-working]):
+// a native disclosure with one line per figure, the lines coming from the
+// calculator's lib view module. The panel starts hidden; the calculator's
+// script reveals it once there is a result and fills each
+// [data-working-line]'s [data-working-detail] and [data-working-amount],
+// hiding any line it has nothing for.
 import Eyebrow from '@components/listing/Eyebrow.astro';
 
 interface Props {
   lines: readonly { key: string; label: string }[];
+  /** The data-* hook the calculator's script finds the panel by, such as { 'data-lay-working': '' }. */
+  hooks: Readonly<Record<`data-${string}`, string>>;
 }
 
-const { lines } = Astro.props;
+const { lines, hooks } = Astro.props;
 ---
 
-<details class="working" data-lay-working hidden>
+<details class="working" hidden {...hooks}>
   <summary><Eyebrow parts={['How this was worked out']} /></summary>
   <dl>
     {
@@ -53,6 +59,10 @@ const { lines } = Astro.props;
     gap: var(--space-3);
     padding: var(--space-2) 0;
     border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .line[hidden] {
+    display: none;
   }
 
   dt {

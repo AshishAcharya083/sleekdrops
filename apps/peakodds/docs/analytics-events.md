@@ -134,6 +134,18 @@ It is sent only when the reader has accepted analytics.
 | `selections` | How many selections the bet has (1 for a same game multi); on the flexi calculator, how many runners are picked. |
 | `each_way` | `true` when each way is on, otherwise `false`; always `false` on the flexi calculator. |
 
+### `dutching_used`
+
+Fires when the dutching calculator first shows a worked-out split, and again each time the number of selections it splits the stake across changes while it shows one ([`src/scripts/dutching-calculator.ts`](../src/scripts/dutching-calculator.ts)).
+Typing a different stake or odds over the same number of selections sends nothing new.
+It never carries a stake, odds or result: [`src/lib/dutch-view.ts`](../src/lib/dutch-view.ts) builds it from the two fields below alone.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `calculator` | The slug of the calculator page: `dutching-calculator`. |
+| `selections` | How many selections with odds the stake is split across, 2 to 20. |
+
 ## Server-side events
 
 These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).

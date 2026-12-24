@@ -80,6 +80,7 @@ export const EVENTS = {
   advertiseCopy: 'advertise_copy',
   advertiseLinkClick: 'advertise_link_click',
   calculatorUsed: 'calculator_used',
+  dutchingUsed: 'dutching_used',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -119,6 +120,11 @@ export interface EventProperties {
     readonly bet_type: BetType | ExoticType;
     readonly selections: number;
     readonly each_way: boolean;
+  };
+  /** How many selections a dutching calculator split a stake across, never the stake, odds or result. */
+  [EVENTS.dutchingUsed]: {
+    readonly calculator: string;
+    readonly selections: number;
   };
 }
 

@@ -11,10 +11,10 @@
 // punters search with; they are shown on the page as 'Also searched as',
 // never hidden, and never written into headings or body copy.
 import type { BetType } from '../lib/bet-calc.ts';
-import type { BetPreset } from '../lib/bet-state.ts';
+import type { BetPreset, DutchingPreset } from '../lib/bet-state.ts';
 import type { EditionId } from './editions.ts';
 
-export type CalculatorKind = 'bet' | 'odds-converter' | 'lay' | 'exotics';
+export type CalculatorKind = 'bet' | 'odds-converter' | 'lay' | 'exotics' | 'dutching';
 
 /** How a page's calculator is named in its headings, the label over its panel and what its copied link holds. */
 export interface CalculatorKindCopy {
@@ -28,6 +28,7 @@ export const CALCULATOR_KINDS: Readonly<Record<CalculatorKind, CalculatorKindCop
   'odds-converter': { name: 'Odds calculator', panelLabel: 'Your price', linkSubject: 'this price' },
   lay: { name: 'Lay calculator', panelLabel: 'Your bet', linkSubject: 'this bet' },
   exotics: { name: 'Flexi calculator', panelLabel: 'Your bet', linkSubject: 'this bet' },
+  dutching: { name: 'Dutching calculator', panelLabel: 'Your selections', linkSubject: 'these selections' },
 };
 
 export interface CalculatorFaq {
@@ -61,7 +62,7 @@ interface PageCopy {
   readonly slug: string;
   readonly kind: CalculatorKind;
   readonly editions: readonly EditionId[];
-  /** How the page's bet starts; null for every kind but 'bet'. */
+  /** How the page's bet starts; null for every kind but 'bet' and 'dutching'. */
   readonly preset: BetPreset | null;
   /** The <title> and structured-data name: the calculator's name, a dash, then what it covers. */
   readonly title: string;
@@ -150,6 +151,68 @@ function toolPage(
   copy: BetTypeCopy,
 ): BetTypePage {
   return { slug, kind, editions, preset: null, layout: 'bet-type', ...copy, alsoSearchedAs: alsoSearchedAs(copy.keywords) };
+}
+
+/** The money examples a dutching page's FAQ works through, in its edition's odds and currency. */
+interface DutchingExample {
+  /** Three selections whose stakes split evenly to the cent. */
+  readonly selections: readonly [string, string, string];
+  readonly total: string;
+  readonly stakes: string;
+  readonly winnerReturn: string;
+  readonly profit: string;
+  /** Two selections whose combined chance is over 100%. */
+  readonly overSelections: string;
+  readonly overTotal: string;
+  readonly overReturns: string;
+}
+
+/** The dutching calculator on `editions`, its FAQ worked through `example`. */
+function dutchingPage(
+  editions: readonly EditionId[],
+  preset: DutchingPreset,
+  related: readonly string[],
+  example: DutchingExample,
+): BetTypePage {
+  const [first, second, third] = example.selections;
+  const keywords = ['dutch betting calculator', 'dutching calc', 'dutch bet calculator', 'dutching stake calculator', 'dutch calculator'];
+  return {
+    slug: 'dutching-calculator',
+    kind: 'dutching',
+    editions,
+    preset,
+    layout: 'bet-type',
+    title: 'Dutching Calculator - Split One Stake Across Selections',
+    heading: 'Dutching Calculator',
+    description:
+      'Split one total stake across 2 to 20 selections so whichever wins returns the same. See each stake, the return, the profit and the combined chance.',
+    intro:
+      'Enter a total stake and the odds for 2 to 20 selections in the same race or market to see how much to put on each, so whichever one wins returns the same. If none of them win, the whole stake is lost.',
+    summary: 'One total stake split across several selections so whichever wins returns about the same. Shows each stake, the return and the combined chance.',
+    reference: { selections: '2 to 20', bets: '1 per selection', covers: 'One stake split so any one winner returns the same.' },
+    related,
+    explainers: [],
+    faq: [
+      {
+        question: 'What is dutching?',
+        answer: `Dutching is backing two or more selections in the same race or market, with each stake sized so whichever one wins pays about the same return. Only one can win, so one bet pays and the others lose. If none of them win, you lose the whole stake: all ${example.total} in the example below.`,
+      },
+      {
+        question: 'How is a dutching stake split?',
+        answer: `Each selection gets a share of the total in line with 1 divided by its decimal odds. ${example.total} on ${first}, ${second} and ${third} splits into ${example.stakes}, and whichever wins returns ${example.winnerReturn}, a profit of ${example.profit}. Each stake is rounded to the cent, so returns can end up a cent or two apart.`,
+      },
+      {
+        question: 'What are the pros and cons of dutching?',
+        answer: `You know the return before the event starts, and it is the same whichever of your selections wins. But every selection you add lowers the profit, and if none of them win you lose the whole ${example.total} total stake.`,
+      },
+      {
+        question: 'How can I tell if dutching can make a profit?',
+        answer: `Add up each selection's implied chance. Under 100% leaves room for a profit: the example above adds up to 85%. At 100% or more a winner returns less than you staked: ${example.overTotal} on ${example.overSelections} returns ${example.overReturns}, whichever wins.`,
+      },
+    ],
+    keywords,
+    alsoSearchedAs: alsoSearchedAs(keywords),
+  };
 }
 
 const GLOBAL_RULE_4_AND_DEAD_HEATS: CalculatorExplainer = {
@@ -1226,6 +1289,26 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       },
     ],
     keywords: ['flexi calculator', 'trifecta calculator', 'first four calculator', 'quaddie calculator', 'flexi bet calc', 'trifecta calculater', 'quadie calculator'],
+  }),
+  dutchingPage(AU, { type: 'dutching', oddsFormat: 'decimal' }, ['each-way-calculator', 'odds-calculator', 'lay-calculator'], {
+    selections: ['2.50', '4.00', '5.00'],
+    total: '$85.00',
+    stakes: '$40.00, $25.00 and $20.00',
+    winnerReturn: '$100.00',
+    profit: '$15.00',
+    overSelections: '1.80 and 2.00',
+    overTotal: '$100.00',
+    overReturns: '$94.73 or $94.74',
+  }),
+  dutchingPage(GLOBAL, { type: 'dutching', oddsFormat: 'fractional' }, ['each-way-calculator', 'odds-calculator', 'lay-calculator'], {
+    selections: ['6/4', '3/1', '4/1'],
+    total: '£85.00',
+    stakes: '£40.00, £25.00 and £20.00',
+    winnerReturn: '£100.00',
+    profit: '£15.00',
+    overSelections: '4/5 and evens',
+    overTotal: '£100.00',
+    overReturns: '£94.73 or £94.74',
   }),
 ];
 

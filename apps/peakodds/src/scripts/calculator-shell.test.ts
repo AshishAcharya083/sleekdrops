@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeDocument, FakeElement, asParentNode } from '../lib/browser-fakes.ts';
-import { showResults, syncUrl, wireOddsFields, type UrlDeps } from './calculator-shell.ts';
+import { showFieldError, showResults, syncUrl, wireOddsFields, type UrlDeps } from './calculator-shell.ts';
 
 /** An OddsField as the component renders it: the input, the readout and the refusal note. */
 function oddsField(typed: string) {
@@ -62,6 +62,27 @@ test('invalid odds are explained beside the field and mark the input invalid', (
   input.dispatch('input');
   assert.equal(refusal.hidden, true);
   assert.equal(input.attributes.get('aria-invalid'), 'false');
+});
+
+test('a field error shows its reason, marks the input invalid and names the note, then clears all three', () => {
+  const document = new FakeDocument();
+  const input = new FakeElement(document);
+  const text = new FakeElement(document, { 'data-field-error-text': '' });
+  const error = Object.assign(new FakeElement(document, { 'data-field-error': '', hidden: '' }, [text]), { id: 'stake-error' });
+  const show = (reason: string | null): void =>
+    showFieldError(input as unknown as HTMLInputElement, error as unknown as HTMLElement, reason);
+
+  show('The stake must be more than 0');
+  assert.equal(error.hidden, false);
+  assert.equal(text.textContent, 'The stake must be more than 0');
+  assert.equal(input.attributes.get('aria-invalid'), 'true');
+  assert.equal(input.attributes.get('aria-describedby'), 'stake-error');
+
+  show(null);
+  assert.equal(error.hidden, true);
+  assert.equal(text.textContent, '');
+  assert.equal(input.attributes.get('aria-invalid'), 'false');
+  assert.equal(input.hasAttribute('aria-describedby'), false);
 });
 
 test('showResults writes each named figure and hides one with no value', () => {

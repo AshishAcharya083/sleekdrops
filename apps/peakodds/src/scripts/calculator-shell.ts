@@ -85,17 +85,24 @@ function showOddsReadout(field: HTMLElement): void {
     setText(readout, '[data-odds-chance]', shown.chance);
   }
 
-  refusal.hidden = shown.kind !== 'refusal';
-  setText(refusal, '[data-field-error-text]', shown.kind === 'refusal' ? shown.reason : '');
-  if (shown.kind === 'refusal') {
-    field.dataset.invalid = '';
-    input.setAttribute('aria-invalid', 'true');
-    input.setAttribute('aria-describedby', refusal.id);
-  } else {
-    delete field.dataset.invalid;
-    input.setAttribute('aria-invalid', 'false');
-    input.setAttribute('aria-describedby', readout.id);
-  }
+  showFieldError(input, refusal, shown.kind === 'refusal' ? shown.reason : null, readout.id);
+  if (shown.kind === 'refusal') field.dataset.invalid = '';
+  else delete field.dataset.invalid;
+}
+
+/**
+ * Shows `reason` in the FieldError `error` and marks `input` invalid, naming
+ * the note in its aria-describedby; with null, hides the note, marks the input
+ * valid and points aria-describedby back at `describedByWhenValid` (or drops
+ * it). The one writer of a calculator field's error ([peakodds.calculator-field-errors]).
+ */
+export function showFieldError(input: HTMLInputElement, error: HTMLElement, reason: string | null, describedByWhenValid: string | null = null): void {
+  error.hidden = reason === null;
+  setText(error, '[data-field-error-text]', reason ?? '');
+  input.setAttribute('aria-invalid', String(reason !== null));
+  const describedBy = reason === null ? describedByWhenValid : error.id;
+  if (describedBy === null) input.removeAttribute('aria-describedby');
+  else input.setAttribute('aria-describedby', describedBy);
 }
 
 /** Writes `text` into the element `selector` finds under `scope`, leaving it untouched when it already reads so. */

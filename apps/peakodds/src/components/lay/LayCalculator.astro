@@ -1,11 +1,10 @@
 ---
 // The lay calculator's fields: the back bet's stake and odds, the lay odds and
 // show in LayResults; lib/lay-view.ts works them out and scripts/lay-calculator.ts draws them.
-// show in LayResults; scripts/lay-calculator.ts works them out.
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import NumberField from '@components/calculator/NumberField.astro';
 import OddsField from '@components/calculator/OddsField.astro';
-import LayWorking from '@components/lay/LayWorking.astro';
+import WorkingPanel from '@components/calculator/WorkingPanel.astro';
 import type { Edition } from '@data/editions';
 import { LAY_FIGURES } from '@lib/lay-view';
 
@@ -48,7 +47,7 @@ const { edition } = Astro.props;
       />
     </div>
   </fieldset>
-  <LayWorking lines={LAY_FIGURES} />
+  <WorkingPanel lines={LAY_FIGURES} hooks={{ 'data-lay-working': '' }} />
 </div>
 
 <script>

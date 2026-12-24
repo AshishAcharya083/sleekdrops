@@ -49,6 +49,7 @@ test('the hub table lists every other calculator on its edition, in order, with 
       ['Odds Calculator', '/au/odds-calculator'],
       ['Lay Calculator', '/au/lay-calculator'],
       ['Flexi Calculator', '/au/flexi-calculator'],
+      ['Dutching Calculator', '/au/dutching-calculator'],
     ],
   );
   const lucky15 = calculatorReference('global').find((row) => row.href === '/global/lucky-15-calculator');

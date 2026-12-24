@@ -30,6 +30,8 @@ import {
   type ExoticEntry,
   type ExoticType,
 } from './flexi-calc.ts';
+import type { ShownOddsFormat } from './calculator-view.ts';
+import { MAX_DUTCH_SELECTIONS, MIN_DUTCH_SELECTIONS } from './dutch-calc.ts';
 import { COMMISSION_PERCENT_RANGE, STAKE_RANGE } from './lay-calc.ts';
 
 /** Longer than any price, stake or dividend a punter types. */
@@ -54,14 +56,17 @@ export function readNumberParam(
 }
 
 /** How a calculator page's bet starts before the punter changes anything. */
-export interface BetPreset {
+export type BetPreset = BetTypePreset | DutchingPreset;
+
+/** How a bet calculator page's bet starts. */
+export interface BetTypePreset {
   /** The bet type, also used when a link names one this page does not know. */
   readonly type: BetType;
   /** Each way on from the start, as on the each way calculator. */
   readonly eachWay: boolean;
 }
 
-export interface BetDefaults extends BetPreset {
+export interface BetDefaults extends BetTypePreset {
   /** The page's edition: a link never moves a bet between editions. */
   readonly edition: EditionId;
 }
@@ -381,4 +386,45 @@ function readRunnerList(params: URLSearchParams, key: string, runners: number): 
   const numbers = text.split(RUNNER_SEPARATOR).map(Number);
   const valid = numbers.filter((runner) => Number.isInteger(runner) && runner >= 1 && runner <= runners);
   return [...new Set(valid)].sort((a, b) => a - b);
+}
+
+// ---- Dutching calculator ----
+
+/** How a dutching page starts: the odds format its toggle and placeholders lead with. */
+export interface DutchingPreset {
+  readonly type: 'dutching';
+  readonly oddsFormat: ShownOddsFormat;
+}
+
+/** Tells a bet calculator page's preset from a dutching page's. */
+export function isBetTypePreset(preset: BetPreset): preset is BetTypePreset {
+  return preset.type !== 'dutching';
+}
+
+/** The dutching calculator's fields as typed. */
+export interface DutchingState {
+  readonly stake: string;
+  /** One price per selection row, '' for a row left empty. */
+  readonly odds: readonly string[];
+}
+
+const DUTCHING_KEY = { stake: 's', selections: 'n', odds: 'o' } as const;
+
+/** The dutching bet as URL search params: the stake, the row count and each row's odds as typed ('o1', 'o2'). */
+export function encodeDutching(state: DutchingState): URLSearchParams {
+  const params = new URLSearchParams();
+  setOptionalText(params, DUTCHING_KEY.stake, state.stake);
+  params.set(DUTCHING_KEY.selections, String(state.odds.length));
+  state.odds.forEach((odds, index) => setOptionalText(params, `${DUTCHING_KEY.odds}${index + 1}`, odds));
+  return params;
+}
+
+/** The dutching bet a link holds: two rows unless it names between 2 and 20, and empty fields for anything unreadable. */
+export function decodeDutching(params: URLSearchParams): DutchingState {
+  const requested = readNumberParam(params, DUTCHING_KEY.selections, { min: MIN_DUTCH_SELECTIONS, max: MAX_DUTCH_SELECTIONS });
+  const rows = requested !== null && Number.isInteger(requested) ? requested : MIN_DUTCH_SELECTIONS;
+  return {
+    stake: readTextParam(params, DUTCHING_KEY.stake) ?? '',
+    odds: Array.from({ length: rows }, (_, index) => readTextParam(params, `${DUTCHING_KEY.odds}${index + 1}`) ?? ''),
+  };
 }
