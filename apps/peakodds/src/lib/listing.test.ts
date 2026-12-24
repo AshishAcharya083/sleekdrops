@@ -32,7 +32,6 @@ function post(slug: string, fields: Partial<PeakOddsPost> = {}): PeakOddsPost {
     sport: 'Football',
     postType: 'preview',
     editionId: 'au',
-    author: 'PeakOdds Editorial Team',
     tags: [],
     sources: [],
     pubDate: '2026-11-10',
