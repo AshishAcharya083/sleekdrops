@@ -290,6 +290,7 @@ const PUNTERGANG_REFUSED: Record<string, unknown> = {
   'a seenAt without an offset': { ...chance, data: { ...chance.data, seenAt: '2026-12-24T19:30:00' } },
   'a time zone that is not an IANA name': { ...chance, data: { ...chance.data, timeZone: '+11:00' } },
   'odds that show as 1.00': { ...chance, data: { ...chance.data, selections: [{ label: 'Swans', decimalOdds: 1.004 }] } },
+  'odds quoted to three places': { ...chance, data: { ...chance.data, selections: [{ label: 'Swans', decimalOdds: 1.855 }] } },
   'a kind that does not fit its sport': { ...worm, data: { ...worm.data, sport: 'Football' } },
   'series of different lengths': { ...worm, data: { ...worm.data, series: [worm.data.series[0], { label: 'Team B', values: [4, 11] }] } },
   'a marker outside the chart': { ...worm, data: { ...worm.data, markers: [{ series: 0, period: 3, label: 'Wicket' }] } },
@@ -432,6 +433,18 @@ test('a graphic fenced inside nested lists and quotes is refused, not skipped', 
     assert.deepEqual(
       graphicProblems(['Intro.', opening, json, '```'].join('\n'), sleekdrops()),
       ['graphic 1 (line 2): must open with a line of exactly ```graphic, outside any list or quote'],
+      opening,
+    );
+  }
+});
+
+test('a graphic whose fence spells graphic with escapes or character references is refused, not skipped', () => {
+  const json = JSON.stringify(takeaways);
+  for (const opening of ['```&#103;raphic', '~~~gr&#x61;phic', '```\\graphic']) {
+    const closing = opening.startsWith('~') ? '~~~' : '```';
+    assert.deepEqual(
+      graphicProblems([opening, json, closing].join('\n'), sleekdrops()),
+      ['graphic 1 (line 1): must open with a line of exactly ```graphic, outside any list or quote'],
       opening,
     );
   }

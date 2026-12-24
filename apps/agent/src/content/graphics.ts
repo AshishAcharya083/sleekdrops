@@ -580,8 +580,13 @@ const CONTAINER_PREFIX = String.raw`(?:[ \t]|>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))*`
  * Any line a markdown processor could open a graphic code block with: ``` or
  * ~~~, indented, quoted or in a list item, however deeply nested. Each one is
  * checked, so a graphic can never reach a site in a form this module did not see.
+ * CommonMark decodes backslash escapes and character references in a fence's
+ * info string (```&#103;raphic is a graphic), so any info word holding & or \
+ * counts as one too.
  */
-const ANY_GRAPHIC_FENCE = new RegExp(String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*${GRAPHIC_FENCE}(?![^ \t])`);
+const ANY_GRAPHIC_FENCE = new RegExp(
+  String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*(?:${GRAPHIC_FENCE}(?![^ \t])|[^ \t]*[&\\])`,
+);
 const CLOSING_FENCE = new RegExp(String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*$`);
 
 /** Every graphic block in a markdown body, in order. */
