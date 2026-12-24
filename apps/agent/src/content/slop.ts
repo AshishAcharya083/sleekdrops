@@ -404,7 +404,8 @@ export function proseLines(markdown: string): string[] {
   return out;
 }
 
-function countWords(lines: string[]): number {
+/** Words in the prose of these lines, ignoring markdown punctuation. */
+export function countWords(lines: string[]): number {
   return lines
     .join(' ')
     .replace(/[#>*_[\]]/g, ' ')
@@ -433,6 +434,9 @@ function scan(
   }
   return { matches, lines: lineNumbers, count };
 }
+
+/** Where one sentence ends and the next begins in running prose. */
+export const SENTENCE_BOUNDARY = /(?<=[.!?])\s+(?=[A-Z"'“‘])/;
 
 /** A sentence with the body line it starts on, so findings stay anchored. */
 interface SentenceSpan {
@@ -472,7 +476,7 @@ function sentenceSpans(lines: string[]): SentenceSpan[] {
   const spans: SentenceSpan[] = [];
   let cursor = 0;
   let keptIndex = 0;
-  for (const raw of body.split(/(?<=[.!?])\s+(?=[A-Z"'“‘])/)) {
+  for (const raw of body.split(SENTENCE_BOUNDARY)) {
     const start = cursor;
     cursor += raw.length + 1;
     const text = raw.trim();
@@ -724,7 +728,8 @@ function blocks(lines: string[]): Block[] {
   return out;
 }
 
-const FAQ_HEADING = /^(?:faq|faqs|frequently\s+asked)/i;
+/** The heading an FAQ section opens under. */
+export const FAQ_HEADING = /^(?:faq|faqs|frequently\s+asked)/i;
 
 /**
  * Line range of the FAQ section, or null. Its answers are uniform by
@@ -757,7 +762,7 @@ function mean(values: number[]): number {
 }
 
 function firstSentence(text: string): string {
-  const [first] = text.split(/(?<=[.!?])\s+(?=[A-Z"'“‘])/);
+  const [first] = text.split(SENTENCE_BOUNDARY);
   return (first ?? text).trim();
 }
 
