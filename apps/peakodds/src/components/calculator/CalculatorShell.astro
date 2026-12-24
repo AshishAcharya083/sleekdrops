@@ -27,7 +27,7 @@ import Fact from '@components/listing/Fact.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
-import { MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorKind, type CalculatorPage } from '@data/calculators';
+import { CALCULATOR_KINDS, MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorPage } from '@data/calculators';
 import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
@@ -39,28 +39,11 @@ interface Props {
   page: CalculatorPage;
 }
 
-/** What each kind of calculator is called in the page's own headings. */
-const CALCULATOR_NAMES: Readonly<Record<CalculatorKind, string>> = {
-  bet: 'Bet calculator',
-  'odds-converter': 'Odds calculator',
-  lay: 'Lay calculator',
-  exotics: 'Flexi calculator',
-};
-
-/** The label over the panel, and what its copied link holds. */
-const PANEL_SUBJECTS: Readonly<Record<CalculatorKind, { readonly label: string; readonly link: string }>> = {
-  bet: { label: 'Your bet', link: 'this bet' },
-  'odds-converter': { label: 'Your price', link: 'this price' },
-  lay: { label: 'Your bet', link: 'this bet' },
-  exotics: { label: 'Your bet', link: 'this bet' },
-};
-
 const { edition, page } = Astro.props;
 const canonicalPath = calculatorHref(edition.id, page);
 const pageLink = new URL(canonicalPath, Astro.site).href;
 const meta = pageMeta(edition, { heading: page.title, summary: page.description });
-const name = CALCULATOR_NAMES[page.kind];
-const subject = PANEL_SUBJECTS[page.kind];
+const { name, panelLabel, linkSubject } = CALCULATOR_KINDS[page.kind];
 const edition_ = editionLabel(edition.id);
 const home = { label: edition.name, href: editionHref(edition.id) };
 const mainPage = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
@@ -102,13 +85,13 @@ const explainerId = (index: number): string => `calculator-explainer-${index + 1
         <section class="panel" aria-labelledby="calculator-heading" data-calculator={page.slug}>
           <h2 class="visually-hidden" id="calculator-heading">{name}</h2>
           <div class="panel-head">
-            <span class="panel-label"><Eyebrow parts={[subject.label]} /></span>
+            <span class="panel-label"><Eyebrow parts={[panelLabel]} /></span>
             <div class="actions" data-copy-scope>
               <span class="visually-hidden" data-copy-source data-copy-link-source>{pageLink}</span>
               <CopyButton
                 kind="text"
                 text={pageLink}
-                label={`Copy a link to ${subject.link}`}
+                label={`Copy a link to ${linkSubject}`}
                 idleLabel="Copy link"
                 hooks={{ 'data-copy-link': '' }}
               />

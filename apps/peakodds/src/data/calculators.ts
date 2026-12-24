@@ -16,6 +16,20 @@ import type { EditionId } from './editions.ts';
 
 export type CalculatorKind = 'bet' | 'odds-converter' | 'lay' | 'exotics';
 
+/** How a page's calculator is named in its headings, the label over its panel and what its copied link holds. */
+export interface CalculatorKindCopy {
+  readonly name: string;
+  readonly panelLabel: string;
+  readonly linkSubject: string;
+}
+
+export const CALCULATOR_KINDS: Readonly<Record<CalculatorKind, CalculatorKindCopy>> = {
+  bet: { name: 'Bet calculator', panelLabel: 'Your bet', linkSubject: 'this bet' },
+  'odds-converter': { name: 'Odds calculator', panelLabel: 'Your price', linkSubject: 'this price' },
+  lay: { name: 'Lay calculator', panelLabel: 'Your bet', linkSubject: 'this bet' },
+  exotics: { name: 'Flexi calculator', panelLabel: 'Your bet', linkSubject: 'this bet' },
+};
+
 export interface CalculatorFaq {
   readonly question: string;
   readonly answer: string;
