@@ -701,7 +701,7 @@ export interface SeoReview {
     picks: Array<{ pick: string; cons: string[]; hedged: boolean }>;
     notes: string;
   };
-  /** Set by the runner when revision rounds ran out but we shipped anyway. */
+  /** Set by the runner when revision rounds ran out with the review still failing; such an article never publishes without an editor. */
   forcedThrough?: boolean;
 }
 

@@ -485,8 +485,13 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         summary = image.summary;
       }
       const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
+      const hold = publishMode === 'auto' ? failedReviewHold(article) : null;
+      if (hold) {
+        summary = `${summary}; ${hold.summary}`;
+        onCommitted = hold.onCommitted;
+      }
       next =
-        publishMode === 'approval'
+        publishMode === 'approval' || hold
           ? { stage: 'publish', status: 'waiting_approval' }
           : { stage: 'publish', status: 'queued' };
       break;
@@ -532,6 +537,39 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
 
   return { next, summary, onCommitted };
 };
+
+/** The image session's line for an auto-publish article held because its review never passed. */
+export const FAILED_REVIEW_HOLD_MESSAGE =
+  'held for approval: its SEO review still failed when the revision rounds ran out';
+
+/**
+ * An article whose SEO review was forced through to assembly - it still failed
+ * when the revision rounds ran out - is never published without an editor,
+ * even where the platform publishes on its own: a failing review can carry
+ * prices, specs or dates the dossier does not support. Null when it passed.
+ */
+function failedReviewHold(article: ArticleRow): Required<Omit<StageOutcome, 'next'>> | null {
+  const review = article.seo_review;
+  if (review?.forcedThrough !== true) return null;
+  const unsupported = review.claimAudit?.unsupported ?? null;
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    revision_rounds: article.revision_round,
+    unsupported_specifics: unsupported,
+    daily_auto: article.daily_auto === true,
+  };
+  return {
+    summary:
+      unsupported === null
+        ? FAILED_REVIEW_HOLD_MESSAGE
+        : `${FAILED_REVIEW_HOLD_MESSAGE} (${plural(unsupported, 'unsupported specific')})`,
+    onCommitted: (trackEvent) => {
+      log.info('article held for approval after a failed review', reported);
+      trackEvent({ name: AGENT_EVENTS.articleHeldAfterFailedReview, distinctId: article.id, properties: reported });
+    },
+  };
+}
 
 /**
  * Assemble, and when the assembly check rejects the draft, send it back to the
