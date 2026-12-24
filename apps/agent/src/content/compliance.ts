@@ -11,6 +11,7 @@
 import { type AffiliateLink, isWebUrl, parseOffsetTimestamp } from './contract.js';
 import type { PriceObservation } from '../pipeline/types.js';
 import { excerpt } from '../lib/excerpt.js';
+import { MINUTE_MS } from '../lib/timeUnits.js';
 import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
 import { bookmakerDomainsForName, PEAKODDS_PHRASE_RULES } from '../platform/peakodds/phrases.js';
@@ -205,7 +206,7 @@ function describeHits(hits: readonly ComplianceHit[], label: (hit: ComplianceHit
 }
 
 /** A money amount: "$20", "A$1.5m", "£500", "20 dollars", "USD 100". Not "pounds": that is a fighter's weight as often as a price. */
-const CURRENCY_AMOUNT =
+export const CURRENCY_AMOUNT =
   /(?:\b(?:A|AU|US|NZ|C)\$|[$£€¥])\s?\d(?:[\d,.]*\d)?(?:\s?(?:m|bn|k|million|billion)\b)?|\b\d[\d,.]*\s?(?:m|bn|k|million|billion)?\s?(?:AUD|USD|GBP|EUR|NZD|dollars?|euros?)\b|\b(?:AUD|USD|GBP|EUR|NZD)\s?\d(?:[\d,.]*\d)?/gi;
 
 // ------------------------------------------------------------------ attached bookmaker links
@@ -387,7 +388,17 @@ export function parseAsAt(cell: string): Date | null {
 }
 
 /** Allowance for a clock that runs a little ahead of the source that stamped the price. */
-const FUTURE_TOLERANCE_MS = 10 * 60_000;
+export const FUTURE_TOLERANCE_MS = 10 * MINUTE_MS;
+
+/** Whether the research read these decimal odds on a web page in the same minute as `seen`. */
+export function researchSawOddsAt(prices: readonly PriceObservation[], odds: number, seen: Date): boolean {
+  const minute = Math.floor(seen.getTime() / MINUTE_MS);
+  return prices.some((price) => {
+    if (price.value !== odds || !isWebUrl(price.sourceUrl)) return false;
+    const at = parseOffsetTimestamp(price.observedAt);
+    return at !== null && Math.floor(at.getTime() / MINUTE_MS) === minute;
+  });
+}
 
 function picksTableProblems(body: string, now: Date, prices?: readonly PriceObservation[]): string[] {
   // Older dossiers only recorded dateChecked. Never fall back to a date-only
@@ -435,12 +446,12 @@ function picksTableProblems(body: string, now: Date, prices?: readonly PriceObse
       } else if (seen.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
         problems.push(`picks table row ${n}: the As at time "${asAt}" is in the future`);
       } else if (prices && isDecimalOdds(odds)) {
-        const matched = prices.some((price) => {
-          if (price.value !== Number(odds) || !isWebUrl(price.sourceUrl)) return false;
-          if (datedOnly) return price.dateChecked === asAt.slice(0, 10);
-          const at = parseOffsetTimestamp(price.observedAt);
-          return at && Math.floor(at.getTime() / 60_000) === Math.floor(seen.getTime() / 60_000);
-        });
+        const matched = datedOnly
+          ? prices.some(
+              (price) =>
+                price.value === Number(odds) && isWebUrl(price.sourceUrl) && price.dateChecked === asAt.slice(0, 10),
+            )
+          : researchSawOddsAt(prices, Number(odds), seen);
         if (!matched) problems.push(`picks table row ${n}: no matching price and observation time in the research`);
       }
     }

@@ -30,6 +30,9 @@ catalogs:
     wrangler:
       specifier: 4.93.1
       version: 4.93.1
+    zod:
+      specifier: ^3.25.0
+      version: 3.25.76
 
 patchedDependencies:
   '@getdevteam/analytics-web@0.13.4':
@@ -143,7 +146,7 @@ importers:
         specifier: 'catalog:'
         version: 0.34.5
       zod:
-        specifier: ^3.25.0
+        specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
       '@types/node':
@@ -182,6 +185,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -222,6 +228,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

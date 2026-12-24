@@ -40,7 +40,7 @@
     "import-in-the-middle": "3.7.1",
     "pg": "^8.16.0",
     "sharp": "catalog:",
-    "zod": "^3.25.0"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

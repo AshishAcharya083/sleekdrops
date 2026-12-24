@@ -31,7 +31,8 @@
     "remark-gfm": "^4.0.1",
     "schema-dts": "^2.0.0",
     "sharp": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
