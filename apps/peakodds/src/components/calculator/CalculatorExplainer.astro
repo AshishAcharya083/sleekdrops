@@ -1,0 +1,95 @@
+---
+// One explainer from a calculator page's copy: its heading over a row of
+// filled cards, such as the hub's reasons to use it or Rule 4 and dead heats.
+// Three cards sit side by side on lime, sky and yolk; two sit on yolk and sky.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { CalculatorExplainer } from '@data/calculators';
+
+interface Props {
+  explainer: CalculatorExplainer;
+  /** The heading's id, unique on the page. */
+  id: string;
+}
+
+const { explainer, id } = Astro.props;
+---
+
+<section aria-labelledby={id}>
+  <SectionHeading id={id} title={explainer.heading} />
+  <ul class="cards" data-count={explainer.cards.length}>
+    {
+      explainer.cards.map((card) => (
+        <li>
+          <h3>{card.title}</h3>
+          <p>{card.body}</p>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cards[data-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  li {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2-5);
+    padding: var(--space-6);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-lime);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  li:nth-child(2) {
+    background: var(--color-sky-soft);
+  }
+
+  li:nth-child(3) {
+    background: var(--color-yolk-2);
+  }
+
+  .cards[data-count='2'] li:first-child {
+    background: var(--color-yolk-2);
+  }
+
+  h3 {
+    margin: 0;
+    font: 900 var(--text-xl) / 1.1 var(--font-display);
+    letter-spacing: var(--tracking-display);
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: var(--text-base);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 1020px) {
+    .cards,
+    .cards[data-count='2'] {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+
+  @media (max-width: 640px) {
+    li {
+      padding: var(--space-5) var(--space-4);
+      box-shadow: var(--shadow-hard-sm);
+    }
+  }
+</style>

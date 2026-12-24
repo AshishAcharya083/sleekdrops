@@ -4,11 +4,12 @@ import { CALCULATOR_PAGES, calculatorPage } from '../data/calculators.ts';
 import {
   assertNoCalculatorSlugClash,
   calculatorAlternates,
-  calculatorLinks,
   calculatorName,
+  calculatorReference,
   calculatorRoutes,
   calculatorStructuredData,
   calculatorSwitchHref,
+  relatedCalculators,
 } from './calculator-pages.ts';
 
 test('there is one route for every calculator page on every edition it lists', () => {
@@ -37,27 +38,49 @@ test('a page is named in links by its title before the dash', () => {
   assert.equal(calculatorName(calculatorPage('au', 'same-game-multi-calculator')), 'Same Game Multi Calculator');
 });
 
-test('the main bet calculator links every calculator on its edition as calculators by bet type', () => {
-  const au = calculatorLinks('au', 'bet-calculator');
-  assert.equal(au.heading, 'Calculators by bet type');
-  assert.deepEqual(au.links, [
-    { label: 'Bet Calculator', href: '/au/bet-calculator', current: true },
-    { label: 'Multi Calculator', href: '/au/multi-calculator', current: false },
-    { label: 'Same Game Multi Calculator', href: '/au/same-game-multi-calculator', current: false },
-    { label: 'Each Way Calculator', href: '/au/each-way-calculator', current: false },
-    { label: 'Odds Calculator', href: '/au/odds-calculator', current: false },
-    { label: 'Lay Calculator', href: '/au/lay-calculator', current: false },
-    { label: 'Flexi Calculator', href: '/au/flexi-calculator', current: false },
-  ]);
-  const global = calculatorLinks('global', 'bet-calculator').links.map((link) => link.href);
-  assert.equal(global.length, calculatorRoutes().filter(({ edition }) => edition.id === 'global').length);
-  assert.ok(!global.includes('/global/flexi-calculator'));
+test('the hub table lists every other calculator on its edition, in order, with its counts and link', () => {
+  const au = calculatorReference('au');
+  assert.deepEqual(
+    au.map((row) => [row.name, row.href]),
+    [
+      ['Multi Calculator', '/au/multi-calculator'],
+      ['Same Game Multi Calculator', '/au/same-game-multi-calculator'],
+      ['Each Way Calculator', '/au/each-way-calculator'],
+      ['Odds Calculator', '/au/odds-calculator'],
+      ['Lay Calculator', '/au/lay-calculator'],
+      ['Flexi Calculator', '/au/flexi-calculator'],
+    ],
+  );
+  const lucky15 = calculatorReference('global').find((row) => row.href === '/global/lucky-15-calculator');
+  assert.deepEqual(
+    lucky15 && { selections: lucky15.selections, bets: lucky15.bets },
+    { selections: '4', bets: '15' },
+  );
+  const global = calculatorReference('global').map((row) => row.href);
+  assert.equal(global.length, calculatorRoutes().filter(({ edition }) => edition.id === 'global').length - 1);
+  assert.ok(!global.includes('/global/bet-calculator') && !global.includes('/global/flexi-calculator'));
 });
 
-test('a landing page lists the other calculators and marks itself', () => {
-  const { heading, links } = calculatorLinks('global', 'lucky-15-calculator');
-  assert.equal(heading, 'Other calculators');
-  assert.deepEqual(links.filter((link) => link.current).map((link) => link.href), ['/global/lucky-15-calculator']);
+test('a page\'s related calculators come in its own order, each with its name, link and summary', () => {
+  const page = calculatorPage('global', 'lucky-15-calculator');
+  const related = relatedCalculators('global', page);
+  assert.deepEqual(
+    related.map((link) => link.href),
+    page.related.map((slug) => `/global/${slug}`),
+  );
+  const yankee = calculatorPage('global', 'yankee-calculator');
+  assert.deepEqual(related[0], {
+    name: 'Yankee Calculator',
+    href: '/global/yankee-calculator',
+    summary: yankee.layout === 'bet-type' ? yankee.summary : '',
+  });
+});
+
+test('a related calculator the edition does not have fails the build, naming both pages', () => {
+  assert.throws(() => relatedCalculators('au', { slug: 'multi-calculator', related: ['lucky-15-calculator'] }), {
+    message: "The au multi-calculator page links 'lucky-15-calculator', which is no bet-type calculator on that edition",
+  });
+  assert.throws(() => relatedCalculators('global', { slug: 'lay-calculator', related: ['bet-calculator'] }), /'bet-calculator'/);
 });
 
 test('a page on both editions names both copies for hreflang, and a page on one edition names none', () => {
