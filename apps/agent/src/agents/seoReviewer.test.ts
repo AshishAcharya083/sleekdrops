@@ -8,7 +8,8 @@
 // reviewer could not express at all: a specific the dossier does not carry, a
 // piece that adds nothing to the results already ranking, and a draft that
 // refuses to take a position.
-import { test } from 'node:test';
+import '../db/noDatabase.js';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   finalizeReview,
@@ -20,10 +21,17 @@ import {
   type CompetitorDelta,
   type PositionCheck,
   type ReviewAudits,
+  runSeoReviewer,
 } from './seoReviewer.js';
+import { promptContextFromSeed } from './context.js';
 import { readabilityProblems } from '../content/readability.js';
+import { selectShape, shapeRecord } from '../content/shapes.js';
 import { detectSlop } from '../content/slop.js';
-import type { SeoReview } from '../pipeline/types.js';
+import { UsageTracker } from '../llm/index.js';
+import { withModelStub } from '../llm/modelStub.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
+import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
+import type { ArticleRow, EditorialAngle, SeoReview } from '../pipeline/types.js';
 
 const CLEAN = 'The Ninja AF160 costs $229 at Amazon Australia. It holds 5.7 litres.';
 const SLOPPY = 'This robust solution seamlessly delves into the audio landscape.';
@@ -491,4 +499,94 @@ test('readability issues past the cap are rolled up into one', () => {
   const readability = review.issues.filter((issue) => issue.issue.startsWith(ISSUE_PREFIX.readability));
   assert.equal(readability.length, 9);
   assert.equal(readability.at(-1)?.issue, `${ISSUE_PREFIX.readability}2 further paragraph(s) or run(s) over the limits.`);
+});
+
+/** The stage run end to end, every model call answered with a passing verdict. */
+async function reviewDraft(
+  seed: typeof peakoddsSeed,
+  shapeId: string,
+  draft: string,
+): Promise<SeoReview> {
+  const ctx = promptContextFromSeed(seed, 'au');
+  const angle: EditorialAngle = {
+    thesis: 'A line market is a handicap, not a prediction.',
+    reader: 'Someone placing a first line bet.',
+    contrarianTake: '',
+    defensible: false,
+    weakness: 'No data on how often favourites cover.',
+    informationGain: [],
+    shape: shapeId,
+    shapeRationale: 'It explains one market.',
+    byline: '',
+    bylineRationale: '',
+  };
+  const shape = shapeRecord(selectShape({ platform: ctx.platform, postType: 'guide', angle }));
+  assert.equal(shape.id, shapeId);
+  const article = {
+    id: '33333333-4444-5555-6666-777777777777',
+    platform_id: ctx.platform.id,
+    edition_id: 'au',
+    title: 'How line markets work',
+    slug: 'how-line-markets-work',
+    category: 'AFL',
+    post_type: 'guide',
+    revision_round: 0,
+    research: null,
+    keyword_plan: null,
+    editorial_angle: angle,
+    structure_shape: shape,
+    outline: null,
+    draft_md: draft,
+  } as unknown as ArticleRow;
+  const reply = (prompt: string): string =>
+    prompt.startsWith('Audit every specific')
+      ? '{"claims": [], "notes": ""}'
+      : JSON.stringify({ ...verdict(), position: position() });
+  mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-24T00:00:00.000Z') });
+  try {
+    return await withModelStub(async (call) => reply(call.prompt), () =>
+      runSeoReviewer(ctx, article, 'm', new UsageTracker()),
+    );
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+const readabilityIssues = (review: SeoReview): string[] =>
+  review.issues.map((issue) => issue.issue).filter((issue) => issue.startsWith(ISSUE_PREFIX.readability));
+
+const shortParagraph = (i: number) => `Point ${i} takes one short sentence. It adds a second.`;
+
+const SCANNABLE_GUIDE = [
+  '## Key takeaways',
+  '- A line gives the underdog a head start.',
+  '- Prices near 1.90 imply about a 52.6% chance.',
+  '- The margin is the gap above 100%.',
+  '## What it means',
+  shortParagraph(1),
+  shortParagraph(2),
+  '1. Take the price.\n2. Divide one by it.',
+  shortParagraph(3),
+].join('\n\n');
+
+test('the review sends a PunterGang guide without Key takeaways back, and passes a scannable one', async () => {
+  const scannable = await reviewDraft(peakoddsSeed, 'punter-guide', SCANNABLE_GUIDE);
+  assert.deepEqual(readabilityIssues(scannable), []);
+  assert.equal(scannable.pass, true);
+
+  const untitled = SCANNABLE_GUIDE.replace('## Key takeaways\n\n', '');
+  const review = await reviewDraft(peakoddsSeed, 'punter-guide', untitled);
+  assert.deepEqual(readabilityIssues(review), [
+    `${ISSUE_PREFIX.readability}the draft does not open with a "## Key takeaways" heading followed by a bulleted list.`,
+  ]);
+  assert.equal(review.pass, false);
+});
+
+test('the review sends a wall of paragraphs back on SleekDrops, which owes no Key takeaways', async () => {
+  const wall = Array.from({ length: 6 }, (_, i) => shortParagraph(i)).join('\n\n');
+  const review = await reviewDraft(sleekdropsSeed, 'question-led', wall);
+  assert.deepEqual(readabilityIssues(review), [
+    `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 1 with no list, table or graphic between them.`,
+  ]);
+  assert.equal(review.pass, false);
 });
