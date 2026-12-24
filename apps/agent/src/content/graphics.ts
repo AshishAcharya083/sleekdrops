@@ -2,14 +2,16 @@
 // in a post body and a site may draw, and the checks a graphic passes before it
 // is published.
 //
-// A graphic is a fenced ```graphic block holding one JSON object:
+// A graphic is a fenced ```graphic block holding one JSON object with exactly
+// these keys:
 //   {"type": "bar-chart", "title": "...", "alt": "...", "sources": [...],
 //    "assumptions": [...], "data": {...}}
 // The model writes data, never markup: each site draws the graphic from it in
 // its own style, so a body never carries HTML or SVG and every graphic stays
 // on-brand. Mirrors apps/peakodds/src/lib/graphic-spec.ts and
-// apps/sleekdrops/src/lib/graphic-spec.ts, which name the types each site draws;
-// graphics.test.ts and each site's graphic-spec.test.ts pin the same literals.
+// apps/sleekdrops/src/lib/graphic-spec.ts, which hold the schemas of the types
+// each site draws; graphics.test.ts and each site's graphic-spec.test.ts pin
+// the same literal blocks.
 //
 // Numbers are the risk. Every figure in a graphic - its numeric fields and
 // every number written in its text - must appear in the research notes or in
@@ -18,11 +20,11 @@
 // research saw at that minute, and a shop price one seen that day in that
 // currency.
 import { z } from 'zod';
-import { complianceReport, CURRENCY_AMOUNT, isDecimalOdds, type ComplianceContext } from './compliance.js';
-import { isWebUrl, parseOffsetTimestamp } from './contract.js';
+import { complianceReport, CURRENCY_AMOUNT, type ComplianceContext } from './compliance.js';
+import { parseOffsetTimestamp } from './contract.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import type { ResearchDossier } from '../pipeline/types.js';
-import { PEAKODDS_PLATFORM_ID, type PeakoddsSport } from '../platform/peakodds/index.js';
+import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS, type PeakoddsSport } from '../platform/peakodds/index.js';
 import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
 
 /** The info string of a graphic's code fence: ```graphic. */
@@ -39,17 +41,17 @@ export function isGraphicPlatform(value: unknown): value is GraphicPlatform {
 }
 
 export const GRAPHIC_TYPES = [
-  // Both sites
+  // General
   'key-takeaways',
   'stat-tiles',
   'bar-chart',
   'comparison',
-  'timeline',
+  'steps',
   'worked-example',
   'callout',
   // PunterGang
-  'implied-chance',
-  'progression',
+  'implied-chance-bar',
+  'progression-chart',
   'surface-placement',
   // SleekDrops
   'spec-comparison',
@@ -65,7 +67,7 @@ export function isGraphicType(value: unknown): value is GraphicType {
   return isIn(GRAPHIC_TYPES, value);
 }
 
-/** How a game unfolded. Each kind is drawn against overs or minutes. */
+/** How a game unfolded. */
 export const PROGRESSION_KINDS = ['worm', 'manhattan', 'scoring-worm', 'xg-race'] as const;
 export type ProgressionKind = (typeof PROGRESSION_KINDS)[number];
 
@@ -73,29 +75,12 @@ export function isProgressionKind(value: unknown): value is ProgressionKind {
   return isIn(PROGRESSION_KINDS, value);
 }
 
-export const PROGRESSION_AXES = ['over', 'minute'] as const;
-export type ProgressionAxis = (typeof PROGRESSION_AXES)[number];
-
-export function isProgressionAxis(value: unknown): value is ProgressionAxis {
-  return isIn(PROGRESSION_AXES, value);
-}
-
-export const PROGRESSION_AXIS: Readonly<Record<ProgressionKind, ProgressionAxis>> = {
-  worm: 'over',
-  manhattan: 'over',
-  'scoring-worm': 'minute',
-  'xg-race': 'minute',
-};
-
 export const PROGRESSION_KIND_SPORTS: Readonly<Record<ProgressionKind, readonly PeakoddsSport[]>> = {
   worm: ['Cricket'],
   manhattan: ['Cricket'],
   'scoring-worm': ['AFL', 'NRL', 'Rugby Union', 'Basketball'],
   'xg-race': ['Football'],
 };
-
-/** A manhattan plots each over's runs; every other kind is a running total that never falls. */
-const PER_INTERVAL_KINDS: readonly ProgressionKind[] = ['manhattan'];
 
 /** Where things happened, on the sport's playing area. */
 export const SURFACES = ['wagon-wheel', 'pitch-map', 'shot-map', 'shot-chart', 'serve-placement'] as const;
@@ -105,14 +90,6 @@ export function isSurface(value: unknown): value is Surface {
   return isIn(SURFACES, value);
 }
 
-export const SURFACE_ZONES: Readonly<Record<Surface, readonly string[]>> = {
-  'wagon-wheel': ['fine-leg', 'square-leg', 'mid-wicket', 'long-on', 'long-off', 'cover', 'point', 'third-man'],
-  'pitch-map': ['short', 'short-of-length', 'good-length', 'full', 'yorker'],
-  'shot-map': ['six-yard-box', 'penalty-area', 'outside-box'],
-  'shot-chart': ['restricted-area', 'paint', 'mid-range', 'corner-three', 'above-break-three'],
-  'serve-placement': ['deuce-wide', 'deuce-body', 'deuce-t', 'ad-wide', 'ad-body', 'ad-t'],
-};
-
 export const SURFACE_SPORTS: Readonly<Record<Surface, readonly PeakoddsSport[]>> = {
   'wagon-wheel': ['Cricket'],
   'pitch-map': ['Cricket'],
@@ -121,27 +98,20 @@ export const SURFACE_SPORTS: Readonly<Record<Surface, readonly PeakoddsSport[]>>
   'serve-placement': ['Tennis'],
 };
 
-export const TIMELINE_STYLES = ['steps', 'timeline'] as const;
-export type TimelineStyle = (typeof TIMELINE_STYLES)[number];
-
-export function isTimelineStyle(value: unknown): value is TimelineStyle {
-  return isIn(TIMELINE_STYLES, value);
-}
-
-export const CALLOUT_TONES = ['note', 'risk'] as const;
+export const CALLOUT_TONES = ['note', 'tip', 'warning'] as const;
 export type CalloutTone = (typeof CALLOUT_TONES)[number];
 
 export function isCalloutTone(value: unknown): value is CalloutTone {
   return isIn(CALLOUT_TONES, value);
 }
 
-/** SleekDrops scores are out of ten. */
-export const SCORE_SCALE = 10;
+/** SleekDrops scores are out of five, as its reviews give them. */
+export const SCORE_SCALE = 5;
 
 /** The tag a site prints on a graphic whose figures are assumed rather than researched. */
 export const ILLUSTRATIVE_LABEL = 'Illustrative figures';
 
-/** How a site labels an implied-chance bar: the odds' arithmetic, never our prediction. */
+/** How PunterGang labels an implied-chance bar: the odds' arithmetic, never our prediction. */
 export const IMPLIED_CHANCE_LABEL = 'Chance implied by the odds';
 
 // ------------------------------------------------------------------ field schemas
@@ -160,16 +130,53 @@ const text = (max: number) =>
 const figure = () => z.number().finite();
 const amount = () => z.number().finite().nonnegative();
 const unit = () => text(16);
+const position = () => z.number().min(0).max(1);
+const index = () => z.number().int().nonnegative();
 
-const seenOn = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be the day the price was seen, as YYYY-MM-DD');
+const httpsUrl = () =>
+  z.string().refine(
+    (value) => {
+      try {
+        return new URL(value).protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'must be an https URL' },
+  );
+
+const isCalendarDay = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+};
+const date = () => z.string().refine(isCalendarDay, { message: 'must be the day the price was seen, as YYYY-MM-DD' });
 const currency = () => z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 currency code such as AUD');
 const price = () => z.number().finite().positive();
+/** Odds above 1 once shown to two places, the prices PunterGang's lib/odds.ts can turn into a chance. */
 const decimalOdds = () =>
-  z.number().refine((value) => isDecimalOdds(String(value)), { message: 'must be a decimal price such as 1.85' });
+  z
+    .number()
+    .finite()
+    .max(1001)
+    .refine((value) => Number(value.toFixed(2)) > 1, { message: 'must be a decimal price above 1, such as 1.85' });
 const seenAt = () =>
   z.string().refine((value) => parseOffsetTimestamp(value) !== null, {
-    message: 'must be the time the price was seen with its UTC offset, such as 2026-10-03T14:00:00+10:00',
+    message: 'must be the time the price was seen with its UTC offset, such as 2026-12-24T19:30:00+11:00',
   });
+const timeZone = () =>
+  z.string().refine(
+    (value) => {
+      if (!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(value)) return false;
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'must be an IANA time zone such as Australia/Sydney' },
+  );
 const score = () =>
   z
     .number()
@@ -177,262 +184,159 @@ const score = () =>
     .max(SCORE_SCALE)
     .refine((value) => Math.abs(value * 10 - Math.round(value * 10)) < 1e-9, { message: 'must have at most one decimal place' });
 
-/** A comparison cell: a figure, or a word or short phrase. */
-const cell = () => z.union([figure(), text(40)]);
-
-const reviewedOnce = (items: ReadonlyArray<{ reviewed?: boolean }>, ctx: z.RefinementCtx, key: string): void => {
-  if (items.filter((item) => item.reviewed).length > 1) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'may mark only one item as the one reviewed' });
-  }
-};
-
-/** Prices are only meaningful with the currency they are in and the day they were seen. */
-const pricesDated = (
-  data: { currency?: string; seenOn?: string },
-  prices: ReadonlyArray<number | undefined>,
-  ctx: z.RefinementCtx,
-): void => {
-  if (!prices.some((value) => value !== undefined)) return;
-  if (data.currency === undefined) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['currency'], message: 'is required when a price is shown' });
-  }
-  if (data.seenOn === undefined) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['seenOn'], message: 'is required when a price is shown' });
-  }
-};
+const issue = (ctx: z.RefinementCtx, path: (string | number)[], message: string): void =>
+  ctx.addIssue({ code: z.ZodIssueCode.custom, path, message });
 
 // ------------------------------------------------------------------ data schemas
 
-const keyTakeawaysData = z.object({ items: z.array(text(200)).min(2).max(5) });
+const keyTakeawaysData = z.object({ points: z.array(text(200)).min(2).max(5) }).strict();
 
-const statTilesData = z.object({
-  tiles: z
-    .array(
-      z.object({
-        value: figure(),
-        unit: unit().optional(),
-        label: text(80),
-        note: text(80).optional(),
-        approximate: z.boolean().optional(),
-      }),
-    )
-    .min(1)
-    .max(4),
-});
+const statTilesData = z
+  .object({
+    tiles: z
+      .array(z.object({ label: text(80), value: figure(), unit: unit().optional(), note: text(80).optional() }).strict())
+      .min(1)
+      .max(4),
+  })
+  .strict();
 
-const barChartData = z.object({
-  measure: text(60),
-  unit: unit().optional(),
-  bars: z
-    .array(
-      z.object({
-        label: text(40),
-        value: amount(),
-        note: text(40).optional(),
-        highlight: z.boolean().optional(),
-      }),
-    )
-    .min(2)
-    .max(10),
-});
+const barChartData = z
+  .object({
+    unit: unit().optional(),
+    bars: z.array(z.object({ label: text(40), value: amount() }).strict()).min(2).max(10),
+  })
+  .strict();
 
 const comparisonData = z
   .object({
-    subjects: z.array(text(40)).min(2).max(3),
-    rows: z.array(z.object({ label: text(40), values: z.array(cell()) })).min(1).max(8),
+    columns: z.tuple([text(40), text(40)]),
+    rows: z.array(z.object({ label: text(40), values: z.tuple([text(60), text(60)]) }).strict()).min(1).max(8),
   })
+  .strict();
+
+const stepsData = z
+  .object({
+    steps: z
+      .array(z.object({ label: text(60), detail: text(200).optional(), when: text(40).optional() }).strict())
+      .min(2)
+      .max(8),
+  })
+  .strict();
+
+const workedExampleData = z
+  .object({
+    /** Each step of the arithmetic, in a reader's notation: "Stake × odds", "$10 × 1.85 = $18.50". */
+    lines: z.array(z.object({ label: text(80), working: text(120) }).strict()).min(1).max(6),
+    result: text(120),
+  })
+  .strict();
+
+const calloutData = z.object({ tone: z.enum(CALLOUT_TONES), text: text(300) }).strict();
+
+const impliedChanceBarData = z
+  .object({
+    seenAt: seenAt(),
+    timeZone: timeZone(),
+    selections: z.array(z.object({ label: text(60), decimalOdds: decimalOdds() }).strict()).min(1).max(6),
+  })
+  .strict();
+
+const progressionChartData = z
+  .object({
+    sport: z.enum(PEAKODDS_SPORTS),
+    kind: z.enum(PROGRESSION_KINDS),
+    periodLabel: text(20),
+    series: z
+      .array(z.object({ label: text(40), values: z.array(amount()).min(1).max(150) }).strict())
+      .min(1)
+      .max(2),
+    markers: z.array(z.object({ series: index(), period: index(), label: text(30) }).strict()).max(20).optional(),
+  })
+  .strict()
   .superRefine((data, ctx) => {
-    data.rows.forEach((row, index) => {
-      if (row.values.length !== data.subjects.length) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['rows', index, 'values'],
-          message: `must hold one value for each of the ${data.subjects.length} subjects`,
-        });
+    const sports = PROGRESSION_KIND_SPORTS[data.kind];
+    if (!sports.includes(data.sport)) issue(ctx, ['kind'], `a ${data.kind} fits only ${sports.join(', ')}, not ${data.sport}`);
+    const periods = data.series[0]?.values.length ?? 0;
+    data.series.forEach((series, s) => {
+      if (series.values.length !== periods) {
+        issue(ctx, ['series', s, 'values'], `must hold one value for each of the ${periods} periods, as the first series does`);
+      }
+    });
+    data.markers?.forEach((marker, m) => {
+      if (marker.series >= data.series.length) {
+        issue(ctx, ['markers', m, 'series'], `must name a series by its position, from 0 to ${data.series.length - 1}`);
+      }
+      if (marker.period >= periods) {
+        issue(ctx, ['markers', m, 'period'], `must name a period by its position, from 0 to ${periods - 1}`);
       }
     });
   });
 
-const timelineData = z.object({
-  style: z.enum(TIMELINE_STYLES),
-  steps: z
-    .array(z.object({ label: text(60), when: text(40).optional(), detail: text(200).optional() }))
-    .min(2)
-    .max(8),
-});
-
-const workedExampleData = z.object({
-  inputs: z.array(z.object({ label: text(80), value: figure(), unit: unit().optional() })).min(1).max(4),
-  /** The arithmetic, in a reader's notation: "0.10 × (70 ÷ 90) = 0.078". */
-  working: text(120),
-  resultLabel: text(80),
-  result: figure(),
-  resultUnit: unit().optional(),
-});
-
-const calloutData = z.object({
-  tone: z.enum(CALLOUT_TONES),
-  points: z.array(text(200)).min(1).max(4),
-});
-
-const impliedChanceData = z.object({
-  market: text(60),
-  selections: z
-    .array(z.object({ label: text(60), odds: decimalOdds(), seenAt: seenAt() }))
-    .min(1)
-    .max(6),
-});
-
-const progressionPosition = () => z.number().int().min(0).max(150);
-
-const progressionData = z
-  .object({
-    kind: z.enum(PROGRESSION_KINDS),
-    series: z
-      .array(
-        z.object({
-          name: text(40),
-          points: z.array(z.object({ at: progressionPosition(), value: amount() })).min(2).max(150),
-          events: z.array(z.object({ at: progressionPosition(), label: text(30) })).max(12).optional(),
-        }),
-      )
-      .min(1)
-      .max(2),
-  })
-  .superRefine((data, ctx) => {
-    const runningTotal = !PER_INTERVAL_KINDS.includes(data.kind);
-    data.series.forEach((series, s) => {
-      series.points.forEach((point, p) => {
-        const previous = series.points[p - 1];
-        if (!previous) return;
-        if (point.at <= previous.at) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['series', s, 'points', p, 'at'],
-            message: `must come after the previous point's ${PROGRESSION_AXIS[data.kind]}`,
-          });
-        }
-        if (runningTotal && point.value < previous.value) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['series', s, 'points', p, 'value'],
-            message: `is a running total in a ${data.kind}, so it never falls`,
-          });
-        }
-      });
-    });
-  });
+/** A placement graphic's legend groups marks by outcome, each drawn with its own shape. */
+const MAX_OUTCOMES = 6;
 
 const surfacePlacementData = z
   .object({
+    sport: z.enum(PEAKODDS_SPORTS),
     surface: z.enum(SURFACES),
-    measure: text(60),
-    unit: unit().optional(),
-    zones: z
-      .array(z.object({ zone: z.string(), value: amount(), detail: text(40).optional() }))
+    marks: z
+      .array(z.object({ x: position(), y: position(), outcome: text(20), label: text(40).optional() }).strict())
       .min(1)
-      .max(8),
+      .max(60),
   })
+  .strict()
   .superRefine((data, ctx) => {
-    const zones = SURFACE_ZONES[data.surface];
-    const seen = new Set<string>();
-    data.zones.forEach((entry, index) => {
-      if (!zones.includes(entry.zone)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['zones', index, 'zone'],
-          message: `must be one of the ${data.surface} zones: ${zones.join(', ')}`,
-        });
-      } else if (seen.has(entry.zone)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['zones', index, 'zone'], message: 'appears twice' });
-      }
-      seen.add(entry.zone);
-    });
+    const sports = SURFACE_SPORTS[data.surface];
+    if (!sports.includes(data.sport)) issue(ctx, ['surface'], `a ${data.surface} fits only ${sports.join(', ')}, not ${data.sport}`);
+    if (new Set(data.marks.map((mark) => mark.outcome)).size > MAX_OUTCOMES) {
+      issue(ctx, ['marks'], `may group marks into at most ${MAX_OUTCOMES} outcomes`);
+    }
   });
 
 const specComparisonData = z
   .object({
-    products: z
-      .array(z.object({ name: text(60), reviewed: z.boolean().optional(), price: price().optional() }))
-      .min(2)
-      .max(4),
-    rows: z
-      .array(
-        z.object({
-          label: text(40),
-          unit: unit().optional(),
-          values: z.array(cell()),
-          best: z.array(z.number().int().nonnegative()).max(4).optional(),
-        }),
-      )
-      .min(1)
-      .max(10),
-    currency: currency().optional(),
-    seenOn: seenOn().optional(),
+    products: z.array(text(60)).min(2).max(4),
+    rows: z.array(z.object({ label: text(40), values: z.array(text(60)) }).strict()).min(1).max(10),
   })
+  .strict()
   .superRefine((data, ctx) => {
-    reviewedOnce(data.products, ctx, 'products');
-    pricesDated(data, data.products.map((product) => product.price), ctx);
-    data.rows.forEach((row, index) => {
+    data.rows.forEach((row, r) => {
       if (row.values.length !== data.products.length) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['rows', index, 'values'],
-          message: `must hold one value for each of the ${data.products.length} products`,
-        });
-      }
-      if (row.best?.some((column) => column >= data.products.length)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['rows', index, 'best'],
-          message: `must name products by their position, from 0 to ${data.products.length - 1}`,
-        });
+        issue(ctx, ['rows', r, 'values'], `must hold one value for each of the ${data.products.length} products`);
       }
     });
   });
 
-const scoreBarsData = z.object({
-  scores: z.array(z.object({ label: text(40), score: score() })).min(2).max(8),
-  overall: score().optional(),
-});
+const scoreBarsData = z
+  .object({
+    product: text(60),
+    scores: z.array(z.object({ label: text(40), score: score() }).strict()).min(2).max(8),
+  })
+  .strict();
 
 const valueChartData = z
   .object({
+    date: date(),
     currency: currency(),
-    seenOn: seenOn(),
-    /** The spec plotted against price: "Battery life", "h". */
-    axis: z.object({ label: text(40), unit: unit() }),
-    points: z
-      .array(z.object({ name: text(60), price: price(), value: amount(), reviewed: z.boolean().optional() }))
-      .min(3)
-      .max(8),
+    items: z.array(z.object({ product: text(60), price: price(), score: score() }).strict()).min(3).max(8),
   })
-  .superRefine((data, ctx) => reviewedOnce(data.points, ctx, 'points'));
+  .strict();
 
-const prosConsData = z.object({
-  pros: z.array(text(120)).min(1).max(6),
-  cons: z.array(text(120)).min(1).max(6),
-});
+const prosConsData = z
+  .object({ pros: z.array(text(120)).min(1).max(6), cons: z.array(text(120)).min(1).max(6) })
+  .strict();
 
 const whoItsForData = z
-  .object({
-    profiles: z
-      .array(z.object({ heading: text(60), text: text(200), price: price().optional() }))
-      .min(2)
-      .max(4),
-    currency: currency().optional(),
-    seenOn: seenOn().optional(),
-  })
-  .superRefine((data, ctx) => pricesDated(data, data.profiles.map((profile) => profile.price), ctx));
+  .object({ goodFor: z.array(text(120)).min(1).max(5), notFor: z.array(text(120)).min(1).max(5) })
+  .strict();
 
-const priceSnapshotData = z.object({
-  currency: currency(),
-  seenOn: seenOn(),
-  prices: z
-    .array(z.object({ product: text(60), retailer: text(40), price: price(), was: price().optional() }))
-    .min(1)
-    .max(6),
-});
+const priceSnapshotData = z
+  .object({
+    date: date(),
+    currency: currency(),
+    prices: z.array(z.object({ retailer: text(40), price: price(), note: text(80).optional() }).strict()).min(1).max(6),
+  })
+  .strict();
 
 // ------------------------------------------------------------------ the catalogue
 
@@ -440,147 +344,165 @@ export interface GraphicTypeSpec {
   /** What the graphic shows and the data it needs, in the words a writer is given. */
   readonly description: string;
   readonly platforms: readonly GraphicPlatform[];
-  /** The PunterGang sports it fits; null when it fits any article. */
-  readonly sports: readonly PeakoddsSport[] | null;
+  /** The PunterGang sports it fits, or 'all' when it fits any article. */
+  readonly sports: readonly PeakoddsSport[] | 'all';
   readonly data: z.ZodTypeAny;
 }
 
-const BOTH: readonly GraphicPlatform[] = GRAPHIC_PLATFORMS;
 const PUNTERGANG: readonly GraphicPlatform[] = [PEAKODDS_PLATFORM_ID];
+const BOTH: readonly GraphicPlatform[] = GRAPHIC_PLATFORMS;
 const SLEEKDROPS: readonly GraphicPlatform[] = [SLEEKDROPS_PLATFORM_ID];
 
-const sportsOf = (bySport: Readonly<Record<string, readonly PeakoddsSport[]>>): PeakoddsSport[] => [
-  ...new Set(Object.values(bySport).flat()),
-];
+const sportsOf = (bySport: Readonly<Record<string, readonly PeakoddsSport[]>>): PeakoddsSport[] =>
+  PEAKODDS_SPORTS.filter((sport) => Object.values(bySport).some((sports) => sports.includes(sport)));
+
+/**
+ * How a writer places a mark on each playing area. The site draws from the
+ * same orientation, so these words are fixed by the graphic block contract.
+ */
+const SURFACE_ORIENTATION = [
+  'x and y are in 0..1 inclusive. x runs left to right and y top to bottom, as the drawing is seen:',
+  "- wagon-wheel: the ground from above, batter at (0.5, 0.5), bowler's end towards y=0. A mark is where the shot finished.",
+  "- pitch-map: the strip seen from behind the bowler, y=0 at the bowler's popping crease, y=1 at the batter's stumps, x=0.5 on middle stump. A mark is where the ball pitched.",
+  '- shot-map: the attacking half, goal centred at the top (y=0), halfway line at y=1. A mark is where the shot was taken.',
+  '- shot-chart: a half court, basket centred at the top (y=0), halfway line at y=1.',
+  "- serve-placement: the receiver's service boxes seen from behind the server, service line at y=0, net at y=1, centre service line at x=0.5.",
+  'outcome is a short plain label (4, Goal, Made, Ace).',
+].join('\n');
 
 export const GRAPHIC_CATALOGUE = {
   'key-takeaways': {
-    description: 'The article\'s opening "Key takeaways" box: two to five short sentences a reader can stop after.',
+    description: 'The article\'s opening "Key takeaways" box: points, two to five short sentences a reader can stop after.',
     platforms: BOTH,
-    sports: null,
+    sports: 'all',
     data: keyTakeawaysData,
   },
   'stat-tiles': {
-    description: 'One to four headline figures, each a number with its unit, what it counts and an optional one-line note.',
-    platforms: BOTH,
-    sports: null,
+    description: 'One to four headline figures: tiles, each a label, a number value, an optional unit and an optional one-line note.',
+    platforms: PUNTERGANG,
+    sports: 'all',
     data: statTilesData,
   },
   'bar-chart': {
-    description: 'Two to ten labelled amounts of one measure in one unit, drawn as bars from zero; one bar may be highlighted.',
-    platforms: BOTH,
-    sports: null,
+    description: 'Two to ten bars, each a label and an amount of one measure (zero or more), in one optional unit.',
+    platforms: PUNTERGANG,
+    sports: 'all',
     data: barChartData,
   },
   comparison: {
-    description: 'Two or three subjects side by side: up to eight rows, each a label and one figure or short phrase per subject.',
-    platforms: BOTH,
-    sports: null,
+    description: 'Two subjects side by side: two columns, then up to eight rows, each a label and one short value per column.',
+    platforms: PUNTERGANG,
+    sports: 'all',
     data: comparisonData,
   },
-  timeline: {
-    description: 'Two to eight steps in order, or dated events on a timeline, each with a label and an optional time and detail.',
-    platforms: BOTH,
-    sports: null,
-    data: timelineData,
+  steps: {
+    description: 'Two to eight steps in order, or dated events on a timeline: each a label with an optional detail and an optional when.',
+    platforms: PUNTERGANG,
+    sports: 'all',
+    data: stepsData,
   },
   'worked-example': {
     description:
-      `A made-up calculation a reader can follow: one to four assumed inputs, the arithmetic and its result. ` +
-      `It is always labelled "${ILLUSTRATIVE_LABEL}", and each input comes from the research or is stated in the assumptions.`,
-    platforms: BOTH,
-    sports: null,
+      'A made-up calculation a reader can follow: one to six lines, each a label and its working, then the result. ' +
+      'The site always labels it as a made-up example, so it needs at least one assumption stating its inputs.',
+    platforms: PUNTERGANG,
+    sports: 'all',
     data: workedExampleData,
   },
   callout: {
-    description: 'A boxed note or "what could go wrong" list of one to four short points.',
-    platforms: BOTH,
-    sports: null,
+    description: 'One boxed point of up to 300 characters, with a tone of note, tip or warning.',
+    platforms: PUNTERGANG,
+    sports: 'all',
     data: calloutData,
   },
-  'implied-chance': {
+  'implied-chance-bar': {
     description:
-      `The chance each selection's decimal odds imply, drawn on a 0-100% bar and labelled "${IMPLIED_CHANCE_LABEL}", ` +
-      'never as a prediction. Needs one to six selections, each with the decimal price and the time it was seen with its UTC offset, from the research.',
+      `The chance each selection's decimal odds imply, which the site works out and labels "${IMPLIED_CHANCE_LABEL}", never as a prediction. ` +
+      'Needs one to six selections, each a label and its decimal odds from the research, plus seenAt, the time the prices were seen ' +
+      'with its UTC offset (2026-12-24T19:30:00+11:00), and timeZone, its IANA name (Australia/Sydney).',
     platforms: PUNTERGANG,
-    sports: null,
-    data: impliedChanceData,
+    sports: 'all',
+    data: impliedChanceBarData,
   },
-  progression: {
+  'progression-chart': {
     description:
-      'How a game unfolded, for one or two teams: a cricket worm (runs by over) or manhattan (runs in each over), ' +
-      'a scoring worm (score by minute) for AFL, NRL, rugby union or basketball, or an expected-goals race (xG by minute) for football. ' +
-      'Needs the published figure at each over or minute, and optional markers such as wickets or goals.',
+      'How a game unfolded, for one or two series of the same length: a cricket worm (runs by over, accumulated) or manhattan ' +
+      '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball, or an xg-race (expected goals) for Football. ' +
+      'Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as its value in every period ' +
+      'from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.',
     platforms: PUNTERGANG,
     sports: sportsOf(PROGRESSION_KIND_SPORTS),
-    data: progressionData,
+    data: progressionChartData,
   },
   'surface-placement': {
     description:
-      'Where things happened, by zone of the playing area: a cricket wagon wheel (runs by fielding region) or pitch map ' +
-      '(balls by length), a football shot map, a basketball shot chart or tennis serve placement. ' +
-      'Needs a published figure for each zone; never invent positions.',
+      'Where things happened, drawn on the playing area: a cricket wagon-wheel or pitch-map, a football shot-map, ' +
+      'a basketball shot-chart or tennis serve-placement. Needs the sport, the surface and up to 60 marks, each an x, y, ' +
+      'outcome and optional label, placed only where a researched page published them; never invent positions.\n' +
+      SURFACE_ORIENTATION,
     platforms: PUNTERGANG,
     sports: sportsOf(SURFACE_SPORTS),
     data: surfacePlacementData,
   },
   'spec-comparison': {
-    description:
-      'Two to four products side by side: up to ten spec rows with a value per product and the best marked, ' +
-      'and optionally each price with its currency and the day it was seen.',
+    description: 'Two to four products side by side: up to ten spec rows, each a label and one value per product.',
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: specComparisonData,
   },
   'score-bars': {
-    description: `SleekDrops' own scores out of ${SCORE_SCALE} for one product: two to eight criteria and an optional overall score. Never another site's scores.`,
+    description: `SleekDrops' own scores out of ${SCORE_SCALE} for one product: two to eight criteria, each a label and a score. Never another site's scores.`,
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: scoreBarsData,
   },
   'value-chart': {
     description:
-      'Price against one key spec for three to eight products, each price with its currency and the day it was seen; the reviewed product may be marked.',
+      `Price against SleekDrops' own score out of ${SCORE_SCALE} for three to eight products, with the date (YYYY-MM-DD) the prices were seen and their currency (AUD).`,
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: valueChartData,
   },
   'pros-cons': {
     description: 'What the product does well and where it falls short: one to six short points each.',
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: prosConsData,
   },
   'who-its-for': {
-    description:
-      'Two to four kinds of buyer and the product that suits each, with an optional price in a stated currency on a stated day.',
+    description: 'Who the product suits and who it does not: one to five short points each.',
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: whoItsForData,
   },
   'price-snapshot': {
-    description: 'One to six prices seen at named retailers on one day, in one currency, with an optional earlier price.',
+    description:
+      'One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).',
     platforms: SLEEKDROPS,
-    sports: null,
+    sports: 'all',
     data: priceSnapshotData,
   },
 } as const satisfies Record<GraphicType, GraphicTypeSpec>;
 
-const graphicSourceSchema = z.object({
-  name: text(80),
-  url: z.string().refine(isWebUrl, { message: 'must be an http(s) URL' }).optional(),
-});
+const graphicSourceSchema = z.object({ label: text(80), url: httpsUrl().optional() }).strict();
 
-const envelopeSchema = z.object({
-  type: z.enum(GRAPHIC_TYPES),
-  title: text(90),
-  /** The graphic as text, for screen readers and anyone the drawing fails. */
-  alt: text(600),
-  sources: z.array(graphicSourceSchema).max(4),
-  /** Each figure not taken from the research, stated as the assumption it is. */
-  assumptions: z.array(text(200)).max(4),
-  data: z.unknown(),
-});
+const envelopeSchema = z
+  .object({
+    type: z.enum(GRAPHIC_TYPES),
+    title: text(90),
+    /** The graphic as text, for screen readers and anyone the drawing fails. */
+    alt: text(600),
+    sources: z.array(graphicSourceSchema).min(1).max(4),
+    /** Each figure not taken from the research, stated as the assumption it is. */
+    assumptions: z.array(text(200)).max(4),
+    data: z.unknown(),
+  })
+  .strict()
+  .superRefine((graphic, ctx) => {
+    if (graphic.type === 'worked-example' && graphic.assumptions.length === 0) {
+      issue(ctx, ['assumptions'], 'must state at least one assumption, because a worked example is made up');
+    }
+  });
 
 type GraphicEnvelope = Omit<z.infer<typeof envelopeSchema>, 'type' | 'data'>;
 type GraphicData = { [T in GraphicType]: z.infer<(typeof GRAPHIC_CATALOGUE)[T]['data']> };
@@ -588,12 +510,18 @@ export type Graphic = { [T in GraphicType]: GraphicEnvelope & { type: T; data: G
 
 export type GraphicParse = { ok: true; graphic: Graphic } | { ok: false; problems: string[] };
 
+function describeGraphicIssue(prefix: string, zodIssue: z.ZodIssue): string {
+  if (zodIssue.code !== 'unrecognized_keys') return describeIssue(prefix, zodIssue);
+  const path = [prefix, ...zodIssue.path].filter((part) => part !== '').join('.');
+  return zodIssue.keys.map((key) => `${[path, key].filter((part) => part !== '').join('.')}: is not a field of this graphic`).join(', ');
+}
+
 /** A graphic block's parsed JSON checked against the catalogue; each problem names its field. */
 export function parseGraphic(value: unknown): GraphicParse {
   const envelope = envelopeSchema.safeParse(value);
-  if (!envelope.success) return { ok: false, problems: envelope.error.issues.map((issue) => describeIssue('', issue)) };
+  if (!envelope.success) return { ok: false, problems: envelope.error.issues.map((zodIssue) => describeGraphicIssue('', zodIssue)) };
   const data = GRAPHIC_CATALOGUE[envelope.data.type].data.safeParse(envelope.data.data);
-  if (!data.success) return { ok: false, problems: data.error.issues.map((issue) => describeIssue('data', issue)) };
+  if (!data.success) return { ok: false, problems: data.error.issues.map((zodIssue) => describeGraphicIssue('data', zodIssue)) };
   return { ok: true, graphic: { ...envelope.data, data: data.data } as Graphic };
 }
 
@@ -612,13 +540,13 @@ export function graphicTypesFor(platform: GraphicPlatform, sport: string | null 
   return graphicTypesOn(platform).filter((type) => fitsSport(GRAPHIC_CATALOGUE[type].sports, sport));
 }
 
-function fitsSport(sports: readonly string[] | null, sport: string | null): boolean {
-  return sports === null || (sport !== null && sports.includes(sport));
+function fitsSport(sports: readonly string[] | 'all', sport: string | null): boolean {
+  return sports === 'all' || (sport !== null && sports.includes(sport));
 }
 
 // ------------------------------------------------------------------ blocks in a body
 
-export interface GraphicBlock {
+export interface GraphicFenceBlock {
   /** The 1-based line of the opening fence. */
   line: number;
   /** Opened by a bare ```graphic line at the start of a line, the only form a site draws. */
@@ -637,9 +565,9 @@ const ANY_GRAPHIC_FENCE = new RegExp(`^[ \\t>]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)
 const CLOSING_FENCE = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
 
 /** Every graphic block in a markdown body, in order. */
-export function graphicBlocks(body: string): GraphicBlock[] {
+export function graphicBlocks(body: string): GraphicFenceBlock[] {
   const lines = body.split(/\r?\n/);
-  const blocks: GraphicBlock[] = [];
+  const blocks: GraphicFenceBlock[] = [];
   for (let i = 0; i < lines.length; i++) {
     const opening = ANY_GRAPHIC_FENCE.exec(lines[i])?.[1];
     if (opening === undefined) continue;
@@ -682,7 +610,7 @@ export interface GraphicCheckContext {
   sport: string | null;
   evidence: GraphicEvidence;
   compliance: ComplianceContext;
-  /** SleekDrops' own scores for this article: the only figures score bars may show. */
+  /** SleekDrops' own scores for this article: the only scores a graphic may show. */
   ownScores?: readonly number[];
   /** The clock a seen-at time is judged against. */
   now?: Date;
@@ -699,7 +627,7 @@ export function graphicProblems(body: string, ctx: GraphicCheckContext): string[
   });
 }
 
-function blockProblems(block: GraphicBlock, ctx: GraphicCheckContext): string[] {
+function blockProblems(block: GraphicFenceBlock, ctx: GraphicCheckContext): string[] {
   if (!block.canonical) return ['must open with a line of exactly ```graphic, outside any list or quote'];
   if (block.json === null) return ['has no closing ``` fence'];
   let value: unknown;
@@ -718,78 +646,78 @@ function blockProblems(block: GraphicBlock, ctx: GraphicCheckContext): string[] 
 
 function fitProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   const spec: GraphicTypeSpec = GRAPHIC_CATALOGUE[graphic.type];
-  const platformName = ctx.compliance.platform.name;
-  if (!spec.platforms.includes(ctx.platform)) return [`${graphic.type} is not drawn on ${platformName}`];
-  const sportsFor =
-    graphic.type === 'progression'
-      ? { what: `a ${graphic.data.kind}`, sports: PROGRESSION_KIND_SPORTS[graphic.data.kind] }
-      : graphic.type === 'surface-placement'
-        ? { what: `a ${graphic.data.surface}`, sports: SURFACE_SPORTS[graphic.data.surface] }
-        : { what: graphic.type, sports: spec.sports };
-  if (fitsSport(sportsFor.sports, ctx.sport)) return [];
-  return [`${sportsFor.what} fits only ${sportsFor.sports?.join(', ')}, not ${ctx.sport ?? 'an article with no sport'}`];
+  if (!spec.platforms.includes(ctx.platform)) return [`${graphic.type} is not drawn on ${ctx.compliance.platform.name}`];
+  const article = ctx.sport ?? 'an article with no sport';
+  if (spec.sports !== 'all' && !fitsSport(spec.sports, ctx.sport)) {
+    return [`${graphic.type} fits only ${spec.sports.join(', ')}, not ${article}`];
+  }
+  const drawnFor = 'sport' in graphic.data ? graphic.data.sport : null;
+  if (drawnFor !== null && drawnFor !== ctx.sport) return [`data.sport is ${drawnFor}, but the article is about ${article}`];
+  return [];
 }
 
 /**
- * What a field's numbers or words mean, by the field's name. Every data schema
- * above names its fields so: a field not listed here holds a figure when it is
- * a number and printed text when it is a string.
+ * What a field's numbers or words mean, by the name of the field that holds
+ * them. Every data schema above names its fields so: a field not listed here
+ * holds a figure when it is a number and printed text when it is a string.
  */
-type FieldRole = 'position' | 'odds' | 'price' | 'score' | 'derived' | 'code';
+type FieldRole = 'position' | 'odds' | 'price' | 'score' | 'derived' | 'label' | 'code';
 
 const FIELD_ROLES: Readonly<Record<string, FieldRole>> = {
-  at: 'position',
-  best: 'position',
-  odds: 'odds',
+  x: 'position',
+  y: 'position',
+  series: 'position',
+  period: 'position',
+  decimalOdds: 'odds',
   price: 'price',
-  was: 'price',
   score: 'score',
-  overall: 'score',
-  result: 'derived',
   working: 'derived',
+  result: 'derived',
+  outcome: 'label',
+  sport: 'code',
   kind: 'code',
   surface: 'code',
-  zone: 'code',
   tone: 'code',
-  style: 'code',
   currency: 'code',
-  seenOn: 'code',
+  date: 'code',
   seenAt: 'code',
+  timeZone: 'code',
 };
+
+/** Words a site prints but that are no figure of their own to ground. */
+const PRINTED_ROLES: ReadonlySet<FieldRole | null> = new Set([null, 'derived', 'label']);
 
 interface Field {
   path: string;
   role: FieldRole | null;
   value: string | number;
-  /** The object the field sits in, for a price's seen-at time. */
-  parent: Readonly<Record<string, unknown>>;
 }
 
-function fieldsOf(value: unknown, path: string, role: FieldRole | null, parent: Record<string, unknown>): Field[] {
-  if (typeof value === 'number' || typeof value === 'string') return [{ path, role, value, parent }];
-  if (Array.isArray(value)) return value.flatMap((item, index) => fieldsOf(item, `${path}.${index}`, role, parent));
+function fieldsOf(value: unknown, path: string, key: string): Field[] {
+  if (typeof value === 'number' || typeof value === 'string') return [{ path, role: FIELD_ROLES[key] ?? null, value }];
+  if (Array.isArray(value)) return value.flatMap((item, i) => fieldsOf(item, `${path}.${i}`, key));
   if (value === null || typeof value !== 'object') return [];
-  const record = value as Record<string, unknown>;
-  return Object.entries(record).flatMap(([key, child]) => fieldsOf(child, `${path}.${key}`, FIELD_ROLES[key] ?? role, record));
+  return Object.entries(value).flatMap(([child, inner]) => fieldsOf(inner, `${path}.${child}`, child));
 }
+
+const dataFields = (graphic: Graphic): Field[] => fieldsOf(graphic.data, 'data', 'data');
 
 interface PrintedText {
   path: string;
   text: string;
-  /** Arithmetic over figures checked elsewhere, so its own numbers are not checked again. */
-  derived: boolean;
+  /** Whether its numbers must be grounded: not arithmetic over other figures, nor a short legend label. */
+  checked: boolean;
 }
 
 /** The text a graphic prints: its title, its text version and the words in its data. */
 function printedText(graphic: Graphic): PrintedText[] {
-  const data = fieldsOf(graphic.data, 'data', null, {}).filter(
-    (field): field is Field & { value: string } =>
-      (field.role === null || field.role === 'derived') && typeof field.value === 'string',
+  const data = dataFields(graphic).filter(
+    (field): field is Field & { value: string } => PRINTED_ROLES.has(field.role) && typeof field.value === 'string',
   );
   return [
-    { path: 'title', text: graphic.title, derived: false },
-    { path: 'alt', text: graphic.alt, derived: false },
-    ...data.map((field) => ({ path: field.path, text: field.value, derived: field.role === 'derived' })),
+    { path: 'title', text: graphic.title, checked: true },
+    { path: 'alt', text: graphic.alt, checked: true },
+    ...data.map((field) => ({ path: field.path, text: field.value, checked: field.role === null })),
   ];
 }
 
@@ -862,29 +790,42 @@ function dateTimeParts(value: string): number[] {
 
 const sameMinute = (a: Date, b: Date): boolean => Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
 
+/** The whole percent PunterGang prints for decimal odds, as its lib/odds.ts impliedChance works it out. */
+const impliedPercent = (odds: number): number => Math.round(100 / odds);
+
 function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   const researched = new Set(researchText(ctx.evidence).flatMap(numbersIn));
   const assumed = new Set(graphic.assumptions.flatMap(numbersIn));
   const ownScores = new Set(ctx.ownScores ?? []);
   const now = ctx.now ?? new Date();
-  const data: Record<string, unknown> = graphic.data;
-  const fields = fieldsOf(graphic.data, 'data', null, {});
-  // Text may repeat the graphic's own prices, scores and the day or time its prices were
-  // seen, which are checked on their own below.
+  const data: Readonly<Record<string, unknown>> = graphic.data;
+  const fields = dataFields(graphic);
+  // Text may repeat the graphic's own prices, scores, the chance its odds imply, its
+  // worked arithmetic and the day or time its prices were seen, which are checked on
+  // their own below or follow from figures that are.
   const checkedOnTheirOwn = new Set(
     fields.flatMap((field) => {
-      if (typeof field.value === 'number') return field.role !== null && field.role !== 'position' ? [field.value] : [];
-      return /\.seen(?:On|At)$/.test(field.path) ? dateTimeParts(field.value) : [];
+      if (typeof field.value === 'string') {
+        if (field.role === 'code') return dateTimeParts(field.value);
+        return field.role === 'derived' ? numbersIn(field.value) : [];
+      }
+      if (field.role === 'odds') return [field.value, impliedPercent(field.value)];
+      return field.role === 'price' || field.role === 'score' ? [field.value] : [];
     }),
   );
   const problems: string[] = [];
-  // Set by a drawn figure, odds or price taken from the research, which must then cite it.
-  let fromResearch = false;
+  // Marks on a playing area can only come from a researched page, so they must cite it.
+  let fromResearch = graphic.type === 'surface-placement';
 
   const groundedBy = (value: number): 'assumption' | 'research' | null => {
     if (assumed.has(value) || ownScores.has(value)) return 'assumption';
     return researched.has(value) ? 'research' : null;
   };
+
+  const seen = parseOffsetTimestamp(data.seenAt);
+  if (seen && seen.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
+    return [`data.seenAt ${String(data.seenAt)} is in the future`];
+  }
 
   for (const field of fields) {
     if (typeof field.value !== 'number') continue;
@@ -894,30 +835,25 @@ function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
       if (grounding === 'research') fromResearch = true;
       if (grounding === null) problems.push(`${path} ${value} is not in the research notes or the graphic's assumptions`);
     } else if (field.role === 'odds') {
-      const seen = parseOffsetTimestamp(field.parent.seenAt);
-      if (seen && seen.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
-        problems.push(`${path} ${value} was seen in the future, at ${String(field.parent.seenAt)}`);
-        continue;
-      }
       const matched = ctx.evidence.priceObservations.some((observation) => {
         const at = parseOffsetTimestamp(observation.observedAt);
         return observation.value === value && seen !== null && at !== null && sameMinute(at, seen);
       });
       if (matched) fromResearch = true;
-      else problems.push(`${path} ${value} has no matching price and observation time in the research`);
+      else problems.push(`${path} ${value} has no matching price seen at ${String(data.seenAt)} in the research`);
     } else if (field.role === 'price') {
       const matched = ctx.evidence.priceObservations.some(
         (observation) =>
-          observation.value === value && observation.currency === data.currency && observation.dateChecked === data.seenOn,
+          observation.value === value && observation.currency === data.currency && observation.dateChecked === data.date,
       );
       if (matched) fromResearch = true;
-      else problems.push(`${path} ${String(data.currency)} ${value} has no price seen on ${String(data.seenOn)} in the research`);
+      else problems.push(`${path} ${String(data.currency)} ${value} has no price seen on ${String(data.date)} in the research`);
     } else if (field.role === 'score' && !ownScores.has(value)) {
       problems.push(`${path} ${value} is not one of SleekDrops' own scores for this article`);
     }
   }
 
-  for (const { path, text: printed } of printedText(graphic).filter((entry) => !entry.derived)) {
+  for (const { path, text: printed } of printedText(graphic).filter((entry) => entry.checked)) {
     for (const value of new Set(numbersIn(printed))) {
       if (!checkedOnTheirOwn.has(value) && groundedBy(value) === null) {
         problems.push(`${path} quotes ${value}, which is not in the research notes or the graphic's assumptions`);
@@ -947,15 +883,13 @@ function wordingProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   if (PRICES_ONLY_IN_PRICE_FIELDS[ctx.platform]) {
     // Text may restate the graphic's own prices, which carry their currency and day.
     const ownPrices = new Set(
-      fieldsOf(graphic.data, 'data', null, {}).flatMap((field) =>
-        field.role === 'price' && typeof field.value === 'number' ? [field.value] : [],
-      ),
+      dataFields(graphic).flatMap((field) => (field.role === 'price' && typeof field.value === 'number' ? [field.value] : [])),
     );
     for (const { path, text: words } of printed) {
       const amounts = [...words.matchAll(CURRENCY_AMOUNT)]
         .map((match) => match[0].trim())
-        .filter((amount) => !numbersIn(amount).every((value) => ownPrices.has(value)))
-        .map((amount) => `"${amount}"`);
+        .filter((money) => !numbersIn(money).every((value) => ownPrices.has(value)))
+        .map((money) => `"${money}"`);
       if (amounts.length > 0) {
         problems.push(`${path} quotes a price in text (${amounts.join(', ')}) - put it in a price field with its currency and the day it was seen`);
       }
@@ -964,7 +898,7 @@ function wordingProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   const checked = [
     ...printed.map((entry) => entry.text),
     ...graphic.assumptions,
-    ...graphic.sources.map((source) => source.name),
+    ...graphic.sources.map((source) => source.label),
   ].join('\n\n');
   const sourceUrls = graphic.sources.flatMap((source) => (source.url ? [source.url] : []));
   problems.push(...complianceReport(checked, ctx.compliance, { sourceUrls }).map((problem) => problem.message));
