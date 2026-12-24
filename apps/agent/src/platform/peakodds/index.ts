@@ -146,6 +146,9 @@ export const peakoddsSeed: PlatformSeed = {
   platform: {
     id: PEAKODDS_PLATFORM_ID,
     name: 'PunterGang',
+    // Mirrors apps/peakodds/src/data/site.ts (BYLINE_NAME): the site shows the
+    // same byline on every article; this file's tests and the site's site.test.ts
+    // assert the same literal.
     bylineName: 'PunterGang Editorial Team',
     brandText: `PunterGang is an independent editorial sports-betting site: match previews, round
 roundups, player and award markets, and plain-English explainers, built on the
