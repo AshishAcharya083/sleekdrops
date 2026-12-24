@@ -57,6 +57,7 @@ export function wireDutchingCalculator(document: Document): void {
     render();
   });
   document.querySelector('[data-dutch-reset]')?.addEventListener('click', () => {
+    startOnPresetFormat(page);
     restore(page, decodeDutching(new URLSearchParams()));
     render();
   });
