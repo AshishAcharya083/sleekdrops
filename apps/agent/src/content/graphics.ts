@@ -20,7 +20,14 @@
 // research saw at that minute, and a shop price one seen that day in that
 // currency.
 import { z } from 'zod';
-import { complianceReport, CURRENCY_AMOUNT, type ComplianceContext } from './compliance.js';
+import {
+  complianceReport,
+  CURRENCY_AMOUNT,
+  FUTURE_TOLERANCE_MS,
+  isDecimalOdds,
+  researchSawOddsAt,
+  type ComplianceContext,
+} from './compliance.js';
 import { parseOffsetTimestamp } from './contract.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import type { ResearchDossier } from '../pipeline/types.js';
@@ -153,13 +160,12 @@ const isCalendarDay = (value: string): boolean => {
 const date = () => z.string().refine(isCalendarDay, { message: 'must be the day the price was seen, as YYYY-MM-DD' });
 const currency = () => z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 currency code such as AUD');
 const price = () => z.number().finite().positive();
-/** Odds above 1 once shown to two places, the prices PunterGang's lib/odds.ts can turn into a chance. */
+/** A decimal price as a picks table quotes it, within what PunterGang's lib/odds.ts turns into a chance. */
 const decimalOdds = () =>
   z
     .number()
-    .finite()
     .max(1001)
-    .refine((value) => Number(value.toFixed(2)) > 1, { message: 'must be a decimal price above 1, such as 1.85' });
+    .refine((value) => isDecimalOdds(String(value)), { message: 'must be a decimal price of 1.01 or more, such as 1.85' });
 const seenAt = () =>
   z.string().refine((value) => parseOffsetTimestamp(value) !== null, {
     message: 'must be the time the price was seen with its UTC offset, such as 2026-12-24T19:30:00+11:00',
@@ -778,17 +784,12 @@ const PRICES_ONLY_IN_PRICE_FIELDS: Readonly<Record<GraphicPlatform, boolean>> = 
   [SLEEKDROPS_PLATFORM_ID]: true,
 };
 
-/** Allowance for a clock that runs a little ahead of the source that stamped the price. */
-const FUTURE_TOLERANCE_MS = 10 * 60_000;
-
 /** "2026-10-03T14:05:00+10:00" as the numbers a reader sees: 2026, 10, 3, 14, 5, ... and 2 for 2pm. */
 function dateTimeParts(value: string): number[] {
   const parts = (value.match(/\d+/g) ?? []).map(Number);
   const hour = parts[3];
   return hour === undefined ? parts : [...parts, hour % 12 || 12];
 }
-
-const sameMinute = (a: Date, b: Date): boolean => Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
 
 /** The whole percent PunterGang prints for decimal odds, as its lib/odds.ts impliedChance works it out. */
 const impliedPercent = (odds: number): number => Math.round(100 / odds);
@@ -835,10 +836,7 @@ function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
       if (grounding === 'research') fromResearch = true;
       if (grounding === null) problems.push(`${path} ${value} is not in the research notes or the graphic's assumptions`);
     } else if (field.role === 'odds') {
-      const matched = ctx.evidence.priceObservations.some((observation) => {
-        const at = parseOffsetTimestamp(observation.observedAt);
-        return observation.value === value && seen !== null && at !== null && sameMinute(at, seen);
-      });
+      const matched = seen !== null && researchSawOddsAt(ctx.evidence.priceObservations, value, seen);
       if (matched) fromResearch = true;
       else problems.push(`${path} ${value} has no matching price seen at ${String(data.seenAt)} in the research`);
     } else if (field.role === 'price') {
