@@ -196,16 +196,27 @@ function drawWorking(page: Page, view: DutchView): void {
   }
 }
 
-/** Pins the too-few-selections note to the first empty row's odds, or clears it from the input it was last on. */
 function drawSelectionsError(page: Page, view: DutchView): void {
   const pinned = view.selectionsRefusal;
   const input = pinned === null ? null : oddsInput(rows(page)[pinned.row]);
-  const previous = page.selectionsErrorInput;
-  if (previous && previous !== input) showFieldError(previous, page.selectionsError, null, readoutId(previous));
-  if (input && pinned) showFieldError(input, page.selectionsError, pinned.reason);
+  pinSelectionsError(page.selectionsError, page.selectionsErrorInput, input && pinned ? { input, reason: pinned.reason } : null);
   page.selectionsErrorInput = input;
 }
 
-function readoutId(input: HTMLInputElement): string | null {
-  return input.closest('[data-odds-field]')?.querySelector<HTMLElement>('[data-odds-readout]')?.id ?? null;
+/**
+ * Moves the too-few-selections `note` from the odds input it was on to
+ * `pin.input`, or clears it with null. The input it leaves gets its own odds
+ * readout or refusal back, so a refusal typed there stays named to assistive tech.
+ */
+export function pinSelectionsError(
+  note: HTMLElement,
+  from: HTMLInputElement | null,
+  pin: { readonly input: HTMLInputElement; readonly reason: string } | null,
+): void {
+  if (from && from !== pin?.input) {
+    showFieldError(from, note, null);
+    const row = from.closest<HTMLElement>('[data-dutch-row]');
+    if (row) refreshOddsFields(row);
+  }
+  if (pin) showFieldError(pin.input, note, pin.reason);
 }
