@@ -20,6 +20,11 @@
 // would pull in sources nobody checked and reach for the competing articles
 // sitting at the top of every result page — which is exactly the material this
 // piece has to beat, not echo.
+//
+// Every specific comes from the dossier. The one thing the writer may take
+// from its own knowledge is undated background explanation (how something
+// works, what a term means), under backgroundKnowledgeRules; the review's
+// claim audit fails any unsourced specific that background lets slip in.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { authorById, defaultAuthorFor } from '../content/contract.js';
 import { structureBrief } from '../content/shapes.js';
@@ -28,6 +33,7 @@ import { buildsAmazonLinks } from '../platform/types.js';
 import {
   antiSlopRules,
   authorVoiceBrief,
+  backgroundKnowledgeRules,
   editorialAngleBrief,
   keywordPlanBrief,
   operatorBrief,
@@ -103,9 +109,10 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
       ctx,
       'write',
       [
-        siteContext(ctx),
+        siteContext(ctx, { backgroundKnowledge: true }),
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+        backgroundKnowledgeRules(ctx.platform.monetisation),
         antiSlopRules(ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
@@ -120,8 +127,9 @@ ${shape ? `${structureBrief(shape, ctx.platform)}\n` : ''}
 Brief:
 ${JSON.stringify(brief, null, 2)}
 
-Research dossier (your ONLY source of facts — every one of these has been
-checked against a primary source already, so use it and never reach past it):
+Research dossier (your only source of specifics - every fact in it has been
+checked against a primary source already, so use it and never reach past it
+for a specific):
 ${JSON.stringify(article.research, null, 2)}
 
 The dossier's competitorNotes tell you what the pages you are outranking cover.
