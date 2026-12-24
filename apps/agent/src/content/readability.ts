@@ -10,6 +10,7 @@
 //
 // A shape that opens with Key takeaways is also held to it here: the heading
 // first, then a list of short points.
+import { excerpt } from '../lib/excerpt.js';
 import {
   countWords,
   FAQ_HEADING,
@@ -58,6 +59,9 @@ export interface ReadabilityOptions {
   opensWithTakeaways: boolean;
 }
 
+/** How much of a paragraph or point a problem quotes, so the editor can find it. */
+const QUOTED_TEXT_CHARS = 60;
+
 /** Everything the draft breaks, in the order a reader meets it. */
 export function readabilityProblems(markdown: string, options: ReadabilityOptions): ReadabilityProblem[] {
   const list = markdownBlocks(normaliseBreaks(markdown).split('\n'), proseLines(markdown));
@@ -90,7 +94,7 @@ function longParagraphs(list: MarkdownBlock[]): ReadabilityProblem[] {
         {
           kind: 'long-paragraph' as const,
           line: block.line,
-          message: `the paragraph at line ${block.line} runs ${sentences} sentences and ${words} words ("${opening(block.text)}")`,
+          message: `the paragraph at line ${block.line} runs ${sentences} sentences and ${words} words ("${quoted(block.text)}")`,
           fix: `Cut it to at most ${paragraphSentences} sentences and ${paragraphWords} words: split it, or move a set of figures, steps or options into a list or table. Keep every fact and citation marker.`,
         },
       ];
@@ -154,7 +158,7 @@ function takeawaysProblems(list: MarkdownBlock[]): ReadabilityProblem[] {
       problems.push({
         kind: 'long-takeaway',
         line: second.line,
-        message: `a ${heading} point runs ${words} words ("${opening(item)}")`,
+        message: `a ${heading} point runs ${words} words ("${quoted(item)}")`,
         fix: `Cut each ${heading} point to ${pointWords} words or fewer: one fact or judgement per point, with the detail left for the body.`,
       });
     }
@@ -172,7 +176,6 @@ function sentenceCount(text: string): number {
     .filter((sentence) => /[a-z0-9]/i.test(sentence)).length;
 }
 
-function opening(text: string): string {
-  const words = text.replace(CITATION_MARKER, '').split(/\s+/).filter(Boolean);
-  return words.length > 8 ? `${words.slice(0, 8).join(' ')}...` : words.join(' ');
+function quoted(text: string): string {
+  return excerpt(text.replace(CITATION_MARKER, ''), QUOTED_TEXT_CHARS);
 }
