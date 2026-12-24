@@ -548,7 +548,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           <Field
             id="daily-topic"
             label="Daily website article"
-            hint="Requires auto publish, scouting and the worker. Uses the usual editorial checks. Scheduled articles stay off social channels."
+            hint="Requires auto publish, scouting and the worker. An article still failing review after the revision rounds waits for approval, and no new daily article starts while one waits. Scheduled articles stay off social channels."
           >
             {(control) => (
               <select
