@@ -15,6 +15,7 @@ import {
 import { calculateFlexi, type FlexiSelection } from '../lib/flexi-calc.ts';
 import { formatMoney, formatPercent } from '../lib/format.ts';
 import { calculateLay } from '../lib/lay-calc.ts';
+import { betTypeChips, betTypeName } from '../lib/bet-view.ts';
 import {
   CALCULATOR_PAGES,
   MAIN_CALCULATOR_SLUG,
@@ -138,6 +139,18 @@ test('the hub steps name the calculator\'s own controls', () => {
   assert.match(controls('global'), /Rule 4/);
   assert.match(controls('au'), /Deductions/);
   assert.match(controls('au'), /Place price/);
+});
+
+test('the hub steps name only bet type chips their own edition shows', () => {
+  const everyBetTypeName = new Set(EDITIONS.flatMap((edition) => BET_TYPES.map((type) => betTypeName(type, edition.id))));
+  for (const edition of EDITIONS) {
+    const hub = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
+    const steps = hub.layout === 'hub' ? hub.steps.map((step) => step.body).join(' ') : '';
+    const chips = new Set(betTypeChips(edition.id).map((chip) => chip.label));
+    for (const name of everyBetTypeName) {
+      if (new RegExp(`\\b${name}\\b`).test(steps)) assert.ok(chips.has(name), `${edition.id} steps name a ${name} chip`);
+    }
+  }
 });
 
 test('a bet-type page is headed by its calculator\'s name, with a short intro, a one or two sentence summary and four FAQs', () => {

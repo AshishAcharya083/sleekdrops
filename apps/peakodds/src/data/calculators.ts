@@ -314,7 +314,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
     steps: [
       {
         title: 'Choose your bet type',
-        body: 'Tap a chip under Bet type, from Single and Multi to a Lucky 15 or a Goliath. A full-cover bet sets the number of selections for you.',
+        body: 'Tap a chip under Bet type, from Single and Accumulator to a Lucky 15 or a Goliath. A full-cover bet sets the number of selections for you.',
       },
       {
         title: 'Set your stake',
