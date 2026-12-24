@@ -23,6 +23,9 @@ const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
 const {
   admitClaimed,
+  COMMISSION_LEAD_HOURS,
+  commissionMayStart,
+  commissionMayStartSql,
   dropStartedEvents,
   EVENT_LEAD_HOURS,
   EVENT_STARTED_ERROR,
@@ -31,6 +34,7 @@ const {
 } = await import('./eventWindow.js');
 
 import type { AgentEvent } from '../lib/productEvents.js';
+import type { Platform } from '../platform/types.js';
 import type { ArticleRow } from './types.js';
 
 const skip = await poolSkip(pool);
@@ -328,6 +332,26 @@ test('the lead window and kick-off, as pure rules', () => {
   assert.equal(eventStarted(null, at(-100)), false);
 });
 
+test('the commission rule agrees in SQL and TypeScript, on either side of its boundary', { skip }, async () => {
+  assert.equal(COMMISSION_LEAD_HOURS, 18);
+  const leadMinutes = COMMISSION_LEAD_HOURS * 60;
+  const rows = await q<{ now: Date; event_starts_at: Date | null; allowed: boolean }>(
+    `SELECT now() AS now, t.event_starts_at, ${commissionMayStartSql('t', '$1')} AS allowed
+     FROM (SELECT now() + make_interval(mins => m) AS event_starts_at FROM unnest($2::int[]) m
+           UNION ALL SELECT NULL) t
+     ORDER BY t.event_starts_at NULLS LAST`,
+    [COMMISSION_LEAD_HOURS, [leadMinutes - 1, leadMinutes, leadMinutes + 1, 7 * 60]],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.allowed),
+    [false, false, false, true, true],
+    '7h and the boundary are refused, a minute past it and undated are allowed',
+  );
+  for (const row of rows) {
+    assert.equal(commissionMayStart(row.event_starts_at, row.now), row.allowed, String(row.event_starts_at));
+  }
+});
+
 test('an event-bound article is not claimed inside six hours of kick-off', { skip }, async () => {
   const platformId = await makePlatform();
   const soon = await queueArticle(platformId, {
@@ -465,6 +489,63 @@ test('daily topics are opt-in, fresh, event-safe and atomic across overlapping t
   await q("UPDATE articles SET created_at = now() - interval '25 hours' WHERE platform_id = $1", [id]);
   assert.ok(await scheduleArticle(platform, deps), 'the next day can proceed');
   assert.equal(events.length, 2);
+});
+
+/** A platform with daily publishing on and one finished scout run, ready for suggested topics. */
+async function dailyPlatform(): Promise<{ platform: Platform; runId: string }> {
+  const id = await makePlatform();
+  const [run] = await q<{ id: string }>(
+    "INSERT INTO scout_runs (platform_id, edition_id, status) VALUES ($1, 'au', 'done') RETURNING id", [id],
+  );
+  await setSetting(id, 'publish_mode', 'auto');
+  await setSetting(id, 'daily_auto_topic', true);
+  return { platform: await loadPlatform(id), runId: run.id };
+}
+
+async function suggestTopic(
+  platformId: string,
+  runId: string,
+  title: string,
+  postType: 'preview' | 'guide',
+  leadHours: number | null,
+): Promise<string> {
+  const [topic] = await q<{ id: string }>(
+    `INSERT INTO topics (platform_id, edition_id, scout_run_id, title, norm_title, category, post_type,
+                         event_starts_at)
+     VALUES ($1, 'au', $2, $3, $3, 'Tech', $4, now() + make_interval(hours => $5))
+     RETURNING id`,
+    [platformId, runId, title, postType, leadHours],
+  );
+  return topic.id;
+}
+
+async function scheduledTopic(articleId: string | null): Promise<string | null> {
+  if (articleId === null) return null;
+  return (await article(articleId)).topic_id;
+}
+
+const silentDeps = { trackEvent: () => undefined, log: recordingLogger().log };
+
+test('the daily pick skips a preview without runway for one that has it', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await suggestTopic(platform.id, runId, 'too close', 'preview', 7);
+  const roomy = await suggestTopic(platform.id, runId, 'roomy', 'preview', 20);
+  assert.equal(await scheduledTopic(await scheduleArticle(platform, silentDeps)), roomy);
+});
+
+test('the daily pick falls through to an undated guide when no preview has runway', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await suggestTopic(platform.id, runId, 'too close', 'preview', 7);
+  const guide = await suggestTopic(platform.id, runId, 'undated guide', 'guide', null);
+  assert.equal(await scheduledTopic(await scheduleArticle(platform, silentDeps)), guide);
+});
+
+test('the daily pick commissions nothing when the only preview lacks runway', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  const tooClose = await suggestTopic(platform.id, runId, 'too close', 'preview', 7);
+  assert.equal(await scheduleArticle(platform, silentDeps), null);
+  const [topic] = await q<{ status: string }>('SELECT status FROM topics WHERE id = $1', [tooClose]);
+  assert.equal(topic.status, 'suggested', 'left for the operator, not spent');
 });
 
 test("one platform's failed scout is one error line with its stack, and the tick goes on", { skip }, async () => {

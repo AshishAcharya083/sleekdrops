@@ -17,7 +17,7 @@ import {
   type Selection,
   type SelectionOutcome,
 } from '../lib/bet-calc.ts';
-import { encodeBet, type BetPreset } from '../lib/bet-state.ts';
+import { encodeBet, type BetTypePreset } from '../lib/bet-state.ts';
 import { betCalculatorUse, calculatorUseReporter, type CalculatorUse } from '../lib/calculator-events.ts';
 import {
   ROW_TOKEN,
@@ -55,7 +55,7 @@ interface Page {
   readonly root: HTMLElement;
   readonly document: Document;
   readonly edition: EditionId;
-  readonly preset: BetPreset;
+  readonly preset: BetTypePreset;
   readonly list: HTMLElement;
   readonly template: HTMLTemplateElement;
   /** Rows a smaller bet type set aside, put back when the type takes more selections again. */
@@ -76,7 +76,7 @@ export function wireBetCalculator(document: Document): void {
   const edition = root?.dataset.edition;
   const presetType = root?.dataset.preset ?? '';
   if (!root || !list || !template || (edition !== 'au' && edition !== 'global') || !isBetType(presetType)) return;
-  const preset: BetPreset = { type: presetType, eachWay: root.dataset.presetEachWay !== undefined };
+  const preset: BetTypePreset = { type: presetType, eachWay: root.dataset.presetEachWay !== undefined };
 
   const page: Page = {
     root,

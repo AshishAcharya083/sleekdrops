@@ -1,0 +1,145 @@
+---
+// One selection in the dutching calculator's list: its number and remove
+// button, its odds, and beside them the stake the total puts on it. The page
+// draws the first rows and one copy inside a <template> with `row` set to a
+// token; scripts/dutching-calculator.ts clones that copy for each added row,
+// renumbers the rows and writes each stake.
+import Icon from '@components/ui/Icon.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import OddsField from '@components/calculator/OddsField.astro';
+import type { Edition } from '@data/editions';
+
+interface Props {
+  edition: Edition;
+  /** Makes the row's ids unique: '1', or the template's token. */
+  row: string;
+  /** The row's number as first drawn; the script renumbers rows as they change. */
+  number: number;
+}
+
+const { edition, row, number } = Astro.props;
+---
+
+<li class="selection" data-dutch-row>
+  <div class="head">
+    <span class="number" aria-hidden="true" data-dutch-number>{number}</span>
+    <h3 class="name">
+      <Eyebrow parts={['Selection']}>{' '}<span data-dutch-name-number>{number}</span></Eyebrow>
+    </h3>
+    <button class="remove" type="button" aria-label={`Remove selection ${number}`} data-dutch-remove hidden>
+      <Icon name="close" size={18} />
+    </button>
+  </div>
+  <div class="body">
+    <OddsField name={`d-${row}`} label="Odds" edition={edition} toggle={false} size="md" />
+    <p class="stake" data-dutch-stake-box>
+      <span class="stake-label"><Eyebrow parts={['Stake']} /></span>
+      <output data-dutch-stake>-</output>
+    </p>
+  </div>
+</li>
+
+<style>
+  .selection {
+    min-width: 0;
+    padding: var(--space-3) var(--space-3-5) var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    margin: calc(-1 * var(--space-1)) 0 var(--space-2);
+  }
+
+  .number {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--color-ink);
+    color: var(--color-cream);
+    font: 800 var(--text-sm) / 1 var(--font-mono);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    display: flex;
+    min-height: var(--tap-target);
+    align-items: center;
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .remove {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    padding: 0;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    cursor: pointer;
+  }
+
+  .remove:hover {
+    background: var(--color-flare-soft);
+  }
+
+  .remove:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .remove[hidden] {
+    display: none;
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(112px, auto);
+    align-items: start;
+    gap: var(--space-2-5);
+  }
+
+  .stake {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
+    min-height: var(--size-calc-field-md);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-lime);
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .stake-label {
+    display: flex;
+  }
+
+  output {
+    font: 800 var(--text-base) / 1.1 var(--font-mono);
+    letter-spacing: var(--tracking-price);
+    white-space: nowrap;
+  }
+
+  .stake[data-empty] {
+    background: var(--color-paper);
+  }
+
+  .stake[data-empty] output {
+    color: var(--color-muted);
+  }
+</style>

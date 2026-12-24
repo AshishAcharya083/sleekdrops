@@ -6,7 +6,7 @@
 import type { EditionId } from '../data/editions.ts';
 import { parseStake } from './bet-calc.ts';
 import type { LayState } from './bet-state.ts';
-import { formatMoney, formatPercent } from './format.ts';
+import { formatMoney, formatPercent, formatSignedMoney } from './format.ts';
 import { calculateLay, readCommissionPercent, type LayBet } from './lay-calc.ts';
 import { oddsInAllFormats, parseOdds } from './odds-input.ts';
 
@@ -75,8 +75,8 @@ function layFigures(bet: LayBet, edition: EditionId): Pick<LayView, 'figures' | 
     figures: {
       layStake: money(result.layStake),
       liability: money(result.liability),
-      ifBackWins: signedMoney(result.ifBackWins, edition),
-      ifBackLoses: signedMoney(result.ifBackLoses, edition),
+      ifBackWins: formatSignedMoney(result.ifBackWins, edition),
+      ifBackLoses: formatSignedMoney(result.ifBackLoses, edition),
     },
     working: {
       layStake: `${money(bet.backStake)} × ${odds(bet.backOdds)} ÷ ${layDivisor(odds(bet.layOdds), bet.commissionPercent)}`,
@@ -93,10 +93,4 @@ function layDivisor(layOdds: string, commissionPercent: number): string {
   // toPrecision drops the float tail of the division: 1.1 / 100 is 0.011000000000000001.
   const rate = Number((commissionPercent / 100).toPrecision(12));
   return `(${layOdds} − ${rate} for ${formatPercent(commissionPercent)} commission)`;
-}
-
-/** '+$1.90', '-$0.34' or '$0.00': a result either way, its sign written out. */
-function signedMoney(amount: number, edition: EditionId): string {
-  const text = formatMoney(amount, edition);
-  return amount > 0 ? `+${text}` : text;
 }

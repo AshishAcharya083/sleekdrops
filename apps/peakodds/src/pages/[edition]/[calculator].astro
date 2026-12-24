@@ -11,6 +11,7 @@ import Button from '@components/ui/Button.astro';
 import Icon from '@components/ui/Icon.astro';
 import type { CalculatorPage } from '@data/calculators';
 import type { Edition } from '@data/editions';
+import { isBetTypePreset } from '@lib/bet-state';
 import { betView, restoreBet } from '@lib/bet-view';
 import { assertNoCalculatorSlugClash, calculatorRoutes } from '@lib/calculator-pages';
 import { getEditionPosts } from '@lib/posts';
@@ -34,7 +35,7 @@ interface Props {
 }
 
 const { edition, page } = Astro.props;
-if (page.preset === null) throw new Error(`The ${page.slug} page has no preset bet`);
+if (page.preset === null || !isBetTypePreset(page.preset)) throw new Error(`The ${page.slug} page has no preset bet`);
 const preset = page.preset;
 const start = betView(restoreBet(new URLSearchParams(), edition.id, preset));
 ---

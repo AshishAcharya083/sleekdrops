@@ -1,9 +1,16 @@
 // Where the calculator pages in data/calculators.ts live on the site and how
 // they point at each other ([peakodds.bet-calculator]): every page's route on
-// each of its editions, the links between an edition's calculators, the
-// other edition's copy of a page for hreflang and the edition switch, and
-// each page's FAQPage and WebApplication structured data.
-import { MAIN_CALCULATOR_SLUG, calculatorPagesFor, type CalculatorKind, type CalculatorPage } from '../data/calculators.ts';
+// each of its editions, the hub's bet-type table and each page's related
+// calculators, the other edition's copy of a page for hreflang and the
+// edition switch, and each page's FAQPage and WebApplication structured data.
+import {
+  MAIN_CALCULATOR_SLUG,
+  calculatorPagesFor,
+  type BetTypePage,
+  type CalculatorKind,
+  type CalculatorPage,
+  type CalculatorReference,
+} from '../data/calculators.ts';
 import { EDITIONS, editionHref, getEdition, type Edition, type EditionId } from '../data/editions.ts';
 import { SITE_NAME } from '../data/site.ts';
 import type { SectionCurrent } from './sections-nav.ts';
@@ -46,27 +53,40 @@ export function calculatorName(page: Pick<CalculatorPage, 'title'>): string {
   return page.title.split(' - ')[0].trim();
 }
 
+/** A bet-type page as a link: its name, address and summary. */
 export interface CalculatorLink {
-  readonly label: string;
+  readonly name: string;
   readonly href: string;
-  readonly current: boolean;
+  readonly summary: string;
 }
 
-export interface CalculatorLinks {
-  readonly heading: string;
-  readonly links: readonly CalculatorLink[];
+/** A row of the hub's bet-type table: the page as a link, with the selections it takes, the bets they make and what it covers. */
+export interface CalculatorReferenceRow extends CalculatorLink, CalculatorReference {}
+
+/** Every bet-type page on the edition, in list order, as its hub's reference table shows them. */
+export function calculatorReference(editionId: EditionId): readonly CalculatorReferenceRow[] {
+  return betTypePagesFor(editionId).map((page) => ({ ...calculatorLink(editionId, page), ...page.reference }));
 }
 
-/** Every calculator on the edition, for the list under the page whose slug is `currentSlug`. */
-export function calculatorLinks(editionId: EditionId, currentSlug: string): CalculatorLinks {
-  return {
-    heading: currentSlug === MAIN_CALCULATOR_SLUG ? 'Calculators by bet type' : 'Other calculators',
-    links: calculatorPagesFor(editionId).map((page) => ({
-      label: calculatorName(page),
-      href: calculatorHref(editionId, page),
-      current: page.slug === currentSlug,
-    })),
-  };
+/**
+ * The calculators `page` links to on `editionId`, in its own order. Throws
+ * when one is not a bet-type page on that edition.
+ */
+export function relatedCalculators(editionId: EditionId, page: Pick<CalculatorPage, 'slug' | 'related'>): readonly CalculatorLink[] {
+  const pages = betTypePagesFor(editionId);
+  return page.related.map((slug) => {
+    const related = pages.find((candidate) => candidate.slug === slug);
+    if (!related) throw new Error(`The ${editionId} ${page.slug} page links '${slug}', which is no bet-type calculator on that edition`);
+    return calculatorLink(editionId, related);
+  });
+}
+
+function betTypePagesFor(editionId: EditionId): readonly BetTypePage[] {
+  return calculatorPagesFor(editionId).filter((page): page is BetTypePage => page.layout === 'bet-type');
+}
+
+function calculatorLink(editionId: EditionId, page: BetTypePage): CalculatorLink {
+  return { name: calculatorName(page), href: calculatorHref(editionId, page), summary: page.summary };
 }
 
 export interface CalculatorAlternate {

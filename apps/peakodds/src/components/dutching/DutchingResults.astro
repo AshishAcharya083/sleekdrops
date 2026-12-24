@@ -1,0 +1,56 @@
+---
+// The dutching calculator's figures in the calculator's ResultsBar, labelled
+// as a potential result, with what to enter next or the plain notes on the
+// figures beneath: returns that rounding moved apart, and a combined chance
+// of 100% or more. scripts/dutching-calculator.ts writes them.
+import ResultsBar from '@components/calculator/ResultsBar.astro';
+import { DUTCH_ENTER_PROMPT, DUTCH_FIGURES } from '@lib/dutch-view';
+---
+
+<ResultsBar caption="Potential return, not a prediction" figures={DUTCH_FIGURES}>
+  <p class="message" data-dutch-message>{DUTCH_ENTER_PROMPT}</p>
+  <ul class="notes" data-dutch-notes hidden></ul>
+</ResultsBar>
+
+<style>
+  .message,
+  .notes {
+    order: 2;
+    margin: 0;
+    padding: var(--space-2-5) var(--space-4-5);
+    border-top: var(--border-tag) dashed var(--color-cream-faint);
+  }
+
+  .message {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-sm) / 1.4 var(--font-body);
+  }
+
+  .notes {
+    display: grid;
+    gap: var(--space-1-5);
+    padding-left: var(--space-8);
+    color: var(--color-cream);
+    font: 700 var(--text-sm) / 1.45 var(--font-body);
+  }
+
+  .message[hidden],
+  .notes[hidden] {
+    display: none;
+  }
+
+  @media (max-width: 1020px) {
+    .message,
+    .notes {
+      order: 4;
+      padding-block: var(--space-1-5) var(--space-2-5);
+      padding-inline-end: var(--space-4);
+      border-top: 0;
+      font-size: var(--text-caption);
+    }
+
+    .message {
+      padding-inline-start: var(--space-4);
+    }
+  }
+</style>

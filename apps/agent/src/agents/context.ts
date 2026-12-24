@@ -51,7 +51,10 @@ export function editionToday(edition: Pick<Edition, 'timeZone'>, now: Date = new
 // A function, not a const: the current date must be evaluated per run, and
 // every agent needs it — model training data lags reality by a year or more,
 // and a wrong year in a title or watermark reads as instantly stale.
-export function siteContext(ctx: PromptContext): string {
+export function siteContext(
+  ctx: PromptContext,
+  { backgroundKnowledge = false }: { backgroundKnowledge?: boolean } = {},
+): string {
   const { platform, edition } = ctx;
   const today = editionToday(edition);
   const postTypes = getPostTypes(platform);
@@ -62,8 +65,11 @@ GROUNDING — non-negotiable:
 - Today's date is ${today}. Whenever you mention "this year", a year in a
   title, or how recent something is, derive it from THIS date — never from
   your training data, which is out of date.
-- Facts come from the research dossier / live search evidence you are given,
-  never from memory. If the evidence doesn't say it, you don't know it.
+${backgroundKnowledge ? `- Every specific comes from the research dossier you are given, never from
+  memory. If the dossier doesn't say it, you don't know it. The one exception
+  is undated background explanation, within the background knowledge rules
+  below.` : `- Facts come from the research dossier / live search evidence you are given,
+  never from memory. If the evidence doesn't say it, you don't know it.`}
 
 Categories: ${platform.categories.join(', ')}.
 Post types the pipeline may produce: ${postTypes.map((type) => type.id).join(', ')}.
@@ -257,9 +263,48 @@ export const SOURCE_DISCIPLINE_BY_MODE: Readonly<Record<MonetisationMode, string
 };
 
 /**
+ * What the writer may take from its own general knowledge: undated background
+ * explanation, and no specific. The boundary is the claim audit's
+ * (seoReviewer.ts auditClaims): it fails any number, price, spec, date or
+ * attribution the dossier does not support and skips generic prose, so
+ * background that drifts into a specific is caught at review. Only the writer
+ * gets this; every other stage keeps "never from memory".
+ */
+export function backgroundKnowledgeRules(mode: MonetisationMode): string {
+  const betting = mode === 'betting';
+  return `
+Background knowledge - the one thing you may take from memory:
+- You may use your general knowledge for background that helps the reader
+  understand the topic: ${betting
+    ? `how betting markets work, what a term means, how the
+  sport's rules work and how a market settles`
+    : `how a technology works, what a term means and general
+  buying principles`}. Background is explanation that does not go stale.
+- Every specific still comes only from the dossier: numbers or measurements,
+  prices or price movements, specs, model numbers or standards, dates, years
+  or recency words ("latest", "new", "this year"), statements attributed to
+  any source, and anything about whether a product is still sold. If the
+  dossier does not carry it, leave it out.
+${betting ? `- Anything about teams, players, coaches, form, injuries, fixtures, a venue's
+  current state or odds is dated, so it is never background. It comes only
+  from the dossier.
+` : ''}- Background never makes a claim about a specific named product, never ranks
+  or recommends one${betting
+    ? ' and never implies a bet is likely to win'
+    : ' and never suggests one is better, safer or the latest'}.
+- Background carries no citation marker, and gives way to the dossier wherever
+  the two disagree.
+- Background is there so the reader understands the topic, never to reach the
+  word count. If it does not help the reader, cut it.
+`.trim();
+}
+
+/**
  * How the search-enabled stages use the tool. Only the fact-checking agents
- * get this — the writer and the editor work from the dossier, so nothing can
- * enter a draft that the research and review stages never saw.
+ * get this. The writer and the editor have no web access, so no specific can
+ * enter a draft that the research and review stages never saw: specifics come
+ * only from the dossier, and the writer's undated background
+ * (backgroundKnowledgeRules) carries none.
  */
 export function verificationRules(edition: Edition, platform?: Platform): string {
   const market = editionMarket(edition);

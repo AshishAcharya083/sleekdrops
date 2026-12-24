@@ -1,0 +1,91 @@
+---
+// A calculator page's FAQ from data/calculators.ts, each question a native
+// disclosure with the first one open. CalculatorHead puts the same questions
+// in the page's FAQPage structured data.
+import Icon from '@components/ui/Icon.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { CalculatorFaq as Faq } from '@data/calculators';
+
+interface Props {
+  heading: string;
+  faq: readonly Faq[];
+}
+
+const { heading, faq } = Astro.props;
+---
+
+<section aria-labelledby="calculator-faq">
+  <SectionHeading id="calculator-faq" title={heading} />
+  <div class="faq">
+    {
+      faq.map((item, index) => (
+        <details open={index === 0}>
+          <summary>
+            {item.question}
+            <span class="chevron">
+              <Icon name="chevron" />
+            </span>
+          </summary>
+          <p>{item.answer}</p>
+        </details>
+      ))
+    }
+  </div>
+</section>
+
+<style>
+  .faq {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  details {
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--size-calc-field);
+    padding: var(--space-2-5) var(--space-4);
+    font: 800 var(--text-prose) / 1.3 var(--font-body);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .chevron {
+    display: inline-flex;
+    flex: none;
+  }
+
+  details[open] summary {
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  details[open] .chevron {
+    transform: rotate(180deg);
+  }
+
+  details p {
+    max-width: var(--max-prose);
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    color: var(--color-ink-2);
+    font-size: var(--text-base);
+    line-height: var(--leading-body);
+  }
+
+  @media (max-width: 640px) {
+    summary {
+      font-size: var(--text-base);
+    }
+  }
+</style>

@@ -1,0 +1,135 @@
+---
+// The dutching calculator's form, in CalculatorShell's panel: the selections,
+// each with its odds and the stake the total puts on it, the odds format
+// toggle, Add selection, the total stake and 'How this was worked out'.
+// lib/dutch-view.ts works the figures out and scripts/dutching-calculator.ts
+// restores the bet from the address and draws them.
+import Button from '@components/ui/Button.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import FieldError from '@components/calculator/FieldError.astro';
+import Icon from '@components/ui/Icon.astro';
+import NumberField from '@components/calculator/NumberField.astro';
+import OddsFormatToggle from '@components/calculator/OddsFormatToggle.astro';
+import WorkingPanel from '@components/calculator/WorkingPanel.astro';
+import DutchingRow from '@components/dutching/DutchingRow.astro';
+import type { Edition } from '@data/editions';
+import type { DutchingPreset } from '@lib/bet-state';
+import { currencySymbol } from '@lib/bet-view';
+import { MIN_DUTCH_SELECTIONS } from '@lib/dutch-calc';
+import { DUTCH_ROW_TOKEN, DUTCH_WORKING_LINES } from '@lib/dutch-view';
+
+interface Props {
+  edition: Edition;
+  /** How the page starts, from data/calculators.ts. */
+  preset: DutchingPreset;
+  /** The page's slug, which analytics names the calculator by. */
+  calculator: string;
+}
+
+const { edition, preset, calculator } = Astro.props;
+---
+
+<div
+  class="dutch"
+  data-dutch-calculator
+  data-edition={edition.id}
+  data-calculator-slug={calculator}
+  data-odds-format-preset={preset.oddsFormat}
+>
+  <div class="step">
+    <div class="label">
+      <Eyebrow parts={['Selections']} />
+      <OddsFormatToggle edition={edition} name="dutching" />
+    </div>
+    <ol class="list" data-dutch-list>
+      {
+        Array.from({ length: MIN_DUTCH_SELECTIONS }, (_, index) => (
+          <DutchingRow edition={edition} row={String(index + 1)} number={index + 1} />
+        ))
+      }
+    </ol>
+    <template data-dutch-template>
+      <DutchingRow edition={edition} row={DUTCH_ROW_TOKEN} number={1} />
+    </template>
+    <FieldError id="dutch-selections-error" hooks={{ 'data-dutch-selections-error': '' }} />
+    <div class="foot">
+      <Button type="button" aria-describedby="dutch-add-reason" data-dutch-add>
+        <Icon name="plus" size={18} />Add selection
+      </Button>
+      <span class="reason" id="dutch-add-reason" data-dutch-add-reason hidden></span>
+    </div>
+  </div>
+
+  <div class="step">
+    <NumberField
+      id="dutch-stake"
+      label="Total stake"
+      labelAt="inside"
+      size="lg"
+      inputmode="decimal"
+      prefix={currencySymbol(edition.id)}
+      placeholder="e.g. 50.00"
+      hooks={{ 'data-dutch-field': 'stake' }}
+    />
+  </div>
+  <WorkingPanel lines={DUTCH_WORKING_LINES} hooks={{ 'data-dutch-working': '' }} />
+</div>
+
+<script>
+  import { wireDutchingCalculator } from '~/scripts/dutching-calculator.ts';
+
+  wireDutchingCalculator(document);
+</script>
+
+<style>
+  .dutch {
+    --eyebrow-color: var(--color-ink);
+  }
+
+  .step {
+    padding: var(--space-4-5) var(--space-5) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin: 0 0 var(--space-2-5);
+  }
+
+  .list {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2-5) var(--space-3-5);
+    margin-top: var(--space-3-5);
+  }
+
+  .reason {
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .reason[hidden] {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .step {
+      padding-inline: var(--space-3-5);
+    }
+  }
+</style>

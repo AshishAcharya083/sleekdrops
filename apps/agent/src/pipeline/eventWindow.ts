@@ -12,6 +12,7 @@
 // stale preview on the site.
 import { q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
+import { HOUR_MS } from '../lib/timeUnits.js';
 import type { ArticleRow } from './types.js';
 
 const log = createLogger('event-window');
@@ -22,7 +23,7 @@ export const EVENT_LEAD_HOURS = 6;
 /** The recorded reason an unfinished event-bound article was dropped. */
 export const EVENT_STARTED_ERROR = 'event started before the preview finished';
 
-const EVENT_LEAD_MS = EVENT_LEAD_HOURS * 3_600_000;
+const EVENT_LEAD_MS = EVENT_LEAD_HOURS * HOUR_MS;
 
 /**
  * The claim-side rule in SQL, on the database clock: an article that is not
@@ -37,6 +38,28 @@ type EventStart = string | Date | null;
 export function stageMayStart(eventStartsAt: EventStart, now: Date = new Date()): boolean {
   if (eventStartsAt === null) return true;
   return now.getTime() < new Date(eventStartsAt).getTime() - EVENT_LEAD_MS;
+}
+
+/** Time a full pipeline run (three reviews included) needs to finish a preview. */
+const PIPELINE_RUNWAY_HOURS = 12;
+
+/** The scheduler commissions a preview only when its event is further out than this. */
+export const COMMISSION_LEAD_HOURS = EVENT_LEAD_HOURS + PIPELINE_RUNWAY_HOURS;
+
+const COMMISSION_LEAD_MS = COMMISSION_LEAD_HOURS * HOUR_MS;
+
+/**
+ * The commission-side rule in SQL, on the database clock: a topic that is not
+ * event-bound, or whose event is more than the hours bound at `hoursParam`
+ * (pass COMMISSION_LEAD_HOURS there) away.
+ */
+export function commissionMayStartSql(alias: string, hoursParam: string): string {
+  return `(${alias}.event_starts_at IS NULL OR now() + make_interval(hours => ${hoursParam}) < ${alias}.event_starts_at)`;
+}
+
+export function commissionMayStart(eventStartsAt: EventStart, now: Date = new Date()): boolean {
+  if (eventStartsAt === null) return true;
+  return now.getTime() + COMMISSION_LEAD_MS < new Date(eventStartsAt).getTime();
 }
 
 export function eventStarted(eventStartsAt: EventStart, now: Date = new Date()): boolean {

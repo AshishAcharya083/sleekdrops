@@ -4,7 +4,7 @@ import { getSetting, lockAdvisoryXact, q, withTransaction } from '../db/pool.js'
 import { createLogger, type Logger } from '../lib/log.js';
 import { startTicker } from '../lib/ticker.js';
 import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type DailyArticleProperties } from '../lib/productEvents.js';
-import { stageMayStartSql } from './eventWindow.js';
+import { COMMISSION_LEAD_HOURS, commissionMayStartSql } from './eventWindow.js';
 import type { PublishMode } from './publishMode.js';
 import type { Platform } from '../platform/types.js';
 import type { ArticleRow } from './types.js';
@@ -67,7 +67,7 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
          WHERE t.platform_id = $1 AND t.status = 'suggested'
            AND t.created_at > now() - interval '48 hours'
            AND (t.post_type <> 'preview' OR t.event_starts_at IS NOT NULL)
-           AND ${stageMayStartSql('t')}
+           AND ${commissionMayStartSql('t', '$2')}
            AND NOT EXISTS (
              SELECT 1 FROM articles a WHERE a.platform_id = $1 AND a.daily_auto
                AND (a.created_at > now() - interval '24 hours'
@@ -85,7 +85,7 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
               t.hero_image_url, t.hero_alt, t.event_starts_at, p.profile_version, true
        FROM picked t JOIN platforms p ON p.id = t.platform_id
        RETURNING id, edition_id, post_type`,
-      [id],
+      [id, COMMISSION_LEAD_HOURS],
     );
     return rows[0] ?? null;
   });

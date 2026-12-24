@@ -17,7 +17,9 @@
 // ([peakodds.function-telemetry]). It keeps a post's sources to one parser,
 // one list and one citation linker ([peakodds.post-sources]), and the
 // inner-page masthead and the ticket-stub post card in their one component
-// each ([peakodds.listing-blocks]).
+// each ([peakodds.listing-blocks]). And it keeps competitor names, promises
+// and bonus or promotion wording out of the calculator copy
+// ([peakodds.calculator-copy]).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -376,6 +378,7 @@ test('an import from apps/sleekdrops is caught in the go-link modules too', () =
 const CALCULATOR_FRAME = 'src/components/calculator/CalculatorShell.astro';
 const CALCULATOR_PAGE_FILES = [
   'src/pages/[edition]/[calculator].astro',
+  'src/pages/[edition]/dutching-calculator.astro',
   'src/pages/[edition]/odds-calculator.astro',
   'src/pages/[edition]/lay-calculator.astro',
   'src/pages/[edition]/flexi-calculator.astro',
@@ -1132,4 +1135,63 @@ test('an app or regulator name, an address or a logo on a betting-apps page is c
   );
   assert.deepEqual(bettingAppsBreaches(join(APP_ROOT, 'src/data/betting-apps.ts'), "['Sportsbet', 'Sportsbet Pty Ltd'],"), []);
   assert.deepEqual(bettingAppsBreaches(join(APP_ROOT, 'src/components/layout/SiteFooter.astro'), '<img class="mark" src="/brand/x.svg" />'), []);
+});
+
+// [peakodds.calculator-copy] over the calculator copy in data/calculators.ts:
+// no competitor brand, no promise of a result and no bookmaker bonus or
+// promotion wording. 'Free to use' describes the calculator and stays allowed;
+// a 'free bet' is a bookmaker promotion. Its sibling test pins every FAQ money
+// figure against the calculator maths.
+const CALCULATOR_COPY = 'src/data/calculators.ts';
+const BANNED_CALCULATOR_COPY =
+  /\b(?:ace\s*odds|odds\s*checker|guarantee[ds]?|risk[\s-]*free|free\s+bets?|bonus(?:es)?|promo(?:tion)?s?|odds\s+boosts?|boosted|enhanced\s+odds|welcome\s+offers?|sign[\s-]*up\s+offers?|bet\s+credits?|money\s+back)\b/i;
+
+/** The [peakodds.calculator-copy] breaches in `source`, a file at `file`: banned wording anywhere in data/calculators.ts. */
+function calculatorCopyBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (path !== CALCULATOR_COPY) return [];
+  return source.split('\n').flatMap((line, index) => {
+    const banned = BANNED_CALCULATOR_COPY.exec(line)?.[0];
+    return banned
+      ? [`[peakodds.calculator-copy] ${path}:${index + 1} writes '${banned}' - calculator copy names no competitor and has no promise, bonus or promotion wording`]
+      : [];
+  });
+}
+
+test('calculator copy names no competitor and has no promise, bonus or promotion wording', async () => {
+  const files = await sourceFiles(join(APP_ROOT, 'src'));
+  assert.ok(files.some((file) => relative(APP_ROOT, file).split(sep).join('/') === CALCULATOR_COPY), 'the calculator copy is walked');
+  const breaches = (await Promise.all(files.map(async (file) => calculatorCopyBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a competitor, a promise or bonus wording in calculator copy is caught however it is written', () => {
+  const copy = join(APP_ROOT, CALCULATOR_COPY);
+  const rule = 'calculator copy names no competitor and has no promise, bonus or promotion wording';
+  assert.deepEqual(
+    calculatorCopyBreaches(
+      copy,
+      [
+        "title: 'Bet Calculator - like AceOdds',",
+        "intro: 'Better than Ace Odds or OddsChecker.',",
+        "answer: 'A GUARANTEED profit, risk free.',",
+        "keywords: ['free bet calculator'],",
+        "question: 'How does the Lucky 15 bonus work?',",
+        "answer: 'Use a sign-up offer or a promotion with boosted odds.',",
+        "description: 'A free-to-use bet calculator for every bet.',",
+      ].join('\n'),
+    ),
+    [
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:1 writes 'AceOdds' - ${rule}`,
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:2 writes 'Ace Odds' - ${rule}`,
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:3 writes 'GUARANTEED' - ${rule}`,
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:4 writes 'free bet' - ${rule}`,
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:5 writes 'bonus' - ${rule}`,
+      `[peakodds.calculator-copy] ${CALCULATOR_COPY}:6 writes 'sign-up offer' - ${rule}`,
+    ],
+  );
+  assert.deepEqual(calculatorCopyBreaches(copy, "answer: 'Oddschecker'"), [
+    `[peakodds.calculator-copy] ${CALCULATOR_COPY}:1 writes 'Oddschecker' - ${rule}`,
+  ]);
+  assert.deepEqual(calculatorCopyBreaches(join(APP_ROOT, 'src/components/calculator/BetCalculator.astro'), 'title="Bonus"'), []);
 });
