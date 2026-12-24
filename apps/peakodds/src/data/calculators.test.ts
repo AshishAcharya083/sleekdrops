@@ -225,6 +225,12 @@ test('the Global bet-type pages carry their confirmed search terms', () => {
     'lucky-15-calculator': ['lucky 15 calculator', 'lucky 15 bet calculator'],
     'each-way-calculator': ['each way calculator', 'bet calculator each way'],
     'round-robin-calculator': ['round robin calculator'],
+    'trixie-calculator': ['trixie calculator', 'trixie bet calculator'],
+    'patent-calculator': ['patent calculator', 'patent bet calculator'],
+    'yankee-calculator': ['yankee calculator', 'yankee bet calculator'],
+    'lucky-31-calculator': ['lucky 31 calculator', 'lucky 31 bet calculator'],
+    'lucky-63-calculator': ['lucky 63 calculator', 'lucky 63 bet calculator'],
+    'single-calculator': ['single calculator', 'single bet calculator'],
   };
   for (const [slug, terms] of Object.entries(targets)) {
     const copy = allCopy(calculatorPage('global', slug)).toLowerCase();
@@ -287,6 +293,24 @@ test('the odds, lay, flexi and dutching calculators have their reserved slugs, k
   );
   for (const page of CALCULATOR_PAGES.filter((candidate) => candidate.kind === 'bet')) {
     assert.ok(!RESERVED_SLUGS.includes(page.slug), page.slug);
+  }
+});
+
+test('the Trixie, Patent, Yankee, Lucky 31, Lucky 63 and Single pages are Global only and open on their own bet', () => {
+  const pages: Readonly<Record<string, BetType>> = {
+    'trixie-calculator': 'trixie',
+    'patent-calculator': 'patent',
+    'yankee-calculator': 'yankee',
+    'lucky-31-calculator': 'lucky-31',
+    'lucky-63-calculator': 'lucky-63',
+    'single-calculator': 'single',
+  };
+  for (const [slug, type] of Object.entries(pages)) {
+    const page = calculatorPage('global', slug);
+    assert.deepEqual(page.editions, ['global'], slug);
+    assert.deepEqual(page.preset, { type, eachWay: false }, slug);
+    assert.equal(page.layout, 'bet-type', slug);
+    assert.ok(!calculatorPagesFor('au').some((candidate) => candidate.slug === slug), slug);
   }
 });
 
@@ -470,6 +494,18 @@ const FAQ_EXAMPLES: Readonly<Record<string, () => FaqExample>> = {
     inputs: [2],
     figures: [totalStake('global', 'lucky-15', '2', winners(4, '2.00'), { eachWay: QUARTER })],
   }),
+  'global single-calculator How is a single bet worked out?': () => {
+    const result = settle('global', 'single', '10', [pick('7/2')]);
+    return { inputs: [10], figures: [result.totalReturn, result.profit] };
+  },
+  'global single-calculator What are the pros and cons of a single bet?': () => {
+    const result = settle('global', 'single', '5', [lost('2.00'), pick('3.00')]);
+    return { inputs: [5], figures: [result.stake.total, result.totalReturn] };
+  },
+  'global single-calculator What happens to my single if the selection is a non-runner?': () => {
+    const result = settle('global', 'single', '10', [pick('7/2', { outcome: 'void' })]);
+    return { inputs: [10], figures: [result.totalReturn] };
+  },
   'au multi-calculator How is a multi worked out?': () => {
     const result = settle('au', 'multi', '10', [pick('1.90'), pick('2.20'), pick('3.00')]);
     return { inputs: [10], figures: [result.totalReturn, result.profit], phrases: [`combined odds of ${combinedOdds(result)}`] };

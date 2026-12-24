@@ -258,6 +258,7 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       'flexi-calculator',
       'odds-calculator',
       'lay-calculator',
+      'dutching-calculator',
     ],
     explainers: [
       {
@@ -368,6 +369,12 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       'yankee-calculator',
       'odds-calculator',
       'lay-calculator',
+      'trixie-calculator',
+      'patent-calculator',
+      'lucky-31-calculator',
+      'lucky-63-calculator',
+      'single-calculator',
+      'dutching-calculator',
     ],
     explainers: [
       {
@@ -651,6 +658,41 @@ export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
       'ew calc',
       'place terms calculator',
     ],
+  }),
+  betTypePage('single-calculator', GLOBAL, 'single', {
+    title: 'Single Bet Calculator - Returns, Each Way & Rule 4',
+    heading: 'Single Bet Calculator',
+    description:
+      'A single calculator for one bet or a list of singles: enter the odds and stake to see the return and profit, with each way, Rule 4 and dead heats.',
+    intro:
+      'Enter the odds and your stake to see what a single bet returns and the profit it makes. Add more selections to work out a list of singles at the same stake, each one settled on its own.',
+    summary: 'One stake on one selection, or a list of singles each settled on its own. Shows the return and profit at your odds.',
+    reference: { selections: '1 to 20', bets: '1 per selection', covers: 'One bet on each selection, settled on its own.' },
+    related: ['accumulator-calculator', 'each-way-calculator', 'doubles-calculator', 'odds-calculator'],
+    explainers: [],
+    faq: [
+      {
+        question: 'What is a single bet?',
+        answer:
+          'A single is one bet on one selection, and it wins if that selection wins. Backing several selections as singles makes one bet on each, so every selection is settled on its own and the total stake is your stake times the number of selections.',
+      },
+      {
+        question: 'How is a single bet worked out?',
+        answer:
+          'Multiply your stake by the decimal odds for the return. £10 at 7/2 is 4.50 in decimal, so it returns £45.00 if it wins, a profit of £35.00. If it loses, the bet returns nothing.',
+      },
+      {
+        question: 'What are the pros and cons of a single bet?',
+        answer:
+          'For: only one selection has to win, and in a list of singles one loser does not sink the rest. £5 singles at 2.00 and 3.00 cost £10.00, and if the 2.00 selection loses the bet still returns £15.00. Against: the odds are not multiplied together, so the return is smaller than an accumulator on the same winners.',
+      },
+      {
+        question: 'What happens to my single if the selection is a non-runner?',
+        answer:
+          'It is void and your stake comes back: £10 on a non-runner returns £10.00. In a list of singles only that one bet is void and the rest stand. Mark the selection Void to see the new total.',
+      },
+    ],
+    keywords: ['single calculator', 'single bet calc', 'singles calculator', 'win bet calculator', 'straight bet calculator'],
   }),
   betTypePage('accumulator-calculator', GLOBAL, 'multi', {
     title: 'Accumulator Calculator - Acca Returns & Each Way',
