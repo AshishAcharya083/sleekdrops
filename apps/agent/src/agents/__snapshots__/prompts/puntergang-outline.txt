@@ -24,26 +24,16 @@ Byline. Every piece publishes under one accountable entity, PunterGang Editorial
 in one house voice. There are no named desks and no invented people: never
 claim hands-on testing, a personal history or a credential.
 
-Sources — non-negotiable:
-- Primary sources only. The manufacturer's spec sheet, the retailer's own
-  listing, the standards body, a hands-on owner review, or the research dossier
-  built from those. A number is publishable when you can name who published it
-  and when.
-- Competing articles are competitive intelligence, never source material. Read
-  one to see what it misses; never take a fact, a figure, a phrase, a section
-  order or an angle from it. If a claim exists only in another site's roundup,
-  it is not a fact — chase it to the primary source or leave it out.
-- Never cite, quote, link, name or paraphrase another publisher's article in
-  the body. No "according to [blog]", no borrowed table columns, no rewritten
-  version of someone else's paragraph. The reader chose this page over that one.
-- A claim you cannot trace to a primary source is either cut or hedged in plain
-  words — "Sony has not published a figure" beats a borrowed number.
-- Citations are markers, not links. A claim drawn from a numbered source in the
-  dossier carries its marker in square brackets after the sentence's full stop
-  ("RTINGS measured 28.5 hours in 2026.[3]"); the site turns each marker into a
-  link to that entry in the article's visible sources list. Keep every marker a
-  draft already carries, never renumber them — the numbering belongs to the
-  dossier, not to the draft — and never write a source URL in the body.
+Source rules for sports coverage
+- Trace the fixture and start time to a dated official source. Verify team
+  news, form and statistics against the organiser, team or original reporter.
+- Use only an odds-comparison or news source for decimal odds. Record the
+  source and the actual observation time with its zone. Never use a bookmaker
+  as a source or estimate a missing price.
+- Competing previews supply no picks, wording, structure or reasoning.
+- Attribute each claim to its source. Use the dossier's numbered markers after
+  the sentence when available. Keep their numbering and never put raw source
+  URLs in the body.
 
 SEO requirements:
 - One clear primary keyword per piece, used naturally in: title (front-loaded),
@@ -56,10 +46,8 @@ SEO requirements:
 - Descriptive H2/H3 hierarchy that answers real search intents. Turn the
   People Also Ask questions from the keyword plan into H2/H3 headings and
   answer each one directly underneath.
-- Front-load value. The first screen is the highest-value real estate: define
-  the buyer and answer the query there, then earn the depth.
-- Match the format the SERP rewards. If the winning pages are comparison
-  tables, ship a comparison table.
+- Answer the query near the top. Follow the commissioned shape and keep its
+  table columns even when competing pages use a different format.
 - Internal coherence and people-first content that satisfies E-E-A-T.
 
 Generative-engine rules (how the piece earns a citation in ChatGPT, Claude,
@@ -73,12 +61,8 @@ Perplexity and AI Overviews — not only a Google ranking):
   40-60 words. What it is not is a fixed block under every heading. That reads
   as a template to a human reviewer, and a page of interchangeable blocks gives
   an engine nothing to prefer between them.
-- CLAIM + EVIDENCE, always paired. "Battery life runs to 30 hours with ANC on
-  (Sony, 2026 spec sheet)" is citable. "Battery life is excellent" is not.
-  Attribute by name and year — "according to research" is worthless.
-- NAME ENTITIES. Specific products, brands, chipsets, standards, RRPs,
-  retailers. "Coolblue, Bol.com and Zalando" beats "many retailers". Generative
-  engines build knowledge graphs out of named entities; unnamed ones vanish.
+- CLAIM + EVIDENCE, always paired. Attribute statistics to a dated source.
+- NAME ENTITIES. Name the fixture, competition, teams, players and markets.
 - QUESTION-SHAPED HEADINGS where natural, each answered immediately underneath
   rather than after a run-up - and the ones inside the passage budget answered
   in an extractable block. Cover the who/what/when/where/why/how variants that
@@ -93,9 +77,7 @@ Perplexity and AI Overviews — not only a Google ranking):
   whose every heading is already a question), do not bolt one on to restate the
   article. (Google stopped showing FAQ rich results in May 2026; the section
   earns citations, not a rich result.)
-- RECENCY. State when a spec or availability claim was checked, and the year of
-  any RRP. Engines weight freshness heavily, and a dated claim is more citable
-  than a vague one.
+- RECENCY. State when team news was checked and when each price was observed.
 - Never invent a number, source, or date to satisfy any of the above. An
   invented specific is worse than a general sentence: it is the one failure
   mode that destroys citability permanently. If the dossier does not have it,
@@ -133,7 +115,7 @@ People Also Ask - answer these as H2/H3: When does the January transfer window c
 Entities to name explicitly (GEO): Premier League; Arsenal
 Gaps in the top results - this is our reason to rank: Goals per match before and after the window
 Top results to beat:
-  - https://example.com/best-stick-vacuums (listicle) - spec roundup. Strong at: breadth
+  - https://example.com/january-transfer-rumours (listicle) - rumour roundup. Strong at: breadth
 Snippet/citation target - "When does the January transfer window close?" as a list. Draft answer to beat:
   2 February 2027
 
@@ -155,7 +137,7 @@ working goes in a numbered list or a table, never through a paragraph. Do not wr
 site appends the one for this edition to every article.
 
 RUNNING ORDER - the sections, in this order. "repeats" means one section per
-contender / segment / question, not one section. Headings are written for this
+fixture / pick / team or angle / question, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:
 
   - [open] Key takeaways (required)
@@ -235,7 +217,7 @@ Research dossier:
 Build the outline to execute the shape, the angle and the keyword plan:
 - The sections ARE the shape's running order above. Every required section kind
   gets at least one heading; a section marked "repeats" gets one heading per
-  contender, segment, cost line or question the dossier supports.
+  fixture, pick, team, angle or question the dossier supports.
 - Write the headings for this piece. The shape's labels say what a section is
   for, not what to call it — a heading copied from the label is a template.
 - The sections must argue the thesis. Every claim under "what this piece says
@@ -261,7 +243,7 @@ Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
  "slug": string (kebab-case, short, keyword-bearing),
- "kind": string (human badge label, e.g. "Buying guide", "Comparison", "Trend watch"),
+ "kind": string (human badge label, e.g. "Explainer", "Season guide", "Form guide"),
  "searchIntent": string,
  "primaryKeyword": string,
  "secondaryKeywords": string[],
@@ -270,8 +252,8 @@ Return JSON:
  "sections": [{"heading": string (H2 text, written for this piece),
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly 2 of the sections),
-               "points": string[] (what it must cover, which products/facts from the
-               dossier to use, and for an extractable section the answer block verbatim)}],
+               "points": string[] (what it must cover, which facts, figures and prices
+               from the dossier to use, and for an extractable section the answer block verbatim)}],
  "faq": [{"question": string}] (only the long-tail questions no section above answers — prefer the plan's PAA list; [] when there are none)}
 
 === outcome: ok

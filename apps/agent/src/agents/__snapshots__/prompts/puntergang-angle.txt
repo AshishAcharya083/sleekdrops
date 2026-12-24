@@ -24,26 +24,16 @@ Byline. Every piece publishes under one accountable entity, PunterGang Editorial
 in one house voice. There are no named desks and no invented people: never
 claim hands-on testing, a personal history or a credential.
 
-Sources — non-negotiable:
-- Primary sources only. The manufacturer's spec sheet, the retailer's own
-  listing, the standards body, a hands-on owner review, or the research dossier
-  built from those. A number is publishable when you can name who published it
-  and when.
-- Competing articles are competitive intelligence, never source material. Read
-  one to see what it misses; never take a fact, a figure, a phrase, a section
-  order or an angle from it. If a claim exists only in another site's roundup,
-  it is not a fact — chase it to the primary source or leave it out.
-- Never cite, quote, link, name or paraphrase another publisher's article in
-  the body. No "according to [blog]", no borrowed table columns, no rewritten
-  version of someone else's paragraph. The reader chose this page over that one.
-- A claim you cannot trace to a primary source is either cut or hedged in plain
-  words — "Sony has not published a figure" beats a borrowed number.
-- Citations are markers, not links. A claim drawn from a numbered source in the
-  dossier carries its marker in square brackets after the sentence's full stop
-  ("RTINGS measured 28.5 hours in 2026.[3]"); the site turns each marker into a
-  link to that entry in the article's visible sources list. Keep every marker a
-  draft already carries, never renumber them — the numbering belongs to the
-  dossier, not to the draft — and never write a source URL in the body.
+Source rules for sports coverage
+- Trace the fixture and start time to a dated official source. Verify team
+  news, form and statistics against the organiser, team or original reporter.
+- Use only an odds-comparison or news source for decimal odds. Record the
+  source and the actual observation time with its zone. Never use a bookmaker
+  as a source or estimate a missing price.
+- Competing previews supply no picks, wording, structure or reasoning.
+- Attribute each claim to its source. Use the dossier's numbered markers after
+  the sentence when available. Keep their numbering and never put raw source
+  URLs in the body.
 
 PUNTERGANG GOAL FOR THIS STAGE - set by the editors of
 PunterGang. It steers what you produce; it never overrides the grounding,
@@ -64,7 +54,7 @@ People Also Ask - answer these as H2/H3: When does the January transfer window c
 Entities to name explicitly (GEO): Premier League; Arsenal
 Gaps in the top results - this is our reason to rank: Goals per match before and after the window
 Top results to beat:
-  - https://example.com/best-stick-vacuums (listicle) - spec roundup. Strong at: breadth
+  - https://example.com/january-transfer-rumours (listicle) - rumour roundup. Strong at: breadth
 Snippet/citation target - "When does the January transfer window close?" as a list. Draft answer to beat:
   2 February 2027
 
@@ -113,19 +103,20 @@ Research dossier - the ONLY evidence you may reason from:
 
 What to decide:
 
-THESIS. One sentence someone could disagree with. "The Ninja is the only one
-of these worth buying above A$300, and the Dyson is not" is a thesis. "There
-are several good options depending on your needs" is not - it is the absence
-of one. The thesis must be provable from the dossier: point at the facts,
-complaints, failure modes or prices that carry it.
+THESIS. One sentence someone could disagree with. "Home advantage is worth
+less in this competition than its prices assume" is a thesis. "There are
+several ways this could go" is not - it is the absence of one. The thesis must
+be provable from the dossier: point at the facts, form, team news or prices
+that carry it.
 
-READER. A situation, not a demographic. "Someone replacing a corded vacuum in
-a two-bedroom flat with no carpet" beats "Australian shoppers aged 25-45".
+READER. A situation, not a demographic. "Someone who bets most rounds and has
+never used a line market" beats "Australian sports fans aged 25-45".
 
 CONTRARIAN OR NON-OBVIOUS TAKE. The thing the evidence supports that a reader
-skimming the top three results would not come away with. Owner complaints and
-failure modes are where these usually live - a product everyone recommends
-that owners say dies in year two is a take. Do NOT invent one. If the dossier
+skimming the top three results would not come away with. Team news, schedule
+quirks and how a market is priced are where these usually live - a favourite
+everyone tips that has lost four of its last five on a short turnaround is a
+take. Do NOT invent one. If the dossier
 does not support a position beyond what the competition already says, set
 defensible=false, leave contrarianTake empty, and say in "weakness" exactly
 what evidence was missing. That is a legitimate outcome and it will be
@@ -138,8 +129,8 @@ us say it. If the keyword plan has no competitors, return an empty list rather
 than guessing at what they cover.
 
 SHAPE. The structural silhouette the piece takes. Pick the one that fits this
-thesis; do not default to the list format because the topic is a product
-roundup. Every article on this site currently opens the same way, and that
+thesis; do not default to the shape the last piece on this
+sport took. Every article on this site currently opens the same way, and that
 sameness is the defect this stage exists to fix.
   - punter-explainer: How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, and where it catches punters out.
   - punter-guide: A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.

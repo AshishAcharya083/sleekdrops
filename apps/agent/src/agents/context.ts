@@ -359,14 +359,12 @@ ${sports ? `- Answer the query near the top. Follow the commissioned shape and k
 `.trim();
 }
 
-export const SEO_RULES = seoRules(false);
-
 /**
  * Generative Engine Optimization — being cited by ChatGPT, Claude, Perplexity
  * and AI Overviews, not only ranked by Google.
  *
  * The two goals overlap more than they conflict (clarity, specificity,
- * verifiable sourcing serve both), so this block sits alongside SEO_RULES
+ * verifiable sourcing serve both), so this block sits alongside the SEO rules
  * rather than replacing it. Where they pull apart — Google rewards
  * comprehensive coverage, generative engines prefer short extractable text —
  * the resolution is comprehensive content carrying a small number of
@@ -429,6 +427,45 @@ export function searchOptimisationRules(platform: Platform): string {
   return `${seoRules(sports)}\n\n${geoRules(sports)}`;
 }
 
+/** The examples the voice rules quote, in the language of what the platform publishes. */
+interface AntiSlopExamples {
+  /** Who a sentence names instead of false agency. */
+  accountable: string;
+  activeVoice: string;
+  /** A position worth owning, with its leading space; empty where the example needs a currency the edition lacks. */
+  position: (edition?: Edition) => string;
+  specifics: string;
+  /** How a short-answer opening ends. */
+  shortAnswer: string;
+}
+
+const SHOPPING_ANTI_SLOP_EXAMPLES: AntiSlopExamples = {
+  accountable: 'buyers, reviewers, we',
+  activeVoice: `"We picked the Ninja" not "the Ninja was
+  picked"`,
+  position: (edition) =>
+    edition?.currency === null
+      ? ''
+      : ` "The Bose is not worth $120 more" beats "both
+  have merits".`,
+  specifics: 'a price, a measurement, a model number, a date',
+  shortAnswer: 'buy the X',
+};
+
+const ANTI_SLOP_EXAMPLES_BY_MODE: Readonly<Record<MonetisationMode, AntiSlopExamples>> = {
+  amazon: SHOPPING_ANTI_SLOP_EXAMPLES,
+  none: SHOPPING_ANTI_SLOP_EXAMPLES,
+  betting: {
+    accountable: 'punters, coaches, we',
+    activeVoice: `"We rate the Arsenal attack" not "the
+  Arsenal attack is rated"`,
+    position: () => ` "The over is the stronger side of this market"
+  beats "both sides have a case".`,
+    specifics: 'a price, a score, a stat, a date',
+    shortAnswer: 'the pick is X',
+  },
+};
+
 /**
  * Anti-slop. The deterministic scanner in content/slop.ts is what actually
  * enforces this (a model told "don't sound like AI" agrees and then does it
@@ -437,7 +474,8 @@ export function searchOptimisationRules(platform: Platform): string {
  *
  * Rules from the `stop-slop` skill and the superseo anti-slop ruleset.
  */
-export function antiSlopRules(edition?: Edition): string {
+export function antiSlopRules(mode: MonetisationMode, edition?: Edition): string {
+  const examples = ANTI_SLOP_EXAMPLES_BY_MODE[mode];
   return `
 Voice rules — the draft is scanned against these automatically and sent back
 if it fails, so write to them the first time:
@@ -467,16 +505,14 @@ NEVER use these structures:
   make it a sentence with a subject.
 - Rule-of-three groupings. Use two items or four.
 - False agency: "the data tells us", "the market rewards", "the decision
-  emerges". Name the human: buyers, reviewers, we.
+  emerges". Name the human: ${examples.accountable}.
 
 WRITE LIKE THIS INSTEAD:
 - Vary sentence length hard. A five-word sentence next to a thirty-word one.
   Four consecutive sentences of similar length reads as a machine.
-- Active voice with a real subject. "We picked the Ninja" not "the Ninja was
-  picked".
-- Take a position and own it.${edition?.currency === null ? '' : ` "The Bose is not worth $120 more" beats "both
-  have merits".`}
-- Specifics over adjectives: a price, a measurement, a model number, a date.
+- Active voice with a real subject. ${examples.activeVoice}.
+- Take a position and own it.${examples.position(edition)}
+- Specifics over adjectives: ${examples.specifics}.
 - Contractions are fine. Starting a sentence with "And" or "But" is fine.
 - Cut hedge adverbs: really, actually, simply, genuinely, honestly, basically,
   truly, essentially, notably, arguably.
@@ -489,7 +525,7 @@ NEVER BUILD THE HOUSE SKELETON. There is no single running order every piece on
 this site takes, and a reader who opens two of our articles must not recognise
 the silhouette of the first under the second:
 - No standard opening. The piece's shape says how this one opens; "If you want
-  the short answer, buy the X" is one opening among several, not the opening.
+  the short answer, ${examples.shortAnswer}" is one opening among several, not the opening.
 - No identical block under every heading. Sections that answer a query carry an
   extractable answer; the rest start however that section needs to start.
 - No section that fires by reflex. A methodology section, an FAQ and a closing
@@ -498,7 +534,7 @@ the silhouette of the first under the second:
 `.trim();
 }
 
-export const ANTI_SLOP_RULES = antiSlopRules();
+export const ANTI_SLOP_RULES = antiSlopRules('amazon');
 
 /**
  * Render a keyword plan for a downstream prompt. The outliner, writer, editor

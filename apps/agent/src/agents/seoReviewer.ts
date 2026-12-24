@@ -466,7 +466,7 @@ export async function runSeoReviewer(
           SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
           priceAndLinkRules(ctx, article.post_type),
           searchOptimisationRules(ctx.platform),
-          antiSlopRules(ctx.edition),
+          antiSlopRules(ctx.platform.monetisation, ctx.edition),
           verificationRules(ctx.edition, ctx.platform),
         ].join('\n\n'),
       ),

@@ -559,6 +559,14 @@ const pgPlan: KeywordPlan = {
   secondaryKeywords: ['premier league team goals'],
   paaQuestions: ['When does the January transfer window close?'],
   entities: ['Premier League', 'Arsenal'],
+  competitors: [
+    {
+      url: 'https://example.com/january-transfer-rumours',
+      format: 'listicle',
+      angle: 'rumour roundup',
+      strength: 'breadth',
+    },
+  ],
   contentGaps: ['Goals per match before and after the window'],
   snippetTarget: { question: 'When does the January transfer window close?', format: 'list', answer: '2 February 2027' },
   titleOptions: ['January transfer window and Premier League team totals'],

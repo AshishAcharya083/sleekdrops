@@ -18,16 +18,41 @@ import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
 import type { ShapeRecord } from '../content/shapes.js';
 import {
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
   type PromptContext,
-  SEO_RULES,
+  searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
-import type { Platform } from '../platform/types.js';
+import type { MonetisationMode, Platform } from '../platform/types.js';
+
+/** The outline prompt's examples, in the language of what the platform publishes. */
+interface OutlineWording {
+  /** What a repeating section gets one heading for. */
+  repeatedItems: string;
+  /** Example badge labels for the brief's "kind". */
+  kindExamples: string;
+  /** What a section's points draw from the dossier. */
+  dossierItems: string;
+}
+
+const SHOPPING_OUTLINE_WORDING: OutlineWording = {
+  repeatedItems: 'contender, segment, cost line or question',
+  kindExamples: '"Buying guide", "Comparison", "Trend watch"',
+  dossierItems: 'which products/facts from the\n               dossier to use',
+};
+
+const OUTLINE_WORDING_BY_MODE: Readonly<Record<MonetisationMode, OutlineWording>> = {
+  amazon: SHOPPING_OUTLINE_WORDING,
+  none: SHOPPING_OUTLINE_WORDING,
+  betting: {
+    repeatedItems: 'fixture, pick, team, angle or question',
+    kindExamples: '"Explainer", "Season guide", "Form guide"',
+    dossierItems: 'which facts, figures and prices\n               from the dossier to use',
+  },
+};
 
 export async function runOutliner(
   ctx: PromptContext,
@@ -48,6 +73,7 @@ export async function runOutliner(
     seed: article.id,
   });
   const budget = shape.passageBudget;
+  const wording = OUTLINE_WORDING_BY_MODE[ctx.platform.monetisation];
 
   const brief = await chatJson<ContentBrief>(
     {
@@ -56,7 +82,7 @@ export async function runOutliner(
       system: withAgentGoal(
         ctx,
         'outline',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${SEO_RULES}\n\n${GEO_RULES}`,
+        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}\n\n${searchOptimisationRules(ctx.platform)}`,
       ),
       temperature: 0.5,
       maxTokens: 8000,
@@ -73,7 +99,7 @@ ${JSON.stringify(article.research, null, 2)}
 Build the outline to execute the shape, the angle and the keyword plan:
 - The sections ARE the shape's running order above. Every required section kind
   gets at least one heading; a section marked "repeats" gets one heading per
-  contender, segment, cost line or question the dossier supports.
+  ${wording.repeatedItems} the dossier supports.
 - Write the headings for this piece. The shape's labels say what a section is
   for, not what to call it — a heading copied from the label is a template.
 ${angle ? `- The sections must argue the thesis. Every claim under "what this piece says
@@ -99,7 +125,7 @@ Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
  "slug": string (kebab-case, short, keyword-bearing),
- "kind": string (human badge label, e.g. "Buying guide", "Comparison", "Trend watch"),
+ "kind": string (human badge label, e.g. ${wording.kindExamples}),
  "searchIntent": string,
  "primaryKeyword": string,
  "secondaryKeywords": string[],
@@ -108,8 +134,7 @@ Return JSON:
  "sections": [{"heading": string (H2 text, written for this piece),
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly ${budget.passages} of the sections),
-               "points": string[] (what it must cover, which products/facts from the
-               dossier to use, and for an extractable section the answer block verbatim)}],
+               "points": string[] (what it must cover, ${wording.dossierItems}, and for an extractable section the answer block verbatim)}],
  "faq": ${faqInstruction(shape, plan)}}`,
     },
     tracker,

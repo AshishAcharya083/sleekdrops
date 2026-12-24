@@ -44,9 +44,9 @@ Grade one thing, hard: what a reader gets from this draft that they would not
 get from the pages already ranking for "january transfer window team totals".
 
 The top 1 results, as captured when the keyword plan was built:
-1. https://example.com/best-stick-vacuums
+1. https://example.com/january-transfer-rumours
    Format: listicle
-   Angle: spec roundup
+   Angle: rumour roundup
    Strong at: breadth
 
 Gaps the keyword stage recorded in those results: Goals per match before and after the window
@@ -321,16 +321,16 @@ NEVER use these structures:
   make it a sentence with a subject.
 - Rule-of-three groupings. Use two items or four.
 - False agency: "the data tells us", "the market rewards", "the decision
-  emerges". Name the human: buyers, reviewers, we.
+  emerges". Name the human: punters, coaches, we.
 
 WRITE LIKE THIS INSTEAD:
 - Vary sentence length hard. A five-word sentence next to a thirty-word one.
   Four consecutive sentences of similar length reads as a machine.
-- Active voice with a real subject. "We picked the Ninja" not "the Ninja was
-  picked".
-- Take a position and own it. "The Bose is not worth $120 more" beats "both
-  have merits".
-- Specifics over adjectives: a price, a measurement, a model number, a date.
+- Active voice with a real subject. "We rate the Arsenal attack" not "the
+  Arsenal attack is rated".
+- Take a position and own it. "The over is the stronger side of this market"
+  beats "both sides have a case".
+- Specifics over adjectives: a price, a score, a stat, a date.
 - Contractions are fine. Starting a sentence with "And" or "But" is fine.
 - Cut hedge adverbs: really, actually, simply, genuinely, honestly, basically,
   truly, essentially, notably, arguably.
@@ -343,7 +343,7 @@ NEVER BUILD THE HOUSE SKELETON. There is no single running order every piece on
 this site takes, and a reader who opens two of our articles must not recognise
 the silhouette of the first under the second:
 - No standard opening. The piece's shape says how this one opens; "If you want
-  the short answer, buy the X" is one opening among several, not the opening.
+  the short answer, the pick is X" is one opening among several, not the opening.
 - No identical block under every heading. Sections that answer a query carry an
   extractable answer; the rest start however that section needs to start.
 - No section that fires by reflex. A methodology section, an FAQ and a closing
@@ -394,7 +394,7 @@ People Also Ask - answer these as H2/H3: When does the January transfer window c
 Entities to name explicitly (GEO): Premier League; Arsenal
 Gaps in the top results - this is our reason to rank: Goals per match before and after the window
 Top results to beat:
-  - https://example.com/best-stick-vacuums (listicle) - spec roundup. Strong at: breadth
+  - https://example.com/january-transfer-rumours (listicle) - rumour roundup. Strong at: breadth
 Snippet/citation target - "When does the January transfer window close?" as a list. Draft answer to beat:
   2 February 2027
 
@@ -416,7 +416,7 @@ working goes in a numbered list or a table, never through a paragraph. Do not wr
 site appends the one for this edition to every article.
 
 RUNNING ORDER - the sections, in this order. "repeats" means one section per
-contender / segment / question, not one section. Headings are written for this
+fixture / pick / team or angle / question, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:
 
   - [open] Key takeaways (required)
@@ -585,7 +585,7 @@ An automated voice scan found no banned vocabulary, phrases or structures.
 These passes already ran over the draft. Their findings are FACTS - do not
 re-litigate them and do not repeat them as your own issues. Score against them.
 
-COMPETITOR DELTA (already graded against https://example.com/best-stick-vacuums) - verdict: adds-nothing.
+COMPETITOR DELTA (already graded against https://example.com/january-transfer-rumours) - verdict: adds-nothing.
 It adds nothing the top results do not already carry.
 
 CLAIM AUDIT - 0 specific(s) checked against the dossier, 0 unsupported.

@@ -161,7 +161,7 @@ export async function runEditor(
         siteContext(ctx),
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        antiSlopRules(ctx.edition),
+        antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
         READABILITY_RULES,
