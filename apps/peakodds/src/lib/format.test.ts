@@ -11,6 +11,7 @@ import {
   formatMoney,
   formatPercent,
   formatPubDate,
+  formatSignedMoney,
   formatSourceAddress,
   formatSourceDate,
   formatYear,
@@ -165,6 +166,12 @@ test('a loss keeps its sign, and an amount that rounds to nothing has none', () 
   assert.equal(formatMoney(-5, 'global'), '-£5.00');
   assert.equal(formatMoney(-0.004, 'au'), '$0.00');
   assert.throws(() => formatMoney(Number.NaN, 'au'), RangeError);
+});
+
+test('a signed amount shows + on a gain and no sign on one that rounds to nothing', () => {
+  assert.equal(formatSignedMoney(1.9, 'au'), '+$1.90');
+  assert.equal(formatSignedMoney(-0.34, 'global'), '-£0.34');
+  assert.equal(formatSignedMoney(0.004, 'au'), '$0.00');
 });
 
 test('an amount rounds to the nearest cent, halves away from zero', () => {

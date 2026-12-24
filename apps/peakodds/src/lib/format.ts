@@ -187,6 +187,12 @@ export function formatMoney(amount: number, edition: EditionId): string {
   return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
 }
 
+/** A result either way with its sign written out: '+$1.90', '-$0.34' or '$0.00'. */
+export function formatSignedMoney(amount: number, edition: EditionId): string {
+  const text = formatMoney(amount, edition);
+  return roundToCents(amount) > 0 ? `+${text}` : text;
+}
+
 /**
  * An amount rounded to the nearest cent or penny, halves away from zero, as
  * a bookmaker or exchange settles it: 1.005 is 1.01 and -0.125 is -0.13,

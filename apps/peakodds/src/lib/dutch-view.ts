@@ -8,7 +8,7 @@ import type { DutchingState } from './bet-state.ts';
 import type { DutchingUse } from './calculator-events.ts';
 import { NO_FIGURE, type ResultValue } from './calculator-view.ts';
 import { MAX_DUTCH_SELECTIONS, calculateDutch, type DutchIssue, type DutchResult } from './dutch-calc.ts';
-import { formatMoney, formatPercent } from './format.ts';
+import { formatMoney, formatPercent, formatSignedMoney } from './format.ts';
 import { oddsInAllFormats } from './odds-input.ts';
 
 /** Stands for a row's key in the selection template's ids and names. */
@@ -118,7 +118,7 @@ function selectionsRefusal(issues: readonly DutchIssue[], state: DutchingState):
 function figures(result: DutchResult, edition: EditionId): Record<DutchFigure, ResultValue> {
   return {
     return: formatMoney(result.lowestReturn, edition),
-    profit: signedMoney(result.lowestProfit, edition),
+    profit: formatSignedMoney(result.lowestProfit, edition),
     lost: formatMoney(result.lossIfNoneWin, edition),
     chance: formatPercent(result.combinedChance),
   };
@@ -155,7 +155,7 @@ function working(result: DutchResult, edition: EditionId): Record<string, Workin
     staked: { detail: result.selections.map((selection) => money(selection.stake)).join(' + '), amount: money(result.staked) },
     profit: {
       detail: `${result.returnsDiffer ? 'Lowest return ' : 'Return '}${money(result.lowestReturn)} − ${money(result.staked)} staked`,
-      amount: signedMoney(result.lowestProfit, edition),
+      amount: formatSignedMoney(result.lowestProfit, edition),
     },
   };
   for (const selection of result.selections) {
@@ -166,10 +166,4 @@ function working(result: DutchResult, edition: EditionId): Record<string, Workin
     };
   }
   return lines;
-}
-
-/** '+$15.00', '-$5.27' or '$0.00': a profit with its sign written out. */
-function signedMoney(amount: number, edition: EditionId): string {
-  const text = formatMoney(amount, edition);
-  return amount > 0 ? `+${text}` : text;
 }
