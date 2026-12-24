@@ -11,7 +11,7 @@
 // moment the price moves; racing needs form data and late scratchings change
 // the field; Same Game Multi builders push a high-risk bookmaker product.
 import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
-import { PEAKODDS_SHAPES } from './formats.js';
+import { PEAKODDS_SHAPES, PUNTERGANG_GUIDE_SHAPES } from './formats.js';
 import type { PlatformSeed } from '../types.js';
 
 // Mirrors apps/peakodds/src/lib/content-source.ts, which filters the site
@@ -170,7 +170,7 @@ them.`,
       'Combat Sports',
     ],
     postTypes: ['article', 'guide', 'preview'],
-    articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
+    articleShapes: [...PEAKODDS_SHAPES, ...PUNTERGANG_GUIDE_SHAPES].map((shape) => shape.id),
     editorialRules: EDITORIAL_RULES,
     monetisation: 'betting',
     blockedLinkDomains: [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS],

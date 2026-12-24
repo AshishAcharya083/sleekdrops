@@ -310,8 +310,9 @@ test('the hero image prompt carries the image goal', async () => {
 
 test('the angle stage and the outline choose only among the platform shapes', async () => {
   const [call] = await callsOf(() => runAngleEditor(ctx, article(), null, 'm', tracker()));
-  assert.match(call.prompt, /"shape": one of "question-led" \| "head-to-head" \| "ranked-list",/);
-  assert.doesNotMatch(call.prompt, /verdict-first/);
+  // Only the platform's shapes offered for an article: ranked-list is a roundup and guide shape.
+  assert.match(call.prompt, /"shape": one of "question-led" \| "head-to-head",/);
+  assert.doesNotMatch(call.prompt, /verdict-first|ranked-list/);
   assert.match(call.prompt, /The piece publishes as Testbrand Desk whatever you choose/);
   for (const seedId of ['a', 'b', 'c', 'd', 'e']) {
     const picked = selectShape({ platform: ctx.platform, postType: 'newsletter', angle: null, seed: seedId });
