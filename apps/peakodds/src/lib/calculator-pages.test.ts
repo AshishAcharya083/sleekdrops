@@ -76,12 +76,18 @@ test('the hub table lists every other calculator on its edition, in order, with 
   for (const slug of [...GLOBAL_ONLY_BET_PAGES, 'dutching-calculator']) assert.ok(global.includes(`/global/${slug}`), slug);
 });
 
-test('each hub links its edition\'s own pages: the six Global-only pages and dutching on Global, dutching on AU', () => {
+test('each hub links every page in its edition\'s table: the six Global-only pages and dutching on Global, dutching on AU', () => {
   const linked = (edition: 'au' | 'global'): string[] =>
     relatedCalculators(edition, calculatorPage(edition, 'bet-calculator')).map((link) => link.href);
+  for (const edition of ['au', 'global'] as const) {
+    assert.deepEqual(
+      [...linked(edition)].sort(),
+      calculatorReference(edition).map((row) => row.href).sort(),
+      edition,
+    );
+  }
   for (const slug of [...GLOBAL_ONLY_BET_PAGES, 'dutching-calculator']) assert.ok(linked('global').includes(`/global/${slug}`), slug);
   assert.ok(linked('au').includes('/au/dutching-calculator'));
-  assert.ok(linked('au').every((href) => href.startsWith('/au/')));
 });
 
 test('a page\'s related calculators come in its own order, each with its name, link and summary', () => {
