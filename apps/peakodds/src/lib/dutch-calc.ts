@@ -90,7 +90,7 @@ function splitStake(total: number, priced: readonly { row: number; odds: number 
   if (stakes.some(({ stake }) => stake === 0)) {
     return {
       ok: false,
-      issues: [{ field: 'stake', refusal: { code: 'invalid', reason: 'The stake is too small to give every selection at least 0.01' } }],
+      issues: [{ field: 'stake', refusal: { code: 'invalid', reason: 'The stake is too small to put something on every selection' } }],
     };
   }
   const staked = roundToCents(stakes.reduce((sum, { stake }) => sum + stake, 0));

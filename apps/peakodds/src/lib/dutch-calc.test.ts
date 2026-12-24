@@ -106,7 +106,7 @@ test('a zero or unreadable stake, unreadable odds and a single selection are eac
 
 test('a stake too small to give every selection a cent is refused rather than staking nothing on one', () => {
   assert.deepEqual(issues(calculateDutch({ stake: '0.02', odds: ['1.10', '500'] })), [
-    { field: 'stake', refusal: { code: 'invalid', reason: 'The stake is too small to give every selection at least 0.01' } },
+    { field: 'stake', refusal: { code: 'invalid', reason: 'The stake is too small to put something on every selection' } },
   ]);
 });
 
