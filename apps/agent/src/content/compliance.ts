@@ -205,7 +205,7 @@ function describeHits(hits: readonly ComplianceHit[], label: (hit: ComplianceHit
 }
 
 /** A money amount: "$20", "A$1.5m", "£500", "20 dollars", "USD 100". Not "pounds": that is a fighter's weight as often as a price. */
-const CURRENCY_AMOUNT =
+export const CURRENCY_AMOUNT =
   /(?:\b(?:A|AU|US|NZ|C)\$|[$£€¥])\s?\d(?:[\d,.]*\d)?(?:\s?(?:m|bn|k|million|billion)\b)?|\b\d[\d,.]*\s?(?:m|bn|k|million|billion)?\s?(?:AUD|USD|GBP|EUR|NZD|dollars?|euros?)\b|\b(?:AUD|USD|GBP|EUR|NZD)\s?\d(?:[\d,.]*\d)?/gi;
 
 // ------------------------------------------------------------------ attached bookmaker links
