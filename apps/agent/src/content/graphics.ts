@@ -47,33 +47,6 @@ export function isGraphicPlatform(value: unknown): value is GraphicPlatform {
   return isIn(GRAPHIC_PLATFORMS, value);
 }
 
-export const GRAPHIC_TYPES = [
-  // General
-  'key-takeaways',
-  'stat-tiles',
-  'bar-chart',
-  'comparison',
-  'steps',
-  'worked-example',
-  'callout',
-  // PunterGang
-  'implied-chance-bar',
-  'progression-chart',
-  'surface-placement',
-  // SleekDrops
-  'spec-comparison',
-  'score-bars',
-  'value-chart',
-  'pros-cons',
-  'who-its-for',
-  'price-snapshot',
-] as const;
-export type GraphicType = (typeof GRAPHIC_TYPES)[number];
-
-export function isGraphicType(value: unknown): value is GraphicType {
-  return isIn(GRAPHIC_TYPES, value);
-}
-
 /** How a game unfolded. */
 export const PROGRESSION_KINDS = ['worm', 'manhattan', 'scoring-worm', 'xg-race'] as const;
 export type ProgressionKind = (typeof PROGRESSION_KINDS)[number];
@@ -347,6 +320,7 @@ const priceSnapshotData = z
 // ------------------------------------------------------------------ the catalogue
 
 export interface GraphicTypeSpec {
+  readonly type: string;
   /** What the graphic shows and the data it needs, in the words a writer is given. */
   readonly description: string;
   readonly platforms: readonly GraphicPlatform[];
@@ -376,38 +350,46 @@ const SURFACE_ORIENTATION = [
   'outcome is a short plain label (4, Goal, Made, Ace).',
 ].join('\n');
 
-export const GRAPHIC_CATALOGUE = {
-  'key-takeaways': {
+/** Every graphic a writer may choose and a site may draw, in the order writers are offered them. */
+export const GRAPHIC_TYPES = [
+  // General
+  {
+    type: 'key-takeaways',
     description: 'The article\'s opening "Key takeaways" box: points, two to five short sentences a reader can stop after.',
     platforms: BOTH,
     sports: 'all',
     data: keyTakeawaysData,
   },
-  'stat-tiles': {
+  {
+    type: 'stat-tiles',
     description: 'One to four headline figures: tiles, each a label, a number value, an optional unit and an optional one-line note.',
     platforms: PUNTERGANG,
     sports: 'all',
     data: statTilesData,
   },
-  'bar-chart': {
+  {
+    type: 'bar-chart',
     description: 'Two to ten bars, each a label and an amount of one measure (zero or more), in one optional unit.',
     platforms: PUNTERGANG,
     sports: 'all',
     data: barChartData,
   },
-  comparison: {
+  {
+    type: 'comparison',
     description: 'Two subjects side by side: two columns, then up to eight rows, each a label and one short value per column.',
     platforms: PUNTERGANG,
     sports: 'all',
     data: comparisonData,
   },
-  steps: {
+  {
+    type: 'steps',
     description: 'Two to eight steps in order, or dated events on a timeline: each a label with an optional detail and an optional when.',
     platforms: PUNTERGANG,
     sports: 'all',
     data: stepsData,
   },
-  'worked-example': {
+  {
+    type: 'worked-example',
     description:
       'A made-up calculation a reader can follow: one to six lines, each a label and its working, then the result. ' +
       'The site always labels it as a made-up example, so it needs at least one assumption stating its inputs.',
@@ -415,13 +397,16 @@ export const GRAPHIC_CATALOGUE = {
     sports: 'all',
     data: workedExampleData,
   },
-  callout: {
+  {
+    type: 'callout',
     description: 'One boxed point of up to 300 characters, with a tone of note, tip or warning.',
     platforms: PUNTERGANG,
     sports: 'all',
     data: calloutData,
   },
-  'implied-chance-bar': {
+  // PunterGang
+  {
+    type: 'implied-chance-bar',
     description:
       `The chance each selection's decimal odds imply, which the site works out and labels "${IMPLIED_CHANCE_LABEL}", never as a prediction. ` +
       'Needs one to six selections, each a label and its decimal odds from the research, plus seenAt, the time the prices were seen ' +
@@ -430,7 +415,8 @@ export const GRAPHIC_CATALOGUE = {
     sports: 'all',
     data: impliedChanceBarData,
   },
-  'progression-chart': {
+  {
+    type: 'progression-chart',
     description:
       'How a game unfolded, for one or two series of the same length: a cricket worm (runs by over, accumulated) or manhattan ' +
       '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball, or an xg-race (expected goals) for Football. ' +
@@ -440,7 +426,8 @@ export const GRAPHIC_CATALOGUE = {
     sports: sportsOf(PROGRESSION_KIND_SPORTS),
     data: progressionChartData,
   },
-  'surface-placement': {
+  {
+    type: 'surface-placement',
     description:
       'Where things happened, drawn on the playing area: a cricket wagon-wheel or pitch-map, a football shot-map, ' +
       'a basketball shot-chart or tennis serve-placement. Needs the sport, the surface and up to 60 marks, each an x, y, ' +
@@ -450,51 +437,76 @@ export const GRAPHIC_CATALOGUE = {
     sports: sportsOf(SURFACE_SPORTS),
     data: surfacePlacementData,
   },
-  'spec-comparison': {
+  // SleekDrops
+  {
+    type: 'spec-comparison',
     description: 'Two to four products side by side: up to ten spec rows, each a label and one value per product.',
     platforms: SLEEKDROPS,
     sports: 'all',
     data: specComparisonData,
   },
-  'score-bars': {
+  {
+    type: 'score-bars',
     description: `SleekDrops' own scores out of ${SCORE_SCALE} for one product: two to eight criteria, each a label and a score. Never another site's scores.`,
     platforms: SLEEKDROPS,
     sports: 'all',
     data: scoreBarsData,
   },
-  'value-chart': {
+  {
+    type: 'value-chart',
     description:
       `Price against SleekDrops' own score out of ${SCORE_SCALE} for three to eight products, with the date (YYYY-MM-DD) the prices were seen and their currency (AUD).`,
     platforms: SLEEKDROPS,
     sports: 'all',
     data: valueChartData,
   },
-  'pros-cons': {
+  {
+    type: 'pros-cons',
     description: 'What the product does well and where it falls short: one to six short points each.',
     platforms: SLEEKDROPS,
     sports: 'all',
     data: prosConsData,
   },
-  'who-its-for': {
+  {
+    type: 'who-its-for',
     description: 'Who the product suits and who it does not: one to five short points each.',
     platforms: SLEEKDROPS,
     sports: 'all',
     data: whoItsForData,
   },
-  'price-snapshot': {
+  {
+    type: 'price-snapshot',
     description:
       'One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).',
     platforms: SLEEKDROPS,
     sports: 'all',
     data: priceSnapshotData,
   },
-} as const satisfies Record<GraphicType, GraphicTypeSpec>;
+] as const satisfies readonly GraphicTypeSpec[];
+
+export type GraphicType = (typeof GRAPHIC_TYPES)[number]['type'];
+type GraphicTypeEntry<T extends GraphicType> = Extract<(typeof GRAPHIC_TYPES)[number], { type: T }>;
+
+export const GRAPHIC_TYPE_IDS = GRAPHIC_TYPES.map((entry) => entry.type) as [GraphicType, ...GraphicType[]];
+
+export function isGraphicType(value: unknown): value is GraphicType {
+  return isIn(GRAPHIC_TYPE_IDS, value);
+}
+
+const SPEC_BY_TYPE: ReadonlyMap<GraphicType, (typeof GRAPHIC_TYPES)[number]> = new Map(
+  GRAPHIC_TYPES.map((entry) => [entry.type, entry]),
+);
+
+/** The catalogue entry of a type. */
+export function graphicTypeSpec<T extends GraphicType>(type: T): GraphicTypeEntry<T> {
+  return SPEC_BY_TYPE.get(type) as GraphicTypeEntry<T>;
+}
 
 const graphicSourceSchema = z.object({ label: text(80), url: httpsUrl().optional() }).strict();
 
 const envelopeSchema = z
   .object({
-    type: z.enum(GRAPHIC_TYPES),
+    type: z.enum(GRAPHIC_TYPE_IDS),
     title: text(90),
     /** The graphic as text, for screen readers and anyone the drawing fails. */
     alt: text(600),
@@ -511,7 +523,7 @@ const envelopeSchema = z
   });
 
 type GraphicEnvelope = Omit<z.infer<typeof envelopeSchema>, 'type' | 'data'>;
-type GraphicData = { [T in GraphicType]: z.infer<(typeof GRAPHIC_CATALOGUE)[T]['data']> };
+type GraphicData = { [T in GraphicType]: z.infer<GraphicTypeEntry<T>['data']> };
 export type Graphic = { [T in GraphicType]: GraphicEnvelope & { type: T; data: GraphicData[T] } }[GraphicType];
 
 export type GraphicParse = { ok: true; graphic: Graphic } | { ok: false; problems: string[] };
@@ -526,7 +538,7 @@ function describeGraphicIssue(prefix: string, zodIssue: z.ZodIssue): string {
 export function parseGraphic(value: unknown): GraphicParse {
   const envelope = envelopeSchema.safeParse(value);
   if (!envelope.success) return { ok: false, problems: envelope.error.issues.map((zodIssue) => describeGraphicIssue('', zodIssue)) };
-  const data = GRAPHIC_CATALOGUE[envelope.data.type].data.safeParse(envelope.data.data);
+  const data = graphicTypeSpec(envelope.data.type).data.safeParse(envelope.data.data);
   if (!data.success) return { ok: false, problems: data.error.issues.map((zodIssue) => describeGraphicIssue('data', zodIssue)) };
   return { ok: true, graphic: { ...envelope.data, data: data.data } as Graphic };
 }
@@ -538,12 +550,12 @@ export function isIllustrative(graphic: Pick<Graphic, 'type' | 'assumptions'>): 
 
 /** Every type a platform's site draws, whatever the article is about. */
 export function graphicTypesOn(platform: GraphicPlatform): GraphicType[] {
-  return GRAPHIC_TYPES.filter((type) => GRAPHIC_CATALOGUE[type].platforms.includes(platform));
+  return GRAPHIC_TYPES.filter((entry) => entry.platforms.includes(platform)).map((entry) => entry.type);
 }
 
 /** The types a writer may choose for an article on this platform, about this sport on PunterGang. */
 export function graphicTypesFor(platform: GraphicPlatform, sport: string | null = null): GraphicType[] {
-  return graphicTypesOn(platform).filter((type) => fitsSport(GRAPHIC_CATALOGUE[type].sports, sport));
+  return graphicTypesOn(platform).filter((type) => fitsSport(graphicTypeSpec(type).sports, sport));
 }
 
 function fitsSport(sports: readonly string[] | 'all', sport: string | null): boolean {
@@ -654,7 +666,7 @@ function blockProblems(block: GraphicFenceBlock, ctx: GraphicCheckContext): stri
 }
 
 function fitProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
-  const spec: GraphicTypeSpec = GRAPHIC_CATALOGUE[graphic.type];
+  const spec: GraphicTypeSpec = graphicTypeSpec(graphic.type);
   if (!spec.platforms.includes(ctx.platform)) return [`${graphic.type} is not drawn on ${ctx.compliance.platform.name}`];
   const article = ctx.sport ?? 'an article with no sport';
   if (spec.sports !== 'all' && !fitsSport(spec.sports, ctx.sport)) {

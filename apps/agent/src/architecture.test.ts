@@ -1278,7 +1278,7 @@ test('the search service address is caught however another module reaches it', (
 
 // [repo.post-graphics] --------------------------------------------------------
 
-const GRAPHIC_CATALOGUE = 'apps/agent/src/content/graphics.ts';
+const GRAPHICS_MODULE = 'apps/agent/src/content/graphics.ts';
 const GRAPHIC_SITES: ReadonlyArray<{ app: string; platform: GraphicPlatform }> = [
   { app: 'apps/peakodds', platform: 'peakodds' },
   { app: 'apps/sleekdrops', platform: 'sleekdrops' },
@@ -1304,11 +1304,11 @@ function graphicCodeFiles(): RepoFile[] {
 function postGraphicsProblems(files: RepoFile[]): string[] {
   const specs = new Set(GRAPHIC_SITES.map(({ app }) => graphicSpecOf(app)));
   const fenceWriters = files
-    .filter(({ path }) => path !== GRAPHIC_CATALOGUE && !specs.has(path))
+    .filter(({ path }) => path !== GRAPHICS_MODULE && !specs.has(path))
     .flatMap(({ path, source }) =>
       source.split('\n').flatMap((line, index) =>
         GRAPHIC_FENCE_LITERAL.test(line)
-          ? [`[repo.post-graphics] ${path}:${index + 1} writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHIC_CATALOGUE} or the site's lib/graphic-spec.ts`]
+          ? [`[repo.post-graphics] ${path}:${index + 1} writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`]
           : [],
       ),
     );
@@ -1318,11 +1318,11 @@ function postGraphicsProblems(files: RepoFile[]): string[] {
 function siteGraphicProblems({ app, platform }: (typeof GRAPHIC_SITES)[number], files: RepoFile[]): string[] {
   const specPath = graphicSpecOf(app);
   const spec = files.find(({ path }) => path === specPath);
-  if (!spec) return [`[repo.post-graphics] ${app} has no ${specPath} mirroring ${GRAPHIC_CATALOGUE}`];
+  if (!spec) return [`[repo.post-graphics] ${app} has no ${specPath} mirroring ${GRAPHICS_MODULE}`];
 
   const problems: string[] = [];
-  if (!spec.source.includes(`Mirrors ${GRAPHIC_CATALOGUE}`)) {
-    problems.push(`[repo.post-graphics] ${specPath} does not say it mirrors ${GRAPHIC_CATALOGUE}`);
+  if (!spec.source.includes(`Mirrors ${GRAPHICS_MODULE}`)) {
+    problems.push(`[repo.post-graphics] ${specPath} does not say it mirrors ${GRAPHICS_MODULE}`);
   }
   const listed = SITE_GRAPHIC_TYPES.exec(spec.source)?.[1];
   if (listed === undefined) {
@@ -1351,17 +1351,17 @@ function siteGraphicProblems({ app, platform }: (typeof GRAPHIC_SITES)[number], 
 
 test('graphics are defined once in the agent catalogue, mirrored by each site and drawn only by its renderer', () => {
   const files = graphicCodeFiles();
-  assert.ok(files.some(({ path }) => path === GRAPHIC_CATALOGUE), `[repo.post-graphics] found no ${GRAPHIC_CATALOGUE} to check`);
+  assert.ok(files.some(({ path }) => path === GRAPHICS_MODULE), `[repo.post-graphics] found no ${GRAPHICS_MODULE} to check`);
   assert.deepEqual(postGraphicsProblems(files), []);
 });
 
 test('a second fence parser, a drifted or unmarked site mirror and a second renderer are all caught', () => {
-  const goodSpec = (types: string[], marker = `Mirrors ${GRAPHIC_CATALOGUE}`) =>
+  const goodSpec = (types: string[], marker = `Mirrors ${GRAPHICS_MODULE}`) =>
     `// ${marker}\nexport const GRAPHIC_TYPES = [\n${types.map((type) => `  '${type}',`).join('\n')}\n] as const;`;
   const peakodds = graphicTypesOn('peakodds');
   const sleekdrops = graphicTypesOn('sleekdrops');
   const good: RepoFile[] = [
-    { path: GRAPHIC_CATALOGUE, source: "const OPEN = /^```graphic$/;" },
+    { path: GRAPHICS_MODULE, source: "const OPEN = /^```graphic$/;" },
     { path: 'apps/peakodds/src/lib/graphic-spec.ts', source: goodSpec(peakodds) },
     { path: 'apps/sleekdrops/src/lib/graphic-spec.ts', source: goodSpec(sleekdrops) },
     { path: 'apps/peakodds/src/components/graphics/BarChart.astro', source: "import type { Graphic } from '@lib/graphic-spec';" },
@@ -1370,7 +1370,7 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
   assert.deepEqual(postGraphicsProblems(good), []);
 
   const bad: RepoFile[] = [
-    { path: GRAPHIC_CATALOGUE, source: '' },
+    { path: GRAPHICS_MODULE, source: '' },
     { path: 'apps/agent/src/agents/writer.ts', source: 'const block = `\\`\\`\\`graphic\\n${json}`;' },
     { path: 'apps/sleekdrops/src/lib/posts.ts', source: "if (line.startsWith('```graphic')) blocks.push(line);" },
     { path: 'apps/peakodds/src/lib/graphic-spec.ts', source: goodSpec([...peakodds.filter((type) => type !== 'callout'), 'pie-chart']) },
@@ -1378,16 +1378,16 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
     { path: 'apps/sleekdrops/src/components/article/Chart.astro', source: "import { type Graphic } from '../../lib/graphic-spec.ts';" },
   ];
   assert.deepEqual(postGraphicsProblems(bad), [
-    `[repo.post-graphics] apps/agent/src/agents/writer.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHIC_CATALOGUE} or the site's lib/graphic-spec.ts`,
-    `[repo.post-graphics] apps/sleekdrops/src/lib/posts.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHIC_CATALOGUE} or the site's lib/graphic-spec.ts`,
+    `[repo.post-graphics] apps/agent/src/agents/writer.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`,
+    `[repo.post-graphics] apps/sleekdrops/src/lib/posts.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`,
     '[repo.post-graphics] apps/peakodds/src/lib/graphic-spec.ts defines pie-chart, which the agent catalogue does not offer peakodds',
     '[repo.post-graphics] apps/peakodds/src/lib/graphic-spec.ts does not define callout, which the agent catalogue offers peakodds',
-    `[repo.post-graphics] apps/sleekdrops/src/lib/graphic-spec.ts does not say it mirrors ${GRAPHIC_CATALOGUE}`,
+    `[repo.post-graphics] apps/sleekdrops/src/lib/graphic-spec.ts does not say it mirrors ${GRAPHICS_MODULE}`,
     "[repo.post-graphics] apps/sleekdrops/src/components/article/Chart.astro imports graphic-spec - draw graphics only in the site's renderer, apps/sleekdrops/src/components/graphics/",
   ]);
 
-  assert.deepEqual(postGraphicsProblems([{ path: GRAPHIC_CATALOGUE, source: '' }]), [
-    `[repo.post-graphics] apps/peakodds has no apps/peakodds/src/lib/graphic-spec.ts mirroring ${GRAPHIC_CATALOGUE}`,
-    `[repo.post-graphics] apps/sleekdrops has no apps/sleekdrops/src/lib/graphic-spec.ts mirroring ${GRAPHIC_CATALOGUE}`,
+  assert.deepEqual(postGraphicsProblems([{ path: GRAPHICS_MODULE, source: '' }]), [
+    `[repo.post-graphics] apps/peakodds has no apps/peakodds/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
+    `[repo.post-graphics] apps/sleekdrops has no apps/sleekdrops/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
   ]);
 });

@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CALLOUT_TONES,
-  GRAPHIC_CATALOGUE,
   GRAPHIC_FENCE,
+  GRAPHIC_TYPES,
   graphicBlocks,
   graphicProblems,
   graphicTypesFor,
@@ -85,8 +85,19 @@ test('the sport graphics are offered only for sports they can be drawn for', () 
   assert.ok(!graphicTypesFor('peakodds', null).includes('progression-chart'));
 });
 
+test('each catalogue entry gives a writer its type, data schema, description, platforms and sports', () => {
+  for (const entry of GRAPHIC_TYPES) {
+    assert.deepEqual(Object.keys(entry).sort(), ['data', 'description', 'platforms', 'sports', 'type'], entry.type);
+    assert.ok(entry.description.length > 0, entry.type);
+    assert.equal(typeof entry.data.safeParse, 'function', entry.type);
+  }
+  const progression = GRAPHIC_TYPES.find((entry) => entry.type === 'progression-chart');
+  assert.deepEqual(progression?.sports, ['AFL', 'NRL', 'Cricket', 'Football', 'Rugby Union', 'Basketball']);
+  assert.equal(GRAPHIC_TYPES.find((entry) => entry.type === 'callout')?.sports, 'all');
+});
+
 test('a writer is told the orientation of each playing area in the words the sites draw from', () => {
-  const { description } = GRAPHIC_CATALOGUE['surface-placement'];
+  const description = GRAPHIC_TYPES.find((entry) => entry.type === 'surface-placement')?.description ?? '';
   for (const line of [
     'x and y are in 0..1 inclusive. x runs left to right and y top to bottom, as the drawing is seen:',
     "- wagon-wheel: the ground from above, batter at (0.5, 0.5), bowler's end towards y=0. A mark is where the shot finished.",
