@@ -818,9 +818,11 @@ function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   // Marks on a playing area can only come from a researched page, so they must cite it.
   let fromResearch = graphic.type === 'surface-placement';
 
+  // Text numbers carry no sign, so a figure of -3 is grounded by a note that says "3 goals down".
   const groundedBy = (value: number): 'assumption' | 'research' | null => {
-    if (assumed.has(value) || ownScores.has(value)) return 'assumption';
-    return researched.has(value) ? 'research' : null;
+    const magnitude = Math.abs(value);
+    if (assumed.has(magnitude) || ownScores.has(magnitude)) return 'assumption';
+    return researched.has(magnitude) ? 'research' : null;
   };
 
   const seen = parseOffsetTimestamp(data.seenAt);

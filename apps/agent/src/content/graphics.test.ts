@@ -481,6 +481,37 @@ test('a figure in neither the research nor the assumptions is refused, in data a
   ]);
 });
 
+test('a negative figure is grounded by the research or an assumption that states it without its sign', () => {
+  const tiles = PUNTERGANG_BLOCKS['stat-tiles'];
+  const goalDifference = {
+    ...tiles,
+    alt: 'Arsenal on a goal difference of -3.',
+    sources: [{ label: 'League table', url: SCORECARD_URL }],
+    data: { tiles: [{ label: 'Goal difference', value: -3 }] },
+  };
+  const researched: GraphicCheckContext = {
+    ...peakodds('Football'),
+    evidence: {
+      ...EVIDENCE,
+      facts: [{ fact: 'Arsenal sit on a goal difference of -3.', sourceUrl: SCORECARD_URL, tier: 'primary', date: '2026-12-01', publisher: 'League' }],
+    },
+  };
+  assert.deepEqual(graphicProblems(fenced(goalDifference), researched), []);
+
+  const lineMove = {
+    ...tiles,
+    alt: 'The line moved -2.5 points.',
+    sources: [{ label: 'Example line' }],
+    assumptions: ['A line move of 2.5 points, for illustration'],
+    data: { tiles: [{ label: 'Line move', value: -2.5, unit: 'pts' }] },
+  };
+  assert.deepEqual(graphicProblems(fenced(lineMove), peakodds('NRL')), []);
+  assert.deepEqual(graphicProblems(fenced({ ...lineMove, assumptions: [] }), peakodds('NRL')), [
+    "graphic 1 (line 1): data.tiles.0.value -2.5 is not in the research notes or the graphic's assumptions",
+    "graphic 1 (line 1): alt quotes 2.5, which is not in the research notes or the graphic's assumptions",
+  ]);
+});
+
 test('a worked example passes on its stated assumptions, with no research source needed', () => {
   assert.deepEqual(graphicProblems(fenced(PUNTERGANG_BLOCKS['worked-example']), peakodds('Football')), []);
 });
