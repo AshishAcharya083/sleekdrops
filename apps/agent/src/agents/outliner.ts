@@ -127,10 +127,10 @@ ${angle ? `- The sections must argue the thesis. Every claim under "what this pi
   the extractable sections' points.
 - Order sections by the shape, then by the reader's decision path — never by
   copying the running order of a competing page.
-${graphics ? `\n${graphicPlanBrief(graphics, opensWithTakeaways(shape))}\n` : ''}${plan ? `- seoTitle: use one of the plan's title options, or a better one under 60 chars.
+${plan ? `- seoTitle: use one of the plan's title options, or a better one under 60 chars.
 - dek: use the plan's meta description, or a better one in 140-160 chars.
-- wordCountTarget: ${plan.wordCountTarget}, from the live SERP read. Do not raise it to pad.` : ''}
-
+- wordCountTarget: ${plan.wordCountTarget}, from the live SERP read. Do not raise it to pad.
+` : ''}${graphics ? `\n${graphicPlanBrief(graphics, opensWithTakeaways(shape))}\n` : ''}
 Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),

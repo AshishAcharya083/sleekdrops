@@ -300,6 +300,9 @@ Build the outline to execute the shape, the angle and the keyword plan:
   the extractable sections' points.
 - Order sections by the shape, then by the reader's decision path — never by
   copying the running order of a competing page.
+- seoTitle: use one of the plan's title options, or a better one under 60 chars.
+- dek: use the plan's meta description, or a better one in 140-160 chars.
+- wordCountTarget: 1800, from the live SERP read. Do not raise it to pad.
 
 Graphics - the site draws each graphic from data the writer puts in the body. Plan the
 ones this piece carries under "graphics":
@@ -321,9 +324,6 @@ Graphic types for this piece, and the data each needs:
   data: {"goodFor": [text, ...], "notFor": [text, ...]}
 - price-snapshot: One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).
   data: {"date": text, "currency": text, "prices": [{"retailer": text, "price": number, "note"?: text}, ...]}
-- seoTitle: use one of the plan's title options, or a better one under 60 chars.
-- dek: use the plan's meta description, or a better one in 140-160 chars.
-- wordCountTarget: 1800, from the live SERP read. Do not raise it to pad.
 
 Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
