@@ -1,0 +1,68 @@
+---
+// A post's copy-link row under its masthead facts: the page address on a
+// dashed coupon strip with the one Copy control, which copies the canonical URL.
+import MonoLabel from '@components/offers/MonoLabel.astro';
+import CopyButton from '@components/ui/CopyButton.astro';
+
+interface Props {
+  /** The post's canonical URL, from postCanonicalUrl. */
+  url: string;
+  /** What the post is, as it reads mid-sentence: 'preview', 'guide', 'article'. */
+  noun: string;
+}
+
+const { url, noun } = Astro.props;
+const { host, pathname } = new URL(url);
+---
+
+<div class="share" data-copy-scope>
+  <span class="share-text">
+    <span class="share-label">
+      <MonoLabel parts={[`Share this ${noun}`]} small />
+    </span>
+    <code data-copy-source>{host}{pathname}</code>
+  </span>
+  <CopyButton kind="text" text={url} label={`Copy link to this ${noun}`} />
+</div>
+
+<style>
+  .share {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    max-width: var(--width-share-link);
+    min-width: 0;
+    margin-top: var(--space-5);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3-5);
+    border: var(--perforation);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+  }
+
+  .share-text {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  .share-label {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+
+  code {
+    display: block;
+    overflow: hidden;
+    font: 800 var(--text-md) / 1.2 var(--font-mono);
+    letter-spacing: 0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    user-select: all;
+  }
+
+  code::selection {
+    background: var(--color-lime);
+    color: var(--color-ink);
+  }
+</style>

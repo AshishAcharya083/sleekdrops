@@ -7,7 +7,7 @@ import { withEnv } from '../lib/testEnv.js';
 
 process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
 
-const { resolvePublishTarget, resolveSiteTarget, PublishTargetError } = await import(
+const { resolvePublishTarget, resolveSiteTarget, siteLinks, PublishTargetError } = await import(
   './publishTarget.js'
 );
 
@@ -121,4 +121,42 @@ test('the site resolver needs only its own variable', () => {
   withPlatformEnv({ PEAKODDS_GITHUB_REPO: undefined, GITHUB_TOKEN: undefined }, () => {
     assert.deepEqual(resolveSiteTarget(peakodds), { siteUrl: 'https://peakodds.example' });
   });
+});
+
+test("each site's production and development copies carry their address and the branch they deploy from", () => {
+  withPlatformEnv(
+    { PEAKODDS_DEV_SITE_URL: 'https://develop.puntergang.pages.dev', SLEEKDROPS_DEV_SITE_URL: undefined },
+    () => {
+      assert.deepEqual(siteLinks(peakodds), {
+        production: { url: 'https://peakodds.example', branch: 'main' },
+        development: { url: 'https://develop.puntergang.pages.dev', branch: 'develop' },
+      });
+      // Each site reads only its own development variable.
+      assert.equal(siteLinks(sleekdrops).development.url, null);
+    },
+  );
+});
+
+test('a development address is normalised like the live one', () => {
+  withPlatformEnv({ SLEEKDROPS_DEV_SITE_URL: '  https://develop.sleekdrops.pages.dev//  ' }, () => {
+    assert.deepEqual(siteLinks(sleekdrops), {
+      production: { url: 'https://sleekdrops.example', branch: 'main' },
+      development: { url: 'https://develop.sleekdrops.pages.dev', branch: 'develop' },
+    });
+  });
+});
+
+test('an unset, empty or non-http address is reported as missing, never guessed', () => {
+  for (const value of [undefined, '', '   ', 'develop.puntergang.pages.dev', 'ftp://develop.example']) {
+    withPlatformEnv({ PEAKODDS_SITE_URL: value, PEAKODDS_DEV_SITE_URL: value }, () => {
+      assert.deepEqual(
+        siteLinks(peakodds),
+        {
+          production: { url: null, branch: 'main' },
+          development: { url: null, branch: 'develop' },
+        },
+        String(value),
+      );
+    });
+  }
 });

@@ -1,0 +1,134 @@
+---
+// One to four headline figures as tiles: a Fact or Assumption tag, the big
+// value, its label and an optional working note. Below 900px the tiles stack
+// and each becomes a row, value beside label.
+import { citedTextHtml } from '@lib/markdown';
+import type { GraphicOf } from '@lib/graphic-spec';
+import { statTilesView } from '@lib/graphic-view';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicFrame from './GraphicFrame.astro';
+import GraphicTag from './GraphicTag.astro';
+
+interface Props {
+  graphic: GraphicOf<'stat-tiles'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+const tiles = statTilesView(graphic);
+const sourceCount = postSources.length;
+// Three across at most: four tiles sit two by two.
+const columns = tiles.length === 4 ? 2 : tiles.length;
+const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft)', 'var(--color-paper)'];
+---
+
+<GraphicFrame
+  look="tiles"
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+>
+  <ul class="tiles" style={`--tile-columns: ${columns}`}>
+    {
+      tiles.map((tile, index) => (
+        <li class="tile" style={`--tile-fill: ${FILLS[index % FILLS.length]}`}>
+          <span class="tag">
+            <GraphicTag tone={tile.tone} />
+          </span>
+          <p class="value">{tile.value}</p>
+          <p class="label">
+            <Cited html={citedTextHtml(tile.label, sourceCount)} />
+          </p>
+          {tile.note && (
+            <p class="note">
+              <Cited html={citedTextHtml(tile.note, sourceCount)} />
+            </p>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+</GraphicFrame>
+
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(var(--tile-columns), minmax(0, 1fr));
+    gap: var(--space-4-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-4) var(--space-4) var(--space-4-5);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--tile-fill);
+    box-shadow: var(--shadow-hard-sm);
+    color: var(--color-ink);
+  }
+
+  .tag {
+    display: flex;
+  }
+
+  .value {
+    margin: var(--space-1-5) 0 0;
+    font: 900 var(--text-graphic-figure) / 0.95 var(--font-display);
+    letter-spacing: var(--tracking-price);
+    overflow-wrap: anywhere;
+  }
+
+  .label {
+    margin: 0;
+    font: 700 var(--text-md) / 1.4 var(--font-body);
+  }
+
+  .note {
+    align-self: stretch;
+    margin: auto 0 0;
+    padding-top: var(--space-2);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink-2);
+    font: 600 var(--text-label) / 1.4 var(--font-mono);
+  }
+
+  @media (max-width: 900px) {
+    .tiles {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-3-5);
+    }
+
+    .tile {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      column-gap: var(--space-4);
+      align-items: center;
+    }
+
+    .tag {
+      grid-column: 1 / -1;
+      justify-self: start;
+    }
+
+    .value {
+      min-width: 4.2ch;
+      margin: 0;
+    }
+
+    .note {
+      grid-column: 1 / -1;
+      margin-top: var(--space-1);
+    }
+  }
+</style>

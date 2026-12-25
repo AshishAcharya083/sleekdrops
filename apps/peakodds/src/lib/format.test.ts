@@ -1,15 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addCalendarDays,
+  calendarDay,
   formatAsAt,
+  formatCount,
   formatDayHeading,
   formatDayRange,
   formatKickOff,
+  formatMoney,
+  formatPercent,
   formatPubDate,
+  formatSignedMoney,
+  formatSourceAddress,
+  formatSourceDate,
   formatYear,
   formatZoneDetail,
   formatZoneName,
   plural,
+  roundToCents,
 } from './format.ts';
 
 const SYDNEY = { locale: 'en-AU', timeZone: 'Australia/Sydney' };
@@ -39,6 +48,22 @@ test('a published day is shown as the same calendar day in every zone', () => {
   assert.equal(formatPubDate('2026-01-01', UTC), '1 Jan 2026');
   assert.throws(() => formatPubDate('2026-02-30', SYDNEY), RangeError);
   assert.throws(() => formatPubDate('14/11/2026', SYDNEY), RangeError);
+});
+
+test('a source date is shown at the precision the source gave', () => {
+  assert.equal(formatSourceDate('2026-11-28', SYDNEY), '28 Nov 2026');
+  assert.equal(formatSourceDate('2026-02', SYDNEY), 'Feb 2026');
+  assert.equal(formatSourceDate('2026-01', UTC), 'Jan 2026');
+  assert.equal(formatSourceDate('2026', UTC), '2026');
+});
+
+test('a source address drops www, the query, the fragment and a trailing slash', () => {
+  assert.equal(
+    formatSourceAddress('https://www.cricket.com.au/big-bash/playing-conditions/?utm_source=x#surge'),
+    'cricket.com.au/big-bash/playing-conditions',
+  );
+  assert.equal(formatSourceAddress('http://espncricinfo.com/'), 'espncricinfo.com');
+  assert.equal(formatSourceAddress('https://wwwfoo.example/a'), 'wwwfoo.example/a');
 });
 
 test('a day range writes a shared month and year once', () => {
@@ -76,16 +101,31 @@ test('a day range in the current year leaves the year out, and one in another ye
   );
 });
 
-test('a day heading is the full weekday and the date of the edition day', () => {
+test('a day heading is the full weekday, the date, the short date and the key of the edition day', () => {
   assert.deepEqual(formatDayHeading(new Date('2026-11-18T14:00:00Z'), SYDNEY), {
     weekday: 'Thursday',
     date: '19 Nov 2026',
+    shortDate: '19 Nov',
+    key: '2026-11-19',
   });
 });
 
+test('a calendar day is the day the instant falls on in the zone', () => {
+  // 10:30 on Friday in Sydney is still Thursday in UTC.
+  assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), SYDNEY), '2026-11-20');
+  assert.equal(calendarDay(new Date('2026-11-19T23:30:00Z'), UTC), '2026-11-19');
+  assert.equal(calendarDay(new Date('2027-01-01T00:00:00Z'), UTC), '2027-01-01');
+});
+
+test('a calendar day moves by whole days across the end of a month and a year', () => {
+  assert.equal(addCalendarDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addCalendarDays('2027-03-01', -1), '2027-02-28');
+  assert.equal(addCalendarDays('2028-02-28', 1), '2028-02-29');
+});
+
 test('the full zone names its city and offset in effect that day, and UTC is just UTC', () => {
-  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney (UTC+11)');
-  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney (UTC+10)');
+  assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), SYDNEY), 'AEDT, Sydney time (UTC+11)');
+  assert.equal(formatZoneDetail(new Date('2026-07-18T00:00:00Z'), SYDNEY), 'AEST, Sydney time (UTC+10)');
   assert.equal(formatZoneDetail(new Date('2026-11-29T00:00:00Z'), UTC), 'UTC');
 });
 
@@ -110,4 +150,74 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(14, 'expired preview'), '14 expired previews');
   assert.equal(plural(0, 'guide'), '0 guides');
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
+  assert.equal(plural(1680, 'combination'), '1,680 combinations', 'thousands are grouped');
+  assert.equal(plural(0.5, 'run', 'runs', '0.5'), '0.5 runs', 'a figure that is not whole is shown as given');
+  assert.equal(plural(1, 'run', 'runs', '1'), '1 run');
+  assert.throws(() => plural(0.5, 'run'), RangeError, 'a count must be whole unless its figure is given');
+});
+
+test('money is shown to the cent in dollars on AU and pounds on Global', () => {
+  assert.equal(formatMoney(10, 'au'), '$10.00');
+  assert.equal(formatMoney(1234.5, 'au'), '$1,234.50');
+  assert.equal(formatMoney(1234.5, 'global'), '£1,234.50');
+  assert.equal(formatMoney(328.125, 'global'), '£328.13');
+  assert.equal(formatMoney(0, 'global'), '£0.00');
+});
+
+test('a loss keeps its sign, and an amount that rounds to nothing has none', () => {
+  assert.equal(formatMoney(-5, 'au'), '-$5.00');
+  assert.equal(formatMoney(-5, 'global'), '-£5.00');
+  assert.equal(formatMoney(-0.004, 'au'), '$0.00');
+  assert.throws(() => formatMoney(Number.NaN, 'au'), RangeError);
+});
+
+test('a signed amount shows + on a gain and no sign on one that rounds to nothing', () => {
+  assert.equal(formatSignedMoney(1.9, 'au'), '+$1.90');
+  assert.equal(formatSignedMoney(-0.34, 'global'), '-£0.34');
+  assert.equal(formatSignedMoney(0.004, 'au'), '$0.00');
+});
+
+test('an amount rounds to the nearest cent, halves away from zero', () => {
+  assert.equal(roundToCents(0.125), 0.13);
+  assert.equal(roundToCents(24.775), 24.78);
+  assert.equal(roundToCents(0.124), 0.12);
+  assert.equal(roundToCents(-0.125), -0.13);
+  assert.equal(roundToCents(-5.225000000000001), -5.23);
+  assert.equal(roundToCents(3.8338e21), 3.8338e21);
+});
+
+test('a half cent stored just under the half by binary floating point still rounds up', () => {
+  assert.equal(roundToCents(1.005), 1.01);
+  assert.equal(roundToCents(1.575), 1.58);
+  assert.equal(roundToCents(-1.005), -1.01);
+  assert.equal(roundToCents(1234567.005), 1234567.01);
+  assert.equal(roundToCents(24.79 - 30), -5.21);
+  assert.equal(formatMoney(1.005, 'global'), '£1.01');
+});
+
+test('zero and an amount that rounds to nothing come back as 0, never -0', () => {
+  assert.ok(Object.is(roundToCents(0), 0));
+  assert.ok(Object.is(roundToCents(-0), 0));
+  assert.ok(Object.is(roundToCents(-0.004), 0));
+});
+
+test('a percentage is shown to at most two places', () => {
+  assert.equal(formatPercent(37.5), '37.5%');
+  assert.equal(formatPercent(200 / 3), '66.67%');
+  assert.equal(formatPercent(10), '10%');
+  assert.throws(() => formatPercent(Number.POSITIVE_INFINITY), RangeError);
+});
+
+test('a percent with fixed decimals always shows two places and never reads as the 1% it is under', () => {
+  assert.equal(formatPercent((5 / 840) * 100, { fixedDecimals: true }), '0.60%');
+  assert.equal(formatPercent(0.5, { fixedDecimals: true }), '0.50%');
+  assert.equal(formatPercent(0.996, { fixedDecimals: true }), '0.99%');
+  assert.equal(formatPercent(1, { fixedDecimals: true }), '1.00%');
+  assert.equal(formatPercent(200 / 3, { fixedDecimals: true }), '66.67%');
+});
+
+test('a whole number is grouped in thousands', () => {
+  assert.equal(formatCount(1_000_000), '1,000,000');
+  assert.equal(formatCount(15), '15');
+  assert.throws(() => formatCount(2.5), RangeError);
 });

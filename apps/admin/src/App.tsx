@@ -23,6 +23,7 @@ import {
   type PlatformList,
 } from './api';
 import { toApiError, type ApiError } from './api-error';
+import { readMetaCallback, type MetaCallback } from './channels';
 import { ApiErrorBanner, EmptyState } from './components';
 import { PlatformContext } from './hooks';
 import { siteAccent } from './site-accent';
@@ -54,7 +55,9 @@ export const INITIAL_TAB: Tab = 'Overview';
 const CONNECTION_SETTLE_MS = 500;
 
 export function App() {
-  const [tab, setTab] = useState<Tab>(INITIAL_TAB);
+  /** A Meta sign-in this page load came back from, until the Channels tab takes it. */
+  const [metaCallback, setMetaCallback] = useState<MetaCallback | null>(() => readMetaCallback(window.location));
+  const [tab, setTab] = useState<Tab>(metaCallback ? 'Channels' : INITIAL_TAB);
   const [token, setTokenState] = useState(getToken());
   /** A run the Overview's stuck surface asked the Pipeline tab to open. */
   const [runToOpen, setRunToOpen] = useState<string | null>(null);
@@ -108,6 +111,15 @@ export function App() {
     );
     return () => clearTimeout(timer);
   }, [loadPlatforms, token]);
+
+  // The sign-in's code and state leave the address bar at once, so a reload or
+  // a copied link cannot replay them, and the Channels tab finishes the sign-in.
+  const metaCallbackArrived = metaCallback !== null;
+  useEffect(() => {
+    if (!metaCallbackArrived) return;
+    window.history.replaceState(null, '', '/');
+    viewTab('Channels');
+  }, [metaCallbackArrived]);
 
   const openTab = (next: Tab) => {
     setTab(next);
@@ -209,14 +221,18 @@ export function App() {
         {platform ? (
           <PlatformContext.Provider value={platform}>
             <Fragment key={platform.id}>
-              {shownTab === 'Overview' && <Overview onOpenRun={openRun} />}
+              {shownTab === 'Overview' && (
+                <Overview onOpenRun={openRun} onOpenSessions={() => openTab('Sessions')} />
+              )}
               {shownTab === 'Topics' && <Topics />}
               {shownTab === 'Pipeline' && (
                 <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />
               )}
               {shownTab === 'Published' && <Published />}
               {shownTab === 'Betting links' && <BettingLinks />}
-              {shownTab === 'Channels' && <Channels />}
+              {shownTab === 'Channels' && (
+                <Channels metaCallback={metaCallback} onMetaCallbackTaken={() => setMetaCallback(null)} />
+              )}
               {shownTab === 'Sessions' && <Sessions />}
               {shownTab === 'Settings' && <SettingsPage onSaved={loadPlatforms} />}
             </Fragment>

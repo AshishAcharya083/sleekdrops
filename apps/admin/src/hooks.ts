@@ -70,22 +70,36 @@ export function usePoll<T>(path: string, intervalMs = 4000): {
 }
 
 /** What an operator action reports: its failure action, and the event its success tracks. */
-export interface ActionReport {
+export interface ActionReport<R = unknown> {
   action: ErrorAction;
   event: EventName;
-  props?: EventProps;
+  /** The success event's props, or a function of what the action returned. */
+  props?: EventProps | ((result: R) => EventProps);
+  /** Extra attributes a failure is reported with, such as the row it was for. */
+  context?: EventProps;
+}
+
+/** A finished action and what it returned. */
+export interface ActionDone<R> {
+  result: R;
 }
 
 /**
  * Run operator mutations one at a time. `busy` names the one in flight, and a
  * second run while it is in flight is ignored. A failure is reported once and
  * kept as `error` for the shared banner; a success is tracked and then
- * `onDone` (usually the page's refresh) runs. Resolves true on success.
+ * `onDone` (usually the page's refresh) runs. Resolves to what the action
+ * returned on success, and to null otherwise.
+ *
+ * `runExclusive` takes the same turn and busy key for a mutation that reports
+ * its own outcomes, such as a save that writes several things and reports
+ * each one separately. It resolves false when another run was in flight.
  */
 export function useAction(onDone: () => void): {
   busy: string | null;
   error: ApiError | null;
-  run: (key: string, fn: () => Promise<unknown>, report: ActionReport) => Promise<boolean>;
+  run: <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>) => Promise<ActionDone<R> | null>;
+  runExclusive: (key: string, fn: () => Promise<void>) => Promise<boolean>;
   clearError: () => void;
 } {
   const [busy, setBusy] = useState<string | null>(null);
@@ -93,29 +107,98 @@ export function useAction(onDone: () => void): {
   // State lags a render behind; a double-click lands before it does.
   const inFlight = useRef(false);
 
+  const runExclusive = useCallback(async (key: string, fn: () => Promise<void>): Promise<boolean> => {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setBusy(key);
+    try {
+      await fn();
+      return true;
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  }, []);
+
   const run = useCallback(
-    async (key: string, fn: () => Promise<unknown>, report: ActionReport): Promise<boolean> => {
-      if (inFlight.current) return false;
-      inFlight.current = true;
-      setBusy(key);
-      setError(null);
-      try {
-        await fn();
-        track(report.event, report.props);
-        onDone();
-        return true;
-      } catch (e) {
-        captureError(e, { action: report.action });
-        setError(toApiError(e));
-        return false;
-      } finally {
-        inFlight.current = false;
-        setBusy(null);
-      }
+    async <R>(key: string, fn: () => Promise<R>, report: ActionReport<R>): Promise<ActionDone<R> | null> => {
+      let done: ActionDone<R> | null = null;
+      await runExclusive(key, async () => {
+        setError(null);
+        try {
+          const result = await fn();
+          track(report.event, typeof report.props === 'function' ? report.props(result) : report.props);
+          onDone();
+          done = { result };
+        } catch (e) {
+          captureError(e, { ...report.context, action: report.action });
+          setError(toApiError(e));
+        }
+      });
+      return done;
     },
-    [onDone],
+    [onDone, runExclusive],
   );
 
   const clearError = useCallback(() => setError(null), []);
-  return { busy, error, run, clearError };
+  return { busy, error, run, runExclusive, clearError };
+}
+
+/**
+ * A brief state such as 'Saved ✓': `flash()` shows it for `durationMs`, a
+ * second flash restarts the clock, and `hide()` takes it down early. The
+ * timer is cleared on unmount, so a flash never outlives its component.
+ */
+export function useFlash(durationMs: number): { shown: boolean; flash: () => void; hide: () => void } {
+  const [shown, setShown] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stop = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  useEffect(() => stop, [stop]);
+
+  const flash = useCallback(() => {
+    stop();
+    setShown(true);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      setShown(false);
+    }, durationMs);
+  }, [durationMs, stop]);
+
+  const hide = useCallback(() => {
+    stop();
+    setShown(false);
+  }, [stop]);
+
+  return { shown, flash, hide };
+}
+
+/**
+ * When a form shows each field's error: after a save is tried, or once the
+ * field has been touched. `touch` marks a field; `submit` marks the attempt
+ * and reports whether there is nothing to fix.
+ */
+export function useFieldErrors<F extends string>(errors: Partial<Record<F, string>>): {
+  shown: (field: F) => string | undefined;
+  touch: (field: F) => void;
+  submit: () => boolean;
+} {
+  const [touched, setTouched] = useState<ReadonlySet<F>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const touch = useCallback(
+    (field: F) => setTouched((current) => (current.has(field) ? current : new Set(current).add(field))),
+    [],
+  );
+  return {
+    shown: (field) => (submitted || touched.has(field) ? errors[field] : undefined),
+    touch,
+    submit: () => {
+      setSubmitted(true);
+      return Object.values(errors).every((error) => error === undefined);
+    },
+  };
 }

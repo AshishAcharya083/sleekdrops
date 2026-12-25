@@ -130,10 +130,10 @@ export interface RenderedPayload {
    */
   placement: LinkPlacement;
   /**
-   * What to post as the first comment when `placement` is 'first_comment'. A
-   * provider with no comment concept ignores it and carries `url` in the body.
+   * What to post as the first comment when `placement` is 'first_comment', or
+   * null on a network that has no first comment to post.
    */
-  commentText: string;
+  commentText: string | null;
   /**
    * An image this account may upload natively, or null when there is none it
    * may. Null is not "no image" - read `imageSource` for why.
@@ -214,6 +214,7 @@ export interface DistributionQueueRow {
   attempts: number;
   last_error: string | null;
   remote_post_id: string | null;
+  remote_url?: string | null;
   readiness_started_at: string | null;
   claimed_by: string | null;
   claimed_at: string | null;
@@ -299,6 +300,11 @@ export interface ProviderInsightsContext extends ProviderCredentials {
 export interface PostReceipt {
   remotePostId: string;
   /**
+   * Where the post lives, when the network says so and it cannot be derived
+   * from the id (an Instagram permalink). Kept on the row for the panel's link.
+   */
+  remoteUrl?: string;
+  /**
    * True when the post went out in a reduced form the caller should know
    * about - a first-comment link that had to be appended to the caption
    * instead, say. The item is still 'posted'; `note` says what happened.
@@ -318,11 +324,22 @@ export interface LinkBudget {
   exhausted: boolean;
 }
 
-/** One aggregate reading. Null is "the provider did not report it", not zero. */
+/**
+ * One aggregate reading. Null is "the provider did not report it", not zero.
+ *
+ * The first three are Facebook's and feed the placement comparison; the
+ * optional five are what Instagram reports instead, and a network that does
+ * not report them leaves them out.
+ */
 export interface InsightSnapshot {
   impressions: number | null;
   clicks: number | null;
   reactions: number | null;
+  reach?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  saves?: number | null;
+  shares?: number | null;
   fetchedAt: string;
 }
 
@@ -370,6 +387,21 @@ export class PermanentProviderError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PermanentProviderError';
+  }
+}
+
+/**
+ * The network has no allowance for this post right now, and nothing was sent:
+ * the item waits `retryAfterSeconds` and tries again without spending one of
+ * its attempts, so an allowance that refills slowly never fails an item.
+ */
+export class ProviderWaitError extends Error {
+  readonly retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = 'ProviderWaitError';
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

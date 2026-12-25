@@ -1,14 +1,60 @@
-// The agent's one search client. What it promises its callers: SearXNG's
-// results in the shapes the stages read, and a failed search that comes back
+// The agent's one search client. What it promises its callers: results in the
+// shapes the stages read, whichever service answers, and a failed search that comes back
 // empty rather than failing a stage.
-import { test } from 'node:test';
+import '../lib/testOffline.js';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { captureConsole } from '../lib/captureConsole.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
-import { formatSearches, imageSearch, readSerp, webSearch, webSearchMany } from './webSearch.js';
-import { fakeSearchService } from './webSearchFake.js';
+import { withEnv } from '../lib/testEnv.js';
+import { createWebAccess } from './webAccess.js';
+import { fakeWebAccess, found, paceReached, unreachable, type WebAccessCall, type WebAccessReply } from './webAccessFake.js';
+import { formatSearches, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
+import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
+const WEB_ACCESS = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
+
+function bothServices(
+  answer: (call: WebAccessCall) => WebAccessReply | Promise<WebAccessReply>,
+  searxngAnswers: Record<string, FakeSearchAnswer> = {},
+) {
+  let clock = 1_000_000;
+  const waits: number[] = [];
+  const now = () => clock;
+  const service = fakeWebAccess(answer);
+  const searxng = fakeSearchService(searxngAnswers);
+  const deps = {
+    webAccess: createWebAccess({ ...WEB_ACCESS, fetch: service.fetch, now }),
+    searxngUrl: SEARXNG,
+    fetch: searxng.fetch,
+    now,
+    sleep: async (ms: number) => {
+      waits.push(ms);
+      clock += ms;
+    },
+  };
+  return { deps, service, searxng, waits };
+}
+
+function resultFor(name: string) {
+  return { title: name, url: `https://${name}.example/`, snippet: `about ${name}` };
+}
+
+function hitFor(name: string) {
+  return { title: name, url: `https://${name}.example/`, content: `about ${name}` };
+}
+
+async function loggedBy(work: () => Promise<unknown>): Promise<Array<Record<string, unknown>>> {
+  const output = captureConsole(['log', 'warn']);
+  try {
+    await work();
+  } finally {
+    output.restore();
+  }
+  return output.lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+}
 
 test('web results come back as ranked hits, capped, with malformed results skipped', async () => {
   const service = fakeSearchService({
@@ -92,12 +138,37 @@ test('a failed search says which service failed and how', async () => {
   });
   const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
 
-  await assert.rejects(readSerp('refused', 6, deps), {
+  await assert.rejects(webSearch('refused', 6, deps), {
     name: 'HttpStatusError',
     message: 'SearXNG general search failed (HTTP 503): engines are rate limited',
   });
-  await assert.rejects(readSerp('slow', 6, deps), { message: 'SearXNG general search did not answer within 15s' });
-  await assert.rejects(readSerp('html', 6, deps), { message: 'SearXNG general search answered with something other than JSON' });
+  await assert.rejects(webSearch('slow', 6, deps), { message: 'SearXNG general search did not answer within 15s' });
+  await assert.rejects(webSearch('html', 6, deps), { message: 'SearXNG general search answered with something other than JSON' });
+});
+
+test('an empty answer from SearXNG is a failed search only when engines did not respond', async () => {
+  const service = fakeSearchService({
+    refused: { results: [], unresponsive_engines: [['google', 'CAPTCHA'], ['bing', 'too many requests']] },
+    partly: { results: [{ url: 'https://partly.example/' }], unresponsive_engines: [['google', 'CAPTCHA']] },
+  });
+  const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
+
+  await assert.rejects(webSearch('refused', 6, deps), {
+    message: 'SearXNG general search found nothing, and these engines failed: google (CAPTCHA), bing (too many requests)',
+  });
+  assert.equal((await webSearch('partly', 6, deps)).length, 1);
+  assert.deepEqual(await webSearch('no such thing', 6, deps), []);
+});
+
+test('a long list of engines that failed an empty search is cut short', async () => {
+  const engines = Array.from({ length: 40 }, (_, i): [string, string] => [`engine${i}`, 'access denied']);
+  const service = fakeSearchService({ refused: { results: [], unresponsive_engines: engines } });
+
+  await assert.rejects(webSearch('refused', 6, { searxngUrl: SEARXNG, fetch: service.fetch }), (err: Error) => {
+    assert.match(err.message, /^SearXNG general search found nothing, and these engines failed: engine0 \(access denied\), .*…$/);
+    assert.ok(err.message.length < 400, err.message);
+    return true;
+  });
 });
 
 test('without SEARXNG_URL every search fails closed, naming the setting', async () => {
@@ -107,6 +178,253 @@ test('without SEARXNG_URL every search fails closed, naming the setting', async 
   await assert.rejects(webSearch('anything', 6, { searxngUrl: '', fetch: service.fetch }), missing);
   await assert.rejects(imageSearch('anything', 8, { searxngUrl: '', fetch: service.fetch }), missing);
   assert.equal(service.requested.length, 0);
+});
+
+test('web access answers first, its snippets read as the hits every stage knows', async () => {
+  const { deps, service, searxng } = bothServices(() =>
+    found([
+      { title: 'WH-1000XM6', url: 'https://sony.com/xm6', snippet: '30 hours with ANC on.', source: 'searxng', image_url: null },
+      { title: 'no url, so no hit' },
+      { url: 'https://rtings.com/xm6', snippet: 'Measured 32 hours.' },
+      { title: 'Third', url: 'https://example.com/third', snippet: 'Past the cap.' },
+    ]),
+  );
+
+  assert.deepEqual(await webSearch('sony xm6 battery', 2, deps), [
+    { title: 'WH-1000XM6', url: 'https://sony.com/xm6', content: '30 hours with ANC on.' },
+    { title: '', url: 'https://rtings.com/xm6', content: 'Measured 32 hours.' },
+  ]);
+  assert.deepEqual(
+    service.calls.map(({ body }) => body),
+    [{ query: 'sony xm6 battery', limit: 10, category: 'general', scope: 'web' }],
+  );
+  assert.equal(searxng.requested.length, 0);
+});
+
+test('an image search takes the images themselves, and skips results that have none to download', async () => {
+  const { deps, service } = bothServices(() =>
+    found([
+      { title: 'Ninja air fryer', url: 'https://shop.example/page', image_url: 'https://cdn.example/fryer.jpg' },
+      { title: 'No image at all', url: 'https://shop.example/no-image', image_url: null },
+      { title: 'Inline image', url: 'https://shop.example/inline', image_url: 'data:image/png;base64,AAAA' },
+      { title: 'Basket', url: 'https://shop.example/basket', image_url: 'https://cdn.example/basket.png' },
+      { title: 'Past the cap', url: 'https://shop.example/more', image_url: 'https://cdn.example/more.png' },
+    ]),
+  );
+
+  assert.deepEqual(await imageSearch('air fryer', 2, deps), [
+    { url: 'https://cdn.example/fryer.jpg', description: 'Ninja air fryer' },
+    { url: 'https://cdn.example/basket.png', description: 'Basket' },
+  ]);
+  assert.deepEqual(service.calls[0].body, { query: 'air fryer', limit: 10, category: 'images', scope: 'web' });
+});
+
+test('a sweep over the pace limit waits for the next minute and still fills every search', async () => {
+  const queries = Array.from({ length: 17 }, (_, i) => `query${i}`);
+  let room = 5;
+  const { deps, service, searxng, waits } = bothServices(({ body }) => {
+    if (room === 0) return paceReached('40 seconds');
+    room -= 1;
+    return found([resultFor(String(body.query))]);
+  });
+  const sleep = async (ms: number) => {
+    await deps.sleep(ms);
+    room = 20;
+  };
+
+  const searches = await webSearchMany(queries, 6, { ...deps, sleep });
+
+  assert.deepEqual(
+    searches,
+    queries.map((query) => ({ query, results: [hitFor(query)] })),
+  );
+  assert.ok(waits.length > 0 && waits.every((ms) => ms === 40_000));
+  assert.equal(service.calls.length, queries.length + waits.length);
+  assert.equal(searxng.requested.length, 0);
+});
+
+test('a wait longer than a sweep has goes to SearXNG at once', async () => {
+  const { deps, searxng, waits } = bothServices(() => paceReached('43 minutes'), {
+    odds: { results: [{ url: 'https://odds.example/', title: 'odds', content: 'about odds' }] },
+  });
+
+  assert.deepEqual(await webSearchMany(['odds'], 6, deps), [{ query: 'odds', results: [hitFor('odds')] }]);
+  assert.deepEqual(waits, []);
+  assert.equal(searxng.requested.length, 1);
+});
+
+test('a pace limit that is never lifted ends at SearXNG', async () => {
+  const { deps, service, searxng, waits } = bothServices(() => paceReached('60 seconds'), {
+    odds: { results: [{ url: 'https://odds.example/', title: 'odds', content: 'about odds' }] },
+  });
+
+  assert.deepEqual(await webSearchMany(['odds'], 6, deps), [{ query: 'odds', results: [hitFor('odds')] }]);
+  assert.deepEqual(waits, [60_000]);
+  assert.equal(service.calls.length, 2);
+  assert.equal(searxng.requested.length, 1);
+});
+
+test("a model's own search waits only a moment for the pace", async () => {
+  const answers = { price: { results: [{ url: 'https://price.example/', title: 'price', content: 'about price' }] } };
+  const long = bothServices(() => paceReached('11 seconds'), answers);
+  assert.deepEqual(await webSearch('price', 6, long.deps), [hitFor('price')]);
+  assert.deepEqual(long.waits, []);
+
+  const replies = [paceReached('4 seconds'), found([resultFor('price')])];
+  const short = bothServices(() => replies.shift() ?? unreachable(), answers);
+  assert.deepEqual(await webSearch('price', 6, short.deps), [hitFor('price')]);
+  assert.deepEqual(short.waits, [4_000]);
+  assert.equal(short.searxng.requested.length, 0);
+});
+
+test('with the service switched off SearXNG answers every search, and the service is not asked again', async () => {
+  const queries = Array.from({ length: 10 }, (_, i) => `query${i}`);
+  const answers = Object.fromEntries(
+    queries.map((query) => [query, { results: [{ url: `https://${query}.example/`, title: query, content: `about ${query}` }] }]),
+  );
+  const { deps, service, searxng } = bothServices(() => unreachable(), answers);
+
+  let searches: unknown;
+  const lines = await loggedBy(async () => {
+    searches = await webSearchMany(queries, 6, deps);
+  });
+
+  assert.deepEqual(
+    searches,
+    queries.map((query) => ({ query, results: [hitFor(query)] })),
+  );
+  assert.ok(service.calls.length <= 3, `the service was asked ${service.calls.length} times`);
+  assert.equal(searxng.requested.length, queries.length);
+  assert.equal(lines.filter(({ message }) => message === 'web access set aside after repeated failures').length, 1);
+});
+
+test('a search service is one of the listed ones', () => {
+  assert.ok(SEARCH_SERVICES.every(isSearchService));
+  assert.ok(!['google', '', null].some(isSearchService));
+});
+
+test('the log says how many searches each service answered', async () => {
+  const { deps } = bothServices(({ body }) => (body.query === 'broken' ? { status: 502, text: 'Bad Gateway' } : found([])), {
+    broken: { status: 503, body: 'engines are rate limited' },
+  });
+
+  const lines = await loggedBy(() => webSearchMany(['one', 'broken', 'two'], 6, deps));
+
+  const summary = lines.find(({ message }) => message === 'web searches answered');
+  assert.deepEqual([summary?.web_access, summary?.searxng], [2, 0]);
+  assert.equal(lines.find(({ message }) => message === 'web_search_failed')?.failed_searches, 1);
+  assert.ok(!JSON.stringify(lines).includes(WEB_ACCESS.token));
+});
+
+test('a failed sweep never logs the token, even when the answer repeats it', async () => {
+  const { deps } = bothServices(({ authorization }) => ({ status: 502, text: `upstream refused ${authorization}` }));
+
+  const lines = await withEnv({ WEB_ACCESS_TOKEN: WEB_ACCESS.token }, () =>
+    loggedBy(() => webSearchMany(['one'], 6, { ...deps, searxngUrl: '' })),
+  );
+
+  assert.ok(lines.some(({ message }) => message === 'web_search_failed'));
+  assert.ok(!JSON.stringify(lines).includes(WEB_ACCESS.token));
+});
+
+test('without web access the log counts the searches SearXNG answered, of a sweep, a model and an image search', async () => {
+  const service = fakeSearchService({ one: { results: [{ url: 'https://one.example/' }] } });
+  const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
+
+  const lines = await loggedBy(async () => {
+    await webSearchMany(['one', 'two'], 6, deps);
+    await webSearch('three', 6, deps);
+    await imageSearch('four', 8, deps);
+  });
+
+  assert.deepEqual(
+    lines.map(({ message, web_access, searxng, without_results }) => [message, web_access, searxng, without_results]),
+    [
+      ['web searches answered', 0, 2, 1],
+      ['web searches answered', 0, 1, 1],
+      ['web searches answered', 0, 1, 1],
+    ],
+  );
+});
+
+test('a search nobody answered is logged, whoever asked for it', async () => {
+  const { deps } = bothServices(() => unreachable(), {
+    model: { status: 503, body: 'engines are rate limited' },
+    image: { status: 503, body: 'engines are rate limited' },
+  });
+
+  const lines = await loggedBy(async () => {
+    await assert.rejects(webSearch('model', 6, deps), /engines are rate limited/);
+    await assert.rejects(imageSearch('image', 8, deps), /engines are rate limited/);
+  });
+
+  assert.deepEqual(
+    lines.filter(({ message }) => message === 'web_search_failed').map(({ failed_searches, searches }) => [failed_searches, searches]),
+    [
+      [1, 1],
+      [1, 1],
+    ],
+  );
+});
+
+test("a model's own search goes ahead of the sweeps in the queue", async () => {
+  const asked: string[] = [];
+  const { deps } = bothServices(async ({ body }) => {
+    asked.push(String(body.query));
+    await nextTurn();
+    return found([]);
+  });
+
+  await Promise.all([webSearchMany(['a', 'b', 'c', 'd', 'e', 'f'], 6, deps), webSearch('model', 6, deps)]);
+
+  assert.deepEqual(asked, ['a', 'b', 'c', 'model', 'd', 'e', 'f']);
+});
+
+test('no more than three searches run at once, across sweeps', async () => {
+  let running = 0;
+  let most = 0;
+  const { deps } = bothServices(async () => {
+    running += 1;
+    most = Math.max(most, running);
+    await nextTurn();
+    running -= 1;
+    return found([]);
+  });
+  const queries = Array.from({ length: 8 }, (_, i) => `query${i}`);
+
+  await Promise.all([webSearchMany(queries, 6, deps), webSearchMany(queries, 6, deps)]);
+
+  assert.equal(most, 3);
+});
+
+test('searches that never end give their places back', async () => {
+  const stuck: typeof fetch = () => new Promise(() => {});
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const hanging = ['one', 'two', 'three'].map((query) =>
+      assert.rejects(webSearch(query, 6, { searxngUrl: SEARXNG, fetch: stuck }), { message: 'the general search did not end within 60s' }),
+    );
+    await nextTurn();
+    mock.timers.tick(60_000);
+    await Promise.all(hanging);
+  } finally {
+    mock.timers.reset();
+  }
+
+  const service = fakeSearchService({ next: { results: [{ url: 'https://next.example/', title: 'next', content: 'about next' }] } });
+  assert.deepEqual(await webSearch('next', 6, { searxngUrl: SEARXNG, fetch: service.fetch }), [hitFor('next')]);
+});
+
+test('with web access as the only search service, its own error is what a failed search reports', async () => {
+  const { deps, service } = bothServices(() => unreachable());
+
+  for (const query of ['one', 'two', 'three']) {
+    await assert.rejects(webSearch(query, 6, { ...deps, searxngUrl: '' }), {
+      message: 'web access could not be reached: connect ECONNREFUSED',
+    });
+  }
+
+  assert.equal(service.calls.length, 3);
 });
 
 test('a page read beside a snippet reaches the evidence listing', () => {

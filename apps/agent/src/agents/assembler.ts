@@ -29,6 +29,7 @@ import {
   pickCover,
   storedHeroAlt,
   validateArticle,
+  voiceFor,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
 import {
@@ -38,7 +39,8 @@ import {
   previewOddsAsAt,
 } from '../content/compliance.js';
 import { offerLinkRow, pickOfferFrom } from '../content/offers.js';
-import { dossierSources, stripUnresolvedCitations } from '../content/sources.js';
+import { graphicSourceUrls, mapOutsideGraphicBlocks } from '../content/graphics.js';
+import { dossierSources, stripUnresolvedCitations, withGraphicSources } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { productSearchTerm, verifyAmazonProductUrl } from '../tools/amazon.js';
 import { editionToday, type PromptContext } from './context.js';
@@ -189,7 +191,9 @@ export async function runAssembler(
     category: article.category,
     postType: article.post_type,
     kind: brief.kind,
-    author: brief.author,
+    // A brief outlined before the platform had voices of its own names another
+    // platform's beat; it publishes in this platform's voice instead.
+    author: voiceFor(ctx.platform, brief.author, article.category).id,
     tags: brief.tags,
     pubDate,
     ...(pubDate !== today ? { updatedDate: today } : {}),
@@ -304,8 +308,10 @@ export async function runAssembler(
   // them. A marker numbered past the end of the list has nothing to link to,
   // so it goes the same way an unresolvable /go/ link does — the sentence
   // survives, the broken reference does not.
-  const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
-  body = stripUnresolvedCitations(body, sources.length);
+  const citedSources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
+  // A graphic's JSON is no prose: a one-value array reads as a marker.
+  body = mapOutsideGraphicBlocks(body, (prose) => stripUnresolvedCitations(prose, citedSources.length));
+  const sources = withGraphicSources(citedSources, graphicSourceUrls(body));
   frontmatter.readTime = estimateReadTime(body);
 
   // Structured-data inputs for the site's JSON-LD graph. `picks` is keyed off

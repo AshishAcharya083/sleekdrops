@@ -10,6 +10,7 @@
 // drafts that read naturally; matching words anywhere in the text would pass
 // a long-tail keyword whose words the topic scatters through every section.
 import type { KeywordPlan } from '../pipeline/types.js';
+import { isTakeawaysHeading } from './readability.js';
 
 /** Where a planned keyword was looked for and not found. */
 export type KeywordPlacement = 'SEO title' | 'first paragraph' | 'H2 headings' | 'body';
@@ -47,7 +48,10 @@ const PRIMARY_REASONS: Record<Exclude<KeywordPlacement, 'body'>, string> = {
 
 const PLACEMENT_WORDING: Record<KeywordPlacement, { missingFrom: string; belongsIn: string }> = {
   'SEO title': { missingFrom: 'the SEO title', belongsIn: 'the SEO title' },
-  'first paragraph': { missingFrom: 'the first paragraph', belongsIn: 'the first paragraph' },
+  'first paragraph': {
+    missingFrom: 'the first paragraph',
+    belongsIn: 'the first paragraph of prose, below any Key takeaways list',
+  },
   'H2 headings': { missingFrom: 'every H2 heading', belongsIn: 'at least one H2 heading' },
   body: { missingFrom: 'the body', belongsIn: 'the body, in a section that already covers it' },
 };
@@ -63,6 +67,9 @@ const SAME_WORD: Record<string, string> = { v: 'vs', versus: 'vs' };
 
 /** How many other words may sit among a keyword's own and it still reads as that keyword. */
 const KEYWORD_WINDOW_SLACK = 3;
+
+/** A block that opens with a list item. */
+const LIST_BLOCK = /^(?:[-*+]|\d+[.)])\s/;
 
 /** A markdown line that is a block of its own even without a blank line around it. */
 const STANDALONE_LINE = /^(?:#{1,6}\s|\||[-*+]\s|\d+[.)]\s)/;
@@ -159,10 +166,26 @@ function singular(word: string): string {
   return word;
 }
 
-/** The first block of prose: not a heading, a table, an image or a comment. */
+/**
+ * The first block of prose: not a heading, a table, an image, a comment or a
+ * fenced block (the Key takeaways graphic a shape opens with is one), and not
+ * the Key takeaways list an older draft opens with, which is a summary of the
+ * piece rather than its opening.
+ */
 function firstParagraph(body: string): string {
   const blocks = body.split(/\n\s*\n/).map((block) => block.trim());
-  return blocks.find((block) => block !== '' && !/^(?:#|\||!\[|<!--)/.test(block)) ?? '';
+  let underTakeaways = false;
+  for (const block of blocks) {
+    const heading = /^#{1,6}\s+(.*)/.exec(block);
+    if (heading) {
+      underTakeaways = isTakeawaysHeading(heading[1]);
+      continue;
+    }
+    if (block === '' || /^(?:\||!\[|<!--|```)/.test(block)) continue;
+    if (underTakeaways && LIST_BLOCK.test(block)) continue;
+    return block;
+  }
+  return '';
 }
 
 /** The body as its paragraphs, headings, list items and table rows, each one block. */

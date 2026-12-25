@@ -1,0 +1,326 @@
+---
+// A rail of chips, one of which a punter picks: each chip is a hidden radio
+// whose label lifts and fills once checked, with an ink dot before its text.
+// The bet types, a selection's result and the place terms are drawn with it.
+// With `multiple` the chips are checkboxes, any number picked, as the flexi
+// calculator's runner tiles are. Each input carries the `hook` attribute so a
+// page script finds the group's inputs by it.
+export interface ChipRailOption {
+  readonly value: string;
+  readonly label: string;
+  /** The checked fill, such as 'var(--color-mint)', over the rail's own. */
+  readonly fill?: string;
+  /** Set the label in the mono face, as for a price or a fraction. */
+  readonly mono?: boolean;
+  /** A small boxed figure after the label, read out as `spoken` instead. */
+  readonly badge?: { readonly text: string; readonly spoken: string };
+  /** Drawn hidden until a page script shows it. */
+  readonly hidden?: boolean;
+  /** data-* hooks on the chip, such as one a script shows or hides it by. */
+  readonly hooks?: Readonly<Record<`data-${string}`, string>>;
+  /** The input's accessible name when the visible label is too short alone: 'Runner 7' for '7'. */
+  readonly spoken?: string;
+}
+
+interface Props {
+  /** The radios' shared name, unique on the page. */
+  name: string;
+  options: readonly ChipRailOption[];
+  /** A data-* attribute on every radio. */
+  hook: `data-${string}`;
+  /** The value checked on first render; none when left out. */
+  checked?: string;
+  /** The group's accessible name, when no visible label names it. */
+  label?: string;
+  /** The id of a visible label naming the group. */
+  labelledby?: string;
+  /** The id of a note about the whole group, such as why none of its picks can be used. */
+  describedby?: string;
+  /** Checkboxes, any number of which can be picked, in place of radios. */
+  multiple?: boolean;
+  /** data-* hooks on the group, such as one a script updates its name by. */
+  hooks?: Readonly<Record<`data-${string}`, string>>;
+  /**
+   * wrap: chips wrap onto rows; scroll: as wrap, but one sideways-scrolling
+   * row on phones; grid: equal cells, three to five a row (data-count), two
+   * or three a row on phones; tiles: square number tiles, eight a row, six on
+   * phones, with the checked dot in the corner.
+   */
+  layout?: 'wrap' | 'scroll' | 'grid' | 'tiles';
+  /** tab: rounded-corner chips; pill: smaller fully rounded chips. */
+  shape?: 'tab' | 'pill';
+  /** Tighter tab chips, for a rail of short prices. */
+  compact?: boolean;
+  /** The unchecked chip's fill, to stand out from the surface the rail sits on. */
+  surface?: 'paper' | 'cream';
+  /** The checked fill for every chip without its own. */
+  fill?: string;
+}
+
+const {
+  name,
+  options,
+  hook,
+  checked,
+  label,
+  labelledby,
+  describedby,
+  multiple = false,
+  hooks,
+  layout = 'wrap',
+  shape = 'tab',
+  compact = false,
+  surface = 'paper',
+  fill = 'var(--color-lime)',
+} = Astro.props;
+const shown = options.filter((option) => !option.hidden).length;
+---
+
+<div
+  class="rail"
+  role={multiple ? 'group' : 'radiogroup'}
+  aria-label={label}
+  aria-labelledby={labelledby}
+  aria-describedby={describedby}
+  data-layout={layout}
+  data-shape={shape}
+  data-compact={compact ? '' : undefined}
+  data-surface={surface}
+  data-count={layout === 'grid' ? String(shown) : undefined}
+  style={`--chip-fill: ${fill}`}
+  {...hooks}
+>
+  {
+    options.map((option) => (
+      <label
+        class="chip"
+        hidden={option.hidden}
+        style={option.fill === undefined ? undefined : `--chip-fill: ${option.fill}`}
+        {...option.hooks}
+      >
+        <input
+          type={multiple ? 'checkbox' : 'radio'}
+          name={name}
+          value={option.value}
+          checked={option.value === checked}
+          aria-label={option.spoken}
+          {...{ [hook]: '' }}
+        />
+        <span data-mono={option.mono ? '' : undefined}>
+          {option.label}
+          {option.badge && (
+            <>
+              <i aria-hidden="true">{option.badge.text}</i>
+              <span class="visually-hidden">, {option.badge.spoken}</span>
+            </>
+          )}
+        </span>
+      </label>
+    ))
+  }
+</div>
+
+<style>
+  .rail {
+    --chip-surface: var(--color-paper);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .rail[data-surface='cream'] {
+    --chip-surface: var(--color-cream);
+  }
+
+  /* Room for the checked chip's lift, which the scrolling row would clip. */
+  .rail[data-layout='scroll'] {
+    padding: var(--space-0-5) 0 var(--space-1-5);
+  }
+
+  .rail[data-layout='grid'] {
+    display: grid;
+    grid-template-columns: repeat(var(--chips, 4), minmax(0, 1fr));
+  }
+
+  .rail[data-count='3'] {
+    --chips: 3;
+  }
+
+  .rail[data-count='5'] {
+    --chips: 5;
+  }
+
+  .rail[data-layout='tiles'] {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(var(--tap-target), var(--size-calc-tile-max)));
+  }
+
+  .chip {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    min-width: 0;
+  }
+
+  /* Kept off hidden chips, which this would otherwise outrank. */
+  .rail[data-layout='grid'] .chip:not([hidden]),
+  .rail[data-layout='tiles'] .chip:not([hidden]) {
+    display: block;
+  }
+
+  .chip[hidden] {
+    display: none;
+  }
+
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .chip > span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-width: 52px;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--chip-surface);
+    font: 800 var(--text-md) / 1 var(--font-body);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .rail[data-shape='pill'] .chip > span {
+    display: flex;
+    gap: var(--space-1-5);
+    min-width: 0;
+    padding: 0 var(--space-1-5);
+    border-radius: var(--radius-full);
+    font-size: var(--text-sm);
+  }
+
+  .rail[data-compact] .chip > span {
+    gap: var(--space-1-5);
+    padding: 0 var(--space-3);
+  }
+
+  .chip > span[data-mono] {
+    font-family: var(--font-mono);
+  }
+
+  .rail[data-layout='tiles'] .chip > span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    height: var(--size-calc-tile);
+    padding: 0;
+    border-radius: var(--radius-tile);
+    font: 800 var(--text-calc-tile) / 1 var(--font-mono);
+  }
+
+  .chip > span:hover {
+    background: var(--color-cream-2);
+  }
+
+  i {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 var(--space-1);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-sm);
+    background: var(--color-cream-2);
+    font: 800 var(--text-label-sm) / 1 var(--font-mono);
+    font-style: normal;
+  }
+
+  /* Outranks the hover, so a chosen chip keeps its fill under the pointer. */
+  .chip > input:checked + span {
+    background: var(--chip-fill);
+    box-shadow: var(--shadow-hard-xs);
+    transform: translate(-1px, -1px);
+  }
+
+  input:checked + span::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-ink);
+  }
+
+  /* A tile is too narrow for the dot beside its number, so it sits in the corner. */
+  .rail[data-layout='tiles'] input:checked + span::before {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+  }
+
+  input:checked + span i {
+    background: var(--color-paper);
+  }
+
+  input:focus-visible + span {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  @media (max-width: 640px) {
+    /* --chip-rail-bleed: the padding of the surface the row may run to the edges of. */
+    .rail[data-layout='scroll'] {
+      flex-wrap: nowrap;
+      margin: 0 calc(-1 * var(--chip-rail-bleed, 0px));
+      padding: var(--space-0-5) var(--chip-rail-bleed, 0px) var(--space-2);
+      overflow-x: auto;
+      scroll-padding-inline: var(--chip-rail-bleed, 0px);
+      scrollbar-width: none;
+    }
+
+    .rail[data-layout='grid'] {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .rail[data-layout='grid'] .chip {
+      grid-column: span 3;
+    }
+
+    .rail[data-count='3'] .chip,
+    .rail[data-count='5'] .chip {
+      grid-column: span 2;
+    }
+
+    .rail[data-count='5'] .chip:nth-child(n + 4) {
+      grid-column: span 3;
+    }
+
+    .rail[data-layout='tiles'] {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: var(--space-1-5);
+    }
+
+    .rail[data-layout='tiles'] .chip > span {
+      height: var(--tap-target);
+      font-size: var(--text-body);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chip > span {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+  }
+</style>

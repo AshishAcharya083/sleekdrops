@@ -4,11 +4,10 @@
 //
 // It needs the platform columns the multi-platform schema adds to `topics`
 // (SLE-138's migration), and skips with that reason on a schema without them.
+import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poolSkip } from '../db/testProbe.js';
-
-delete process.env.SEARXNG_URL;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');

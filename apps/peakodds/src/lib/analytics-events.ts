@@ -3,6 +3,8 @@
 // and sent through trackEvent - which sends nothing until the reader has
 // accepted analytics ([peakodds.consent]).
 import type { EditionId } from '../data/editions.ts';
+import type { BetType } from './bet-calc.ts';
+import type { ExoticType } from './flexi-calc.ts';
 import type { OfferPlacement } from './offers.ts';
 
 /**
@@ -74,12 +76,29 @@ export const EVENTS = {
   analyticsEnabled: 'analytics_enabled',
   promoCopy: 'promo_copy',
   offerClick: 'offer_click',
+  advertiseEmailClick: 'advertise_email_click',
+  advertiseCopy: 'advertise_copy',
+  advertiseLinkClick: 'advertise_link_click',
+  calculatorUsed: 'calculator_used',
+  dutchingUsed: 'dutching_used',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
 /** Where a reader turned analytics on. */
 export type AnalyticsEnabledSource = 'banner' | 'preferences';
+
+/** Where a reader reached for the advertising contact: the Advertise page's contact card or the footer pill. */
+export const ADVERTISE_SOURCES = ['contact_card', 'footer'] as const;
+
+export type AdvertiseSource = (typeof ADVERTISE_SOURCES)[number];
+
+export function isAdvertiseSource(value: unknown): value is AdvertiseSource {
+  return typeof value === 'string' && (ADVERTISE_SOURCES as readonly string[]).includes(value);
+}
+
+/** What every advertise event carries; never the contact address. */
+type AdvertiseEventProperties = { readonly edition: EditionId; readonly source: AdvertiseSource };
 
 /** The properties each event carries. */
 export interface EventProperties {
@@ -89,6 +108,24 @@ export interface EventProperties {
   [EVENTS.promoCopy]: { readonly slug: string; readonly placement: OfferPlacement };
   /** `placement` is the offer space the link was followed from, such as `home`. */
   [EVENTS.offerClick]: { readonly slug: string; readonly placement: OfferPlacement; readonly edition: EditionId };
+  [EVENTS.advertiseEmailClick]: AdvertiseEventProperties;
+  [EVENTS.advertiseCopy]: AdvertiseEventProperties;
+  [EVENTS.advertiseLinkClick]: AdvertiseEventProperties;
+  /**
+   * The shape of a bet a calculator worked out, never what was typed: no
+   * stake, odds, dividend or result. `calculator` is the page's slug.
+   */
+  [EVENTS.calculatorUsed]: {
+    readonly calculator: string;
+    readonly bet_type: BetType | ExoticType;
+    readonly selections: number;
+    readonly each_way: boolean;
+  };
+  /** How many selections a dutching calculator split a stake across, never the stake, odds or result. */
+  [EVENTS.dutchingUsed]: {
+    readonly calculator: string;
+    readonly selections: number;
+  };
 }
 
 /**

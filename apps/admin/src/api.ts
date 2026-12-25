@@ -19,7 +19,7 @@ import { requestLogLine, type RequestLogLine, type RequestResult } from './api-l
 // isolation, the same way scrub.ts is. Re-exported here so a page keeps one
 // import point for everything it reads off the API.
 export * from './stages';
-import { fmtSeconds, type StageBudgets } from './stages';
+import { fmtSeconds, type SessionStatus, type StageBudgets } from './stages';
 // The same goes for the platform selection and the profile editor's shapes.
 export * from './platform';
 export * from './profile';
@@ -56,6 +56,30 @@ export interface Topic {
   created_at: string;
 }
 
+/** GET /api/topics: the selected platform's topics, newest first. */
+export interface TopicList {
+  topics: Topic[];
+}
+
+/** POST /api/topics/manual and the topic hero-image upload answer with the saved row. */
+export interface TopicReply {
+  topic: Topic;
+}
+
+export const TOPICS_PATH = '/api/topics';
+
+/** POST `{ ids }` approves or rejects a batch of suggestions. */
+export const TOPICS_APPROVE_PATH = `${TOPICS_PATH}/approve`;
+export const TOPICS_REJECT_PATH = `${TOPICS_PATH}/reject`;
+
+export const MANUAL_TOPIC_PATH = `${TOPICS_PATH}/manual`;
+
+/** POST approves one topic, such as a manual draft, and starts its generation run. */
+export const topicApprovePath = (id: string): string => `${TOPICS_PATH}/${encodeURIComponent(id)}/approve`;
+
+/** POST uploads a topic's hero image; DELETE removes it. */
+export const topicHeroImagePath = (id: string): string => `${TOPICS_PATH}/${encodeURIComponent(id)}/hero-image`;
+
 /** Payload for POST /api/topics/manual (create when `id` absent, else edit). */
 export interface ManualTopicPayload {
   id?: string;
@@ -77,6 +101,11 @@ export interface ScoutQueueStatus {
   queued: number;
   running: number;
 }
+
+/** POST queues a topic search. */
+export const SCOUT_PATH = '/api/scout';
+
+export const SCOUT_QUEUE_PATH = `${SCOUT_PATH}/queue`;
 
 export interface ArticleSummary {
   id: string;
@@ -140,7 +169,8 @@ export interface Session {
   error: string | null;
   tokens_input: number;
   tokens_output: number;
-  cost_usd: string;
+  /** A number from GET /api/sessions; a numeric string from the routes that read it uncast. */
+  cost_usd: number | string;
   llm_calls: number;
   started_at: string;
   ended_at: string | null;
@@ -151,6 +181,38 @@ export interface Session {
   attempt?: number;
   /** 'pipeline' (moves the article) or 'test' (isolated, writes nothing). */
   kind?: string;
+}
+
+export const SESSIONS_PATH = '/api/sessions';
+
+/** A status the sessions list can be narrowed to: one of the agent's session statuses. */
+export type SessionStatusFilter = SessionStatus;
+
+/** What a sessions list is narrowed to; an absent value is not applied. */
+export interface SessionsQuery {
+  limit?: number;
+  status?: SessionStatusFilter;
+  agent?: string;
+}
+
+/** GET /api/sessions with `query` as its search, in the order limit, status, agent. */
+export const sessionsPath = (query: SessionsQuery = {}): string => {
+  const search = new URLSearchParams();
+  if (query.limit !== undefined) search.set('limit', String(query.limit));
+  if (query.status !== undefined) search.set('status', query.status);
+  if (query.agent !== undefined) search.set('agent', query.agent);
+  const text = search.toString();
+  return text === '' ? SESSIONS_PATH : `${SESSIONS_PATH}?${text}`;
+};
+
+export interface SessionsReply {
+  /** Newest first. */
+  sessions: Session[];
+  budgets: StageBudgets;
+  /** Every agent that has run on this site, alphabetically, whatever the filters. */
+  agents: string[];
+  /** True only when more sessions match than the list carries. */
+  has_more: boolean;
 }
 
 export interface Overview {
@@ -409,10 +471,26 @@ export interface PublishedPost {
   /** Read out of the live post's frontmatter — null when it has no hero. */
   hero_image: string | null;
   hero_alt: string | null;
-  /** Null on a post with no pipeline article behind it. */
-  edition_id: string | null;
+  edition_id: string;
   event_starts_at: string | null;
 }
+
+/** GET /api/published */
+export interface PublishedList {
+  posts: PublishedPost[];
+}
+
+/** DELETE /api/published/:slug - the post's orphaned affiliate links go with it. */
+export interface PublishedDeleteReply extends RebuildResult {
+  removedLinks: string[];
+}
+
+export const PUBLISHED_PATH = '/api/published';
+
+export const publishedPostPath = (slug: string): string => `${PUBLISHED_PATH}/${encodeURIComponent(slug)}`;
+
+/** POST uploads or re-labels a live post's hero; DELETE removes it. */
+export const publishedHeroPath = (slug: string): string => `${publishedPostPath(slug)}/hero-image`;
 
 /** A betting site's hand-managed /go/ link, as the betting-links routes return it. */
 export interface BettingLink {
@@ -422,16 +500,36 @@ export interface BettingLink {
   default_url: string;
   /** Null only on a row edited outside the panel to serve every edition. */
   edition_id: string | null;
+  /** The offer line, or null for a link with no offer. */
+  offer_title: string | null;
+  promo_code: string | null;
+  /** The T&Cs line every offer carries. */
+  terms: string | null;
+  /** The offer spaces it shows in, in OFFER_PLACEMENTS order; empty for a link used only in articles. */
+  placements: OfferPlacement[];
+  /** The offer's last day, inclusive, as 'YYYY-MM-DD' in the link's edition; null when it never ends. */
+  ends_on: string | null;
   created_at: string;
   updated_at: string;
 }
 
-/** POST body; a PUT sends the same fields without the slug, which never changes. */
+/** A betting site's offer spaces: Home offers board, Match preview rail, End of guides. Mirrors apps/agent/src/db/bettingLinks.ts (OfferPlacement). */
+export type OfferPlacement = 'home' | 'preview_rail' | 'guide_end';
+
+/**
+ * POST body; a PUT sends the same fields without the slug, which never changes.
+ * A null offer field, or no placements, clears it.
+ */
 export interface BettingLinkPayload {
   slug: string;
   partner_name: string;
   default_url: string;
   edition_id: string;
+  offer_title: string | null;
+  promo_code: string | null;
+  terms: string | null;
+  ends_on: string | null;
+  placements: OfferPlacement[];
 }
 
 /** GET /api/betting-links */
@@ -447,6 +545,27 @@ export interface BettingLinkReply {
 export const BETTING_LINKS_PATH = '/api/betting-links';
 
 export const bettingLinkPath = (slug: string): string => `${BETTING_LINKS_PATH}/${encodeURIComponent(slug)}`;
+
+/** GET: how full each offer space of each edition is today. */
+export const AD_SLOTS_PATH = '/api/betting-links/ad-slots';
+
+/** One offer space of one edition, as apps/agent/src/db/adSlots.ts (AdSlot) replies it. */
+export interface AdSlot {
+  placement: OfferPlacement;
+  edition_id: string;
+  capacity: number;
+  /** Places taken: the live links, up to the capacity. */
+  filled: number;
+  /** Live links the space has no room for. */
+  waiting: number;
+  /** The partners showing, in the order the space shows them. */
+  partners: string[];
+}
+
+/** GET /api/betting-links/ad-slots: one entry per edition and space, in edition then space order. */
+export interface AdSlotList {
+  ad_slots: AdSlot[];
+}
 
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {
@@ -542,6 +661,26 @@ export const SETTINGS_PATH = '/api/settings';
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
 
+/** GET and PUT: the selected site's Advertising settings. */
+export const ADVERTISING_PATH = '/api/advertising';
+
+/** A site's Advertising settings as the agent stores them; a site that never saved any reads no email and `hide`. */
+export interface Advertising {
+  contact_email: string | null;
+  open_spaces: 'house' | 'hide';
+}
+
+/** GET /api/advertising */
+export interface AdvertisingReply {
+  advertising: Advertising;
+}
+
+/** PUT /api/advertising. A failed rebuild request never fails the save it follows. */
+export interface AdvertisingSaveReply {
+  advertising: Advertising;
+  rebuild: { dispatched: boolean; dispatch_error: string | null };
+}
+
 /** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
 export interface OperatorSignatureReply {
   operator_signature: {
@@ -574,6 +713,8 @@ export interface Settings {
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
   daily_auto_topic?: boolean;
+  /** Whether the daily article runs an evergreen explainer after each preview. Absent from an older agent. */
+  explainer_rotation?: boolean;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */
@@ -626,6 +767,20 @@ export interface Channel {
   placement: { value: LinkPlacement; setting: string };
   linkBudget: { used: number; cap: number; exhausted: boolean } | null;
   counts: Record<QueueFilter, number>;
+  /** How the network takes a link and an image, from the agent's channel rules. */
+  network: ChannelNetwork;
+}
+
+/**
+ * What a network's posts can carry. Instagram, for one, has no first comment
+ * to put a link in and no text-only post, so its link rides in the caption as
+ * text and a post with no image we may upload is held.
+ */
+export interface ChannelNetwork {
+  firstComment: boolean;
+  linkInBio: boolean;
+  imageRequired: boolean;
+  captionLimit: number;
 }
 
 export interface DistributionOverview {
@@ -670,6 +825,11 @@ export interface QueueItemDetail {
     impressions: number | null;
     clicks: number | null;
     reactions: number | null;
+    reach: number | null;
+    likes: number | null;
+    comments: number | null;
+    saves: number | null;
+    shares: number | null;
   }>;
 }
 
@@ -678,6 +838,67 @@ export interface RecoveryOutcome {
   updated: string[];
   skipped: string[];
 }
+
+export type QueueRecovery = 'retry' | 'release';
+
+export const DISTRIBUTION_PATH = '/api/distribution';
+export const DISTRIBUTION_CHANNELS_PATH = `${DISTRIBUTION_PATH}/channels`;
+export const channelPath = (id: string): string => `${DISTRIBUTION_CHANNELS_PATH}/${encodeURIComponent(id)}`;
+export const channelCredentialPath = (id: string): string => `${channelPath(id)}/credential`;
+export const channelQueuePath = (id: string, filter: QueueFilter): string => `${channelPath(id)}/queue?status=${filter}`;
+export const QUEUE_BULK_PATH = `${DISTRIBUTION_PATH}/items/bulk`;
+export const queueItemPath = (id: string): string => `${DISTRIBUTION_PATH}/items/${encodeURIComponent(id)}`;
+export const queueItemRecoveryPath = (id: string, action: QueueRecovery): string => `${queueItemPath(id)}/${action}`;
+export const queueItemPlacementPath = (id: string): string => `${queueItemPath(id)}/placement`;
+
+/** Whether Continue with Facebook can be offered, and the redirect address to register with Meta. */
+export interface MetaSignInStatus {
+  available: boolean;
+  /** The agent settings it waits for, by name. */
+  missing: string[];
+  redirectUri: string;
+}
+
+/** A started sign-in: the Meta dialog to send the operator to. */
+export interface MetaSignInStart {
+  id: string;
+  authorizeUrl: string;
+  expiresAt: string;
+}
+
+/** An account a sign-in can connect. The agent keeps its token; none is ever sent here. */
+export interface SignInCandidate {
+  id: string;
+  provider: string;
+  externalAccountId: string;
+  displayName: string;
+  /** Whether the operator may create content on it. */
+  canPost: boolean;
+  /** For an Instagram account, the Page it is linked to; null for a Page. */
+  linkedPageId: string | null;
+  /** This site's channel for the account, when it has one, with how near its token is to expiring. */
+  channel: { id: string; status: ChannelStatus; tokenTier: TokenTier } | null;
+}
+
+export interface MetaSignInExchange {
+  id: string;
+  expiresAt: string;
+  candidates: SignInCandidate[];
+  /** The Instagram permissions declined in Meta's dialog; while any is, no Instagram account is listed. */
+  instagramDeclined: string[];
+}
+
+export interface MetaSignInConnection {
+  id: string;
+  channels: Channel[];
+  failures: Array<{ id: string; displayName: string; error: string }>;
+}
+
+export const META_SIGN_IN_PATH = `${DISTRIBUTION_PATH}/meta`;
+export const metaSignInStatusPath = (origin: string): string => `${META_SIGN_IN_PATH}?origin=${encodeURIComponent(origin)}`;
+export const META_SIGN_INS_PATH = `${META_SIGN_IN_PATH}/sign-ins`;
+export const META_SIGN_IN_EXCHANGE_PATH = `${META_SIGN_INS_PATH}/exchange`;
+export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PATH}/${encodeURIComponent(id)}/connect`;
 
 export function getToken(): string {
   return localStorage.getItem('sleekdrops_admin_token') ?? '';

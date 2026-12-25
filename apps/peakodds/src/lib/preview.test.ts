@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PeakOddsPost } from './posts.ts';
-import { articleStructuredData, buildPreview, jsonLdText } from './preview.ts';
+import { articleStructuredData, buildPreview, jsonLdText, postBreadcrumbStructuredData, postCanonicalUrl } from './preview.ts';
 
 const KICK_OFF = new Date('2026-11-21T08:35:00Z');
 
@@ -13,8 +13,8 @@ function preview(overrides: Partial<PeakOddsPost> = {}): PeakOddsPost {
     sport: 'Football',
     postType: 'preview',
     editionId: 'au',
-    author: 'PeakOdds Editorial Team',
     tags: [],
+    sources: [],
     pubDate: '2026-11-19',
     updatedDate: null,
     eventStartsAt: KICK_OFF,
@@ -64,7 +64,7 @@ test('article structured data comes from the post, with its edition language and
     '@type': 'Article',
     headline: 'Harbour City v Ridgeway United: a home streak meets a stubborn defence',
     description: 'Harbour City v Ridgeway United: a home streak meets a stubborn defence',
-    author: { '@type': 'Organization', name: 'PeakOdds Editorial Team' },
+    author: { '@type': 'Organization', name: 'PunterGang Editorial Team' },
     datePublished: '2026-11-19',
     dateModified: '2026-11-19',
     inLanguage: 'en-AU',
@@ -75,6 +75,31 @@ test('article structured data comes from the post, with its edition language and
     articleStructuredData(preview({ updatedDate: '2026-11-20' }), { locale: 'en-GB' }, url).dateModified,
     '2026-11-20',
   );
+});
+
+test('a post\'s canonical URL is its edition path on the site origin', () => {
+  assert.equal(
+    postCanonicalUrl(preview(), new URL('https://peakodds.example')),
+    'https://peakodds.example/au/harbour-city-v-ridgeway-united',
+  );
+});
+
+test('a post\'s breadcrumb trail runs from its edition home through its sport\'s page to the post, as absolute URLs', () => {
+  const site = new URL('https://peakodds.example');
+  assert.deepEqual(postBreadcrumbStructuredData(preview({ sport: 'Rugby Union' }), { id: 'au', name: 'Australia' }, site), {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'PunterGang Australia', item: 'https://peakodds.example/au' },
+      { '@type': 'ListItem', position: 2, name: 'Rugby Union', item: 'https://peakodds.example/au/rugby-union' },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: 'Harbour City v Ridgeway United: a home streak meets a stubborn defence',
+        item: 'https://peakodds.example/au/harbour-city-v-ridgeway-united',
+      },
+    ],
+  });
 });
 
 test('structured data text cannot close its script element', () => {

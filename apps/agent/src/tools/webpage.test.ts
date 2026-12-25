@@ -2,9 +2,24 @@
 // extraction is where this can quietly go wrong: a page whose script tags
 // survive fills the prompt with JSON nobody asked for, and a page whose
 // headings fuse into the body reads as one sentence to the model.
+import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { captureConsole } from '../lib/captureConsole.js';
+import { createWebAccess } from './webAccess.js';
+import { failed, fakeWebAccess, unreachable, type WebAccessReply } from './webAccessFake.js';
 import { fetchPageText, htmlToText } from './webpage.js';
+
+function pageDeps(reply: WebAccessReply) {
+  const service = fakeWebAccess(() => reply);
+  const readDirectly: string[] = [];
+  const fakeSite: typeof fetch = async (input) => {
+    readDirectly.push(String(input));
+    return new Response('<title>Direct</title><p>Read without the service.</p>', { headers: { 'Content-Type': 'text/html' } });
+  };
+  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch });
+  return { deps: { webAccess, fetch: fakeSite }, service, readDirectly };
+}
 
 test('script, style and comment contents never reach the prompt', () => {
   const { text } = htmlToText(
@@ -47,4 +62,90 @@ test('only http(s) URLs can be read', async () => {
     await assert.rejects(fetchPageText(url), /only http\(s\) URLs/);
   }
   await assert.rejects(fetchPageText('not a url at all'), /not a URL/);
+});
+
+test('a page read through web access keeps its final address, title and text', async () => {
+  const { deps, service, readDirectly } = pageDeps({
+    body: {
+      final_url: 'https://www.sony.com/xm6',
+      metadata: { title: 'WH-1000XM6' },
+      content: '## Battery\n\n30 hours with ANC on.',
+      next_offset: null,
+      warnings: [],
+    },
+  });
+
+  assert.deepEqual(await fetchPageText('https://sony.com/xm6', deps), {
+    url: 'https://www.sony.com/xm6',
+    title: 'WH-1000XM6',
+    text: '## Battery\n\n30 hours with ANC on.',
+  });
+  assert.deepEqual(service.calls[0].body, { url: 'https://sony.com/xm6', max_chars: 12_000, format: 'markdown' });
+  assert.deepEqual(readDirectly, []);
+});
+
+test('a page web access had to cut says so, like one read directly', async () => {
+  const { deps } = pageDeps({
+    body: { final_url: 'https://example.com/long', metadata: { title: 'Long' }, content: 'The first part.', next_offset: 11_980 },
+  });
+
+  const { text } = await fetchPageText('https://example.com/long', deps);
+
+  assert.equal(text, 'The first part.\n\n[truncated at 12000 characters]');
+});
+
+test('a page web access calls incomplete says so to whoever reads it', async () => {
+  const warning = 'This page may be incomplete: the page runs 9 scripts and has only 40 characters of text.';
+  const { deps } = pageDeps({
+    body: { final_url: 'https://example.com/app', metadata: { title: 'App' }, content: 'Loading prices', next_offset: null, warnings: [warning] },
+  });
+
+  const { text } = await fetchPageText('https://example.com/app', deps);
+
+  assert.equal(text, `Loading prices\n\n[${warning}]`);
+});
+
+test('a page the site refuses to web access is not tried again from another address', async () => {
+  const { deps, readDirectly } = pageDeps(failed(502, 'blocked', 'the site refused access (HTTP 403)'));
+
+  await assert.rejects(fetchPageText('https://shop.example/', deps), {
+    message: 'web access could not read the page: the site refused access (HTTP 403)',
+  });
+  assert.deepEqual(readDirectly, []);
+});
+
+const READ_DIRECTLY = { url: 'https://example.com/spec', title: 'Direct', text: 'Direct Read without the service.' };
+
+test('without web access a page is read directly, and nothing is logged', async () => {
+  const { deps, readDirectly } = pageDeps(unreachable());
+  const output = captureConsole(['log', 'warn']);
+  try {
+    assert.deepEqual(await fetchPageText('https://example.com/spec', { fetch: deps.fetch }), READ_DIRECTLY);
+  } finally {
+    output.restore();
+  }
+  assert.deepEqual(readDirectly, ['https://example.com/spec']);
+  assert.deepEqual(output.lines, []);
+});
+
+test('with the service switched off pages are read directly, and after two it is not asked for more', async () => {
+  const { deps, service, readDirectly } = pageDeps(unreachable());
+  const output = captureConsole(['warn']);
+  try {
+    for (let page = 1; page <= 4; page += 1) {
+      assert.deepEqual(await fetchPageText('https://example.com/spec', deps), READ_DIRECTLY);
+    }
+  } finally {
+    output.restore();
+  }
+  assert.equal(readDirectly.length, 4);
+  assert.equal(service.calls.length, 2);
+  assert.match(output.lines.join('\n'), /reading the page directly/);
+});
+
+test('an address that is not http(s) never reaches web access', async () => {
+  const { deps, service } = pageDeps(unreachable());
+
+  await assert.rejects(fetchPageText('file:///etc/passwd', deps), /only http\(s\) URLs/);
+  assert.equal(service.calls.length, 0);
 });

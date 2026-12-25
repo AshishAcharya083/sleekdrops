@@ -1,0 +1,133 @@
+---
+// A calculator's white input box: a monospace value with an optional label,
+// prefix or unit inside the box. Every other attribute (id, name, value,
+// inputmode, data-* hooks) passes through to the <input>. The box turns
+// flare-soft and dashed while its input is aria-invalid.
+import type { HTMLAttributes } from 'astro/types';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+
+type Props = HTMLAttributes<'input'> & {
+  /** A short label inside the box, before the value: 'Odds'. */
+  inLabel?: string;
+  /** Written before the value: a currency symbol. */
+  prefix?: string;
+  /** Written after the value, with the words a screen reader hears for it: '¢', 'cents'. */
+  unit?: { readonly symbol: string; readonly spoken: string };
+  /** lg: the stake; md: a selection's price; sm: a 128px box for a deduction or bonus. */
+  size?: 'lg' | 'md' | 'sm';
+};
+
+const { inLabel, prefix, unit, size = 'lg', ...input } = Astro.props;
+---
+
+<label class="box" data-size={size}>
+  {
+    inLabel && (
+      <span class="in-label">
+        <Eyebrow parts={[inLabel]} />
+      </span>
+    )
+  }
+  {prefix && <span class="adorn" aria-hidden="true">{prefix}</span>}
+  <input type="text" autocomplete="off" spellcheck="false" {...input} />
+  {
+    unit && (
+      <>
+        <span class="adorn" aria-hidden="true">{unit.symbol}</span>
+        <span class="visually-hidden">{unit.spoken}</span>
+      </>
+    )
+  }
+</label>
+
+<style>
+  .box {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: var(--size-calc-field);
+    padding: 0 var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--color-paper);
+    cursor: text;
+  }
+
+  .box[data-size='md'] {
+    height: var(--size-calc-field-md);
+  }
+
+  .box[data-size='sm'] {
+    width: var(--size-calc-box);
+    height: var(--tap-target);
+    padding: 0 var(--space-2-5);
+    border-radius: var(--radius-md);
+  }
+
+  .box:focus-within {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  .box:has(input[aria-invalid='true']) {
+    border-style: dashed;
+    background: var(--color-flare-soft);
+  }
+
+  input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font: 800 var(--text-title-sm) / 1 var(--font-mono);
+    letter-spacing: -0.02em;
+  }
+
+  .box[data-size='md'] input {
+    font-size: var(--text-2xl);
+  }
+
+  .box[data-size='sm'] input {
+    font-size: var(--text-lg);
+  }
+
+  input::placeholder {
+    color: var(--color-muted);
+    font-size: var(--text-base);
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .in-label {
+    display: flex;
+    flex: none;
+    --eyebrow-color: var(--color-muted);
+    --eyebrow-size: var(--text-label-sm);
+  }
+
+  .adorn {
+    flex: none;
+    color: var(--color-ink-2);
+    font: 800 var(--text-xl) / 1 var(--font-mono);
+  }
+
+  .box[data-size='sm'] .adorn {
+    font-size: var(--text-md);
+  }
+
+  @media (max-width: 640px) {
+    .box:not([data-size='sm']) input {
+      font-size: var(--text-2xl);
+    }
+
+    .box[data-size='sm'] {
+      width: var(--size-calc-box-sm);
+    }
+  }
+</style>

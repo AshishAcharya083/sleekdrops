@@ -1,51 +1,62 @@
 ---
-// A section's ink rule and title, with an optional note on the right.
+// A section's caps title over a thick ink rule, with an optional monospace note
+// on the right: the note prop, or the note slot for one a script keeps current.
 interface Props {
   title: string;
   note?: string;
   id?: string;
+  /** The page's first section, pulled up closer to the masthead. */
+  lead?: boolean;
 }
 
-const { title, note, id } = Astro.props;
+const { title, note, id, lead = false } = Astro.props;
+const hasNoteSlot = Astro.slots.has('note');
 ---
 
-<div class="section-heading">
+<div class="section-heading" data-lead={lead ? '' : undefined}>
   <h2 id={id}>{title}</h2>
-  {note && <span class="note">{note}</span>}
+  {
+    note ? (
+      <span class="note">{note}</span>
+    ) : (
+      hasNoteSlot && (
+        <span class="note">
+          <slot name="note" />
+        </span>
+      )
+    )
+  }
 </div>
 
 <style>
   .section-heading {
     display: flex;
-    align-items: baseline;
+    flex-wrap: wrap;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-4);
-    margin: var(--space-12) 0 var(--space-6);
-    padding-top: 14px;
-    border-top: var(--border-width) solid var(--color-text);
+    gap: var(--space-2) var(--space-5);
+    margin: clamp(40px, 5vw, 64px) 0 var(--space-6);
+    padding-bottom: var(--space-3-5);
+    border-bottom: var(--rule-thick) solid var(--color-ink);
+  }
+
+  .section-heading[data-lead] {
+    margin-top: clamp(24px, 3vw, 36px);
   }
 
   h2 {
     margin: 0;
-    font: 600 clamp(1.625rem, 3vw, var(--text-4xl)) / 1.15 var(--font-display);
-    letter-spacing: -0.02em;
+    font: 900 clamp(1.75rem, 3.6vw, 2.75rem) / 0.95 var(--font-display);
+    letter-spacing: -0.03em;
+    text-transform: uppercase;
+    overflow-wrap: normal;
     scroll-margin-top: var(--space-6);
   }
 
   .note {
-    font: 500 var(--text-caption) var(--font-mono);
-    color: var(--color-text-muted);
-    text-align: right;
-  }
-
-  @media (max-width: 640px) {
-    .section-heading {
-      flex-wrap: wrap;
-      margin-top: var(--space-10);
-    }
-
-    .note {
-      text-align: left;
-    }
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--color-muted);
   }
 </style>

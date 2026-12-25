@@ -9,7 +9,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 
 | # | Agent | Stage | What it does |
 | - | ----- | ----- | ------------ |
-| 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own SearXNG) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
+| 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own search, see [Web access](#web-access-search-and-page-reading)) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
 | 2 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang articles and previews use official fixtures, original reporting, published odds and competing coverage. |
 | 3 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
 | 4 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
@@ -18,7 +18,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
-| 10 | `image_agent` | image | Hero image: SearXNG image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 10 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`, with `assemble → edit` when assembly sends a draft back.
@@ -50,6 +50,8 @@ The card carries both the class and the attempt count, so the board says whether
 
 With `publish_mode = approval` (default) the article parks at
 `waiting_approval` until you hit **Approve & publish** in the admin panel.
+With `publish_mode = auto` it parks there too when its SEO review still failed
+after `max_revision_rounds`, and the image session says why.
 
 Every stage runs under a wall-clock budget - `AGENT_RUN_TIMEOUT_SECONDS`
 (default 3600s), capped by a hard ceiling in code that no configuration can
@@ -370,11 +372,11 @@ right rather than to be readable:
 | `seo_reviewer` | the three or four claims in the draft that would do the most damage if wrong — a contradiction is a high-severity issue with the right figure in the fix |
 
 On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
-`web_search` over the pipeline's own SearXNG index, and `read_page` to read a
+`web_search` over the same search the sweeps use, and `read_page` to read a
 source rather than a snippet. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
 and lean on `extractJson`, which already handles a fenced reply. On Codex it is
-the CLI's own web search: the SearXNG tools are in-process, and the Codex CLI
+the CLI's own web search: these tools are in-process, and the Codex CLI
 cannot be handed them.
 
 **The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
@@ -388,6 +390,43 @@ never get named, quoted, linked or paraphrased in the body.
 `searchPolicy.test.ts` asserts that split against the agent sources, in both
 directions — no prose stage searches, and no verifying stage has quietly
 stopped.
+
+## Web access: search and page reading
+
+Two services can answer a search, asked in this order (`src/tools/webSearch.ts`):
+
+1. **Web access**, when `WEB_ACCESS_URL` is set: a self-hosted
+   agent-web-access service, called with the bearer token in `WEB_ACCESS_TOKEN`
+   (`src/tools/webAccess.ts`). It also reads pages, with a real browser where a
+   page needs one.
+2. **SearXNG** at `SEARXNG_URL`, the private service in `apps/searxng`, for
+   every search web access cannot answer. Without `WEB_ACCESS_URL` it answers
+   them all.
+
+- At most three searches run at once in one process, and one a model asked for
+  goes ahead of the sweeps in the queue.
+- Web access keeps a pace so that search engines do not block it. A search that
+  meets the limit waits for the time the service names: up to 90 seconds in a
+  sweep, 10 seconds when a model asked, because one Claude run has 10 minutes in
+  all. After that SearXNG answers it.
+- Searches ask for the live web only (`scope: web`). The service's own index
+  holds the pages this agent has read, and would hand them back as new results.
+- A page that is gone, empty or refused by its site stays unread. When the
+  service itself has trouble, the page is read directly, as it is without web
+  access.
+- After two failures in a row the service is left alone for five minutes, unless
+  there is no SearXNG to ask instead.
+
+What the log says:
+
+| Line | Meaning |
+| --- | --- |
+| `web searches answered` | how many searches each service answered, and how many of them without results; one line per sweep, model search or image search |
+| `web access pace reached` | the pace limit was met, and when it ends |
+| `web access search failed; asking SearXNG instead` | one search web access could not answer, and why |
+| `web access set aside after repeated failures` | nobody asks web access for five minutes |
+| `web_search_failed` | how many searches no service answered, and why; an empty SearXNG answer counts when its engines did not respond |
+| `pages could not be read` | how many pages of a research sweep stayed unread, and the first reason |
 
 ## Autonomy: what runs by itself
 
@@ -420,6 +459,16 @@ refused rather than published into it.
 | GitHub repo (`owner/repo`) | `GITHUB_REPO` | `PEAKODDS_GITHUB_REPO` |
 | Site origin | `SITE_URL` | `PEAKODDS_SITE_URL` |
 | Rebuild | `GITHUB_TOKEN`: `content-updated` repository dispatch to `GITHUB_REPO` | `GITHUB_TOKEN`: `peakodds-content-updated` repository dispatch to `PEAKODDS_GITHUB_REPO` |
+| Development site origin (admin link only) | `SLEEKDROPS_DEV_SITE_URL` | `PEAKODDS_DEV_SITE_URL` |
+
+The development site origin is where the site's `develop` branch deploys
+(`https://develop.sleekdrops.pages.dev` and `https://develop.puntergang.pages.dev`).
+Its name is built by `platformEnvName` (`src/platform/envName.ts`) as
+`<PLATFORM_ID>_DEV_SITE_URL`.
+Nothing publishes through it: `GET /api/platforms` reports it, with the live
+origin, as each site's development and production links and the branch each
+deploys from (`develop` and `main`, from `src/platform/siteBranches.ts`).
+Unset or not an http(s) URL, the link is reported with a null `url`.
 
 `GITHUB_TOKEN` is shared. The content tables live in the same database as the
 pipeline (migration 019 creates them, 022 shares them between platforms and
@@ -589,9 +638,9 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
 - **The Facebook Page adapter.** `distribution/providers/facebook.ts` is the
   only Facebook-aware module in the platform; everything else addresses the
   Page through `SocialProvider`. It posts on Standard Access with a Page token
-  the operator mints, scoped for `pages_manage_posts`, `pages_read_engagement`
-  and `pages_manage_engagement` (the third is the first comment - see the root
-  README for the setup). `first_comment` uploads the payload's image to
+  from a Meta sign-in or one the operator mints, scoped for
+  `pages_manage_posts`, `pages_read_engagement` and `pages_manage_engagement`
+  (the third is the first comment - see the root README for the setup). `first_comment` uploads the payload's image to
   `/{page}/photos` and then posts the URL on the post's `comments` edge;
   `in_body` posts to `/{page}/feed` with `link` set so Meta scrapes the card off
   our own page. Every call reads the token back through `debug_token` and writes
@@ -599,6 +648,35 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   `needs_reauth` instead of failing silently, and no error message or log line
   carries a token - calls are authorised with a bearer header rather than a
   query parameter, and everything the adapter writes down is scrubbed of it.
+- **The Instagram adapter.** `distribution/providers/instagram.ts` posts to an
+  Instagram professional account as the Facebook Page it is linked to: the
+  connection's external account id is the Instagram user id, and its credential
+  is that Page's token, kept under `instagram-account-token` (or the
+  `INSTAGRAM_ACCOUNT_TOKEN` a deployment mounts). Both adapters share one Graph
+  client, `distribution/providers/metaGraph.ts` - the organic-only path check,
+  the bearer header, the call timeout and the token classification. A post
+  first reads `content_publishing_limit` and, at the daily limit, waits an hour
+  and checks again without creating anything or spending one of the item's
+  attempts (`ProviderWaitError`); it then creates a media container from the
+  payload's `image_url` and caption, polls the container a bounded number of
+  times until its status is `FINISHED`, publishes it on `media_publish`, and
+  records the media id and its permalink on the queue row (`remote_url`,
+  migration 032). Instagram has no text-only post and no first comment: every
+  placement resolves to `in_body`, and an item with no image we may upload is
+  held (`no_safe_image`) rather than posted without one. The caption leads with
+  the affiliate disclosure so it sits inside the first 125 characters the feed
+  shows, keeps to 2,200 characters, 30 hashtags and 20 mentions, and ends with
+  a `Full guide: link in bio.` line over the tagged article address as plain
+  text. A rejected token sets `needs_reauth` exactly as a Page's does. Insights
+  are read through the same collector as Facebook's and stored as reach, likes,
+  comments, saves and shares (`distribution_metrics`, migration 032).
+- **The Instagram image.** Instagram takes a JPEG between 4:5 and 1.91:1 of at
+  most 8 MB. `distribution/render/jpeg.ts` is the only module that imports the
+  image library (`sharp`): it crops the hero or the social card to that frame,
+  scales it to at most 1,440 px wide and steps the quality down until it fits.
+  The result is uploaded under the site's own social folder with a name of its
+  own (`social/<platform>/<slug>-<channel>-<suffix>.jpg`, from
+  `tools/heroImages.ts`), never over an existing object.
 - **The body-link budget.** Meta caps a non-subscribing Page at roughly two
   organic link posts a month (`FACEBOOK_BODY_LINK_CAP`, default 2), so a body
   link is a counted resource. The count is derived from the posted `in_body`
@@ -654,6 +732,40 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   row carries `hold_reason` (`no_safe_image` or `link_budget_exhausted`,
   migration 016), set from `ProviderHoldError`'s optional reason, so the panel
   can lead with the fix rather than the provider's sentence.
+- **Continue with Facebook.** With `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`
+  set, an operator connects Pages from the Channels tab by signing in with Meta
+  instead of minting a token (`distribution/metaSignIn.ts`).
+  `GET /api/distribution/meta?origin=<panel origin>` says whether the sign-in is
+  available, names whichever of the two settings is missing (never a value), and
+  gives the redirect address to register in the Meta app under Facebook Login →
+  Settings → Valid OAuth Redirect URIs: `<panel origin>/channels/meta-callback`.
+  `POST /api/distribution/meta/sign-ins` writes a `channel_sign_ins` row (migration
+  031) bound to the site and that redirect address, with a random state that
+  works once and expires 10 minutes after it is issued on the database clock, and
+  answers with Meta's dialog address for `FACEBOOK_GRAPH_VERSION`, asking for
+  `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`,
+  `pages_manage_engagement`, `read_insights`, `instagram_basic`,
+  `instagram_content_publish`, `instagram_manage_insights` and
+  `business_management`. Meta
+  sends the operator back to the panel, which takes the code and state off the
+  address bar and posts them to `POST /api/distribution/meta/sign-ins/exchange`:
+  the state is used up, the code becomes a long-lived user token and that the
+  Pages on `me/accounts`, whose Page tokens never expire, each with the
+  Instagram professional account linked to it. Those stay on the sign-in row;
+  the reply lists each Page's id, name, whether the operator can post to it
+  (`CREATE_CONTENT`) and whether it is already connected, then the linked
+  Instagram account's id and username with the Page it is linked to
+  (`linkedPageId`) - and no token. A Page with no linked account lists none. A sign-in missing any of the Page permissions is refused naming what is
+  missing; declining `business_management` is allowed, and declining an
+  `instagram_` one still connects Pages but lists no Instagram account, and
+  the reply names what was declined (`instagramDeclined`). `POST .../sign-ins/:id/connect` connects the
+  ticked Pages and Instagram accounts through the same `connectChannel` a pasted
+  token goes through, so the Page token lands in `channel_credentials` exactly as a pasted one does and
+  a `needs_reauth` channel comes back with its credential replaced, then deletes
+  the sign-in. An unknown, used, expired or other site's sign-in is refused with
+  one message, and a row past its expiry is deleted by the next sign-in and by
+  the distribution worker's reaper. The Meta app can stay in Development mode:
+  anyone with a role on the app can sign in for the Pages they manage.
 - **Placement is per network.** A new item's placement is read from
   `<provider>_link_placement` (seeded as `facebook_link_placement` from the
   existing default) and falls back to `distribution_link_placement`, so the
@@ -792,7 +904,8 @@ Session pooler URI), `GITHUB_REPO`, `SITE_URL` and `GITHUB_TOKEN` (repo
 dispatch); see [Publish targets](#publish-targets-one-per-platform). For hero
 images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optional:
 `ADMIN_TOKEN` to protect the API — required in practice once the API is
-reachable from anywhere but your own machine.
+reachable from anywhere but your own machine — and `WEB_ACCESS_URL` with
+`WEB_ACCESS_TOKEN` (see [Web access](#web-access-search-and-page-reading)).
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
@@ -930,10 +1043,12 @@ fails.
 | `GITHUB_TOKEN` | required: every publish sends its rebuild dispatch with it (`repo` scope, or Contents read and write on this repository) |
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
+| `SLEEKDROPS_DEV_SITE_URL`, `PEAKODDS_DEV_SITE_URL` | optional: each site's development address, linked from the admin Overview; app.yml gives them the `develop` Pages aliases |
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
 | `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
-| `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search fails closed |
+| `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search web access does not answer fails closed |
+| `WEB_ACCESS_URL`, `WEB_ACCESS_TOKEN` | optional: the https address and the bearer token of an agent-web-access service, asked before SearXNG and used to read pages; without them SearXNG answers every search and pages are read directly |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 | `CLAUDE_USAGE_HOLD_AT`, `CLAUDE_USAGE_FRESH_MINUTES` | optional: when the Claude subscription token's usage pauses Claude work (default 0.95 of a window) and how old a usage reading may be before it is checked again (default 5 minutes) |
 

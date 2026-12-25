@@ -1,0 +1,105 @@
+---
+// An edition's 18+ help strip ([peakodds.help-strip]): the full-width ink band
+// with the 18+ badge and the edition's notice from data/footers.ts. The site
+// header and the edition picker both draw it from here. As a card it is the
+// same notice on a paper panel inside a page's column, such as under a
+// calculator.
+import NoticeText from '@components/layout/NoticeText.astro';
+import type { Edition } from '@data/editions';
+import { NOTICE_STRIPS } from '@data/footers';
+
+interface Props {
+  edition: Edition;
+  /** band (the default): the full-width ink strip; card: a paper panel in the page's column. */
+  look?: 'band' | 'card';
+}
+
+const { edition, look = 'band' } = Astro.props;
+---
+
+<div class="strip" data-look={look}>
+  <div class="wrap strip-in">
+    <span class="age">18+</span>
+    <p><NoticeText content={NOTICE_STRIPS[edition.id]} /></p>
+  </div>
+</div>
+
+<style>
+  .wrap {
+    max-width: var(--max-content);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  /* Harm-minimisation copy: a calm, full-contrast band that never moves,
+     tilts or fades. The strip owns its block padding, so the gutter never
+     collapses it. */
+  .strip {
+    --notice-link-gap: var(--space-strip-link);
+    --notice-underline-width: calc(var(--space-0-5) * 0.75);
+    --notice-focus-halo: var(--focus-halo);
+
+    padding: var(--space-strip-block) 0;
+    background: var(--color-strip-bg);
+    color: var(--color-strip-text);
+    font-size: var(--text-caption);
+    line-height: 1.6;
+  }
+
+  .strip-in {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .strip p {
+    min-width: 0;
+    margin: 0;
+  }
+
+  /* Read out with the strip: its copy does not say 18+ itself. */
+  .age {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: calc(var(--space-10) + var(--space-0-5));
+    height: calc(var(--space-6) + var(--space-0-5));
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-lime);
+    color: var(--color-ink);
+    font: 900 var(--text-caption) / 1 var(--font-display);
+  }
+
+  .strip[data-look='card'] {
+    --notice-link-gap: var(--space-1);
+    --notice-underline-color: var(--color-flare);
+    --notice-focus-halo: none;
+
+    padding: var(--space-3) var(--space-4);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-lg);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+  }
+
+  .strip[data-look='card'] .wrap {
+    max-width: none;
+    padding-inline: 0;
+  }
+
+  .strip[data-look='card'] .strip-in {
+    align-items: flex-start;
+  }
+
+  @media (max-width: 640px) {
+    .strip-in {
+      align-items: flex-start;
+    }
+
+    .strip[data-look='card'] {
+      padding: var(--space-3);
+    }
+  }
+</style>

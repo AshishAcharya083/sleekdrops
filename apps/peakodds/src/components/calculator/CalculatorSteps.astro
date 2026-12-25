@@ -1,0 +1,102 @@
+---
+// A hub's how-to: its numbered steps through the calculator's own controls,
+// two columns of paper cards, each number on a flare disc.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { CalculatorCard } from '@data/calculators';
+
+interface Props {
+  steps: readonly CalculatorCard[];
+}
+
+const { steps } = Astro.props;
+---
+
+<section aria-labelledby="calculator-steps">
+  <SectionHeading id="calculator-steps" title="How to use the bet calculator" />
+  <ol class="steps">
+    {
+      steps.map((step) => (
+        <li>
+          <h3>{step.title}</h3>
+          <p>{step.body}</p>
+        </li>
+      ))
+    }
+  </ol>
+</section>
+
+<style>
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5) var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  li {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    padding: var(--space-5) var(--space-6) var(--space-5) calc(var(--space-5) + var(--tap-target) + var(--space-5));
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
+    counter-increment: step;
+  }
+
+  /* The list already announces each item's position, so the drawn number has empty alt text. */
+  li::before {
+    content: counter(step);
+    content: counter(step) / '';
+    position: absolute;
+    top: var(--space-5);
+    left: var(--space-5);
+    display: grid;
+    place-items: center;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-flare);
+    color: var(--color-ink);
+    font: 900 var(--text-xl) / 1 var(--font-display);
+  }
+
+  h3 {
+    margin: 0;
+    font: 900 var(--text-lg) / 1.2 var(--font-display);
+    letter-spacing: var(--tracking-display);
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-base);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 1020px) {
+    .steps {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 640px) {
+    li {
+      padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + var(--space-10) + var(--space-4));
+    }
+
+    li::before {
+      top: var(--space-4);
+      left: var(--space-4);
+      width: var(--space-10);
+      height: var(--space-10);
+      font-size: var(--text-lg);
+    }
+  }
+</style>

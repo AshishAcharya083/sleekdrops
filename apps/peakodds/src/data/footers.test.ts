@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AU_FOOTER,
+  COUNTRY_NOTICES,
   FOOTER_NOTICES,
   GLOBAL_FOOTER,
   NOTICE_STRIPS,
@@ -10,6 +11,8 @@ import {
   type NoticeBlock,
   type NoticeInline,
 } from './footers.ts';
+import { BETTING_COUNTRIES } from './betting-apps.ts';
+import { isHelplineNumber } from '../lib/notice-links.ts';
 
 // The same literals as apps/agent/src/platform/peakodds/footers.test.ts, so
 // the site's footer and the agent's appended footer cannot drift apart.
@@ -47,6 +50,17 @@ function dialledDigits(shown: string): string {
   return [...shown.split(' (')[0].toUpperCase()].map((character) => KEYPAD[character] ?? character).join('').replace(/\D/g, '');
 }
 
+type PhoneLink = Extract<NoticeInline, { kind: 'contact' }>;
+
+function isPhoneLink(part: NoticeInline): part is PhoneLink {
+  return part.kind === 'contact' && part.href.startsWith('tel:');
+}
+
+function assertDialsShownNumber(part: PhoneLink): void {
+  const national = dialledDigits(part.text).replace(/^0/, '');
+  assert.ok(part.href.replace(/\D/g, '').endsWith(national), `${part.href} does not dial ${part.text}`);
+}
+
 function inlineParts(block: NoticeBlock): readonly NoticeInline[] {
   return block.kind === 'list' ? [...block.lead, ...block.items.flat()] : block.content;
 }
@@ -61,15 +75,37 @@ test('every helpline number the site links dials the number it shows', () => {
     ...Object.values(NOTICE_STRIPS).flat(),
     ...helpPages,
   ];
-  const phoneLinks = parts.filter((part) => part.kind === 'contact' && part.href.startsWith('tel:'));
+  const phoneLinks = parts.filter(isPhoneLink);
   assert.equal(phoneLinks.length, 16);
-  for (const part of phoneLinks) {
-    if (part.kind !== 'contact') continue;
-    const national = dialledDigits(part.text).replace(/^0/, '');
-    assert.ok(part.href.replace(/\D/g, '').endsWith(national), `${part.href} does not dial ${part.text}`);
+  for (const part of phoneLinks) assertDialsShownNumber(part);
+});
+
+test('every betting country has its own age, help-line and self-exclusion notice, its age matching the app data', () => {
+  assert.deepEqual(Object.keys(COUNTRY_NOTICES).sort(), BETTING_COUNTRIES.map((country) => country.slug).sort());
+  for (const country of BETTING_COUNTRIES) {
+    const notice = COUNTRY_NOTICES[country.slug];
+    assert.deepEqual(notice.age.headline, { kind: 'strong', text: `${country.legalAge}+` }, `${country.slug} age`);
+    for (const panel of [notice.help, notice.selfExclusion]) {
+      assert.notEqual(panel.service.trim(), '', `${country.slug} has a panel with no service`);
+      assert.ok(panel.detail.length > 0, `${country.slug} ${panel.service} says nothing`);
+    }
   }
+});
+
+test('every country help line the site links dials the number it shows', () => {
+  const phoneLinks = Object.values(COUNTRY_NOTICES)
+    .flatMap((notice) => [notice.age, notice.help, notice.selfExclusion])
+    .flatMap((panel) => [panel.headline, ...panel.detail])
+    .filter(isPhoneLink);
+  assert.equal(phoneLinks.length, 18);
+  for (const part of phoneLinks) assertDialsShownNumber(part);
 });
 
 test('every offer in either edition opens its fine print with 18+, and nothing else', () => {
   assert.deepEqual(OFFER_AGE_NOTICES, { au: [{ kind: 'text', text: '18+' }], global: [{ kind: 'text', text: '18+' }] });
+});
+
+test('the AU help strip draws only the phone number as a number, not the website', () => {
+  const numbers = NOTICE_STRIPS.au.filter((part) => part.kind !== 'text' && part.kind !== 'strong' && isHelplineNumber(part));
+  assert.deepEqual(numbers.map((part) => part.text), ['1800 858 858']);
 });

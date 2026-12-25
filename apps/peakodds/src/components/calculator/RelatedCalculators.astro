@@ -1,0 +1,106 @@
+---
+// The calculators a page links to, from relatedCalculators: one paper card
+// each with the page's name and its summary, the whole card one link.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { CalculatorPage } from '@data/calculators';
+import type { Edition } from '@data/editions';
+import { relatedCalculators } from '@lib/calculator-pages';
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+const { edition, page } = Astro.props;
+const links = relatedCalculators(edition.id, page);
+---
+
+<section aria-labelledby="calculator-related">
+  <SectionHeading id="calculator-related" title="Related calculators" />
+  <ul class="cards">
+    {
+      links.map((link) => (
+        <li class="card">
+          <h3>
+            <a href={link.href}>{link.name}</a>
+            <span class="arrow" aria-hidden="true">→</span>
+          </h3>
+          <p>{link.summary}</p>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .card {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-5-5) var(--space-5-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .card:hover {
+    background: var(--color-cream-2);
+  }
+
+  /* The link's box covers the card, so the whole card is one tap target. */
+  a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-card);
+  }
+
+  a:focus-visible {
+    outline: none;
+  }
+
+  .card:has(a:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  h3 {
+    margin: 0;
+    font: 900 var(--text-lg) / 1.15 var(--font-display);
+    letter-spacing: var(--tracking-display);
+  }
+
+  a {
+    color: var(--color-ink);
+    text-decoration: none;
+  }
+
+  .arrow {
+    margin-left: var(--space-1-5);
+    color: var(--color-flare);
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 640px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

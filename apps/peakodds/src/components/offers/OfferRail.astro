@@ -1,0 +1,77 @@
+---
+// A match preview's side rail ([peakodds.offer-cards]): what the page leads it
+// with (The range), then the preview_rail board's one offer or ad space. It
+// renders nothing when it would hold neither, so the page's body takes the
+// full width. A preview built after its start passes offers={false}: its rail
+// holds no offer.
+//
+// In the browser, the expiry script ends the offers inside a preview that
+// starts after the build, and settleOfferBoards hides this rail
+// ([data-offer-host]) once nothing in it is left showing.
+//
+// Its layout: stacked beside the body on desktop, sticky when the window is
+// tall enough to hold it, a 2-up grid above the body on tablets (a lone card
+// spans it) and one column on phones.
+import type { Edition } from '@data/editions';
+import { buildNow } from '@lib/build-clock';
+import { offersFor, offerSpaceShows } from '@lib/offers';
+import OfferBoard from '@components/offers/OfferBoard.astro';
+
+interface Props {
+  edition: Edition;
+  /** The page's sport, which colours the offer's stub. */
+  sport: string;
+  /** False when the preview is built after its start: the rail then holds only what the page leads it with. */
+  offers: boolean;
+  /** The rail's accessible name. */
+  label: string;
+}
+
+const PLACEMENT = 'preview_rail';
+
+const { edition, sport, offers, label } = Astro.props;
+const hasLead = Astro.slots.has('default');
+const space = offers ? await offersFor(edition.id, PLACEMENT, buildNow()) : null;
+const showsBoard = space !== null && offerSpaceShows(space);
+---
+
+{
+  (hasLead || showsBoard) && (
+    <aside class="rail" aria-label={label} data-offer-host>
+      <slot />
+      {showsBoard && <OfferBoard layout="rail" placement={PLACEMENT} edition={edition} sport={sport} />}
+    </aside>
+  )
+}
+
+<style>
+  .rail {
+    display: grid;
+    gap: var(--space-6);
+    min-width: 0;
+  }
+
+  .rail[hidden] {
+    display: none;
+  }
+
+  @media (min-width: 1021px) and (min-height: 860px) {
+    .rail {
+      position: sticky;
+      top: var(--space-6);
+    }
+  }
+
+  @media (min-width: 641px) and (max-width: 1020px) {
+    .rail {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      align-items: start;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .rail {
+      gap: var(--space-5);
+    }
+  }
+</style>

@@ -7,11 +7,11 @@
 // The SEO reviewer and editor read the published corpus. noDatabase points
 // them at no database at all, so this test never reads a real one - and an
 // unreachable database only means no corpus (content/corpus.test.ts).
+import '../lib/testOffline.js';
 import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-delete process.env.SEARXNG_URL;
 // The image stage stands down without somewhere to upload to; nothing is ever
 // uploaded here, because the model stub answers before any image exists.
 process.env.SUPABASE_URL = 'https://platform-prompts.supabase.co';
@@ -31,6 +31,7 @@ const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runAssembler } = await import('./assembler.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
+const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 const { selectShape, shapeRecord, structureBrief } = await import('../content/shapes.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
@@ -310,8 +311,9 @@ test('the hero image prompt carries the image goal', async () => {
 
 test('the angle stage and the outline choose only among the platform shapes', async () => {
   const [call] = await callsOf(() => runAngleEditor(ctx, article(), null, 'm', tracker()));
-  assert.match(call.prompt, /"shape": one of "question-led" \| "head-to-head" \| "ranked-list",/);
-  assert.doesNotMatch(call.prompt, /verdict-first/);
+  // Only the platform's shapes offered for an article: ranked-list is a roundup and guide shape.
+  assert.match(call.prompt, /"shape": one of "question-led" \| "head-to-head",/);
+  assert.doesNotMatch(call.prompt, /verdict-first|ranked-list/);
   assert.match(call.prompt, /The piece publishes as Testbrand Desk whatever you choose/);
   for (const seedId of ['a', 'b', 'c', 'd', 'e']) {
     const picked = selectShape({ platform: ctx.platform, postType: 'newsletter', angle: null, seed: seedId });
@@ -380,6 +382,64 @@ test('a PunterGang article without picks still follows its edition and link rule
   assert.match(writer.system ?? '', /no currency amounts/);
   assert.doesNotMatch(writer.system ?? '', /needs at least one sourced pick|Where to buy/);
 });
+
+const NEVER_FROM_MEMORY = `- Facts come from the research dossier / live search evidence you are given,
+  never from memory. If the evidence doesn't say it, you don't know it.`;
+const BACKGROUND_HEADING = 'Background knowledge - the one thing you may take from memory:';
+
+for (const [name, seedForMode, editionId] of [
+  ['shopping', sleekdropsSeed, 'au'],
+  ['betting', peakoddsSeed, 'global'],
+] as const) {
+  test(`on a ${name} platform only the writer may use undated background, and never for a specific`, async () => {
+    const modeCtx = promptContextFromSeed(seedForMode, editionId);
+    const betting = name === 'betting';
+
+    const [writer] = await callsOf(() => runWriter(modeCtx, article(), null, 'm', tracker()));
+    const system = writer.system ?? '';
+    assert.ok(!system.includes(NEVER_FROM_MEMORY), 'the writer is not told both never and sometimes');
+    assert.match(system, /Every specific comes from the research dossier you are given, never from\n  memory\./);
+    assert.match(system, /The one exception\n  is undated background explanation/);
+    assert.ok(system.includes(BACKGROUND_HEADING));
+    assert.match(
+      system,
+      /Every specific still comes only from the dossier: numbers or measurements,\n  prices or price movements, specs, model numbers or standards, dates, years\n  or recency words \("latest", "new", "this year"\), statements attributed to\n  any source, and anything about whether a product is still sold\./,
+    );
+    assert.match(system, /never makes a claim about a specific named product, never ranks\n  or recommends one/);
+    assert.match(system, /carries no citation marker, and gives way to the dossier wherever\n  the two disagree\./);
+    assert.match(system, /never to reach the\n  word count\./);
+    assert.match(writer.prompt, /your only source of specifics/);
+    assert.doesNotMatch(writer.prompt, /ONLY source of facts/);
+    if (betting) {
+      assert.match(system, /how a market settles/);
+      assert.match(system, /teams, players, coaches, form, injuries, fixtures, a venue's\n  current state or odds is dated/);
+      assert.match(system, /never implies a bet is likely to win/);
+      assert.doesNotMatch(system, /buying principles/);
+    } else {
+      assert.match(system, /how a technology works, what a term means and general\n  buying principles/);
+      assert.match(system, /never suggests one is better, safer or the latest/);
+      assert.doesNotMatch(system, /teams, players/);
+    }
+
+    const scout = scoutRequest(modeCtx, [], '');
+    const others: Array<[AgentId, () => Promise<Array<Pick<StubbedCall, 'system' | 'prompt'>>>]> = [
+      ['scout', async () => [{ system: scout.system, prompt: scout.prompt ?? '' }]],
+      ['research', () => callsOf(() => researcher.runResearcher(modeCtx, article({ research: null }), null, 'm', tracker()))],
+      ['keyword', () => callsOf(() => runKeywordStrategist(modeCtx, article(), null, 'm', tracker()))],
+      ['angle', () => callsOf(() => runAngleEditor(modeCtx, article(), null, 'm', tracker()))],
+      ['outline', () => callsOf(() => runOutliner(modeCtx, article(), 'm', tracker()))],
+      ['seo_review', () => callsOf(() => runSeoReviewer(modeCtx, article(), 'm', tracker()))],
+      ['edit', () => callsOf(() => runEditor(modeCtx, article(), 'm', tracker()))],
+    ];
+    for (const [agent, calls] of others) {
+      for (const call of await calls()) {
+        const text = `${call.system}\n${call.prompt}`;
+        assert.ok(text.includes(NEVER_FROM_MEMORY), `${agent} keeps never from memory`);
+        assert.ok(!text.includes(BACKGROUND_HEADING), `${agent} gets no background allowance`);
+      }
+    }
+  });
+}
 
 test('a currency edition writes its own money in the examples', async () => {
   const gbp = { ...ctx, edition: { ...ctx.edition, currency: 'GBP' } };

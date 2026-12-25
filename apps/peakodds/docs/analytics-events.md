@@ -84,6 +84,68 @@ It is sent only when the reader has accepted analytics.
 | `placement` | The offer space the link was followed from: `home`, `preview_rail` or `guide_end`. |
 | `edition` | The id of the edition the offer was shown in: `au` or `global`. |
 
+### `advertise_email_click`
+
+Fires when a reader follows 'Email us' on the Advertise page's contact card (`[data-advertise-click="email"]`, in [`src/scripts/advertise-clicks.ts`](../src/scripts/advertise-clicks.ts)), with a click or a middle-click.
+The link opens the reader's mail app, so the page that sends the event stays open.
+It never carries the contact address, and is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition whose Advertise page it was: `au` or `global`. |
+| `source` | Where the link was: `contact_card`. |
+
+### `advertise_copy`
+
+Fires when a reader presses 'Copy address' on the Advertise page's contact card (`[data-advertise-click="copy"]`), whether the clipboard took the address or it was selected for them to copy by hand.
+The Copy control copies it as `data-copy-kind="text"`, so this is the only event the press sends; it is not a `promo_copy`.
+It never carries the contact address, and is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition whose Advertise page it was: `au` or `global`. |
+| `source` | Where the control was: `contact_card`. |
+
+### `advertise_link_click`
+
+Fires when a reader follows the footer's 'Advertise with us' pill (`[data-advertise-click="footer"]`) to the edition's Advertise page, with a click or a middle-click.
+The pill is on every page's footer only while the Advertising settings hold a contact address.
+A link followed in the same tab leaves the page at once, so an event held because the client was still loading is lost with the page; once the client runs, the SDK flushes it as the page unloads.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `edition` | The id of the edition the footer was in: `au` or `global`. |
+| `source` | Where the link was: `footer`. |
+
+### `calculator_used`
+
+Fires when a calculator first shows a worked-out bet, and again each time the bet's shape changes while it shows one: another bet type, a selection added or removed, or each way turned on or off.
+The bet calculator, on the main bet calculator page and every bet type's landing page, sends it once a return shows ([`src/scripts/bet-calculator.ts`](../src/scripts/bet-calculator.ts)); the AU flexi calculator sends it once a flexi percentage shows ([`src/scripts/exotics-calculator.ts`](../src/scripts/exotics-calculator.ts)).
+Typing a different stake, odds or dividend into the same bet sends nothing new.
+The odds converter and the lay calculator have no bet type or selections, so they send no event.
+It never carries a stake, odds, dividend, deduction or result: [`src/lib/calculator-events.ts`](../src/lib/calculator-events.ts) builds it from the four fields below alone.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `calculator` | The slug of the calculator page, such as `bet-calculator`, `lucky-15-calculator` or `flexi-calculator`. |
+| `bet_type` | The bet type chosen, such as `multi`, `lucky-15` or `same-game-multi`; on the flexi calculator `trifecta`, `first-four` or `quaddie`. |
+| `selections` | How many selections the bet has (1 for a same game multi); on the flexi calculator, how many runners are picked. |
+| `each_way` | `true` when each way is on, otherwise `false`; always `false` on the flexi calculator. |
+
+### `dutching_used`
+
+Fires when the dutching calculator first shows a worked-out split, and again each time the number of selections it splits the stake across changes while it shows one ([`src/scripts/dutching-calculator.ts`](../src/scripts/dutching-calculator.ts)).
+Typing a different stake or odds over the same number of selections sends nothing new.
+It never carries a stake, odds or result: [`src/lib/dutch-view.ts`](../src/lib/dutch-view.ts) builds it from the two fields below alone.
+It is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `calculator` | The slug of the calculator page: `dutching-calculator`. |
+| `selections` | How many selections with odds the stake is split across, 2 to 20. |
+
 ## Server-side events
 
 These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import rehypeAffiliateLinks from './src/lib/rehype-affiliate-links.mjs';
 import rehypeCitations from './src/lib/rehype-citations.mjs';
+import rehypeGraphics, { GRAPHIC_FENCE_LANGUAGE_ALIAS } from './src/lib/rehype-graphics.mjs';
 import { createSitemapPolicy, readContentIndex } from './src/lib/sitemap-policy.mjs';
 
 const site = process.env.SITE_URL ?? 'https://sleekdrops.com';
@@ -48,12 +49,16 @@ export default defineConfig({
     remarkPlugins: [remarkGfm],
     // Every /go/<slug> link in an article body is a paid placement, and Google
     // asks for rel="sponsored" on those; the markdown pipeline is the only place
-    // body links can be given it. The second plugin turns the body's `[n]`
-    // citation markers into links into the article's own sources block.
-    rehypePlugins: [rehypeAffiliateLinks, rehypeCitations],
+    // body links can be given it. rehypeCitations turns the body's `[n]`
+    // citation markers into links into the article's own sources block, and
+    // rehypeGraphics, first, draws the body's graphic blocks.
+    rehypePlugins: [rehypeGraphics, rehypeAffiliateLinks, rehypeCitations],
     shikiConfig: {
       theme: 'github-light',
       wrap: true,
+      // Keeps a graphic block's fence name through highlighting, so
+      // rehypeGraphics can find and draw it.
+      langAlias: GRAPHIC_FENCE_LANGUAGE_ALIAS,
     },
   },
 });

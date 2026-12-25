@@ -144,7 +144,7 @@ test('the brief carries the shape into the writer and reviewer prompts', { skip 
     angle: angle('failure-led'),
     winningFormat: 'Ranked listicle',
   });
-  const brief = finaliseBrief(aBrief(), { article, plan: plan(), shape });
+  const brief = finaliseBrief(aBrief(), { platform, article, plan: plan(), shape });
 
   await q('UPDATE articles SET outline = $2, structure_shape = $3 WHERE id = $1', [
     article.id,

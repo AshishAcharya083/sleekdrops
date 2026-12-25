@@ -7,7 +7,14 @@ import {
   peakoddsSeed,
 } from './index.js';
 import { BOOKMAKER_DOMAINS_BY_NAME, bookmakerDomainsForName, PEAKODDS_BOOKMAKER_RULES } from './phrases.js';
-import { PEAKODDS_POST_TYPES, PEAKODDS_SHAPES, PICKS_TABLE_COLUMNS } from './formats.js';
+import {
+  PEAKODDS_POST_TYPES,
+  PEAKODDS_SHAPES,
+  PICKS_TABLE_COLUMNS,
+  PUNTERGANG_GUIDE_SHAPES,
+  PUNTERGANG_MYTH_BUSTER_SHAPE,
+} from './formats.js';
+import { PUNTERGANG_VOICES } from './voice.js';
 import {
   AU_FOOTER,
   BETSTOP,
@@ -18,7 +25,12 @@ import {
   NCPG_HELPLINE,
   NZ_GAMBLING_HELPLINE,
 } from './footers.js';
-import { shapeById } from '../../content/catalogue.js';
+import { promptContextFromSeed } from '../../agents/context.js';
+import { getPostTypes, shapeById } from '../../content/catalogue.js';
+import { complianceReport } from '../../content/compliance.js';
+import { bylineFor, voiceFor, voicesFor } from '../../content/contract.js';
+import { KEY_TAKEAWAYS, opensWithTakeaways } from '../../content/readability.js';
+import { shapesForPostType } from '../../content/shapes.js';
 import type { AgentId } from '../types.js';
 
 const { platform, editions } = peakoddsSeed;
@@ -207,14 +219,78 @@ test('preview is the post type PeakOdds adds', () => {
   assert.match(PEAKODDS_POST_TYPES[0].description, /^tips for an upcoming fixture/);
 });
 
-test('every selected shape exists, new or reused', () => {
-  const own = new Set(PEAKODDS_SHAPES.map((s) => s.id));
-  for (const id of platform.articleShapes) {
-    assert.ok(own.has(id) || shapeById(id), `${id} is in no catalogue`);
+test('every selected shape is one of PunterGang\'s own, and none is a SleekDrops shopping shape', () => {
+  assert.deepEqual(
+    platform.articleShapes,
+    [...PEAKODDS_SHAPES, ...PUNTERGANG_GUIDE_SHAPES, PUNTERGANG_MYTH_BUSTER_SHAPE].map((s) => s.id),
+  );
+  for (const id of platform.articleShapes) assert.ok(shapeById(id), `${id} is in no catalogue`);
+  for (const id of ['question-led', 'segmented-buyers', 'verdict-first']) {
+    assert.ok(!platform.articleShapes.includes(id), `${id} is offered to PunterGang`);
   }
-  assert.deepEqual([...own], ['match-preview', 'round-roundup', 'player-markets']);
-  assert.ok(!own.has('question-led'), 'a reused shape redefined');
-  assert.ok(shapeById('question-led'), 'explainers reuse the question-led shape');
+});
+
+const BUYER_WORDING = /\b(?:buy(?:s|er|ers|ing)?|product|products|shopp(?:er|ers|ing)|purchase|contenders?|retail(?:er)?|where to buy|amazon)\b/i;
+
+test('guides and explainers take PunterGang shapes, every guide shape opening with Key takeaways, and carry no buyer wording', () => {
+  const ctx = promptContextFromSeed(peakoddsSeed, 'au');
+  for (const postType of ['article', 'guide']) {
+    const offered = shapesForPostType(ctx.platform, postType);
+    assert.deepEqual(
+      offered.map((s) => s.id),
+      [...PUNTERGANG_GUIDE_SHAPES, PUNTERGANG_MYTH_BUSTER_SHAPE].filter((s) => s.postTypes.includes(postType)).map((s) => s.id),
+      postType,
+    );
+    for (const shape of offered) {
+      if (shape.id !== PUNTERGANG_MYTH_BUSTER_SHAPE.id) {
+        assert.equal(shape.sections[0].kind, KEY_TAKEAWAYS.kind, `${shape.id} does not open with the takeaways`);
+        assert.equal(shape.sections[0].label, KEY_TAKEAWAYS.heading);
+        assert.match(shape.openingStyle, /"Key takeaways" box, the key-takeaways graphic/);
+      }
+      assert.match(shape.openingStyle, /site appends/, `${shape.id} would ask the model for the footer`);
+      const wording = [shape.description, shape.name, shape.openingStyle, ...shape.sections.flatMap((s) => [s.label, s.purpose])];
+      assert.doesNotMatch(wording.join('\n'), BUYER_WORDING, `${shape.id} speaks to a buyer`);
+    }
+  }
+  for (const type of getPostTypes(ctx.platform)) {
+    assert.doesNotMatch(type.description, BUYER_WORDING, `the ${type.id} post type speaks to a buyer`);
+  }
+});
+
+test('the myth-busting explainer answers first, works the maths, and carries no picks, verdict or footer', () => {
+  const shape = shapeById('myth-buster');
+  assert.ok(shape, 'myth-buster is in the catalogue');
+  assert.deepEqual(shape.postTypes, ['article', 'guide']);
+  assert.deepEqual(
+    shape.sections.map((s) => [s.kind, s.label, s.required]),
+    [
+      ['short-answer', 'The short answer', true],
+      ['worked-example', 'The worked example', true],
+      ['what-it-means', 'What this means for you', true],
+      ['faq', 'Questions punters ask', true],
+    ],
+  );
+  assert.deepEqual(shape.sections.filter((s) => s.carriesAnswer).map((s) => s.kind), ['short-answer']);
+  assert.equal(shape.faq, 'required');
+  assert.match(shape.sections[1].purpose, /real example: an indicative decimal price .* with the time it was seen/);
+  assert.match(shape.sections[3].purpose, /real question ending in "\?"/);
+  assert.match(shape.openingStyle, /Every figure in the piece is either arithmetic worked on the page or comes from a\s+dated source in the dossier/);
+  assert.match(shape.openingStyle, /never promise a way to win, profit or beat the bookmaker/);
+  assert.match(shape.openingStyle, /site appends/);
+  assert.ok(!opensWithTakeaways(shape), 'the short answer comes first, not Key takeaways');
+});
+
+test('PunterGang writes in its own voice, under the editorial team byline', () => {
+  const voices = voicesFor(platform);
+  assert.deepEqual(voices, PUNTERGANG_VOICES);
+  assert.equal(voices.length, 1);
+  for (const category of platform.categories) {
+    assert.equal(bylineFor(voiceFor(platform, 'value', category), platform.bylineName), 'PunterGang Editorial Team');
+  }
+  const { specimen } = voices[0].voice;
+  assert.doesNotMatch(specimen, /[$£€]|A\$/, 'the specimen quotes a currency amount');
+  const ctx = promptContextFromSeed(peakoddsSeed, 'au');
+  assert.deepEqual(complianceReport(specimen, ctx), [], 'the specimen breaks the editorial rules it is matched against');
 });
 
 test('every preview layout carries summary bullets, the picks table, reasoning and a verdict - and no footer', () => {

@@ -1,4 +1,4 @@
-// Every SleekDrops agent prompt, and PeakOdds' compliance repair prompt, pinned byte for byte.
+// Every SleekDrops agent prompt, and PeakOdds' guide and compliance repair prompts, pinned byte for byte.
 //
 // Each case drives a real agent entry point with fixed inputs, a fixed clock
 // and a model stub that records what the agent sent - system text and prompt -
@@ -8,6 +8,7 @@
 // are told, not a refactor.
 //
 // Regenerate deliberately, and read the diff: UPDATE_PROMPT_SNAPSHOTS=1.
+import '../lib/testOffline.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,6 @@ import { fileURLToPath } from 'node:url';
 // Otherwise the scout's published posts would be whatever other suites running
 // beside this one had just written. The table reads that remain, the scout's
 // topics and the review stages' published corpus, are answered by stubs below.
-delete process.env.SEARXNG_URL;
 process.env.DATABASE_URL = '';
 process.env.SUPABASE_URL = 'https://prompt-snapshot.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'prompt-snapshot-key';
@@ -41,6 +41,8 @@ const { runSeoReviewer } = await import('./seoReviewer.js');
 const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runComplianceFixer } = await import('./complianceFixer.js');
+const { runGraphicFixer } = await import('./graphicFixer.js');
+const { articleGraphicMenu, graphicBlockReports } = await import('../content/graphics.js');
 const { complianceReport } = await import('../content/compliance.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord } = await import('../content/shapes.js');
@@ -279,6 +281,10 @@ const brief: ContentBrief = {
   sections: [{ heading: 'Hard floors', kind: 'segment', points: ['Shark Detect Pro'] }],
   faq: [{ question: 'How long do stick vacuum batteries last?' }],
   structureShape: shape,
+  graphics: [
+    { type: 'spec-comparison', section: 'Hard floors', title: 'Dyson V15 and Shark Detect Pro', data: 'Suction and eco run time from the facts.' },
+    { type: 'pros-cons', section: 'Hard floors', title: 'Shark Detect Pro', data: 'Run time against the battery replacement cost.' },
+  ],
 } as ContentBrief;
 
 const draft = `## Hard floors
@@ -291,13 +297,15 @@ The [Shark Detect Pro](/go/shark-detect-pro) ran 61 minutes in eco mode.[1]
 
 Owners report 18-24 months.`;
 
-const replies: Array<[RegExp, string]> = [
+// A reply is read when the call is made, so it may name a fixture declared further down.
+const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
   [/^Propose the search queries/, '{"candidates": ["best cordless stick vacuum australia"]}'],
   [/You are a senior SEO strategist/, JSON.stringify(plan)],
   [/You are the commissioning editor/, JSON.stringify(angle)],
+  [/Create the SEO content brief[\s\S]*Category: Football/, () => JSON.stringify(pgBrief)],
   [/Create the SEO content brief/, JSON.stringify(brief)],
   [/^Grade one thing, hard/, '{"additions": [], "missing": [], "verdict": "on par"}'],
   [/^Audit every specific/, '{"claims": [], "notes": ""}'],
@@ -319,6 +327,7 @@ const replies: Array<[RegExp, string]> = [
     }),
   ],
   [/^Reword each flagged sentence/, '{"replacements": []}'],
+  [/^Repair each graphic below/, '{"graphics": [{"block": 1, "graphic": null}]}'],
   [/products/i, '{"products": []}'],
 ];
 
@@ -326,7 +335,8 @@ function stubbed(calls: StubbedCall[]) {
   return async (call: StubbedCall): Promise<string> => {
     calls.push(call);
     if (call.kind === 'image') throw new Error('stubbed image model returns no image');
-    return replies.find(([pattern]) => pattern.test(call.prompt))?.[1] ?? '{}';
+    const reply = replies.find(([pattern]) => pattern.test(call.prompt))?.[1] ?? '{}';
+    return typeof reply === 'function' ? reply() : reply;
   };
 }
 
@@ -514,4 +524,236 @@ test('compliance repair', async () => {
     ...asProblems('2027 PGA Tour schedule: a lock for the majors', 'title'),
   ];
   await capture('compliance_repair', () => runComplianceFixer(peakodds, problems, MODEL, tracker()));
+});
+
+// PunterGang's guide prompts: its own shape, voice and byline, and the
+// readability issue class the editor is told how to fix.
+const puntergang = promptContextFromSeed(peakoddsSeed, 'au');
+
+const pgDossier: ResearchDossier = {
+  summary: 'The January transfer window opens on 1 January 2027; two clubs have already signed strikers.',
+  facts: [
+    {
+      fact: 'The Premier League January transfer window runs from 1 January to 2 February 2027.',
+      sourceUrl: 'https://www.premierleague.com/news/transfer-window-dates',
+      tier: 'primary',
+      date: '2026-11',
+      publisher: 'Premier League',
+    },
+    {
+      fact: 'Arsenal have scored 31 league goals in 17 matches this season.',
+      sourceUrl: 'https://www.premierleague.com/stats/clubs',
+      tier: 'primary',
+      date: '2026-12',
+      publisher: 'Premier League',
+    },
+  ],
+  products: [],
+  failureModes: [],
+  whoShouldNotBuy: [],
+  ownerComplaints: [],
+  priceObservations: [],
+  testedClaims: [],
+  keywords: { primary: 'january transfer window team totals', secondary: ['premier league team goals'] },
+  competitorNotes: 'Top pages list rumours and skip the scoring numbers.',
+  faqIdeas: [{ question: 'When does the January window close?', answerHint: '2 February 2027' }],
+};
+
+const pgPlan: KeywordPlan = {
+  ...plan,
+  primaryKeyword: 'january transfer window team totals',
+  rationale: 'Top results are rumour lists.',
+  intent: 'Informational',
+  winningFormat: 'Season guide',
+  wordCountTarget: 1100,
+  secondaryKeywords: ['premier league team goals'],
+  paaQuestions: ['When does the January transfer window close?'],
+  entities: ['Premier League', 'Arsenal'],
+  competitors: [
+    {
+      url: 'https://example.com/january-transfer-rumours',
+      format: 'listicle',
+      angle: 'rumour roundup',
+      strength: 'breadth',
+    },
+  ],
+  contentGaps: ['Goals per match before and after the window'],
+  snippetTarget: { question: 'When does the January transfer window close?', format: 'list', answer: '2 February 2027' },
+  titleOptions: ['January transfer window and Premier League team totals'],
+  metaDescription: 'What the January window means for team goal totals.',
+  rejected: [],
+};
+
+const pgAngle: EditorialAngle = {
+  thesis: 'A January striker signing rarely moves a team total in its first month.',
+  reader: 'Someone who bets team goal totals through the winter fixtures.',
+  contrarianTake: 'New signings take weeks to change scoring rates.',
+  defensible: true,
+  weakness: '',
+  informationGain: [],
+  shape: 'punter-guide',
+  shapeRationale: 'The numbers table carries the argument.',
+  byline: 'puntergang',
+  bylineRationale: 'PunterGang has one voice.',
+};
+
+const pgShape = shapeRecord(
+  selectShape({ platform: puntergang.platform, postType: 'guide', angle: pgAngle, winningFormat: pgPlan.winningFormat }),
+);
+
+const pgBrief: ContentBrief = {
+  seoTitle: 'January transfer window and Premier League team totals',
+  dek: 'What a new striker does to a team total, and when.',
+  slug: 'january-transfer-window-team-totals',
+  author: 'puntergang',
+  kind: 'Guide',
+  searchIntent: 'Informational',
+  primaryKeyword: 'january transfer window team totals',
+  secondaryKeywords: ['premier league team goals'],
+  tags: ['premier league'],
+  wordCountTarget: 1100,
+  sections: [{ heading: 'Key takeaways', kind: 'key-takeaways', points: ['Window dates', 'Scoring rates'] }],
+  faq: [],
+  structureShape: pgShape,
+  graphics: [
+    { type: 'key-takeaways', section: 'opening', title: 'Key takeaways', data: 'The window dates and the Arsenal scoring rate.' },
+    { type: 'stat-tiles', section: 'Where things stand', title: 'Arsenal so far', data: '31 league goals in 17 matches, from the Premier League stats.' },
+  ],
+} as ContentBrief;
+
+const pgDraft = `## Key takeaways
+
+- The window runs from 1 January to 2 February 2027.[1]
+- Arsenal have 31 league goals in 17 matches.[2]
+- A new striker rarely changes a total in the first month.
+
+## Where things stand
+
+The window opens on 1 January.[1]`;
+
+const pgArticle = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
+  article({
+    title: 'January transfer window and Premier League team totals',
+    slug: 'january-transfer-window-team-totals',
+    category: 'Football',
+    post_type: 'guide',
+    research: pgDossier,
+    keyword_plan: pgPlan,
+    editorial_angle: pgAngle,
+    ...overrides,
+  });
+
+test('puntergang angle', async () => {
+  await capture('puntergang-angle', () => runAngleEditor(puntergang, pgArticle(), null, MODEL, tracker()));
+});
+
+test('puntergang outline', async () => {
+  await capture('puntergang-outline', () => runOutliner(puntergang, pgArticle(), MODEL, tracker()));
+});
+
+test('puntergang write', async () => {
+  await capture('puntergang-write', () => runWriter(puntergang, pgArticle({ outline: pgBrief }), null, MODEL, tracker()));
+});
+
+test('puntergang seo_review', async () => {
+  await withEmptyCorpus(() =>
+    capture('puntergang-seo_review', () =>
+      runSeoReviewer(puntergang, pgArticle({ outline: pgBrief, draft_md: pgDraft, structure_shape: pgShape }), MODEL, tracker()),
+    ),
+  );
+});
+
+test('puntergang edit', async () => {
+  await withEmptyCorpus(() =>
+    capture('puntergang-edit', () =>
+      runEditor(
+        puntergang,
+        pgArticle({
+          outline: pgBrief,
+          draft_md: pgDraft,
+          structure_shape: pgShape,
+          seo_review: {
+            score: 70,
+            pass: false,
+            dimensions: { evidence: 80 },
+            issues: [
+              {
+                severity: 'high',
+                issue: 'Readability - 6 paragraphs in a row from line 9 with no list, table or graphic between them.',
+                fix: 'Break the run so no more than 4 paragraphs follow each other.',
+              },
+            ],
+          } as never,
+        }),
+        MODEL,
+        tracker(),
+      ),
+    ),
+  );
+});
+
+test('puntergang scout', async () => {
+  const query = mock.method(pool, 'query', async () => ({ rows: [] }));
+  try {
+    await capture('puntergang-scout', () => runTopicScout(puntergang, MODEL, tracker()));
+  } finally {
+    query.mock.restore();
+  }
+});
+
+const pgExplainerTopic: TopicRow = {
+  ...topic,
+  title: 'Why backing the favourite every time still loses',
+  category: 'Football',
+  post_type: 'article',
+  angle: 'The bookmaker margin, worked on a real price',
+  keywords: ['backing favourites', 'bookmaker margin'],
+  why_trending: 'Punters keep asking whether favourites are a safe long-run bet.',
+  sources: ['https://www.oddschecker.com/football/english/premier-league'],
+  instructions: null,
+  research_notes: [],
+} as TopicRow;
+
+test('puntergang keyword', async () => {
+  await capture('puntergang-keyword', () =>
+    runKeywordStrategist(puntergang, pgArticle({ title: pgExplainerTopic.title, post_type: 'article' }), pgExplainerTopic, MODEL, tracker()),
+  );
+});
+
+test('puntergang outline myth-buster', async () => {
+  const mythAngle: EditorialAngle = {
+    ...pgAngle,
+    thesis: 'Backing the favourite every time loses because every price carries the margin.',
+    reader: 'Someone who backs the favourite in most games and wonders why the season ends behind.',
+    contrarianTake: 'A favourite winning more often than not still pays less than its fair price.',
+    shape: 'myth-buster',
+    shapeRationale: 'The belief is answered first, then shown with the maths.',
+  };
+  await capture('puntergang-outline-myth-buster', () =>
+    runOutliner(
+      puntergang,
+      pgArticle({ title: pgExplainerTopic.title, post_type: 'article', editorial_angle: mythAngle }),
+      MODEL,
+      tracker(),
+    ),
+  );
+});
+
+// The graphics repair at assembly: a tile with a figure the dossier does not
+// carry, as the check reports it.
+test('puntergang graphics repair', async () => {
+  const tiles = {
+    type: 'stat-tiles',
+    title: 'Arsenal so far',
+    alt: 'Arsenal have 33 league goals in 17 matches.',
+    sources: [{ label: 'Premier League', url: 'https://www.premierleague.com/stats/clubs' }],
+    assumptions: [],
+    data: { tiles: [{ label: 'League goals', value: 33 }, { label: 'Matches', value: 17 }] },
+  };
+  const menu = articleGraphicMenu(puntergang.platform.id, 'Football')!;
+  const body = ['```graphic', JSON.stringify(tiles), '```'].join('\n');
+  const failing = graphicBlockReports(body, { platform: menu.platform, sport: menu.sport, evidence: pgDossier, compliance: puntergang }).map(
+    (report) => ({ block: report.index + 1, json: report.block.json, problems: report.problems }),
+  );
+  await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
 });

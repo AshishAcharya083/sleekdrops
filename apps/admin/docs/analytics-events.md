@@ -243,6 +243,8 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `publish_mode` | string | `approval`, `auto` or `draft`. |
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
+| `daily_auto_topic` | boolean | Whether the site commissions one article a day from its scouted topics. It publishes on its own only with `publish_mode` `auto`. |
+| `explainer_rotation` | boolean | Whether the daily website article alternates an evergreen explainer with each preview. |
 | `max_revision_rounds` | number | |
 | `max_assembly_rewrite_rounds` | number | How often assembly sends one article back to the writer. |
 | `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
@@ -254,6 +256,18 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `anthropic_key_set` | boolean | Whether an Anthropic API key is present. **Never the key.** |
 | `codex_login_set` | boolean | Whether a ChatGPT login for Codex is present. **Never the login.** |
 | `openai_key_set` | boolean | Whether an OpenAI API key is present. **Never the key.** |
+
+Owning screen: `pages/Settings.tsx`.
+
+### Advertising Saved
+
+A site's Advertising settings were written from Settings.
+
+| Property | Type | Notes |
+|---|---|---|
+| `open_spaces` | string | `house` (open offer spaces show 'Your brand here') or `hide`. |
+| `contact_email_set` | boolean | Whether the site has a contact email. **Never the address.** |
+| `status` | string | `rebuild_dispatched` or `rebuild_failed` - whether the site was asked to rebuild. |
 
 Owning screen: `pages/Settings.tsx`.
 
@@ -269,6 +283,39 @@ A social channel was connected, reconnected, disconnected, had its token replace
 | `status` | string | The connection's status afterwards: `active`, `disabled` or `needs_reauth`. |
 | `placement` | string | `placement_default` only: `first_comment` or `in_body`. |
 | `value_present` | boolean | Connect/replace only: whether a token was pasted (false when a mounted secret was named). |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Sign-In Started
+
+The operator pressed Continue with Facebook in the Connect or Replace token drawer, and the agent issued a sign-in.
+**Counts and enums only** - never a token, the sign-in code or state, or a Page name.
+
+| Property | Type | Notes |
+|---|---|---|
+| `provider` | string | The network the drawer was for, e.g. `facebook`. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Sign-In Completed
+
+The operator came back from Meta's dialog: the agent listed the Pages they can connect, Meta reported the sign-in cancelled, or it was refused (a declined permission, an expired or reused sign-in, or a code Meta would not exchange).
+
+| Property | Type | Notes |
+|---|---|---|
+| `outcome` | string | `listed`, `cancelled` or `refused`, from `META_SIGN_IN_OUTCOMES`. |
+| `count` | number | `listed` only: how many accounts the sign-in listed; 0 otherwise. |
+
+Owning screen: `pages/Channels.tsx`.
+
+### Meta Accounts Connected
+
+The operator connected the accounts they ticked after a Meta sign-in.
+
+| Property | Type | Notes |
+|---|---|---|
+| `count` | number | Accounts connected or reconnected. |
+| `failed_count` | number | Ticked accounts the agent could not connect. |
 
 Owning screen: `pages/Channels.tsx`.
 
@@ -335,7 +382,7 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Betting Link Edited
 
-A betting-app link's partner name, destination or edition was changed.
+A betting-app link's partner name, destination, edition or offer was changed.
 
 | Property | Type | Notes |
 |---|---|---|
@@ -346,16 +393,19 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Live Link Opened
 
-The operator followed a link out of the panel to something live: a published article on the site, or the social post a channel published.
+The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, one of the site's two deployed copies from the Overview's site card, or the site's Advertise page from the Betting links tab.
+A copy with no address configured is not a link and reports nothing, and neither is the Advertise page of a site with no live address.
+Each `target` is named from the `LIVE_LINK_TARGETS` map in `src/analytics.ts`.
 
 | Property | Type | Notes |
 |---|---|---|
-| `target` | string | `site_article` or `social_post`. |
+| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy), `site_development` (its development copy) or `site_advertise` (the live site's Advertise page). |
 | `slug` | string | `site_article` only: the article's slug. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
-| `surface` | string | `published` or `channels`. |
+| `platform_id` | string | `site_production`, `site_development` and `site_advertise` only: the site whose page was opened. Never its address. |
+| `surface` | string | `published`, `channels`, `overview-site-card` or `betting-links`. |
 
-Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`.
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`, `pages/BettingLinks.tsx`.
 
 ### Betting Link Removed
 
@@ -403,7 +453,9 @@ An error object is reported at most once, and identical signatures are dropped i
 #### Source maps
 
 The build writes hidden source maps (`build.sourcemap: 'hidden'` in [`vite.config.ts`](../vite.config.ts)), so no bundle links to them, and the Dockerfile's admin stage deletes every `.map` before the agent's image copies the dist: the portal never serves them.
-[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on every develop push and uploads its maps to Test's analytics under the release the portal reports there - the commit's first 7 characters, since Test deploys every develop commit, untagged, as its own release - so an error's stack shows its original file and line in Test's Logs.
+[`.github/workflows/upload-admin-sourcemaps.yml`](../../../.github/workflows/upload-admin-sourcemaps.yml) rebuilds the panel on every develop push and every release tag (`v*`), and uploads its maps to Test's analytics under the release the portal reports there, so an error's stack shows its original file and line in Test's Logs.
+A tagged release uploads under its tag (`v0.37.0`), which Hera reports as its release version; a develop commit, deployed untagged, uploads under the commit's first 7 characters.
+A manual run works the same way from develop or a release tag, and from no other ref.
 It reads `DEVTEAM_ANALYTICS_SOURCEMAP_KEY` (secret) and `DEVTEAM_ANALYTICS_HOST` (variable) from the GitHub `test` environment.
 With either empty, or when the upload is refused, it leaves a warning on the run and still succeeds.
 
@@ -416,10 +468,12 @@ Every event and failure report that says where in the panel it happened names it
 - `draft-row` - a draft topic's row on the Topics tab.
 - `manual-drawer` - the manual topic drawer.
 - `pipeline` - the Pipeline tab and its article detail panel.
+- `overview-site-card` - the Overview's site card and its Production and Development links.
 - `overview-stuck` - the Overview's stuck-run surface.
 - `offers` - the offer coverage and editor.
 - `published` - the Published tab.
 - `channels` - the Channels tab and its distribution queue.
+- `betting-links` - the Betting links tab and its Ad slots.
 - `settings` - the Settings tab and the platform profile.
 
 ## Error actions
@@ -451,6 +505,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `published_post_delete` - deleting a live post.
 - `settings_load` - loading the settings.
 - `settings_save` - saving the settings.
+- `advertising_save` - saving the site's Advertising settings.
 - `claude_usage_check` - checking the Claude subscription's usage now.
 - `platform_profile_load` - loading the platform profile.
 - `platform_profile_history_load` - loading the profile's version history.
@@ -467,6 +522,9 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
 - `operator_identify` - a signature reply from the agent that carries no signature.
+- `meta_sign_in_start` - starting a Continue with Facebook sign-in.
+- `meta_sign_in_exchange` - handing the agent the code Meta sent the operator back with.
+- `meta_accounts_connect` - connecting the accounts ticked after a Meta sign-in.
 
 ## Logs
 

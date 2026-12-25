@@ -34,6 +34,7 @@ const log = createLogger('distribution');
 /** The registered wording of each fixture. Frozen and versioned in the registry. */
 export const AFFILIATE_DISCLOSURE = houseBlock('social-disclosure').text;
 export const FIRST_COMMENT_CUE = houseBlock('link-placement-cue').text;
+export const LINK_IN_BIO_CUE = houseBlock('link-in-bio-cue').text;
 
 /** What separates the parts of a caption. Counted against the channel's limit. */
 const JOIN = '\n\n';
@@ -361,6 +362,46 @@ export function composeCaption(parts: CaptionParts): string {
   return [parts.headline, parts.cue, parts.disclosure, parts.url]
     .filter((part): part is string => typeof part === 'string' && part !== '')
     .join(JOIN);
+}
+
+/** The parts of a caption on a network whose links cannot be clicked. */
+export interface LinkInBioParts {
+  headline: string;
+  /** Present only when this article's intent is one the site earns on. */
+  disclosure: string | null;
+  /** The tagged article address, carried as text a reader can copy. */
+  url: string;
+}
+
+/**
+ * Disclosure, headline, then the link-in-bio line with the address under it.
+ *
+ * The disclosure leads here rather than following the headline because the
+ * network cuts a caption off after its first line or two, and an endorsement
+ * whose disclosure is behind "more" is not disclosed. The address stays as
+ * plain text: a reader can copy it, and the cue says where the tap goes.
+ */
+export function composeLinkInBioCaption(parts: LinkInBioParts): string {
+  return [parts.disclosure, parts.headline, `${LINK_IN_BIO_CUE}\n${parts.url}`]
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+    .join(JOIN);
+}
+
+/** A hashtag or an @mention as a network counts one: a sigil opening a word. */
+const TAG = /(^|[^\w@#])([#@])(?=\w)/g;
+
+/**
+ * `text` with no more hashtags and mentions than a network accepts. Past the
+ * limit a tag keeps its word and loses its sigil, so the sentence still reads
+ * and the network does not refuse the post.
+ */
+export function withinTagLimits(text: string, limits: { hashtags: number; mentions: number }): string {
+  const used = { '#': 0, '@': 0 };
+  return text.replace(TAG, (match, before: string, sigil: '#' | '@') => {
+    used[sigil] += 1;
+    const limit = sigil === '#' ? limits.hashtags : limits.mentions;
+    return used[sigil] > limit ? before : match;
+  });
 }
 
 /**

@@ -1,10 +1,17 @@
 ---
-// A match preview: its header and artwork, then the body beside the range of
-// its picks. The article is the expiry scope: built expired it carries
+// A match preview: the shared inner-page masthead with its start and odds
+// as-at facts, then the body beside the rail of The range and the preview's
+// offer. The article is the expiry scope: built expired it carries
 // data-expired, and SiteLayout's expiry script adds it in the browser once a
 // page built before the start is read after it.
-import PostArtwork from '@components/ui/PostArtwork.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import OfferRail from '@components/offers/OfferRail.astro';
+import ShareLink from '@components/article/ShareLink.astro';
 import { editionHref, type Edition } from '@data/editions';
+import { sportMastheadArtwork } from '@lib/artwork';
 import { formatAsAt, formatKickOff } from '@lib/format';
 import type { PeakOddsPost } from '@lib/posts';
 import { buildPreview } from '@lib/preview';
@@ -17,200 +24,158 @@ interface Props {
   post: PeakOddsPost;
   /** The moment the page is built, which decides whether it is built expired. */
   now: Date;
+  /** The post's canonical URL, which its copy-link row copies. */
+  canonicalUrl: string;
 }
 
-const { edition, post, now } = Astro.props;
+const { edition, post, now, canonicalUrl } = Astro.props;
 const preview = buildPreview(post, now);
 const { eventStartsAt } = post;
 const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
 const sportHref = editionHref(edition.id, preview.sportSlug);
+const railLabel = 'The range and offer';
 ---
 
-<article
-  class="preview"
-  aria-labelledby="preview-title"
-  data-event-starts-at={eventStartsAt?.toISOString()}
-  data-expired={preview.expired ? '' : undefined}
->
-  {
-    eventStartsAt && (
-      <ExpiredBanner
-        edition={edition}
-        startsAt={eventStartsAt}
-        startLabel={preview.startLabel}
-        sport={preview.sportInSentence}
-        sportHref={sportHref}
-        expired={preview.expired}
-      />
-    )
-  }
-  <nav class="crumbs" aria-label="Breadcrumb">
-    <a href={editionHref(edition.id)}>{edition.name}</a>
-    <span aria-hidden="true">/</span>
-    <a href={sportHref}>{post.sport}</a>
-  </nav>
-  <p class="eyebrow">Match preview <span class="dot" aria-hidden="true">·</span> {post.sport}</p>
-  <h1 class="title" id="preview-title">{post.title}</h1>
-  {post.description && <p class="lede">{post.description}</p>}
-  {
-    (eventStartsAt || oddsAsAt) && (
-      <dl class="facts">
-        {eventStartsAt && (
-          <div>
-            <dt>{preview.startLabel}</dt>
-            <dd>
-              <time datetime={eventStartsAt.toISOString()}>{formatKickOff(eventStartsAt, edition)}</time>
-            </dd>
-          </div>
-        )}
-        {oddsAsAt && (
-          <div>
-            <dt>Odds as at</dt>
-            <dd>
-              <time datetime={oddsAsAt.toISOString()}>{formatAsAt(oddsAsAt, edition)}</time>
-            </dd>
-          </div>
-        )}
-      </dl>
-    )
-  }
-  <div class="page-art">
-    <PostArtwork post={post} shape="wide" />
-  </div>
-  <div class:list={['pv', { solo: !oddsAsAt }]}>
+<ListingPage>
+  <article
+    class="preview"
+    aria-label={post.title}
+    data-event-starts-at={eventStartsAt?.toISOString()}
+    data-expired={preview.expired ? '' : undefined}
+  >
     {
-      oddsAsAt && (
-        <aside class="pv-aside" aria-labelledby="range-title">
-          <PreviewRange picks={preview.picks} oddsAsAt={oddsAsAt} edition={edition} />
-        </aside>
+      eventStartsAt && (
+        <div class="wrap">
+          <ExpiredBanner
+            edition={edition}
+            startsAt={eventStartsAt}
+            startLabel={preview.startLabel}
+            sport={preview.sportInSentence}
+            sportHref={sportHref}
+            expired={preview.expired}
+          />
+        </div>
       )
     }
-    <PreviewBody segments={preview.segments} oddsAsAt={post.oddsAsAt} edition={edition} expired={preview.expired} />
-  </div>
-</article>
+    <Masthead
+      artwork={sportMastheadArtwork(post.sport)}
+      eyebrow={['Match preview', post.sport]}
+      title={post.title}
+      titleScale="round"
+    >
+      <Breadcrumbs
+        slot="crumbs"
+        trail={[{ label: edition.name, href: editionHref(edition.id) }]}
+        parent={{ label: post.sport, href: sportHref }}
+      />
+      {
+        eventStartsAt && (
+          <Fact slot="facts" term={preview.startLabel}>
+            <time class="fact-time" datetime={eventStartsAt.toISOString()}>
+              {formatKickOff(eventStartsAt, edition)}
+            </time>
+          </Fact>
+        )
+      }
+      {
+        oddsAsAt && (
+          <Fact slot="facts" term="Odds as at">
+            <time class="fact-time" datetime={oddsAsAt.toISOString()}>
+              {formatAsAt(oddsAsAt, edition)}
+            </time>
+          </Fact>
+        )
+      }
+      {post.description && <p class="lede">{post.description}</p>}
+      <ShareLink url={canonicalUrl} noun="preview" />
+    </Masthead>
+    <div class="wrap">
+      <div class="pv">
+        {
+          oddsAsAt ? (
+            <OfferRail edition={edition} sport={post.sport} offers={!preview.expired} label={railLabel}>
+              <PreviewRange picks={preview.picks} oddsAsAt={oddsAsAt} edition={edition} />
+            </OfferRail>
+          ) : (
+            <OfferRail edition={edition} sport={post.sport} offers={!preview.expired} label={railLabel} />
+          )
+        }
+        <div class="pv-main">
+          <PreviewBody
+            segments={preview.segments}
+            oddsAsAt={post.oddsAsAt}
+            edition={edition}
+            expired={preview.expired}
+            slug={post.slug}
+          />
+        </div>
+      </div>
+    </div>
+  </article>
+</ListingPage>
 
 <style>
-  .crumbs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin-bottom: var(--space-2);
-    color: var(--color-text-muted);
-    font-size: var(--text-caption);
-  }
-
-  .crumbs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap-target);
-    text-decoration: underline;
-    text-decoration-color: var(--color-border-strong);
-    text-underline-offset: 3px;
-  }
-
-  .eyebrow {
-    margin: 0;
-    color: var(--color-text-muted);
-    font: 700 var(--text-xs) / 1.4 var(--font-body);
-    letter-spacing: 0.12em;
+  .fact-time {
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
     text-transform: uppercase;
-  }
-
-  .dot {
-    color: var(--color-accent);
-  }
-
-  .title {
-    max-width: 24ch;
-    margin: var(--space-3-5) 0 0;
-    color: var(--color-text);
-    font: 600 clamp(var(--text-price), 4.4vw, var(--text-5xl)) / 1.08 var(--font-display);
-    letter-spacing: -0.025em;
-    text-wrap: balance;
+    white-space: nowrap;
   }
 
   .lede {
-    max-width: 62ch;
-    margin: var(--space-4) 0 0;
-    color: var(--color-text-2);
+    max-width: min(62ch, 700px);
+    margin: var(--space-5) 0 0;
+    color: var(--color-ink-2);
     font-size: var(--text-xl);
     line-height: 1.5;
   }
 
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    margin: var(--space-5-5) 0 0;
-  }
-
-  .facts div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--space-1-5);
-  }
-
-  .facts dt {
-    color: var(--color-text-muted);
-    font: 600 var(--text-caption) var(--font-body);
-  }
-
-  .facts dd {
-    margin: 0;
-    color: var(--color-text-2);
-    font: 500 var(--text-caption) var(--font-mono);
-  }
-
-  .page-art {
-    margin-top: var(--space-8);
-  }
-
+  /* Column flow puts the rail, when the page has one, in a second column of
+     its own; with no rail the body is the only column and takes the width. */
   .pv {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 300px;
-    gap: calc(var(--space-12) + var(--space-2));
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: var(--width-preview-rail);
+    gap: var(--space-12);
     align-items: start;
     margin-top: var(--space-12);
   }
 
-  .pv.solo {
-    grid-template-columns: minmax(0, 820px);
-  }
-
-  .pv-aside {
-    position: sticky;
-    top: var(--space-6);
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .pv > :global(.pv-body) {
+  .pv-main {
     grid-column: 1;
     grid-row: 1;
+    min-width: 0;
+    font-size: var(--text-lg);
+  }
+
+  /* Beside a showing rail the body keeps to its reading measure. */
+  .pv:has(> :not(.pv-main):not([hidden])) > .pv-main {
+    max-width: 72ch;
   }
 
   @media (max-width: 1020px) {
     .pv {
-      grid-template-columns: minmax(0, 1fr);
+      grid-auto-flow: row;
       gap: var(--space-10);
       margin-top: var(--space-10);
     }
 
-    .pv-aside,
-    .pv > :global(.pv-body) {
-      position: static;
-      grid-column: 1;
+    .pv-main {
+      grid-column: auto;
       grid-row: auto;
     }
 
-    .pv-aside {
-      max-width: 520px;
+    .pv:has(> :not(.pv-main):not([hidden])) > .pv-main {
+      max-width: none;
     }
   }
 
   @media (max-width: 640px) {
+    .fact-time {
+      white-space: normal;
+    }
+
     .lede {
       font-size: var(--text-lg);
     }
@@ -218,10 +183,6 @@ const sportHref = editionHref(edition.id, preview.sportSlug);
     .pv {
       gap: var(--space-8);
       margin-top: var(--space-8);
-    }
-
-    .pv-aside {
-      max-width: none;
     }
   }
 </style>

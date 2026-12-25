@@ -20,19 +20,28 @@
 // would pull in sources nobody checked and reach for the competing articles
 // sitting at the top of every result page — which is exactly the material this
 // piece has to beat, not echo.
+//
+// Every specific comes from the dossier. The one thing the writer may take
+// from its own knowledge is undated background explanation (how something
+// works, what a term means), under backgroundKnowledgeRules; the review's
+// claim audit fails any unsourced specific that background lets slip in.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor } from '../content/contract.js';
+import { voiceFor } from '../content/contract.js';
+import { articleGraphicMenu, graphicWritingBrief } from '../content/graphics.js';
+import { opensWithTakeaways } from '../content/readability.js';
 import { structureBrief } from '../content/shapes.js';
 import { dossierSources, numberedSourceList } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import {
   antiSlopRules,
   authorVoiceBrief,
+  backgroundKnowledgeRules,
   editorialAngleBrief,
   keywordPlanBrief,
   operatorBrief,
   priceAndLinkRules,
   type PromptContext,
+  READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
   SOURCE_DISCIPLINE_BY_MODE,
@@ -76,7 +85,7 @@ export async function runWriter(
   // Only the byline that is actually publishing this piece. Handing the writer
   // the whole roster produces the average of four voices, which is the one
   // house voice every article on the site already has.
-  const author = authorById(brief.author) ?? defaultAuthorFor(article.category);
+  const author = voiceFor(ctx.platform, brief.author, article.category);
   // On Amazon platforms each product is linkable. Verified ASINs get a product page, the
   // rest resolve to an Amazon search for the product — so no /go/ slug can 404.
   const amazon = buildsAmazonLinks(ctx.platform.monetisation);
@@ -95,6 +104,7 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
   // marker the writer puts in the body points at the entry the reader sees.
   const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
   const operator = operatorBrief(topic);
+  const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
   const result = await chat({
     platformId: ctx.platform.id,
@@ -103,25 +113,28 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
       ctx,
       'write',
       [
-        siteContext(ctx),
+        siteContext(ctx, { backgroundKnowledge: true }),
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        antiSlopRules(ctx.edition),
+        backgroundKnowledgeRules(ctx.platform.monetisation),
+        antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
+        READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
     temperature: 0.7,
     prompt: `Write the complete article in Markdown. Body only — NO frontmatter,
-NO title H1 (the site renders the title separately). Start with the opening paragraph.
+NO title H1 (the site renders the title separately). Start with ${shape ? 'the opening the STRUCTURE below sets' : 'the opening paragraph'}.
 ${operator ? `\n${operator}\n` : ''}${angleBrief ? `\n${angleBrief}\n` : ''}${planBrief ? `\n${planBrief}\n` : ''}
 ${shape ? `${structureBrief(shape, ctx.platform)}\n` : ''}
 Brief:
 ${JSON.stringify(brief, null, 2)}
 
-Research dossier (your ONLY source of facts — every one of these has been
-checked against a primary source already, so use it and never reach past it):
+Research dossier (your only source of specifics - every fact in it has been
+checked against a primary source already, so use it and never reach past it
+for a specific):
 ${JSON.stringify(article.research, null, 2)}
 
 The dossier's competitorNotes tell you what the pages you are outranking cover.
@@ -185,7 +198,7 @@ ${amazon && ctx.edition.currency ? `  Never print a marketplace price (see the e
 ${shape && brief.faq?.length ? `- The FAQ is "## FAQ", then one "### Question?" per brief entry with a
   ${shape?.passageBudget.words.min}-${shape?.passageBudget.words.max} word answer under each. Answer engines quote these pairs directly,
   so every heading is a real question ending in "?".` : ''}
-
+${graphics ? `\n${graphicWritingBrief(graphics, { opensWithTakeaways: opensWithTakeaways(shape) })}\n` : ''}
 Before you reply, reread your draft against the voice rules and the byline
 voice, and fix what you find. A draft that ships a banned word goes straight
 back to you, and one that reads like the generic house voice rather than the

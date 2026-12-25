@@ -63,6 +63,7 @@ const ALLOWED_PROPS = new Set<string>([
   'handled',
   // shape-of-the-payload counters and flags — never the payload itself
   'count',
+  'failed_count',
   'reference_count',
   'removed_links',
   'feedback_length',
@@ -77,6 +78,8 @@ const ALLOWED_PROPS = new Set<string>([
   'codex_auth_mode',
   'worker_enabled',
   'scout_interval_hours',
+  'daily_auto_topic',
+  'explainer_rotation',
   'max_revision_rounds',
   'max_assembly_rewrite_rounds',
   'models_configured',

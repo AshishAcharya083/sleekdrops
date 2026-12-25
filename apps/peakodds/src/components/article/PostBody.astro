@@ -1,0 +1,223 @@
+---
+// A guide's or article's body, rendered by lib/markdown.ts in the reading
+// type: ink text, caps display h2, bold h3, grape links and citation markers,
+// and a calm paper card for quotes. The compliance footer the agent appends
+// is ordinary body text here, word for word and at full contrast. Each
+// graphic block is drawn by components/graphics/ where it sits, in its own
+// .graphic slot, which the prose rules below leave alone.
+import Graphic from '@components/graphics/Graphic.astro';
+import type { Edition } from '@data/editions';
+import { renderBody } from '@lib/markdown';
+import type { PostSource } from '@lib/posts';
+
+interface Props {
+  markdown: string;
+  /** The post's sources in citation order; markers past them stay plain text. */
+  sources: readonly PostSource[];
+  /** Names the post in the build warning for a graphic block left out. */
+  slug: string;
+  edition: Edition;
+}
+
+const { markdown, sources, slug, edition } = Astro.props;
+const segments = await renderBody(markdown, { sourceCount: sources.length, slug });
+---
+
+<div class="post-body">
+  {
+    segments.map((segment) =>
+      segment.kind === 'html' ? (
+        <Fragment set:html={segment.html} />
+      ) : (
+        <div class="graphic">
+          <Graphic graphic={segment.graphic} edition={edition} postSources={sources} />
+        </div>
+      ),
+    )
+  }
+</div>
+
+<style>
+  .post-body {
+    min-width: 0;
+    color: var(--color-ink);
+  }
+
+  .post-body > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .post-body > :global(:is(p, ul, ol)) {
+    margin: 0 0 var(--space-5);
+    font-size: 1em;
+    line-height: var(--leading-body);
+  }
+
+  .post-body :global(h2:not(.graphic *)) {
+    margin: var(--space-12) 0 var(--space-4);
+    font: 900 clamp(1.5rem, 2.6vw, 1.875rem) / 0.95 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    color: var(--color-ink);
+  }
+
+  .post-body :global(h3:not(.graphic *)) {
+    margin: var(--space-8) 0 var(--space-3);
+    font: 800 var(--text-xl) / 1.25 var(--font-body);
+    letter-spacing: 0;
+    color: var(--color-ink);
+  }
+
+  .post-body > :global(:is(ul, ol)) {
+    padding-left: var(--space-6);
+  }
+
+  .post-body :global(li:not(.graphic *)) {
+    margin: 0 0 var(--space-2);
+    padding-left: var(--space-1);
+  }
+
+  .post-body :global(li:not(.graphic *)::marker) {
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+
+  .post-body :global(ol > li:not(.graphic *)::marker) {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+  }
+
+  .post-body :global(strong:not(.graphic *)) {
+    font-weight: 800;
+  }
+
+  .post-body :global(a:not(.graphic *)) {
+    color: var(--color-grape);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .post-body :global(a:not(.graphic *):hover) {
+    text-decoration-thickness: 3px;
+  }
+
+  .post-body :global(blockquote:not(.graphic *)) {
+    margin: var(--space-8) 0;
+    padding: var(--space-5) var(--space-6);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .post-body :global(blockquote:not(.graphic *) > *) {
+    margin: 0;
+    font: 800 var(--text-xl) / 1.4 var(--font-body);
+    color: var(--color-ink);
+  }
+
+  .post-body :global(blockquote:not(.graphic *) > * + *) {
+    margin-top: var(--space-3);
+  }
+
+  .post-body :global(code:not(.graphic *)) {
+    padding: 0 var(--space-1);
+    border: var(--border-tag) solid var(--color-rule);
+    border-radius: var(--radius-xs);
+    background: var(--color-paper);
+    font: 600 0.88em var(--font-mono);
+  }
+
+  /* A graphic sits apart from the prose around it. */
+  .graphic {
+    margin: var(--space-8) 0 var(--space-10);
+  }
+
+  /* overflow-wrap: anywhere lets every column shrink, so a wide table wraps
+     its cells instead of widening the page. */
+  .post-body > :global(table) {
+    width: 100%;
+    margin: 0 0 var(--space-5);
+    overflow-wrap: anywhere;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    border-collapse: separate;
+    border-spacing: 0;
+    background: var(--color-paper);
+    font-size: var(--text-sm);
+  }
+
+  .post-body > :global(table th) {
+    padding: var(--space-3);
+    border-bottom: var(--border-tag) solid var(--color-ink);
+    font: 700 var(--text-label) / 1.3 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-align: left;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  .post-body > :global(table td) {
+    padding: var(--space-3);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .post-body > :global(table tr:last-child td) {
+    border-bottom: 0;
+  }
+
+  /* A citation marker: [n] raised in grape mono, with a hit area of about
+     24px around its glyphs. Static, like the row it links to. */
+  .post-body :global(sup.citation:not(.graphic *)) {
+    font-size: inherit;
+    line-height: 0;
+    vertical-align: baseline;
+  }
+
+  .post-body :global(sup.citation:not(.graphic *) a) {
+    position: relative;
+    display: inline-block;
+    top: -0.45em;
+    margin-left: 2px;
+    padding: 0 2px;
+    color: var(--color-grape);
+    font: 700 var(--text-label) / 1 var(--font-mono);
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .post-body :global(sup.citation:not(.graphic *) a::after) {
+    content: '';
+    position: absolute;
+    inset: -6px -3px;
+  }
+
+  .post-body :global(sup.citation:not(.graphic *) a:hover) {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 2px;
+  }
+
+  @media (max-width: 640px) {
+    .post-body :global(h2:not(.graphic *)) {
+      margin-top: var(--space-10);
+    }
+
+    .post-body :global(blockquote:not(.graphic *)) {
+      padding: var(--space-4) var(--space-5);
+    }
+
+    .post-body :global(blockquote:not(.graphic *) > *) {
+      font-size: var(--text-lg);
+    }
+
+    .post-body > :global(table) :global(:is(th, td)) {
+      padding: var(--space-2);
+    }
+  }
+</style>

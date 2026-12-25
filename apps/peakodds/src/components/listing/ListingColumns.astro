@@ -1,7 +1,7 @@
 ---
-// A listing beside its rounds rail. Below 1021px the rail drops under the
-// listing, or moves above it on a sport page at tablet width, where it is the
-// way into the sport's older rounds.
+// A listing beside its rounds rail. Below 1021px the rail drops under
+// the listing, or, on a sport page at tablet width, moves above it, where it
+// is the way into the sport's older rounds; on phones it stays below.
 interface Props {
   railFirstOnTablet?: boolean;
 }
@@ -12,7 +12,13 @@ const hasRail = Astro.slots.has('rail');
 
 <div class="columns" data-rail={hasRail ? '' : undefined} data-rail-first={railFirstOnTablet ? '' : undefined}>
   <div class="main"><slot /></div>
-  <slot name="rail" />
+  {
+    hasRail && (
+      <div class="rail-slot">
+        <slot name="rail" />
+      </div>
+    )
+  }
 </div>
 
 <style>
@@ -22,13 +28,19 @@ const hasRail = Astro.slots.has('rail');
   }
 
   .columns[data-rail] {
-    grid-template-columns: minmax(0, 1fr) 288px;
+    grid-template-columns: minmax(0, 1fr) var(--width-rail);
     gap: var(--space-12);
     align-items: start;
   }
 
-  .main {
+  .main,
+  .rail-slot {
     min-width: 0;
+  }
+
+  /* The rail sticks inside its column, so the column runs the listing's height. */
+  .rail-slot {
+    align-self: stretch;
   }
 
   @media (max-width: 1020px) {
@@ -39,9 +51,8 @@ const hasRail = Astro.slots.has('rail');
   }
 
   @media (min-width: 641px) and (max-width: 1020px) {
-    .columns[data-rail-first] > :global(aside) {
+    .columns[data-rail-first] > .rail-slot {
       order: -1;
-      margin-top: var(--space-10);
     }
   }
 </style>

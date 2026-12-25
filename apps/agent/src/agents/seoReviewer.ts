@@ -29,6 +29,8 @@ import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
+import { opensWithTakeaways, readabilityProblems, type ReadabilityProblem } from '../content/readability.js';
+import { openingTakeawayPoints } from '../content/graphics.js';
 import { structureBrief } from '../content/shapes.js';
 import {
   antiSlopRules,
@@ -53,6 +55,9 @@ const MAX_SLOP_ISSUES = 12;
 /** Unsupported specifics filed individually before the rest are rolled up. */
 const MAX_CLAIM_ISSUES = 12;
 
+/** Readability problems filed individually before the rest are rolled up. */
+const MAX_READABILITY_ISSUES = 8;
+
 /** The captured top results a draft is graded against. */
 const TOP_COMPETITORS = 3;
 
@@ -76,9 +81,9 @@ const MIN_WORDS_FOR_SPECIFICS = 400;
  * Issue prefixes. Every issue this stage files carries one, because the editor
  * treats the classes differently: a fabricated price is cut, a missing
  * position is argued, a scan hit is rewritten at its source, a missing keyword
- * is worked in where it belongs. Assembly issues are filed by the assemble
- * stage when it sends an article back (pipeline/assemblyRewrite.ts), onto the
- * same list the editor reads.
+ * is worked in where it belongs, a wall of text is broken up. Assembly issues
+ * are filed by the assemble stage when it sends an article back
+ * (pipeline/assemblyRewrite.ts), onto the same list the editor reads.
  */
 export const ISSUE_PREFIX = {
   scan: 'Voice scan - ',
@@ -87,6 +92,7 @@ export const ISSUE_PREFIX = {
   position: 'Position - ',
   keyword: 'Keyword - ',
   assembly: 'Assembly - ',
+  readability: 'Readability - ',
 } as const;
 
 /**
@@ -138,6 +144,8 @@ export interface ReviewAudits {
   claims?: ClaimAudit | null;
   position?: PositionCheck | null;
   keywords?: { plan: KeywordCoveragePlan | null; draft: KeywordCoverageDraft } | null;
+  /** What the readability check found in the draft (content/readability.ts). */
+  readability?: readonly ReadabilityProblem[] | null;
 }
 
 const CLAIM_KINDS = new Set(['number', 'price', 'spec', 'date', 'attribution']);
@@ -459,7 +467,7 @@ export async function runSeoReviewer(
           SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
           priceAndLinkRules(ctx, article.post_type),
           searchOptimisationRules(ctx.platform),
-          antiSlopRules(ctx.edition),
+          antiSlopRules(ctx.platform.monetisation, ctx.edition),
           verificationRules(ctx.edition, ctx.platform),
         ].join('\n\n'),
       ),
@@ -579,6 +587,10 @@ Return JSON:
     claims,
     position: normalisePosition(review?.position),
     keywords: { plan, draft: { seoTitle: article.outline?.seoTitle ?? article.title, body: draft } },
+    readability: readabilityProblems(draft, {
+      opensWithTakeaways: opensWithTakeaways(shape),
+      openingTakeawayPoints: openingTakeawayPoints(draft),
+    }),
   });
 }
 
@@ -670,6 +682,21 @@ export function finalizeReview(
       severity: gap.severity,
       issue: `${ISSUE_PREFIX.keyword}${gap.kind} keyword "${gap.keyword}" is missing from ${gap.missingFrom}`,
       fix: `Work "${gap.keyword}" into ${gap.belongsIn} where it reads naturally - ${gap.reason}. Do not add a fact to make room for it.`,
+    });
+  }
+
+  // --- Readability. A wall of text goes back for a rewrite on every platform,
+  // however well the model rated it: measured, so the editor is told exactly
+  // which paragraph to cut and which run to break up.
+  const readability = audits.readability ?? [];
+  for (const problem of readability.slice(0, MAX_READABILITY_ISSUES)) {
+    issues.push({ severity: 'high', issue: `${ISSUE_PREFIX.readability}${problem.message}.`, fix: problem.fix });
+  }
+  if (readability.length > MAX_READABILITY_ISSUES) {
+    issues.push({
+      severity: 'high',
+      issue: `${ISSUE_PREFIX.readability}${readability.length - MAX_READABILITY_ISSUES} further paragraph(s) or run(s) over the limits.`,
+      fix: 'Work through the whole draft: split every long paragraph and break every run of paragraphs with a list or table.',
     });
   }
 

@@ -59,7 +59,8 @@ import {
   withAssemblyIssues,
   withoutAssemblyIssues,
 } from './assemblyRewrite.js';
-import { assembleWithRepair } from './complianceRepair.js';
+import { assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
+import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
@@ -71,6 +72,7 @@ import {
   updateClaimed,
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
+import type { PublishMode } from './publishMode.js';
 import { StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
@@ -318,6 +320,7 @@ export type StageExecutor = (
 export const executeStage: StageExecutor = async (article, stage, model, tracker, ctx) => {
   let next: { stage: Stage; status: string } = { stage: 'done', status: 'done' };
   let summary = '';
+  let onCommitted: StageOutcome['onCommitted'];
 
   switch (stage) {
     case 'research': {
@@ -482,14 +485,22 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         }
         summary = image.summary;
       }
-      const publishMode = await getSetting<string>(article.platform_id, 'publish_mode', 'approval');
+      const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
+      const hold = publishMode === 'auto' ? failedReviewHold(article) : null;
+      if (hold) {
+        summary = `${summary}; ${hold.summary}`;
+        onCommitted = hold.onCommitted;
+      }
       next =
-        publishMode === 'approval'
+        publishMode === 'approval' || hold
           ? { stage: 'publish', status: 'waiting_approval' }
           : { stage: 'publish', status: 'queued' };
       break;
     }
     case 'publish': {
+      // Read before this pass stamps it: a republish, a retry and the
+      // editorial feedback loop all come back here with it set.
+      const firstPublish = article.published_at === null;
       const result = await runPublisher(article);
       await updateArticle(article, { published_at: new Date().toISOString() });
       if (article.topic_id) {
@@ -508,12 +519,58 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
       summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`;
       next = { stage: 'done', status: 'done' };
+      if (article.daily_auto === true && firstPublish && result.postStatus === 'published') {
+        onCommitted = (trackEvent) =>
+          trackEvent({
+            name: AGENT_EVENTS.dailyArticlePublished,
+            distinctId: article.platform_id,
+            properties: {
+              platform_id: article.platform_id,
+              article_id: article.id,
+              edition_id: article.edition_id,
+              post_type: article.post_type,
+            },
+          });
+      }
       break;
     }
   }
 
-  return { next, summary };
+  return { next, summary, onCommitted };
 };
+
+/** The image session's line for an auto-publish article held because its review never passed. */
+export const FAILED_REVIEW_HOLD_MESSAGE =
+  'held for approval: its SEO review still failed when the revision rounds ran out';
+
+/**
+ * An article whose SEO review was forced through to assembly - it still failed
+ * when the revision rounds ran out - is never published without an editor,
+ * even where the platform publishes on its own: a failing review can carry
+ * prices, specs or dates the dossier does not support. Null when it passed.
+ */
+function failedReviewHold(article: ArticleRow): Required<Omit<StageOutcome, 'next'>> | null {
+  const review = article.seo_review;
+  if (review?.forcedThrough !== true) return null;
+  const unsupported = review.claimAudit?.unsupported ?? null;
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    revision_rounds: article.revision_round,
+    unsupported_specifics: unsupported,
+    daily_auto: article.daily_auto === true,
+  };
+  return {
+    summary:
+      unsupported === null
+        ? FAILED_REVIEW_HOLD_MESSAGE
+        : `${FAILED_REVIEW_HOLD_MESSAGE} (${plural(unsupported, 'unsupported specific')})`,
+    onCommitted: (trackEvent) => {
+      log.info('article held for approval after a failed review', reported);
+      trackEvent({ name: AGENT_EVENTS.articleHeldAfterFailedReview, distinctId: article.id, properties: reported });
+    },
+  };
+}
 
 /**
  * Assemble, and when the assembly check rejects the draft, send it back to the
@@ -524,15 +581,19 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
   // the assembler stays a pure function of the card it is handed, which is
   // what lets it be driven straight from a fixture.
   const offers = await offersForArticle(article.id);
-  let result: Awaited<ReturnType<typeof assembleWithRepair>>;
+  const repairModel = () => modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id);
+  // Graphics are stored as soon as they are settled, so a draft sent back from
+  // the assembly reaches the editor with them already checked.
+  const storeGraphics = async ({ body }: CheckedGraphics): Promise<void> => {
+    if (body !== article.draft_md) await updateArticle(article, { draft_md: body });
+  };
+  let result: CheckedAssembly;
   try {
-    result = await assembleWithRepair(ctx, article, offers, tracker, () =>
-      modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
-    );
+    result = await assembleWithCheckedGraphics(ctx, article, offers, tracker, repairModel, storeGraphics);
   } catch (err) {
     return sendBackFromAssembly(article, ctx, err);
   }
-  const { assembled, article: repaired, rounds } = result;
+  const { assembled, article: repaired, rounds, graphics } = result;
   const passedAfterSendBack = pendingAssemblyIssues(article).length > 0;
   await updateArticle(article, {
     draft_md: assembled.body,
@@ -560,25 +621,46 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
     assembled.healedSlugs.length > 0
       ? ` (${assembled.healedSlugs.length} healed from the draft: ${assembled.healedSlugs.join(', ')})`
       : ''
-  }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}`;
+  }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}${describeGraphics(graphics)}`;
   return {
     next: { stage: 'image', status: 'queued' },
     summary,
-    // Once per send-back: the pending issues are cleared above, so assembling
-    // the same article again reports nothing.
-    onCommitted: passedAfterSendBack
-      ? (trackEvent) =>
-          trackEvent({
-            name: AGENT_EVENTS.articleAssembledAfterSendBack,
-            distinctId: article.id,
-            properties: {
-              article_id: article.id,
-              platform_id: article.platform_id,
-              send_back_rounds: article.assembly_rewrite_round,
-            },
-          })
-      : undefined,
+    onCommitted: (trackEvent) => {
+      if (graphics.repaired > 0 || graphics.dropped.length > 0) {
+        log.info('graphics checked at assembly', {
+          article_id: article.id,
+          platform_id: article.platform_id,
+          graphics_kept: graphics.kept,
+          graphics_repaired: graphics.repaired,
+          graphics_dropped: graphics.dropped.length,
+        });
+      }
+      // Once per send-back: the pending issues are cleared above, so assembling
+      // the same article again reports nothing.
+      if (passedAfterSendBack) {
+        trackEvent({
+          name: AGENT_EVENTS.articleAssembledAfterSendBack,
+          distinctId: article.id,
+          properties: {
+            article_id: article.id,
+            platform_id: article.platform_id,
+            send_back_rounds: article.assembly_rewrite_round,
+          },
+        });
+      }
+    },
   };
+}
+
+/** The assemble session's words on the draft's graphics; empty when it carried none. */
+function describeGraphics(graphics: CheckedGraphics): string {
+  const { kept, repaired, dropped } = graphics;
+  if (kept === 0 && repaired === 0 && dropped.length === 0) return '';
+  const changes = [
+    ...(repaired > 0 ? [`${repaired} repaired`] : []),
+    ...(dropped.length > 0 ? [`dropped ${dropped.map((graphic) => `graphic ${graphic.block} (${graphic.problems[0]})`).join('; ')}`] : []),
+  ];
+  return `; ${plural(kept, 'graphic')} kept${changes.length > 0 ? `, ${changes.join(', ')}` : ''}`;
 }
 
 /**

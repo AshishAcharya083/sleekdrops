@@ -3,6 +3,9 @@ import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { advertiseHref } from '@lib/advertise';
+import { advertisingContact } from '@lib/offers';
 import { pageMeta } from '@lib/page-meta';
 
 export const getStaticPaths = (() =>
@@ -13,16 +16,15 @@ interface Props {
 }
 
 const { edition } = Astro.props;
-const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PunterGang collects about readers, and why' });
+const meta = pageMeta(edition, { heading: 'Privacy', summary: `What ${SITE_NAME} collects about readers, and why` });
+const hasAdvertisingContact = (await advertisingContact()) !== null;
 ---
 
 <SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'privacy')} edition={edition}>
   <TrustPage
     edition={edition}
     page="privacy"
-    eyebrow="Privacy"
-    title="Privacy"
-    lede="PunterGang has no accounts, no sign-up and no bookmaker links, so there is very little to know about you."
+    lede={`${SITE_NAME} has no accounts and no sign-up, so there is very little to know about you.`}
   >
     <h2>What we collect</h2>
     <ul>
@@ -52,6 +54,19 @@ const meta = pageMeta(edition, { heading: 'Privacy', summary: 'What PunterGang c
       See <a href="https://policies.google.com/privacy">Google’s privacy policy</a>.
       Where enabled, Hera Analytics handles site events, error reports and feedback under the same choice.
     </p>
+    <h2>Partner links</h2>
+    <p>
+      Offers marked Ad go to betting apps that pay us. They pass through an address on this site that sets no cookie, adds
+      nothing about you to the link and counts only which offer link was followed.
+    </p>
+    {
+      hasAdvertisingContact && (
+        <p>
+          Advertisers can email us from our <a href={advertiseHref(edition.id)}>Advertise page</a>. An email you
+          send that way is used only to reply, and the site itself collects nothing new for it.
+        </p>
+      )
+    }
     <h2>Your choices</h2>
     <p>
       Turn analytics on or off at any time on the <a href={editionHref(edition.id, 'cookies')}>cookies page</a>. Turning

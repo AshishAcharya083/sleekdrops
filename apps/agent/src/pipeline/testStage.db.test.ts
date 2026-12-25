@@ -35,6 +35,7 @@ const { stageBudgetSeconds } = await import('./budgets.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { withModelStub } = await import('../llm/modelStub.js');
 const { insertArticle } = await import('../db/testFixtures.js');
+const { graphicBlockMarkdown, graphicBlocks } = await import('../content/graphics.js');
 
 import type { ArticleRow } from './types.js';
 
@@ -93,25 +94,23 @@ test('a test run that never comes back is stopped at its budget', { skip }, asyn
   assert.equal(unchanged.frontmatter, null);
 });
 
-test('a test run of assemble repairs flagged wording in what it returns and writes none of it', { skip }, async () => {
-  const flagged = 'The 2027 changes bring more schedule certainty for players.';
-  const reworded = 'The 2027 changes give players a clearer schedule.';
-  const draft = `The PGA Tour has moved three events for 2027.\n\n${flagged} Fields stay at 144.`;
-  const brief = {
-    seoTitle: '2027 PGA Tour schedule changes',
-    dek: 'Three events move.',
-    slug: 'pga-tour-schedule-test-stage',
-    author: 'desk',
-    kind: 'explainer',
-    searchIntent: 'informational',
-    primaryKeyword: 'pga tour schedule 2027',
-    secondaryKeywords: [],
-    tags: ['golf'],
-    wordCountTarget: 900,
-    sections: [],
-    faq: [],
-  };
-  const article = await insertArticle({
+const brief = {
+  seoTitle: '2027 PGA Tour schedule changes',
+  dek: 'Three events move.',
+  slug: 'pga-tour-schedule-test-stage',
+  author: 'desk',
+  kind: 'explainer',
+  searchIntent: 'informational',
+  primaryKeyword: 'pga tour schedule 2027',
+  secondaryKeywords: [],
+  tags: ['golf'],
+  wordCountTarget: 900,
+  sections: [],
+  faq: [],
+};
+
+async function seedGolfDraft(draft: string): Promise<ArticleRow> {
+  return insertArticle({
     platform_id: 'peakodds',
     title: brief.seoTitle,
     category: 'Golf',
@@ -121,6 +120,13 @@ test('a test run of assemble repairs flagged wording in what it returns and writ
     outline: JSON.stringify(brief),
     draft_md: draft,
   });
+}
+
+test('a test run of assemble repairs flagged wording in what it returns and writes none of it', { skip }, async () => {
+  const flagged = 'The 2027 changes bring more schedule certainty for players.';
+  const reworded = 'The 2027 changes give players a clearer schedule.';
+  const draft = `The PGA Tour has moved three events for 2027.\n\n${flagged} Fields stay at 144.`;
+  const article = await seedGolfDraft(draft);
 
   const result = await withModelStub(
     async () => JSON.stringify({ replacements: [{ field: 'body', original: flagged, replacement: reworded }] }),
@@ -132,4 +138,29 @@ test('a test run of assemble repairs flagged wording in what it returns and writ
   const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
   assert.equal(unchanged.draft_md, draft, 'the stored draft keeps its wording');
   assert.equal(unchanged.status, 'failed');
+});
+
+test('a test run of assemble drops a graphic the research cannot back, as the pipeline does', { skip }, async () => {
+  const invented = {
+    type: 'stat-tiles',
+    title: 'The new schedule',
+    alt: 'Three events move and fields stay at 144.',
+    sources: [{ label: 'PGA Tour' }],
+    assumptions: [],
+    data: { tiles: [{ label: 'Events moved', value: 3 }, { label: 'Field size', value: 144 }] },
+  };
+  const draft = `The PGA Tour has moved three events for 2027.\n\n${graphicBlockMarkdown(invented)}\n\nFields stay at 144.`;
+  const article = await seedGolfDraft(draft);
+
+  const result = await withModelStub(
+    async () => JSON.stringify({ graphics: [{ block: 1, graphic: null }] }),
+    () => runTestStage(article, 'assemble'),
+  );
+
+  const body = (result.output as { body: string }).body;
+  assert.deepEqual(graphicBlocks(body), [], 'the failing graphic is not in what the test shows');
+  assert.ok(body.includes('Fields stay at 144.'));
+  assert.equal(result.llmCalls, 1, 'the graphic repair call is recorded on the test session');
+  const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
+  assert.equal(unchanged.draft_md, draft, 'the stored draft keeps its graphic');
 });

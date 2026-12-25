@@ -66,6 +66,26 @@ export function isoDate(date: Date): string {
   return date.toISOString();
 }
 
+/**
+ * A price in its ISO 4217 currency, with the code's symbol: "A$139", "A$139.50".
+ * Whole amounts drop the cents, as the site's own price copy does.
+ */
+export function formatPrice(amount: number, currency: string): string {
+  const cents = Number.isInteger(amount) ? 0 : 2;
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: cents,
+    maximumFractionDigits: cents,
+  }).format(amount);
+}
+
+/** An ISO 4217 code's name in the plural: "AUD" as "Australian dollars". */
+export function currencyName(currency: string): string {
+  const parts = new Intl.NumberFormat('en-AU', { style: 'currency', currency, currencyDisplay: 'name' }).formatToParts(2);
+  return parts.find((part) => part.type === 'currency')?.value ?? currency;
+}
+
 /** "1 review", "3 reviews"; `many` defaults to `one` + "s" and covers irregular plurals. */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;

@@ -24,6 +24,7 @@ import { listAdSlots } from '../db/adSlots.js';
 import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
+import { listSessions, sessionAgents, sessionsQuerySchema } from '../db/sessions.js';
 import {
   ChannelAdminError,
   channelQueue,
@@ -39,6 +40,17 @@ import {
   type RecoveryOutcome,
 } from '../distribution/admin.js';
 import { listConnections } from '../distribution/channels.js';
+import {
+  connectSignIn,
+  connectSignInSchema,
+  exchangeSignIn,
+  exchangeSignInSchema,
+  metaSignInQuerySchema,
+  metaSignInStatus,
+  startSignIn,
+  startSignInSchema,
+  type MetaSignInDeps,
+} from '../distribution/metaSignIn.js';
 import { placementPerformance } from '../distribution/insights.js';
 import { getProvider, registeredProviders } from '../distribution/providers.js';
 import {
@@ -53,6 +65,7 @@ import { isLinkPlacement } from '../distribution/types.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
 import { OperatorSignatureError, operatorSignatureRequestSchema, signOperator } from '../lib/operatorSignature.js';
+import { trackAgentEvent, type AgentEvent } from '../lib/productEvents.js';
 import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
@@ -73,7 +86,14 @@ import {
   maxAssemblyRewriteRoundsSchema,
 } from '../pipeline/assemblyRewrite.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
+import {
+  EXPLAINER_ROTATION_SETTING,
+  explainerRotationOn,
+  explainerRotationSchema,
+} from '../pipeline/explainerRotation.js';
+import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
+import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -138,15 +158,16 @@ import {
   queueItemBelongs,
   topicBelongs,
 } from './scope.js';
+import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
-import { configuredSiteUrl, publishTargetFor } from '../platform/publishTarget.js';
+import { configuredSiteUrl, publishTargetFor, siteLinks } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
 
 /** Reference-material limits - mirror the admin upload guard (multiple .md,
  *  up to 5 files, 2 MB each) so the API is safe even without the UI. */
 const MAX_REFERENCES = 5;
-const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
+const MAX_REFERENCE_BYTES = 2 * MIB_BYTES;
 
 type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -245,6 +266,7 @@ function platformSummary(platform: Platform, distributionEnabled: Set<string>) {
     name: platform.name,
     monetisation: platform.monetisation,
     site_url: configuredSiteUrl(platform),
+    links: siteLinks(platform),
     // A platform with no setting row has never had distribution switched on.
     distribution_enabled: distributionEnabled.has(platform.id),
     categories: [...platform.categories],
@@ -277,20 +299,23 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds] = await Promise.all([
-    platformSettings(platformId),
-    llmSettingsForPanel(platformId),
-    engineStatus(platformId),
-    claudeUsageForPanel(platformId),
-    maxRevisionRounds(platformId),
-    maxAssemblyRewriteRounds(platformId),
-  ]);
+  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds, explainerRotation] =
+    await Promise.all([
+      platformSettings(platformId),
+      llmSettingsForPanel(platformId),
+      engineStatus(platformId),
+      claudeUsageForPanel(platformId),
+      maxRevisionRounds(platformId),
+      maxAssemblyRewriteRounds(platformId),
+      explainerRotationOn(platformId),
+    ]);
   return {
     ...settingsPayload(rows),
-    // The rewrite limits the pipeline runs with, default included, for a
-    // platform that has never saved its own.
+    // The values the pipeline runs with, default included, for a platform
+    // that has never saved its own.
     [MAX_REVISION_ROUNDS_SETTING]: revisionRounds,
     [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: assemblyRewriteRounds,
+    [EXPLAINER_ROTATION_SETTING]: explainerRotation,
     [LLM_SETTING]: panel.llm,
     llm_credentials: panel.llm_credentials,
     engines,
@@ -430,7 +455,7 @@ function validateReferences(input: unknown): Validated<ReferenceMaterial[]> {
 const MAX_ALT_CHARS = 300;
 
 /** Room for the multipart envelope on top of the image itself. */
-const MULTIPART_OVERHEAD = 64 * 1024;
+const MULTIPART_OVERHEAD = 64 * KIB_BYTES;
 
 const NO_IMAGE_STORAGE =
   'hero-image storage is not configured - set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY on the agent platform';
@@ -585,10 +610,15 @@ export interface AppOptions {
   loadPlatform?: PlatformLoader;
   /** Where the built admin panel is - apps/admin/dist unless a test supplies one. */
   adminDist?: string;
+  /** Where product events go - Hera Analytics unless a test supplies a recorder. */
+  trackEvent?: (event: AgentEvent) => void;
+  /** The Meta app and Graph calls a sign-in uses - the real ones unless a test supplies its own. */
+  metaSignIn?: MetaSignInDeps;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   const app = new Hono<ApiEnv>();
+  const trackEvent = options.trackEvent ?? ((event: AgentEvent) => void trackAgentEvent(event));
   app.use('*', routeSpanMiddleware());
   // The one admin portal is the panel this server serves, which calls its own
   // origin and needs no CORS. Only a panel run by Vite on this machine, built
@@ -1427,23 +1457,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   });
 
   // ── Published site content (the content store — what the website builds from) ─
-  // Each live post carries the edition and event time of the pipeline article
-  // that wrote it, when there is one - most of the site predates the pipeline.
+  // Each live post carries the edition and event time stored on its own row, so a
+  // post with no pipeline article behind it (most of the site predates the
+  // pipeline) still has both.
   app.get('/api/published', async (c) => {
-    const platformId = c.get('platform').id;
-    const posts = await listPosts(platformId);
-    const articles = await q<{ slug: string; edition_id: string; event_starts_at: Date | null }>(
-      'SELECT slug, edition_id, event_starts_at FROM articles WHERE platform_id = $1 AND slug = ANY($2)',
-      [platformId, posts.map((post) => post.slug)],
-    );
-    const bySlug = new Map(articles.map((article) => [article.slug, article]));
-    return c.json({
-      posts: posts.map((post) => ({
-        ...post,
-        edition_id: bySlug.get(post.slug)?.edition_id ?? null,
-        event_starts_at: bySlug.get(post.slug)?.event_starts_at ?? null,
-      })),
-    });
+    const posts = await listPosts(c.get('platform').id);
+    return c.json({ posts });
   });
 
   // Hero image on a post that is already live. The pipeline only knows about
@@ -1779,17 +1798,53 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
   });
 
+  // ── Meta sign-in: connect channels without pasting a token ───────────────
+  // The panel names its own origin, because the redirect address Meta sends
+  // the operator back to is on it. Nothing here replies with the app secret,
+  // the code or any token: candidates carry names and ids only.
+  app.get('/api/distribution/meta', (c) => {
+    const parsed = metaSignInQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    return c.json({ meta_sign_in: metaSignInStatus(parsed.data.origin, options.metaSignIn) });
+  });
+
+  app.post('/api/distribution/meta/sign-ins', async (c) => {
+    const parsed = startSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await startSignIn(c.get('platform').id, parsed.data, options.metaSignIn) }, 201);
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/distribution/meta/sign-ins/exchange', async (c) => {
+    const parsed = exchangeSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await exchangeSignIn(c.get('platform').id, parsed.data, options.metaSignIn) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.post('/api/distribution/meta/sign-ins/:id/connect', async (c) => {
+    const parsed = connectSignInSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      return c.json({ sign_in: await connectSignIn(c.get('platform').id, c.req.param('id'), parsed.data) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
   // ── Sessions & usage ─────────────────────────────────────────────────────
   app.get('/api/sessions', async (c) => {
-    const limit = Math.min(Number(c.req.query('limit') ?? 50), 200);
-    const rows = await q(
-      `SELECT s.*, a.title article_title, a.slug article_slug
-       FROM agent_sessions s LEFT JOIN articles a ON a.id = s.article_id
-       WHERE s.platform_id = $2
-       ORDER BY s.started_at DESC LIMIT $1`,
-      [limit, c.get('platform').id],
-    );
-    return c.json({ sessions: rows });
+    const parsed = sessionsQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    const platformId = c.get('platform').id;
+    const [list, agents] = await Promise.all([listSessions(platformId, parsed.data), sessionAgents(platformId)]);
+    return c.json({ sessions: list.sessions, budgets: budgets(), agents, has_more: list.has_more });
   });
 
   app.get('/api/usage', async (c) => {
@@ -1853,14 +1908,24 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
       return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
     }
+    if (EXPLAINER_ROTATION_SETTING in body) {
+      const parsed = explainerRotationSchema.safeParse(body[EXPLAINER_ROTATION_SETTING]);
+      if (!parsed.success) {
+        return c.json({ error: describeIssue(EXPLAINER_ROTATION_SETTING, parsed.error.issues[0]) }, 400);
+      }
+    }
     if (MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body) {
       const parsed = maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]);
       if (!parsed.success) {
         return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
       }
     }
+    if ('publish_mode' in body && !isPublishMode(body.publish_mode)) {
+      return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
+    }
     const allowed = [
       'daily_auto_topic',
+      EXPLAINER_ROTATION_SETTING,
       'models',
       'publish_mode',
       MAX_REVISION_ROUNDS_SETTING,
@@ -1870,15 +1935,16 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       'distribution_enabled',
       ...placementKeys,
     ];
+    const dailyWasOn = await dailyPublishingOn(platformId);
     for (const key of allowed) {
-      if (!(key in body)) continue;
-      if (key === 'publish_mode' && !['approval', 'auto', 'draft'].includes(String(body[key]))) {
-        return c.json({ error: 'publish_mode must be approval | auto | draft' }, 400);
-      }
-      await setSetting(platformId, key, body[key]);
+      if (key in body) await setSetting(platformId, key, body[key]);
     }
     if (llm) await saveLlmSettings(platformId, llm);
     clearSettingsCaches();
+    log.info('settings saved', { platform_id: platformId });
+    if (!dailyWasOn && (await dailyPublishingOn(platformId))) {
+      trackEvent(await dailyAutoTopicEnabledEvent(platformId));
+    }
     // Same shape as the GET: saving a token must refresh the readiness the
     // panel just warned about, without a reload.
     return c.json(await settingsReply(platformId));

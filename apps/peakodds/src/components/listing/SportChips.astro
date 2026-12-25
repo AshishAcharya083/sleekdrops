@@ -1,7 +1,9 @@
 ---
-// Chip links to sport pages, the current one filled.
+// Chip links to sport pages: a paper pill with the sport's ball on its fill,
+// the current one filled ink.
 import { editionHref, type Edition } from '@data/editions';
-import type { SportListing } from '@lib/listing';
+import { sportGlyph } from '@lib/artwork';
+import { sportFill, type SportListing } from '@lib/listing';
 
 interface Props {
   sports: readonly Pick<SportListing, 'slug' | 'name'>[];
@@ -22,7 +24,9 @@ const { sports, edition, current, labelledBy } = Astro.props;
           class="chip"
           href={editionHref(edition.id, sport.slug)}
           aria-current={sport.slug === current ? 'page' : undefined}
+          style={`--chip-fill: ${sportFill(sport.name)}`}
         >
+          <span class="glyph" aria-hidden="true" set:html={sportGlyph(sport.name)} />
           {sport.name}
         </a>
       </li>
@@ -43,28 +47,83 @@ const { sports, edition, current, labelledBy } = Astro.props;
   .chip {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-2);
     min-height: var(--tap-target);
-    padding: 0 var(--space-4);
-    border: var(--border-width) solid var(--color-border-strong);
+    padding: var(--space-1) 14px var(--space-1) 5px;
+    border: var(--border-ink) solid var(--color-ink);
     border-radius: var(--radius-full);
-    background: var(--color-surface);
-    color: var(--color-text-2);
-    font: 700 var(--text-sm) / 1 var(--font-body);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 800 var(--text-md) / 1 var(--font-body);
     text-decoration: none;
-    transition:
-      background-color var(--motion-duration) var(--motion-ease),
-      color var(--motion-duration) var(--motion-ease),
-      border-color var(--motion-duration) var(--motion-ease);
+    box-shadow: var(--shadow-hard-xs);
+  }
+
+  .glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--chip-fill, var(--sport-other));
+  }
+
+  .glyph :global(svg) {
+    width: 22px;
+    height: 22px;
   }
 
   .chip:hover {
-    border-color: var(--color-text);
-    color: var(--color-text);
+    background: var(--color-cream-2);
   }
 
   .chip[aria-current] {
-    border-color: var(--color-text);
-    background: var(--color-text);
-    color: var(--color-bg);
+    background: var(--color-ink);
+    color: var(--color-cream);
+    box-shadow: none;
+  }
+
+  .chip[aria-current] .glyph {
+    border-color: var(--color-cream);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chip {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+
+    .chip:not([aria-current]):hover {
+      transform: translate(-1px, -1px);
+      box-shadow: var(--shadow-offset-sm) var(--shadow-offset-sm) 0 var(--color-ink);
+    }
+
+    .chip:not([aria-current]):active {
+      transform: translate(var(--shadow-offset-xs), var(--shadow-offset-xs));
+      box-shadow: none;
+    }
+
+    .chip:hover .glyph :global(.art-wiggle) {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: chip-wiggle var(--motion-wiggle) ease;
+    }
+
+    @keyframes chip-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+      30% {
+        rotate: -12deg;
+      }
+      65% {
+        rotate: 9deg;
+      }
+    }
   }
 </style>

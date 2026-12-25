@@ -98,6 +98,11 @@ const EVENT_PROPERTIES = {
   [EVENTS.analyticsEnabled]: ['source'],
   [EVENTS.promoCopy]: ['slug', 'placement'],
   [EVENTS.offerClick]: ['slug', 'placement', 'edition'],
+  [EVENTS.advertiseEmailClick]: ['edition', 'source'],
+  [EVENTS.advertiseCopy]: ['edition', 'source'],
+  [EVENTS.advertiseLinkClick]: ['edition', 'source'],
+  [EVENTS.calculatorUsed]: ['calculator', 'bet_type', 'selections', 'each_way'],
+  [EVENTS.dutchingUsed]: ['calculator', 'selections'],
 } satisfies { [Name in EventName]: readonly (keyof EventProperties[Name])[] };
 
 test('every event in EVENTS is documented with its properties, and every documented event is in EVENTS', () => {
@@ -133,6 +138,11 @@ test('an undocumented event, a stale doc section or a property mismatch is caugh
     'analytics_enabled is in EVENTS but has no section in the doc',
     'promo_copy is in EVENTS but has no section in the doc',
     'offer_click is in EVENTS but has no section in the doc',
+    'advertise_email_click is in EVENTS but has no section in the doc',
+    'advertise_copy is in EVENTS but has no section in the doc',
+    'advertise_link_click is in EVENTS but has no section in the doc',
+    'calculator_used is in EVENTS but has no section in the doc',
+    'dutching_used is in EVENTS but has no section in the doc',
     'newsletter_signed_up is documented but not in EVENTS',
     'edition_chosen documents properties [edition, screen], not [edition]',
   ]);

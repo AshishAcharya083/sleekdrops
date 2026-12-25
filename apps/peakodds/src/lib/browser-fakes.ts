@@ -131,6 +131,14 @@ export class FakeElement {
     return this.attributes.has(name);
   }
 
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
   private static attributeOf(selector: string): string {
     const attribute = /^\[([a-z-]+)\]$/.exec(selector)?.[1];
     if (!attribute) throw new Error(`The fake only supports [attribute] selectors, not ${selector}`);

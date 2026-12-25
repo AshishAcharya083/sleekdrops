@@ -3,36 +3,259 @@
 // has no page for. It is drawn in the Global edition, the one for readers the
 // site cannot place.
 import SiteLayout from '@layouts/SiteLayout.astro';
-import EmptyPanel from '@components/listing/EmptyPanel.astro';
-import Eyebrow from '@components/listing/Eyebrow.astro';
 import { editionHomeLabel } from '@data/edition-labels';
 import { EDITIONS, editionHref, getEdition } from '@data/editions';
+import { sportGlyph } from '@lib/artwork';
 import { pageMeta } from '@lib/page-meta';
 
 const edition = getEdition('global');
 const meta = pageMeta(edition, { heading: 'Page not found', summary: 'There is no page at this address' });
-const actions = EDITIONS.map((option) => ({ label: editionHomeLabel(option.id), href: editionHref(option.id) }));
+// The Australian edition home is the primary way on.
+const actions = EDITIONS.map((option) => ({
+  label: editionHomeLabel(option.id),
+  href: editionHref(option.id),
+  primary: option.id === 'au',
+}));
 ---
 
-<SiteLayout {...meta} canonicalPath="/404" edition={edition} noindex>
-  <div class="not-found">
-    <Eyebrow parts={['404']} />
-    <h1>Page not found</h1>
-    <EmptyPanel title="Nothing at this address" actions={actions}>
-      It may have moved, or the link may be mistyped.
-    </EmptyPanel>
+<SiteLayout {...meta} canonicalPath="/404" edition={edition} noindex backdrop="halftone">
+  <div class="nf-grid">
+    <div class="nf-text">
+      <p class="nf-tag"><span>404</span></p>
+      <h1>Page not found</h1>
+      <section class="nf-coupon" aria-labelledby="nf-coupon-title">
+        <h2 id="nf-coupon-title">Nothing at this address</h2>
+        <p>It may have moved, or the link may be mistyped.</p>
+        <div class="nf-actions">
+          {
+            actions.map((action) => (
+              <a class="nf-button" href={action.href} data-solid={action.primary ? '' : undefined}>
+                {action.label}
+              </a>
+            ))
+          }
+        </div>
+      </section>
+    </div>
+    <div class="nf-sticker" aria-hidden="true">
+      <b>404</b>
+      <span class="nf-ball" aria-hidden="true"><Fragment set:html={sportGlyph('Football')} /></span>
+    </div>
   </div>
 </SiteLayout>
 
 <style>
-  .not-found {
-    max-width: var(--max-prose);
+  .nf-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+    gap: var(--space-10);
+    align-items: center;
+    padding-top: clamp(var(--space-10), 6vw, var(--space-not-found-top));
+  }
+
+  .nf-tag {
+    display: flex;
+    margin: 0;
+  }
+
+  .nf-tag span {
+    padding: var(--space-badge-block) var(--space-badge-inline);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+    font: 700 var(--text-label) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
   }
 
   h1 {
-    margin: var(--space-3) 0 var(--space-8);
-    font-size: clamp(var(--text-4xl), 5vw, calc(var(--text-5xl) + var(--space-1)));
-    line-height: 1.05;
-    letter-spacing: -0.025em;
+    margin: var(--space-3-5) 0 var(--space-8);
+    font: 900 clamp(2.75rem, 7vw, 6rem) / 0.92 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    text-wrap: balance;
+  }
+
+  .nf-coupon {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-3);
+    padding: clamp(var(--space-5-5), 3vw, var(--space-8));
+    border: var(--border-ink) dashed var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+  }
+
+  .nf-coupon h2 {
+    margin: 0;
+    font: 900 clamp(1.375rem, 2.6vw, 1.75rem) / 1.05 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+
+  .nf-coupon p {
+    max-width: 56ch;
+    margin: 0;
+    color: var(--color-ink-2);
+  }
+
+  .nf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-1-5);
+  }
+
+  /* Links drawn as ui/Button.astro's pills: flare for the primary, paper for the other. */
+  .nf-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 800 var(--text-body) / 1.1 var(--font-body);
+    text-decoration: none;
+    box-shadow: var(--shadow-hard-sm);
+  }
+
+  .nf-button[data-solid] {
+    background: var(--color-flare);
+  }
+
+  .nf-button:hover {
+    background: var(--color-cream-2);
+    transform: translate(var(--press-hover), var(--press-hover));
+    box-shadow: var(--press-hover) var(--press-hover) 0 var(--color-ink);
+  }
+
+  .nf-button[data-solid]:hover {
+    background: var(--color-flare);
+  }
+
+  .nf-button:active {
+    transform: translate(var(--shadow-offset-sm), var(--shadow-offset-sm));
+    box-shadow: none;
+  }
+
+  .nf-sticker {
+    position: relative;
+    justify-self: center;
+    width: 100%;
+    max-width: var(--size-not-found-sticker);
+    aspect-ratio: 1;
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--texture-sunburst);
+    box-shadow: var(--shadow-hard-xl);
+  }
+
+  .nf-sticker b {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font: 900 clamp(4.5rem, 12vw, 9.375rem) / 1 var(--font-display);
+    letter-spacing: -0.06em;
+    transform: rotate(var(--tilt-sticker-md));
+  }
+
+  .nf-ball {
+    position: absolute;
+    top: 6%;
+    right: -4%;
+    display: grid;
+    place-items: center;
+    width: 30%;
+    aspect-ratio: 1;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-sm);
+    transform: rotate(24deg);
+  }
+
+  /* Sizes the ball glyph the sport-glyph helper puts in the disc. */
+  .nf-ball :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .nf-button {
+      transition:
+        transform var(--motion-press) var(--ease-out),
+        box-shadow var(--motion-press) var(--ease-out),
+        background-color var(--motion-press) var(--ease-out);
+    }
+
+    .nf-ball {
+      animation: nf-wiggle var(--motion-wiggle) var(--ease-pop) var(--motion-wiggle-delay) 2;
+    }
+
+    /* Keeping nf-wiggle in the list stops it replaying when the pointer leaves. */
+    .nf-sticker:hover .nf-ball {
+      animation:
+        nf-wiggle var(--motion-wiggle) var(--ease-pop) var(--motion-wiggle-delay) 2,
+        nf-wiggle-again var(--motion-wiggle) var(--ease-pop);
+    }
+  }
+
+  /* One wiggle under two names, so a hover can start it again after the first two. */
+  @keyframes nf-wiggle {
+    0%,
+    100% {
+      transform: rotate(24deg);
+    }
+
+    30% {
+      transform: rotate(10deg);
+    }
+
+    65% {
+      transform: rotate(34deg);
+    }
+  }
+
+  @keyframes nf-wiggle-again {
+    0%,
+    100% {
+      transform: rotate(24deg);
+    }
+
+    30% {
+      transform: rotate(10deg);
+    }
+
+    65% {
+      transform: rotate(34deg);
+    }
+  }
+
+  @media (max-width: 1020px) {
+    .nf-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-8);
+    }
+
+    .nf-sticker {
+      order: -1;
+      max-width: var(--size-not-found-sticker-md);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .nf-sticker {
+      max-width: var(--size-not-found-sticker-sm);
+      box-shadow: var(--shadow-hard-md);
+    }
+
+    .nf-button {
+      flex: 1 1 auto;
+    }
   }
 </style>

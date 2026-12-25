@@ -3,6 +3,7 @@ import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import EditionHome from '@components/listing/EditionHome.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { buildNow } from '@lib/build-clock';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 
 export const getStaticPaths = (async () =>
@@ -27,5 +28,5 @@ const { edition, posts } = Astro.props;
   canonicalPath={editionHref(edition.id)}
   edition={edition}
 >
-  <EditionHome edition={edition} posts={posts} now={new Date()} />
+  <EditionHome edition={edition} posts={posts} now={buildNow()} />
 </SiteLayout>

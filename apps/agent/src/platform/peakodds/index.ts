@@ -11,12 +11,34 @@
 // moment the price moves; racing needs form data and late scratchings change
 // the field; Same Game Multi builders push a high-risk bookmaker product.
 import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
-import { PEAKODDS_SHAPES } from './formats.js';
+import { PEAKODDS_SHAPES, PUNTERGANG_GUIDE_SHAPES, PUNTERGANG_MYTH_BUSTER_SHAPE } from './formats.js';
 import type { PlatformSeed } from '../types.js';
 
 // Mirrors apps/peakodds/src/lib/content-source.ts, which filters the site
 // build's reads of the shared content tables by this id.
 export const PEAKODDS_PLATFORM_ID = 'peakodds';
+
+// Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives every
+// sport a sport page, published or not. peakodds.test.ts and the site's
+// site.test.ts assert the same literals.
+export const PEAKODDS_SPORTS = [
+  'AFL',
+  'NRL',
+  'Cricket',
+  'Football',
+  'Rugby Union',
+  'Basketball',
+  'Tennis',
+  'Golf',
+  'NFL',
+  'Combat Sports',
+] as const;
+
+export type PeakoddsSport = (typeof PEAKODDS_SPORTS)[number];
+
+export function isPeakoddsSport(value: unknown): value is PeakoddsSport {
+  return typeof value === 'string' && (PEAKODDS_SPORTS as readonly string[]).includes(value);
+}
 
 /**
  * Bare hostnames; a subdomain of one is blocked too. Licensed Australian
@@ -146,6 +168,9 @@ export const peakoddsSeed: PlatformSeed = {
   platform: {
     id: PEAKODDS_PLATFORM_ID,
     name: 'PunterGang',
+    // Mirrors apps/peakodds/src/data/site.ts (BYLINE_NAME): the site shows the
+    // same byline on every article; this file's tests and the site's site.test.ts
+    // assert the same literal.
     bylineName: 'PunterGang Editorial Team',
     brandText: `PunterGang is an independent editorial sports-betting site: match previews, round
 roundups, player and award markets, and plain-English explainers, built on the
@@ -154,23 +179,9 @@ PunterGang may earn from, and no pick, price or opinion is chosen because of
 them.`,
     audience:
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',
-    // Mirrors apps/peakodds/src/data/site.ts (SITE_SPORTS): the site gives
-    // every category a sport page, published or not. peakodds.test.ts and the
-    // site's site.test.ts assert the same literals.
-    categories: [
-      'AFL',
-      'NRL',
-      'Cricket',
-      'Football',
-      'Rugby Union',
-      'Basketball',
-      'Tennis',
-      'Golf',
-      'NFL',
-      'Combat Sports',
-    ],
+    categories: [...PEAKODDS_SPORTS],
     postTypes: ['article', 'guide', 'preview'],
-    articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
+    articleShapes: [...PEAKODDS_SHAPES, ...PUNTERGANG_GUIDE_SHAPES, PUNTERGANG_MYTH_BUSTER_SHAPE].map((shape) => shape.id),
     editorialRules: EDITORIAL_RULES,
     monetisation: 'betting',
     blockedLinkDomains: [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS],
@@ -179,16 +190,22 @@ them.`,
       'major sporting fixtures this weekend team news and injuries',
       'player award markets favourites this season',
       'sports betting explainer questions punters ask',
+      'bookmaker margin overround and fair odds explained',
+      'implied probability from decimal odds explained',
+      'why backing the favourite every time loses money',
+      'closing line value explained',
+      'sports betting winning streak small sample size luck',
+      'AI sports tipping accuracy against the betting market',
     ],
     agentGoals: {
       scout:
-        'Find upcoming team and individual sport fixtures, rounds and player or award markets worth a preview, each with a confirmed start time from a dated source. Never racing, never futures or market movers, never bookmaker reviews, promotions or calculators.',
+        "Find upcoming team and individual sport fixtures, rounds and player or award markets worth a preview, each with a confirmed start time from a dated source. Also find evergreen explainer topics on the maths behind betting and the beliefs punters get wrong: the bookmaker's margin and the fair price, implied probability, why backing favourites still loses, closing line value, why a small sample proves little, and what AI tipping in general can and cannot do - never PunterGang's own picks. An explainer explains and never promises a way to win, profit or beat the bookmaker. Never racing, never futures or market movers, never bookmaker reviews, promotions or calculator tools.",
       research:
         'Cite a source for the start time and for every price, with the time the price was seen. Take prices only from odds-comparison or news sources; drop any price a bookmaker page alone shows.',
       keyword:
-        'Target the queries a punter types before a game ("<team> v <team> tips", "<round> preview"), never bookmaker, bonus or promo-code queries.',
+        'Target the queries a punter types before a game ("<team> v <team> tips", "<round> preview") or to understand the maths ("what is implied probability", "bookmaker margin explained", "why do favourites lose"), never bookmaker, bonus, promo-code or "how to win" queries.',
       angle:
-        'Find the one fact the market may be underrating, and say plainly how it could be wrong.',
+        'For a preview, find the one fact the market may be underrating, and say plainly how it could be wrong. For an explainer, find the belief the worked maths does not support, and show where the reading stops.',
       outline:
         'Follow the shape exactly; for a preview the picks table has only Market, Selection, Indicative odds (decimal) and As at.',
       write:

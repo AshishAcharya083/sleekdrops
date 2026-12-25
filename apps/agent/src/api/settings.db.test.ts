@@ -30,13 +30,17 @@ const { seedPlatforms } = await import('../platform/profiles.js');
 const { visionJson } = await import('../llm/genai.js');
 const { llmCredentials, platformImageModel, replaceStoredCodexLogin } = await import('../llm/index.js');
 const { createApp } = await import('./server.js');
+const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 
 import type { GenaiClient } from '../llm/genai.js';
 import type { CredentialKey, CredentialStatus, EngineStatus, LlmSettings } from '../llm/index.js';
+import type { AgentEvent } from '../lib/productEvents.js';
 
 /** The fields of a GET or PUT /api/settings reply these tests read. */
 interface SettingsReply {
   publish_mode?: unknown;
+  daily_auto_topic?: unknown;
+  explainer_rotation?: unknown;
   llm: LlmSettings;
   llm_credentials: Record<CredentialKey, CredentialStatus>;
   engines: EngineStatus;
@@ -341,4 +345,61 @@ test('an image model outside the offered ones is refused before anything is save
   const { body } = await readSettings('sleekdrops');
   assert.equal(body.llm.image_model, undefined);
   assert.notEqual(body.publish_mode, 'draft');
+});
+
+test('daily_auto_topic_enabled is sent only by the save that switches daily publishing on', { skip }, async () => {
+  const events: AgentEvent[] = [];
+  const recordingApp = createApp({ trackEvent: (event) => events.push(event) });
+  const save = async (body: object) => {
+    const reply = await call(recordingApp, 'peakodds', '/api/settings', { method: 'PUT', body });
+    assert.equal(reply.status, 200);
+    return events.splice(0);
+  };
+  const enabled = (scoutIntervalHours: number, workerEnabled: boolean): AgentEvent[] => [
+    {
+      name: AGENT_EVENTS.dailyAutoTopicEnabled,
+      distinctId: 'peakodds',
+      properties: { platform_id: 'peakodds', scout_interval_hours: scoutIntervalHours, worker_enabled: workerEnabled },
+    },
+  ];
+
+  assert.deepEqual(await save({ daily_auto_topic: false, publish_mode: 'approval' }), [], 'off stays off');
+  assert.deepEqual(await save({ daily_auto_topic: true }), [], 'publishing still needs approval');
+  assert.deepEqual(
+    await save({ publish_mode: 'auto', scout_interval_hours: 12, worker_enabled: false }),
+    enabled(12, false),
+    'auto publishing completes the switch, reported with the settings it left',
+  );
+  assert.deepEqual(await save({ daily_auto_topic: true, publish_mode: 'auto' }), [], 'on stays on');
+  assert.deepEqual(await save({ publish_mode: 'draft' }), [], 'switching it off sends nothing');
+  assert.deepEqual(await save({ daily_auto_topic: true, publish_mode: 'auto' }), enabled(12, false));
+
+  await save({ daily_auto_topic: false });
+  const refused = await call(recordingApp, 'peakodds', '/api/settings', {
+    method: 'PUT',
+    body: { daily_auto_topic: true, publish_mode: 'sometimes' },
+  });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(events, [], 'a refused save writes and reports nothing');
+  assert.equal((await readSettings('peakodds')).body.daily_auto_topic, false);
+});
+
+test('the explainer rotation starts on for PunterGang and off elsewhere, and only a boolean saves', { skip }, async () => {
+  assert.equal((await readSettings('peakodds')).body.explainer_rotation, true);
+  assert.equal((await readSettings('sleekdrops')).body.explainer_rotation, false);
+
+  const refused = await call<{ error: string }>(app, 'peakodds', '/api/settings', {
+    method: 'PUT',
+    body: { explainer_rotation: 'every other day', publish_mode: 'draft' },
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /^explainer_rotation: /);
+  assert.notEqual((await readSettings('peakodds')).body.publish_mode, 'draft', 'a refused save writes nothing');
+
+  const off = await saveSettings('peakodds', { explainer_rotation: false });
+  assert.equal(off.status, 200);
+  assert.equal(off.body.explainer_rotation, false);
+  const on = await saveSettings('sleekdrops', { explainer_rotation: true });
+  assert.equal(on.body.explainer_rotation, true);
+  assert.equal((await readSettings('peakodds')).body.explainer_rotation, false, "each site's own");
 });

@@ -38,10 +38,14 @@ services:
       - SITE_URL
       - PEAKODDS_GITHUB_REPO
       - PEAKODDS_SITE_URL
+      - SLEEKDROPS_DEV_SITE_URL
+      - PEAKODDS_DEV_SITE_URL
       - SUPABASE_URL
       - SUPABASE_SERVICE_ROLE_KEY
       - SUPABASE_IMAGES_BUCKET
       - SEARXNG_URL
+      - WEB_ACCESS_URL
+      - WEB_ACCESS_TOKEN
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL
@@ -52,6 +56,9 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
+      - FACEBOOK_APP_ID
+      - FACEBOOK_APP_SECRET
+      - FACEBOOK_GRAPH_VERSION
     # Public publish targets, the shared project's address and the search
     # service's private address. A value set in Hera's config wins over these.
     envDefaults:
@@ -59,22 +66,32 @@ services:
       SITE_URL: https://sleekdrops.com
       PEAKODDS_GITHUB_REPO: AshishAcharya083/sleekdrops
       PEAKODDS_SITE_URL: https://puntergang.com
+      SLEEKDROPS_DEV_SITE_URL: https://develop.sleekdrops.pages.dev
+      PEAKODDS_DEV_SITE_URL: https://develop.puntergang.pages.dev
       SUPABASE_URL: https://ofcujovpxfoxvpfkszmf.supabase.co
       SUPABASE_IMAGES_BUCKET: images
       SEARXNG_URL: http://searxng:8080
     # It starts and serves without these: a stage with no engine credential
     # fails naming it, the image stage skips itself without the Supabase key,
-    # and every web and image search fails closed without SEARXNG_URL. Engine
-    # credentials can also be saved in admin Settings instead. The admin
-    # panel's feedback widget stays hidden without the flags host and the
-    # identity secret.
+    # and every web and image search fails closed without SEARXNG_URL. With
+    # WEB_ACCESS_URL and WEB_ACCESS_TOKEN set, searches and page reads go to
+    # that service first; SEARXNG_URL is the fallback for searches, and a direct
+    # read for pages. Engine credentials can also be saved in admin Settings
+    # instead. The admin panel's feedback widget stays hidden without the flags
+    # host and the identity secret. Without a development site address the
+    # Overview shows that site's Development link as not configured.
     # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
     # it x 2 copies well under the Session pooler's pool_size of 15.
+    # Without the Meta app's id and secret, Continue with Facebook says which is
+    # missing and pasting a Page token still connects; the Graph version
+    # defaults to the one the adapter is written against.
     optionalEnv:
       - DEVTEAM_FLAGS_HOST
       - DEVTEAM_FEEDBACK_IDENTITY_SECRET
       - SUPABASE_SERVICE_ROLE_KEY
       - SEARXNG_URL
+      - WEB_ACCESS_URL
+      - WEB_ACCESS_TOKEN
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL
@@ -85,6 +102,11 @@ services:
       - CLAUDE_USAGE_HOLD_AT
       - CLAUDE_USAGE_FRESH_MINUTES
       - DATABASE_POOL_MAX
+      - SLEEKDROPS_DEV_SITE_URL
+      - PEAKODDS_DEV_SITE_URL
+      - FACEBOOK_APP_ID
+      - FACEBOOK_APP_SECRET
+      - FACEBOOK_GRAPH_VERSION
     buildEnv: []
   # The agent's private web and image search: upstream SearXNG with
   # apps/searxng/settings.yml. Only the agent reaches it, at SEARXNG_URL, and
@@ -101,3 +123,11 @@ services:
     env:
       - SEARXNG_SECRET
     buildEnv: []
+# The optional agent-web-access service the agent searches and reads pages
+# through before SearXNG (apps/agent/src/tools/webAccess.ts).
+external:
+  web-access:
+    urlEnv: WEB_ACCESS_URL
+    credentials: [WEB_ACCESS_TOKEN]
+    purpose: Web search and page reading for the agent, asked before SearXNG
+    services: [agent]

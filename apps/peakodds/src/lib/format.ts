@@ -1,8 +1,9 @@
-// The site's one display-date formatter ([repo.date-format]) and its one
-// plural helper ([code.plurals]). Every date is shown in the edition's locale
-// and time zone, and every time names its zone: no relative times, no
-// countdowns.
-import type { Edition } from '../data/editions.ts';
+// The site's one display-date formatter ([repo.date-format]), its one
+// plural helper ([code.plurals]), the short form of a source's address and
+// the money and percent formatters every calculator figure is written with.
+// Every date is shown in the edition's locale and time zone, and every time
+// names its zone: no relative times, no countdowns.
+import { getEdition, type Edition, type EditionId } from '../data/editions.ts';
 
 type Zone = Pick<Edition, 'locale' | 'timeZone'>;
 
@@ -12,6 +13,9 @@ interface DayParts {
   month: string;
   year: string;
 }
+
+/** Any locale that writes Latin digits; calendarDay only reads the numeric parts. */
+const CALENDAR_DAY_LOCALE = 'en-AU';
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -73,6 +77,24 @@ export function formatPubDate(day: string, edition: Zone): string {
   return `${shown.day} ${shown.month} ${shown.year}`;
 }
 
+/** A source's date at the precision it was given: '28 Nov 2026', 'Feb 2026' or '2026'. */
+export function formatSourceDate(date: string, edition: Zone): string {
+  if (/^\d{4}$/.test(date)) return date;
+  const month = /^(\d{4})-(\d{2})$/.exec(date);
+  if (!month) return formatPubDate(date, edition);
+  const shown = dayParts(new Date(Date.UTC(Number(month[1]), Number(month[2]) - 1, 1)), {
+    locale: edition.locale,
+    timeZone: 'UTC',
+  });
+  return `${shown.month} ${shown.year}`;
+}
+
+/** A web address as a reader scans it: host and path, without 'www.', query or fragment. 'cricket.com.au/big-bash/rules'. */
+export function formatSourceAddress(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  return `${hostname.replace(/^www\./, '')}${pathname.replace(/\/+$/, '')}`;
+}
+
 /**
  * The calendar days from..to as seen in the edition's zone, month and year
  * written once when shared: 'Fri 27 – Sun 29 Nov 2026', 'Fri 30 Oct – Sun 1 Nov 2026',
@@ -93,15 +115,40 @@ export function formatDayRange(from: Date, to: Date, edition: Zone, now?: Date):
   return endText;
 }
 
-/** A day in the edition's zone as a heading, its full weekday apart from its date: 'Thursday' and '19 Nov 2026'. */
-export function formatDayHeading(at: Date, edition: Zone): { weekday: string; date: string } {
+export interface DayHeading {
+  readonly weekday: string;
+  readonly date: string;
+  readonly shortDate: string;
+  /** '2026-11-19', as calendarDay gives it. */
+  readonly key: string;
+}
+
+/** A day's heading in the edition's zone: 'Thursday', '19 Nov 2026', the short date '19 Nov' and its calendarDay key. */
+export function formatDayHeading(at: Date, edition: Zone): DayHeading {
   const { weekday, day, month, year } = parts(at, edition, {
     weekday: 'long',
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
-  return { weekday, date: `${day} ${month} ${year}` };
+  return { weekday, date: `${day} ${month} ${year}`, shortDate: `${day} ${month}`, key: calendarDay(at, edition) };
+}
+
+/** The calendar day of an instant in a time zone, as 'YYYY-MM-DD': a key to compare days by, never display text. */
+export function calendarDay(at: Date, zone: Pick<Edition, 'timeZone'>): string {
+  const { year, month, day } = parts(at, { locale: CALENDAR_DAY_LOCALE, timeZone: zone.timeZone }, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return `${year}-${month}-${day}`;
+}
+
+/** The calendar day `days` after (or, when negative, before) the 'YYYY-MM-DD' `day`, as calendarDay writes it. */
+export function addCalendarDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, date + days));
+  return calendarDay(shifted, { timeZone: 'UTC' });
 }
 
 /** The short zone name in effect at that instant: 'AEDT' or 'AEST' for Australia/Sydney, 'UTC' for UTC. */
@@ -109,13 +156,13 @@ export function formatZoneName(at: Date, edition: Zone): string {
   return parts(at, edition, { timeZoneName: 'short' }).timeZoneName;
 }
 
-/** The zone named in full, with its city and offset at that instant: 'AEDT, Sydney (UTC+11)'; UTC is just 'UTC'. */
+/** The zone named in full, with its city and offset at that instant: 'AEDT, Sydney time (UTC+11)'; UTC is just 'UTC'. */
 export function formatZoneDetail(at: Date, edition: Zone): string {
   const name = formatZoneName(at, edition);
   if (edition.timeZone === 'UTC') return name;
   const city = edition.timeZone.slice(edition.timeZone.lastIndexOf('/') + 1).replaceAll('_', ' ');
   const offset = parts(at, edition, { timeZoneName: 'shortOffset' }).timeZoneName.replace(/^GMT/, 'UTC');
-  return `${name}, ${city} (${offset})`;
+  return `${name}, ${city} time (${offset})`;
 }
 
 /** The year in the edition's zone, for a copyright line: '2026'. */
@@ -123,7 +170,72 @@ export function formatYear(at: Date, edition: Zone): string {
   return parts(at, edition, { year: 'numeric' }).year;
 }
 
-/** `${n} ${n === 1 ? one : many}`; many defaults to one + 's'. '14 expired previews', '1 guide'. */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
+/**
+ * A count and its noun, thousands grouped; many defaults to one + 's'. '14 expired previews', '1 guide', '1,680 combinations'.
+ * A figure that need not be whole passes its own formatted text as shown: plural(0.5, 'run', 'runs', '0.5') is '0.5 runs'.
+ */
+export function plural(n: number, one: string, many = `${one}s`, shown = formatCount(n)): string {
+  return `${shown} ${n === 1 ? one : many}`;
+}
+
+/**
+ * An amount of money to the cent, in the edition's currency: '$1,234.50' on
+ * the AU edition, '£1,234.50' on Global. A loss keeps its sign: '-$5.00'.
+ */
+export function formatMoney(amount: number, edition: EditionId): string {
+  if (!Number.isFinite(amount)) throw new RangeError(`${amount} is not an amount of money`);
+  const rounded = roundToCents(amount);
+  const sign = rounded < 0 ? '-' : '';
+  const shown = moneyFormatter(edition).format(Math.abs(rounded));
+  return `${sign}${MONEY_SYMBOL[edition]}${shown}`;
+}
+
+/** A result either way with its sign written out: '+$1.90', '-$0.34' or '$0.00'. */
+export function formatSignedMoney(amount: number, edition: EditionId): string {
+  const text = formatMoney(amount, edition);
+  return roundToCents(amount) > 0 ? `+${text}` : text;
+}
+
+/**
+ * An amount rounded to the nearest cent or penny, halves away from zero, as
+ * a bookmaker or exchange settles it: 1.005 is 1.01 and -0.125 is -0.13,
+ * and nothing rounds to -0.
+ */
+export function roundToCents(amount: number): number {
+  // 1.005 is stored as 1.00499999…, so the cents are read at 15 significant
+  // digits, dropping that binary error before the half is judged.
+  const cents = Math.round(Number((Math.abs(amount) * 100).toPrecision(15)));
+  return cents === 0 ? 0 : (Math.sign(amount) * cents) / 100;
+}
+
+/**
+ * A value already in percent units. By default to at most two places: 37.5 is
+ * '37.5%', 66.666 is '66.67%'. With fixedDecimals always two places, so a
+ * flexi under the 1% TAB minimum reads '0.60%'; a value under 1 then never
+ * rounds up to read '1.00%'.
+ */
+export function formatPercent(value: number, options: { readonly fixedDecimals?: boolean } = {}): string {
+  if (!Number.isFinite(value)) throw new RangeError(`${value} is not a percentage`);
+  if (!options.fixedDecimals) return `${Number(value.toFixed(2))}%`;
+  const rounded = Math.round(value * 100) / 100;
+  return `${(value < 1 ? Math.min(rounded, 0.99) : rounded).toFixed(2)}%`;
+}
+
+/** A whole number with thousands grouped, as a limit reads in a message: 1000000 is '1,000,000'. */
+export function formatCount(value: number): string {
+  if (!Number.isInteger(value)) throw new RangeError(`${value} is not a whole number`);
+  return COUNT_FORMATTER.format(value);
+}
+
+const COUNT_FORMATTER = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });
+const MONEY_SYMBOL: Readonly<Record<EditionId, string>> = { au: '$', global: '£' };
+const moneyFormatters = new Map<EditionId, Intl.NumberFormat>();
+
+function moneyFormatter(edition: EditionId): Intl.NumberFormat {
+  let cached = moneyFormatters.get(edition);
+  if (!cached) {
+    cached = new Intl.NumberFormat(getEdition(edition).locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    moneyFormatters.set(edition, cached);
+  }
+  return cached;
 }

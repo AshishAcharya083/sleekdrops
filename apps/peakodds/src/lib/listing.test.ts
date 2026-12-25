@@ -4,14 +4,17 @@ import {
   assertNoSportSlugClash,
   editionListing,
   emptyRoundTitle,
+  dayMarker,
   groupByDay,
   postRound,
   sportCounts,
   sportInSentence,
+  sportsColumns,
   SPORT_FILLS,
   sportFill,
   sportSlug,
   startWords,
+  ticketStubTime,
   type EditionListing,
   type SportListing,
 } from './listing.ts';
@@ -29,8 +32,8 @@ function post(slug: string, fields: Partial<PeakOddsPost> = {}): PeakOddsPost {
     sport: 'Football',
     postType: 'preview',
     editionId: 'au',
-    author: 'PeakOdds Editorial Team',
     tags: [],
+    sources: [],
     pubDate: '2026-11-10',
     updatedDate: null,
     eventStartsAt: null,
@@ -256,10 +259,38 @@ test('upcoming previews are grouped by the day they start in the edition zone, n
   assert.deepEqual(
     days.map(({ day, previews }) => ({ day, previews: slugs(previews) })),
     [
-      { day: { weekday: 'Thursday', date: '19 Nov 2026' }, previews: ['thu-evening'] },
-      { day: { weekday: 'Friday', date: '20 Nov 2026' }, previews: ['fri-morning', 'fri-evening'] },
+      {
+        day: { weekday: 'Thursday', date: '19 Nov 2026', shortDate: '19 Nov', key: '2026-11-19' },
+        previews: ['thu-evening'],
+      },
+      {
+        day: { weekday: 'Friday', date: '20 Nov 2026', shortDate: '20 Nov', key: '2026-11-20' },
+        previews: ['fri-morning', 'fri-evening'],
+      },
       { day: null, previews: ['unscheduled'] },
     ],
+  );
+});
+
+test('a day is marked Today or Tomorrow by the calendar day in the edition\'s zone', () => {
+  // 09:00 on Saturday 19 Dec in Sydney is still Friday in UTC.
+  const now = new Date('2026-12-18T22:00:00Z');
+  assert.equal(dayMarker('2026-12-19', now, SYDNEY), 'Today');
+  assert.equal(dayMarker('2026-12-20', now, SYDNEY), 'Tomorrow');
+  assert.equal(dayMarker('2026-12-21', now, SYDNEY), null);
+  assert.equal(dayMarker('2026-12-18', now, SYDNEY), null);
+  assert.equal(dayMarker('2026-12-18', now, { timeZone: 'UTC' }), 'Today');
+});
+
+test('the day after the last of a month or year is marked Tomorrow', () => {
+  assert.equal(dayMarker('2027-01-01', new Date('2026-12-31T12:00:00Z'), { timeZone: 'UTC' }), 'Tomorrow');
+  assert.equal(dayMarker('2027-03-01', new Date('2027-02-28T12:00:00Z'), { timeZone: 'UTC' }), 'Tomorrow');
+});
+
+test('sports cards run in three columns when four would leave one card alone on the last row', () => {
+  assert.deepEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(sportsColumns),
+    [3, 4, 3, 4, 3, 3, 4, 4, 3, 4],
   );
 });
 
@@ -270,6 +301,16 @@ test('football codes kick off and every other sport starts', () => {
   for (const sport of ['Tennis', 'Cricket', 'Golf', 'Combat Sports', 'Basketball', 'Horse Racing']) {
     assert.deepEqual(startWords(sport), { upcoming: 'Start', started: 'Started' }, sport);
   }
+});
+
+test('a ticket stub prints the start time and day in the edition zone, as the when line does', () => {
+  const start = new Date('2026-12-19T08:15:00Z');
+  assert.deepEqual(ticketStubTime(start, { locale: 'en-AU', timeZone: 'Australia/Sydney' }), { time: '19:15', day: 'Sat 19' });
+  assert.deepEqual(ticketStubTime(start, { locale: 'en-GB', timeZone: 'UTC' }), { time: '08:15', day: 'Sat 19' });
+  // 23:30 UTC is already the next morning in Sydney.
+  const late = new Date('2026-12-19T23:30:00Z');
+  assert.deepEqual(ticketStubTime(late, { locale: 'en-AU', timeZone: 'Australia/Sydney' }), { time: '10:30', day: 'Sun 20' });
+  assert.deepEqual(ticketStubTime(late, { locale: 'en-GB', timeZone: 'UTC' }), { time: '23:30', day: 'Sat 19' });
 });
 
 test('a sport reads in lower case mid-sentence, except an abbreviation', () => {

@@ -1,14 +1,17 @@
 ---
-// A listing card: the post's contour artwork, sport and round, title, and when
-// it starts as a fixed time in the edition's zone. A preview with a start is
-// an expiry scope, so it greys and shows Expired once its event starts, even
-// on a page built before kick-off.
+// Every listed post as a ticket stub: a sport-fill stub with the ball and the
+// start time and day (or a Guide or Article tag), a dashed perforation with
+// notches, then the eyebrow, the title linking the whole card and when it
+// starts or was published. A preview with a start is an expiry scope: once
+// its event starts, even on a page built before, it turns warm grey, its stub
+// shows a decorative Expired stamp and its title link gains a hidden
+// ', expired', so the state is read out once.
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
-import PostArtwork from '@components/ui/PostArtwork.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import { editionHref, type Edition } from '@data/editions';
+import { sportGlyph } from '@lib/artwork';
 import { formatKickOff, formatPubDate } from '@lib/format';
-import { startWords } from '@lib/listing';
+import { sportFill, startWords, ticketStubTime } from '@lib/listing';
 import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
@@ -17,143 +20,375 @@ interface Props {
   /** The round the post is listed under, for the eyebrow. */
   round: string | null;
   expired: boolean;
+  /** 'compact': the smaller stub the edition home's games board lists in its day columns. */
+  size?: 'default' | 'compact';
 }
 
-const { post, edition, round, expired } = Astro.props;
-const startsAt = post.postType === 'preview' ? post.eventStartsAt : null;
-const eyebrow =
-  post.postType === 'preview'
-    ? [post.sport, ...(round ? [round] : [])]
-    : [post.postType === 'guide' ? 'Guide' : 'Article', post.sport];
+const { post, edition, round, expired, size = 'default' } = Astro.props;
+const isPreview = post.postType === 'preview';
+const startsAt = isPreview ? post.eventStartsAt : null;
+const isExpired = startsAt !== null && expired;
+const readingTag = post.postType === 'guide' ? 'Guide' : 'Article';
+const eyebrow = isPreview ? [post.sport, ...(round ? [round] : [])] : [readingTag, post.sport];
 const words = startWords(post.sport);
+const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
 ---
 
-<article class="card" data-event-starts-at={startsAt?.toISOString()} data-expired={startsAt && expired ? '' : undefined}>
-  <PostArtwork post={post} />
-  <div class="head">
-    <Eyebrow parts={eyebrow} />
-    {startsAt && <ExpiredTag expired={expired} />}
-  </div>
-  <h3 class="title"><a href={editionHref(edition.id, post.slug)}>{post.title}</a></h3>
-  <p class="when">
+<article
+  class="post-card"
+  data-size={size}
+  data-event-starts-at={startsAt?.toISOString()}
+  data-expired={isExpired ? '' : undefined}
+  style={`--sport-fill: ${sportFill(post.sport)}`}
+>
+  <div class="post-card-stub" aria-hidden="true">
+    <span class="post-card-glyph" set:html={sportGlyph(post.sport)} />
     {
-      startsAt ? (
+      stub ? (
         <>
-          <span class="upcoming">{words.upcoming}</span>
-          <span class="started">{words.started}</span>
-          <time datetime={startsAt.toISOString()}>{formatKickOff(startsAt, edition)}</time>
+          <b class="post-card-time">{stub.time}</b>
+          <small class="post-card-day">{stub.day}</small>
         </>
       ) : (
-        <>
-          <span>Published</span>
-          <time datetime={post.pubDate}>{formatPubDate(post.pubDate, edition)}</time>
-        </>
+        !isPreview && <small class="post-card-tag">{readingTag}</small>
       )
     }
-  </p>
+    {
+      startsAt && (
+        <span class="post-card-stamp">
+          <ExpiredTag expired={isExpired} look="stamp" />
+        </span>
+      )
+    }
+  </div>
+  <div class="post-card-body">
+    <div class="post-card-meta">
+      <Eyebrow parts={eyebrow} />
+    </div>
+    <h3 class="post-card-title">
+      <a href={editionHref(edition.id, post.slug)}>
+        {post.title}{startsAt && <span class="visually-hidden" data-expiry-notice hidden={!isExpired}>, expired</span>}
+      </a>
+    </h3>
+    <p class="post-card-when">
+      {
+        startsAt ? (
+          <>
+            <span class="post-card-upcoming">{words.upcoming}</span>
+            <span class="post-card-started">{words.started}</span>
+            <time datetime={startsAt.toISOString()}>{formatKickOff(startsAt, edition)}</time>
+          </>
+        ) : (
+          <>
+            <span>Published</span>
+            <time datetime={post.pubDate}>{formatPubDate(post.pubDate, edition)}</time>
+          </>
+        )
+      }
+    </p>
+  </div>
 </article>
 
 <style>
-  .card {
+  .post-card {
+    --post-card-stub: 100px;
+    --post-card-notch: var(--ticket-notch);
+    --post-card-radius: var(--radius-ticket);
+    --post-card-shadow: 5px;
     position: relative;
+    display: grid;
+    grid-template-columns: var(--post-card-stub) minmax(0, 1fr);
+    min-width: 0;
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--post-card-radius);
+    background: var(--color-paper);
+    box-shadow: var(--post-card-shadow) var(--post-card-shadow) 0 var(--color-ink);
+  }
+
+  /* The notches: half circles of the page's colour cut into the top and bottom edge on the perforation. */
+  .post-card::before,
+  .post-card::after {
+    content: '';
+    position: absolute;
+    left: calc(var(--post-card-stub) - var(--post-card-notch) / 2 - var(--border-ink) / 2);
+    width: var(--post-card-notch);
+    height: var(--post-card-notch);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--notch-bg);
+  }
+
+  .post-card::before {
+    top: calc(var(--post-card-notch) / -2 - var(--border-ink));
+    clip-path: inset(50% 0 0 0);
+  }
+
+  .post-card::after {
+    bottom: calc(var(--post-card-notch) / -2 - var(--border-ink));
+    clip-path: inset(0 0 50% 0);
+  }
+
+  .post-card-stub {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1-5);
     min-width: 0;
+    padding: var(--space-4) var(--space-1-5);
+    border-right: var(--perforation);
+    border-radius: calc(var(--post-card-radius) - var(--border-ink)) 0 0 calc(var(--post-card-radius) - var(--border-ink));
+    background: var(--texture-halftone), var(--sport-fill, var(--sport-other));
+    color: var(--color-ink);
+    text-align: center;
   }
 
-  .card :global(.art) {
-    transition: border-color var(--motion-duration) var(--motion-ease);
+  .post-card-glyph {
+    display: block;
+    width: 40px;
+    height: 40px;
   }
 
-  .card:hover :global(.art) {
-    border-color: var(--color-contour-index);
+  .post-card-glyph :global(svg) {
+    width: 100%;
+    height: 100%;
   }
 
-  .head {
+  .post-card-time {
+    font: 800 19px / 1 var(--font-mono);
+    letter-spacing: -0.03em;
+  }
+
+  .post-card-day,
+  .post-card-tag {
+    font: 700 10.5px / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .post-card-tag {
+    padding: 3px 7px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    background: var(--color-paper);
+  }
+
+  .post-card-stamp {
+    display: flex;
+    margin-top: var(--space-1);
+  }
+
+  .post-card:not([data-expired]) .post-card-stamp {
+    display: none;
+  }
+
+  .post-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-4) var(--space-4-5) var(--space-4) var(--space-5-5);
+  }
+
+  .post-card-meta {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-height: 26px;
-    margin-top: 2px;
+    min-height: 24px;
   }
 
-  .head > :global(.eyebrow) {
-    min-width: 0;
-  }
-
-  .title {
+  .post-card-title {
     margin: 0;
-    font: 600 var(--text-2xl) / 1.22 var(--font-display);
-    letter-spacing: -0.015em;
-    color: var(--color-text);
+    color: var(--color-ink);
+    font: 800 19px / 1.22 var(--font-body);
+    letter-spacing: -0.02em;
     text-wrap: pretty;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
-  .title a {
+  .post-card-title a {
     color: inherit;
     text-decoration: none;
-    background: linear-gradient(var(--color-accent), var(--color-accent)) 0 100% / 0 1.5px no-repeat;
-    transition: background-size var(--motion-duration) var(--motion-ease);
   }
 
-  /* The whole card is the link's target; the ring is drawn around the card. */
-  .title a::after {
+  /* The whole card is the link's target; the focus ring is drawn around the card. */
+  .post-card-title a::after {
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: var(--radius-lg);
+    border-radius: var(--post-card-radius);
   }
 
-  .title a:focus-visible {
+  .post-card-title a:focus-visible {
     outline: none;
   }
 
-  .card:has(.title a:focus-visible) {
-    border-radius: var(--radius-lg);
-    outline: 2px solid var(--color-focus);
-    outline-offset: 6px;
+  .post-card:has(.post-card-title a:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: 5px;
   }
 
-  .card:hover .title a {
-    background-size: 100% 1.5px;
+  .post-card:hover .post-card-title a {
+    text-decoration: underline;
+    text-decoration-thickness: var(--border-tag);
+    text-underline-offset: 3px;
   }
 
-  .when {
+  .post-card-when {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px var(--space-2);
     margin: auto 0 0;
-    padding-top: var(--space-3);
-    border-top: var(--border-width) solid var(--color-border);
-    font: 600 var(--text-caption) / 1.45 var(--font-body);
-    color: var(--color-text-muted);
+    padding-top: var(--space-2-5);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink-2);
+    font: 700 var(--text-caption) / 1.45 var(--font-body);
   }
 
-  .when time {
-    font: 500 var(--text-caption) / 1.45 var(--font-mono);
-    color: var(--color-text-2);
+  .post-card-when time {
+    color: var(--color-ink);
+    font: 600 var(--text-caption) / 1.45 var(--font-mono);
   }
 
-  .started,
-  .card[data-expired] .upcoming {
+  .post-card-started,
+  .post-card[data-expired] .post-card-upcoming {
     display: none;
   }
 
-  .card[data-expired] .started {
+  .post-card[data-expired] .post-card-started {
     display: inline;
   }
 
-  .card[data-expired] :global(.art-svg) {
-    /* A filter, not opacity: the draw-in animation holds opacity at 1. */
-    filter: grayscale(1) opacity(0.55);
+  .post-card[data-expired] {
+    background: var(--color-grey);
+    box-shadow: var(--shadow-expired);
   }
 
-  .card[data-expired] .title,
-  .card[data-expired] .when time {
-    color: var(--color-text-muted);
+  .post-card[data-expired] .post-card-stub {
+    background: var(--texture-halftone), var(--color-grey-2);
+  }
+
+  .post-card[data-expired] .post-card-glyph {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+
+  .post-card[data-expired] .post-card-title,
+  .post-card[data-expired] .post-card-when,
+  .post-card[data-expired] .post-card-when time {
+    color: var(--color-muted);
+  }
+
+  .post-card[data-expired] .post-card-when {
+    border-top-color: var(--color-grey-2);
+  }
+
+  .post-card[data-size='compact'] {
+    --post-card-stub: 78px;
+    --post-card-notch: 20px;
+    --post-card-radius: var(--radius-chip);
+    --post-card-shadow: var(--shadow-offset-sm);
+  }
+
+  .post-card[data-size='compact'] .post-card-stub {
+    gap: 5px;
+    padding: var(--space-2-5) var(--space-1);
+  }
+
+  .post-card[data-size='compact'] .post-card-glyph {
+    width: 28px;
+    height: 28px;
+  }
+
+  .post-card[data-size='compact'] .post-card-time {
+    font-size: 15.5px;
+  }
+
+  .post-card[data-size='compact'] .post-card-day {
+    font-size: 10px;
+  }
+
+  .post-card[data-size='compact'] .post-card-body {
+    gap: 5px;
+    padding: 11px 14px 12px var(--space-4-5);
+  }
+
+  .post-card[data-size='compact'] .post-card-meta {
+    min-height: 0;
+  }
+
+  .post-card[data-size='compact'] .post-card-title {
+    font-size: var(--text-base);
+    line-height: 1.25;
+  }
+
+  .post-card[data-size='compact'] .post-card-when {
+    padding-top: var(--space-2);
+  }
+
+  .post-card[data-size='compact'] .post-card-when,
+  .post-card[data-size='compact'] .post-card-when time {
+    font-size: var(--text-label);
+  }
+
+  /* The compact stub keeps its sizes on phones. */
+  @media (max-width: 640px) {
+    .post-card[data-size='default'] {
+      --post-card-stub: 84px;
+    }
+
+    .post-card[data-size='default'] .post-card-glyph {
+      width: 34px;
+      height: 34px;
+    }
+
+    .post-card[data-size='default'] .post-card-time {
+      font-size: 17px;
+    }
+
+    .post-card[data-size='default'] .post-card-body {
+      padding: 14px 14px 14px var(--space-4-5);
+    }
+
+    .post-card[data-size='default'] .post-card-title {
+      font-size: var(--text-lg);
+    }
+  }
+
+  /* Expired cards never move. */
+  @media (prefers-reduced-motion: no-preference) {
+    .post-card {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .post-card:not([data-expired]):hover {
+      transform: translate(-2px, -2px);
+      box-shadow: var(--shadow-hard-lg);
+    }
+
+    .post-card[data-size='compact']:not([data-expired]):hover {
+      box-shadow: 7px 7px 0 var(--color-ink);
+    }
+
+    .post-card:not([data-expired]):hover .post-card-glyph :global(.art-wiggle) {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: post-card-wiggle var(--motion-wiggle) ease;
+    }
+
+    @keyframes post-card-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+      30% {
+        rotate: -12deg;
+      }
+      65% {
+        rotate: 9deg;
+      }
+    }
   }
 </style>

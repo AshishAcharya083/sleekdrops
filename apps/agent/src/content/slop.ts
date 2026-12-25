@@ -35,6 +35,15 @@
 // passed in (see content/corpus.ts), never fetched, so the scan can run on
 // every review round.
 import { excerpt } from '../lib/excerpt.js';
+import {
+  countWords,
+  FAQ_HEADING,
+  type MarkdownBlock,
+  markdownBlocks,
+  normaliseBreaks,
+  proseLines,
+  SENTENCE_BOUNDARY,
+} from '../lib/markdownText.js';
 
 export type SlopCategory =
   | 'banned-word'
@@ -358,60 +367,6 @@ const EM_DASH_ALLOWANCE_PER_1K = 2;
 // Markdown → prose
 // ---------------------------------------------------------------------------
 
-/**
- * One break per line, whatever the draft was authored on.
- *
- * A carriage return is invisible to a reader but not to a regex: `.` and `$`
- * refuse to span it, so a heading written `## Picks\r` satisfies a `#{1,6}`
- * guard while failing a `#{1,6}\s+(.*)$` capture, and any code that relies on
- * the two agreeing breaks on it. CRLF collapses to LF, which leaves the line
- * count - and therefore every finding's line number - exactly as it was, and a
- * lone CR becomes the break a markdown reader would see anyway. The Unicode
- * separators become spaces rather than breaks, because that is how every
- * markdown renderer treats them.
- */
-function normaliseBreaks(markdown: string): string {
-  return (markdown ?? '').replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, ' ');
-}
-
-/**
- * Blank out everything that is not prose, preserving line count so findings
- * keep real line numbers: fenced code, inline code, link targets, bare URLs,
- * table delimiter rows, and HTML comments.
- */
-export function proseLines(markdown: string): string[] {
-  const out: string[] = [];
-  let inFence = false;
-  for (const raw of normaliseBreaks(markdown).split('\n')) {
-    if (/^\s*(?:```|~~~)/.test(raw)) {
-      inFence = !inFence;
-      out.push('');
-      continue;
-    }
-    if (inFence || /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(raw)) {
-      out.push('');
-      continue;
-    }
-    out.push(
-      raw
-        .replace(/`[^`]*`/g, ' ')
-        // Keep the anchor text of a markdown link, drop its target.
-        .replace(/\]\([^)]*\)/g, '] ')
-        .replace(/https?:\/\/\S+/g, ' ')
-        .replace(/<!--[\s\S]*?-->/g, ' '),
-    );
-  }
-  return out;
-}
-
-function countWords(lines: string[]): number {
-  return lines
-    .join(' ')
-    .replace(/[#>*_[\]]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => /[a-z0-9]/i.test(w)).length;
-}
-
 /** Scan every prose line for `re`, collecting hits with their line numbers. */
 function scan(
   lines: string[],
@@ -472,7 +427,7 @@ function sentenceSpans(lines: string[]): SentenceSpan[] {
   const spans: SentenceSpan[] = [];
   let cursor = 0;
   let keptIndex = 0;
-  for (const raw of body.split(/(?<=[.!?])\s+(?=[A-Z"'“‘])/)) {
+  for (const raw of body.split(SENTENCE_BOUNDARY)) {
     const start = cursor;
     cursor += raw.length + 1;
     const text = raw.trim();
@@ -663,84 +618,21 @@ export const SCAN_THRESHOLDS = {
   houseBlockDraftShare: 0.1,
 };
 
-type BlockKind = 'paragraph' | 'heading' | 'list' | 'table';
-
-interface Block {
-  kind: BlockKind;
-  /** 1-based line the block starts on. */
-  line: number;
-  text: string;
-  words: number;
-  /** Heading level, 0 for everything else. */
-  level: number;
-}
-
-/**
- * One regex for both the heading capture and the "stop at the next heading"
- * guard in `blocks`. Two spellings of the same intent is how the block walker
- * loses its guarantee of progress: a line the guard calls a heading but the
- * capture cannot parse would be collected by neither branch.
- */
-const HEADING_LINE = /^\s*(#{1,6})\s+(.*)$/;
-
-function kindOf(line: string): BlockKind {
-  if (/^\s*\|/.test(line)) return 'table';
-  if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) return 'list';
-  return 'paragraph';
-}
-
-/** Prose lines grouped into markdown blocks, each keeping its start line. */
-function blocks(lines: string[]): Block[] {
-  const out: Block[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-    const heading = HEADING_LINE.exec(line);
-    if (heading) {
-      const text = heading[2].trim();
-      out.push({ kind: 'heading', line: i + 1, text, words: countWords([text]), level: heading[1].length });
-      i += 1;
-      continue;
-    }
-    const kind = kindOf(line);
-    const start = i;
-    const parts: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !HEADING_LINE.test(lines[i]) &&
-      kindOf(lines[i]) === kind
-    ) {
-      parts.push(lines[i].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim());
-      i += 1;
-    }
-    const text = parts.join(' ');
-    out.push({ kind, line: start + 1, text, words: countWords([text]), level: 0 });
-  }
-  return out;
-}
-
-const FAQ_HEADING = /^(?:faq|faqs|frequently\s+asked)/i;
-
 /**
  * Line range of the FAQ section, or null. Its answers are uniform by
  * instruction - the site builds FAQPage schema out of them - so the
  * uniformity metrics step around it rather than punishing a required shape.
  */
-function faqRange(list: Block[]): { from: number; to: number } | null {
+function faqRange(list: MarkdownBlock[]): { from: number; to: number } | null {
   const start = list.findIndex((b) => b.kind === 'heading' && b.level === 2 && FAQ_HEADING.test(b.text));
   if (start === -1) return null;
   const next = list.slice(start + 1).find((b) => b.kind === 'heading' && b.level <= 2);
   return { from: list[start].line, to: next ? next.line : Number.MAX_SAFE_INTEGER };
 }
 
-function outsideFaq(list: Block[]): (block: Block) => boolean {
+function outsideFaq(list: MarkdownBlock[]): (block: MarkdownBlock) => boolean {
   const faq = faqRange(list);
-  return (block: Block) => !faq || block.line < faq.from || block.line >= faq.to;
+  return (block: MarkdownBlock) => !faq || block.line < faq.from || block.line >= faq.to;
 }
 
 /** Standard deviation over the mean. 0 = every value identical. */
@@ -757,7 +649,7 @@ function mean(values: number[]): number {
 }
 
 function firstSentence(text: string): string {
-  const [first] = text.split(/(?<=[.!?])\s+(?=[A-Z"'“‘])/);
+  const [first] = text.split(SENTENCE_BOUNDARY);
   return (first ?? text).trim();
 }
 
@@ -807,7 +699,7 @@ interface SectionOpening {
  * The block each H2 opens with. Sections that open on a list, a table or an
  * H3 are skipped: there is no opening passage to compare.
  */
-function sectionOpenings(list: Block[]): SectionOpening[] {
+function sectionOpenings(list: MarkdownBlock[]): SectionOpening[] {
   const out: SectionOpening[] = [];
   for (const [i, block] of list.entries()) {
     if (block.kind !== 'heading' || block.level !== 2) continue;
@@ -950,7 +842,9 @@ export type HouseBlockTag =
   /** The affiliate disclosure a social caption carries, where the endorsement is made. */
   | 'social-disclosure'
   /** The plain-language cue that the destination link is in the first comment. */
-  | 'link-placement-cue';
+  | 'link-placement-cue'
+  /** The cue on a network whose captions cannot carry a clickable link, above the address as text. */
+  | 'link-in-bio-cue';
 
 export interface HouseBlock {
   id: string;
@@ -1091,6 +985,13 @@ export const SOCIAL_HOUSE_BLOCKS: HouseBlock[] = [
     version: 1,
     mandated: true,
     text: 'The link to the full piece is in the first comment.',
+  },
+  {
+    id: 'social-link-in-bio-cue',
+    tag: 'link-in-bio-cue',
+    version: 1,
+    mandated: true,
+    text: 'Full guide: link in bio.',
   },
 ];
 
@@ -1488,7 +1389,7 @@ function structureFindings(lines: string[], spans: SentenceSpan[]): SlopFinding[
     }
   }
 
-  const list = blocks(lines);
+  const list = markdownBlocks(lines);
   const notFaq = outsideFaq(list);
   const paragraphs = list.filter(
     (b) => b.kind === 'paragraph' && b.words >= T.minParagraphWords && notFaq(b),
@@ -1852,13 +1753,13 @@ function specificityFindings(raw: string[], lines: string[]): SlopFinding[] {
   const markers = scan(dense, SPECIFICITY_MARKERS);
   const budget = Math.ceil((T.specificityPer100 * denseWords) / 100);
   if (markers.count < budget) {
-    const paragraphs = blocks(body).filter((b) => b.kind === 'paragraph');
+    const paragraphs = markdownBlocks(body).filter((b) => b.kind === 'paragraph');
     const bare = paragraphs.filter((p) => p.words >= T.bareParagraphWords && !hasSpecific(p.text));
     // Anchored on the paragraphs carrying nothing specific; failing that, on
     // the longest ones, and failing even that on whatever block comes first,
     // so the finding always points somewhere.
     const byLength = [...paragraphs].sort((a, b) => b.words - a.words);
-    const fallback = blocks(lines).slice(0, 1);
+    const fallback = markdownBlocks(lines).slice(0, 1);
     const anchors = (bare.length > 0 ? bare : byLength.length > 0 ? byLength : fallback).slice(
       0,
       EXAMPLES_PER_RULE,
@@ -1948,7 +1849,7 @@ function specificityFindings(raw: string[], lines: string[]): SlopFinding[] {
     (span) => named.test(span.text) && date.test(span.text),
   );
   if (dated.length === 0) {
-    const first = blocks(body)[0];
+    const first = markdownBlocks(body)[0];
     out.push({
       category: 'specificity',
       rule: 'No dated, named source',
@@ -1983,7 +1884,7 @@ function disclosureFindings(raw: string[], lines: string[]): SlopFinding[] {
   if (body.includes(normalise(block.text))) return [];
 
   const reworded = DISCLOSURE_EQUIVALENT.test(lines.join(' '));
-  const anchor = blocks(lines).at(-1);
+  const anchor = markdownBlocks(lines).at(-1);
   return [
     {
       category: 'disclosure',

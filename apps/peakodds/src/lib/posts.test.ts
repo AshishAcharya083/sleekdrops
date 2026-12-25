@@ -12,7 +12,6 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     title: 'Swans v Giants preview',
     category: 'AFL',
     post_type: 'preview',
-    author: 'PeakOdds Editorial Team',
     pub_date: '2026-07-16',
     updated_date: null,
     edition_id: 'au',
@@ -33,8 +32,8 @@ test('a row becomes a typed post with its dek, tags, sport and event times', () 
     sport: 'AFL',
     postType: 'preview',
     editionId: 'au',
-    author: 'PeakOdds Editorial Team',
     tags: ['AFL', 'Round 19'],
+    sources: [],
     pubDate: '2026-07-16',
     updatedDate: null,
     eventStartsAt: new Date('2026-07-18T09:35:00Z'),
@@ -49,8 +48,55 @@ test('a post with no dek, tags or event has empty defaults rather than missing f
   ]);
   assert.equal(post.description, '');
   assert.deepEqual(post.tags, []);
+  assert.deepEqual(post.sources, []);
   assert.equal(post.eventStartsAt, null);
   assert.equal(post.oddsAsAt, null);
+});
+
+/** A guide row whose frontmatter carries these sources. */
+function sourced(sources: unknown): Record<string, unknown> {
+  return row({ slug: 'line-betting', post_type: 'guide', frontmatter_json: { title: 'Line betting', sources } });
+}
+
+test('frontmatter sources become typed sources in citation order, at their own date precision', () => {
+  const [post] = parsePostRows([
+    sourced([
+      { url: 'https://www.cricket.com.au/big-bash/playing-conditions', publisher: 'Cricket Australia', date: '2026-11-28', tier: 'primary' },
+      { url: 'http://espncricinfo.com/stats?season=2026', publisher: 'ESPNcricinfo', date: '2026-02' },
+      { url: 'https://cricviz.com/power-surge', publisher: 'CricViz', date: '2026' },
+      { url: 'https://www.afl.com.au/news', publisher: '  ', date: null },
+    ]),
+  ]);
+  assert.deepEqual(post.sources, [
+    { url: 'https://www.cricket.com.au/big-bash/playing-conditions', publisher: 'Cricket Australia', date: '2026-11-28' },
+    { url: 'http://espncricinfo.com/stats?season=2026', publisher: 'ESPNcricinfo', date: '2026-02' },
+    { url: 'https://cricviz.com/power-surge', publisher: 'CricViz', date: '2026' },
+    { url: 'https://www.afl.com.au/news', publisher: 'afl.com.au', date: null },
+  ]);
+});
+
+test('a source that is not an http or https address fails the build naming the post and the source', () => {
+  for (const url of ['javascript:alert(1)', 'mailto:desk@example.com', 'ftp://files.example.com/a', '/relative/path', 'not a url', 42]) {
+    assert.throws(
+      () => parsePostRows([sourced([{ url: 'https://a.example/1', publisher: 'A' }, { url, publisher: 'B' }])]),
+      { message: "PeakOdds post 'line-betting' has an invalid source 2: expected an http or https url" },
+      String(url),
+    );
+  }
+});
+
+test('malformed frontmatter sources fail the build rather than renumbering the list', () => {
+  assert.throws(() => parsePostRows([sourced('https://a.example')]), {
+    message: "PeakOdds post 'line-betting' has invalid frontmatter sources: expected a list",
+  });
+  assert.throws(() => parsePostRows([sourced(['https://a.example'])]), {
+    message: "PeakOdds post 'line-betting' has an invalid source 1: expected an object",
+  });
+  for (const date of ['28 Nov 2026', '2026-13', '2026-02-30', 2026]) {
+    assert.throws(() => parsePostRows([sourced([{ url: 'https://a.example', publisher: 'A', date }])]), {
+      message: "PeakOdds post 'line-betting' has an invalid source 1: expected a YYYY, YYYY-MM or YYYY-MM-DD date",
+    });
+  }
 });
 
 test('posts are listed newest published day first, then by slug', () => {

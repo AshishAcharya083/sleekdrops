@@ -13,6 +13,10 @@ interface Base {
   text: string;
   /** The accessible name, saying what it copies: 'Copy promo code PGANG26'. */
   label: string;
+  /** The visible label before a copy, 'Copy' unless set: 'Copy address'. */
+  idleLabel?: string;
+  /** data-* hooks a page's own script finds the button by, such as data-advertise-click. */
+  hooks?: Readonly<Record<`data-${string}`, string>>;
 }
 
 /** A promo code reports promo_copy for its offer; any other text reports nothing. */
@@ -20,6 +24,7 @@ type Props = Base & ({ kind: 'promo'; offer: { slug: string; placement: OfferPla
 
 const props = Astro.props;
 const offer = props.kind === 'promo' ? props.offer : undefined;
+const { idleLabel = 'Copy', hooks } = props;
 ---
 
 <span class="copy">
@@ -32,13 +37,14 @@ const offer = props.kind === 'promo' ? props.offer : undefined;
     data-offer-placement={offer?.placement}
     aria-label={props.label}
     hidden
+    {...hooks}
   >
     <span class="label" data-when="idle">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <rect x="9" y="9" width="12" height="12" rx="2"></rect>
         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
       </svg>
-      Copy
+      {idleLabel}
     </span>
     <span class="label" data-when="copied">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

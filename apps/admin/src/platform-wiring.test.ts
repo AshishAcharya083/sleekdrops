@@ -108,7 +108,7 @@ test('Channels and Offers follow the selected platform', () => {
   assert.match(app, /const tabs = platform \? visibleTabs\(TABS, platform\) : TABS;/);
   assert.match(app, /\{tabs\.map\(\(t\) =>/);
   assert.match(pipeline, /onOpenOffers=\{offersEnabled\(platform\) \? \(\) => setOffersFor\(openId\) : null\}/);
-  assert.match(pipeline, /\{onOpenOffers && \(\s*<div className="section">\s*<h2>\s*Offer coverage/);
+  assert.match(pipeline, /\{onOpenOffers && \(\s*<PanelSection\s+heading="Offer coverage"/);
   assert.match(settings, /onSaved\?\.\(\);/, 'saving settings re-reads distribution_enabled');
 });
 

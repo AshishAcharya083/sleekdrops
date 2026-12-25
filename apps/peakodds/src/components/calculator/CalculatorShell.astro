@@ -1,0 +1,208 @@
+---
+// Every calculator page's frame: the slim masthead with the page's heading
+// and intro from data/calculators.ts and the 'No ads or bookmaker links'
+// chip, the paper panel holding the calculator (default slot) beside its
+// ResultsBar (results slot), the copy-link control and the edition's 18+
+// notice. A hub then adds, in order, the bet-type table above the panel, its
+// explainers, how-to steps, the 'Also searched as' line, the FAQ and its
+// related calculators; a bet-type page has its related calculators, its
+// explainers, the 'Also searched as' line and its four FAQs. Its head carries
+// the page's keywords, hreflang links and structured data (CalculatorHead).
+// Page actions beside Copy link, such as Reset, go in the actions slot. The
+// calculation lives in the page address only, so copying the link keeps it;
+// scripts/calculator-shell.ts (syncUrl) points the copy-link control at the
+// current address.
+import BetTypeTable from '@components/calculator/BetTypeTable.astro';
+import CalculatorExplainer from '@components/calculator/CalculatorExplainer.astro';
+import CalculatorFaq from '@components/calculator/CalculatorFaq.astro';
+import CalculatorHead from '@components/calculator/CalculatorHead.astro';
+import CalculatorSteps from '@components/calculator/CalculatorSteps.astro';
+import RelatedCalculators from '@components/calculator/RelatedCalculators.astro';
+import CopyButton from '@components/ui/CopyButton.astro';
+import Icon from '@components/ui/Icon.astro';
+import HelpStrip from '@components/layout/HelpStrip.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import SiteLayout from '@layouts/SiteLayout.astro';
+import { CALCULATOR_KINDS, MAIN_CALCULATOR_SLUG, calculatorPage, type CalculatorPage } from '@data/calculators';
+import { editionLabel } from '@data/edition-labels';
+import { editionHref, type Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { calculatorHref, calculatorName } from '@lib/calculator-pages';
+import { pageMeta } from '@lib/page-meta';
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+}
+
+const { edition, page } = Astro.props;
+const canonicalPath = calculatorHref(edition.id, page);
+const pageLink = new URL(canonicalPath, Astro.site).href;
+const meta = pageMeta(edition, { heading: page.title, summary: page.description });
+const { name, panelLabel, linkSubject } = CALCULATOR_KINDS[page.kind];
+const edition_ = editionLabel(edition.id);
+const home = { label: edition.name, href: editionHref(edition.id) };
+const mainPage = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
+const mainCrumb = { label: calculatorName(mainPage), href: calculatorHref(edition.id, mainPage) };
+const faqHeading = `${page.layout === 'hub' ? name : calculatorName(page)} questions`;
+const explainerId = (index: number): string => `calculator-explainer-${index + 1}`;
+---
+
+<SiteLayout title={meta.title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
+  <CalculatorHead
+    slot="head"
+    edition={edition}
+    page={page}
+    meta={{ title: meta.title, description: page.description }}
+    canonicalPath={canonicalPath}
+  />
+  <ListingPage>
+    <Masthead
+      size="slim"
+      eyebrow={[SITE_NAME, edition_]}
+      eyebrowLabel={`${SITE_NAME} ${edition_}`}
+      title={page.heading}
+      lede={page.intro}
+    >
+      {
+        page.layout === 'hub' ? (
+          <Breadcrumbs slot="crumbs" parent={home} current={calculatorName(page)} />
+        ) : (
+          <Breadcrumbs slot="crumbs" trail={[home]} parent={mainCrumb} current={calculatorName(page)} />
+        )
+      }
+      <Fact slot="facts" term="Calculator" termHidden>
+        <span class="no-ads"><Icon name="check" size={16} />No ads or bookmaker links</span>
+      </Fact>
+    </Masthead>
+    <div class="wrap">
+      {page.layout === 'hub' && <BetTypeTable edition={edition} />}
+      <div class="calc">
+        <section class="panel" aria-labelledby="calculator-heading" data-calculator={page.slug}>
+          <h2 class="visually-hidden" id="calculator-heading">{name}</h2>
+          <div class="panel-head">
+            <span class="panel-label"><Eyebrow parts={[panelLabel]} /></span>
+            <div class="actions" data-copy-scope>
+              <span class="visually-hidden" data-copy-source data-copy-link-source>{pageLink}</span>
+              <CopyButton
+                kind="text"
+                text={pageLink}
+                label={`Copy a link to ${linkSubject}`}
+                idleLabel="Copy link"
+                hooks={{ 'data-copy-link': '' }}
+              />
+              <slot name="actions" />
+            </div>
+          </div>
+          <slot />
+        </section>
+        <slot name="results" />
+      </div>
+      <div class="notice">
+        <HelpStrip edition={edition} look="card" />
+      </div>
+      {page.layout === 'bet-type' && <RelatedCalculators edition={edition} page={page} />}
+      {page.explainers.map((explainer, index) => <CalculatorExplainer explainer={explainer} id={explainerId(index)} />)}
+      {page.layout === 'hub' && <CalculatorSteps steps={page.steps} />}
+      <p class="also">
+        <span class="also-label"><Eyebrow parts={['Also searched as']} /></span>
+        {page.alsoSearchedAs}
+      </p>
+      <CalculatorFaq heading={faqHeading} faq={page.faq} />
+      {page.layout === 'hub' && <RelatedCalculators edition={edition} page={page} />}
+    </div>
+  </ListingPage>
+</SiteLayout>
+
+<style>
+  .no-ads {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* Paper panel and ink results side by side; at 1020px and below the
+     results become the bar stuck to the foot of the window. */
+  .calc {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+    gap: var(--space-8);
+    align-items: start;
+    margin-top: var(--space-8);
+  }
+
+  .panel {
+    --eyebrow-color: var(--color-ink);
+
+    min-width: 0;
+    border: var(--border-heavy) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: var(--border-tag) dashed var(--color-rule);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2-5);
+  }
+
+  .notice {
+    margin-top: var(--space-8);
+  }
+
+  .also {
+    margin: var(--space-12) 0 0;
+    padding: var(--space-4) var(--space-4-5);
+    border: var(--border-ink) dashed var(--color-ink);
+    border-radius: var(--radius-lg);
+    background: var(--color-paper);
+    font-size: var(--text-md);
+    line-height: 1.6;
+  }
+
+  .also-label {
+    display: flex;
+    margin-bottom: var(--space-1);
+  }
+
+  @media (max-width: 1020px) {
+    .calc {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .calc {
+      margin-top: var(--space-5);
+    }
+
+    .panel {
+      box-shadow: var(--shadow-hard-sm);
+    }
+
+    .panel-head {
+      padding-inline: var(--space-3-5);
+    }
+
+    .also {
+      margin-top: var(--space-10);
+    }
+  }
+</style>

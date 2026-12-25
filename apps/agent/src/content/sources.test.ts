@@ -9,6 +9,7 @@ import {
   citedSourceIndexes,
   numberedSourceList,
   stripUnresolvedCitations,
+  withGraphicSources,
   type DossierFact,
 } from './sources.js';
 
@@ -311,4 +312,19 @@ test('a price-only page gets its own citation without renumbering or duplicating
     { sourceUrl: 'javascript:alert(1)', observedAt },
   ]);
   assert.deepEqual(sources.map(({ publisher }) => publisher), ['league.example', 'odds.example']);
+});
+
+test('a page only a graphic cites is listed after the numbered rows, once, web schemes only', () => {
+  const cited = articleSources([fact({ sourceUrl: 'https://www.choice.com.au/vacuums' })]);
+  const listed = withGraphicSources(cited, [
+    'https://www.choice.com.au/vacuums',
+    'https://www.jbhifi.com.au/stick-vacuums',
+    'https://www.jbhifi.com.au/stick-vacuums',
+    'javascript:alert(1)',
+  ]);
+  assert.deepEqual(listed.map(({ url, publisher }) => [url, publisher]), [
+    ['https://www.choice.com.au/vacuums', 'choice.com.au'],
+    ['https://www.jbhifi.com.au/stick-vacuums', 'jbhifi.com.au'],
+  ]);
+  assert.equal(listed[0], cited[0]);
 });

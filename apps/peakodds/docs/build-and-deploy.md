@@ -32,7 +32,7 @@ The events are listed in [`analytics-events.md`](analytics-events.md).
 pnpm --filter @hulaki/peakodds build
 ```
 
-The build runs in three steps:
+The build runs in these steps:
 
 1. `prebuild` runs `scripts/fetch-content.mjs`.
    It reads every published PeakOdds row of the shared `posts` table and every PeakOdds row of the shared `affiliate_links` table, 1,000 at a time.
@@ -45,6 +45,12 @@ The build runs in three steps:
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
+4. `scripts/render-share-images.mjs` writes each post's share image to `dist/share/<edition>/<slug>.png`: its wide sport artwork at 1200 x 630, with no text, logo or photo.
+   The image is drawn by `src/lib/share-image.ts` in the `tokens.css` colours and rendered to PNG with `sharp`.
+   The post's `og:image` and `twitter:image` tags name it.
+5. `scripts/check-built-site.mjs` reads `dist/` and checks that every calculator page in `src/data/calculators.ts` was built on each of its editions, is listed in the sitemap, and carries the robots tag `isIndexable` decides.
+   It also checks that every post page names an `og:image` on the site's origin whose file is in `dist/`.
+   The rule is `src/lib/built-site-check.ts`.
 
 The build stops with a message naming the problem when:
 
@@ -55,6 +61,9 @@ The build stops with a message naming the problem when:
 - a file not written by the scripts sits at `functions/_data/affiliate-links.mjs` or `functions/_data/analytics-config.mjs`;
 - `PEAKODDS_SITE_URL` is not set;
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
+- a post's slug is a calculator page's on its edition, so both would have one address (the message names the slug);
+- a calculator page is missing from `dist/` or the sitemap, or has the wrong robots tag (the message names each page and what is wrong).
+- a post page names no `og:image`, one on another origin, or one whose file is not in `dist/` (the message names each page and its image).
 
 `pnpm --filter @hulaki/peakodds dev` fetches the content and generates the Functions' analytics settings the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.

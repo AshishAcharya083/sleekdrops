@@ -1,6 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  advertisingProblem,
+  advertisingReportLine,
+  advertisingSaveBody,
+  blockedSaveHint,
+  exampleContactEmail,
+  fromAdvertising,
+  isAdvertisingDirty,
+  isOpenSpaces,
+  OPEN_SPACES,
+  OPEN_SPACES_LABELS,
+  type AdvertisingDraft,
+} from '../advertising';
 import { ACTIONS, EVENTS, SURFACES, captureError, track } from '../analytics';
 import type {
+  Advertising,
+  AdvertisingReply,
+  AdvertisingSaveReply,
   AuthMode,
   ClaudeUsage,
   CredentialStatus,
@@ -11,28 +27,33 @@ import type {
   ProseEngine,
   Settings,
 } from '../api';
-import { api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
+import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
+import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
-import { usePlatform } from '../hooks';
+import {
+  ApiErrorBanner,
+  BusyButton,
+  DisclosurePanel,
+  Field,
+  Panel,
+  ToneBadge,
+  type FieldControlProps,
+} from '../components';
+import { useAction, usePlatform, usePoll } from '../hooks';
 import { IMAGE_MODEL_LABELS, IMAGE_MODELS, isImageModel, shownImageModel } from '../image-models';
-import { authFromChoice, codexLoginProblem, engineReady, shownAuth } from '../settings-engines';
+import { authFromChoice, codexLoginProblem, engineBadge, engineReady, shownAuth } from '../settings-engines';
+import { settingsSavedProps } from '../settings-saved';
+import {
+  distributionBadge,
+  isPanelDirty,
+  networkPlacementKeys,
+  overrideSummary,
+  type PendingCredentials,
+  type SettingsPanel,
+} from '../settings-panels';
+import { AGENT_LABELS, AGENTS } from '../stages';
 import { PlatformProfileEditor } from './PlatformProfile';
-
-// Every agent that runs a prompt, and therefore has a model worth overriding.
-// `assembler` and `publisher` run deterministic code; `image_agent` is pinned
-// to Gemini for vision and hero generation. An override on any of the three
-// would either do nothing or break the stage, so none of them is offered.
-const AGENTS = [
-  'topic_scout',
-  'researcher',
-  'keyword_strategist',
-  'angle_editor',
-  'outliner',
-  'writer',
-  'seo_reviewer',
-  'editor',
-] as const;
 
 const SOURCE_LABEL: Record<string, string> = {
   'admin-settings': 'set here in Settings',
@@ -57,106 +78,191 @@ const CREDENTIAL_ENV: Record<LlmCredentialKey, string> = {
   openai_api_key: 'OPENAI_API_KEY',
 };
 
-/**
- * Credentials typed on this page and not saved yet. A key that is absent is
- * left as it is; an empty string clears it for every site.
- */
-type PendingCredentials = Partial<Record<LlmCredentialKey, string>>;
+/** The Advertising form against what is saved. */
+interface AdvertisingForm {
+  saved: AdvertisingDraft;
+  draft: AdvertisingDraft;
+}
+
+/** One write's outcome in the save bar, or the reason nothing was sent. */
+interface ReportLine {
+  key: 'settings' | 'advertising' | 'blocked';
+  tone: 'ok' | 'warn' | 'fail';
+  subject: string;
+  text: string;
+}
+
+const REPORT_GLYPH: Record<ReportLine['tone'], string> = { ok: '✓', warn: '▲', fail: '✕' };
 
 /**
- * Everything here belongs to the selected platform - the engine and pipeline
- * settings below, and the profile its prompts are built from - except the AI
- * engine keys, which every platform shares.
+ * Everything here belongs to the selected platform - the profile its prompts
+ * are built from, the engine and pipeline settings and its Advertising -
+ * except the AI engine keys, which every platform shares.
  */
 export function SettingsPage({ onSaved }: { onSaved?: () => void } = {}) {
   return (
-    <>
-      <PipelineSettings onSaved={onSaved} />
+    <div className="settings">
       <PlatformProfileEditor />
-    </>
+      <PipelineSettings onSaved={onSaved} />
+    </div>
   );
 }
 
 /** `onSaved` lets the shell re-read what it shows per platform, e.g. Channels. */
 function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   const platform = usePlatform();
+  const explainerRotationId = useId();
   const [settings, setSettings] = useState<Settings | null>(null);
+  // What the agent last answered with, so each panel can say it holds edits.
+  const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const [pending, setPending] = useState<PendingCredentials>({});
   // Bumped on every save, so each credential field starts over from what the
   // API now reports rather than from a Replace left open.
   const [saves, setSaves] = useState(0);
   // A page that could not load has nothing to show; a save that failed keeps
-  // the form, and every edit in it, and says why beside the Save button.
-  const [loadErr, setLoadErr] = useState<string | null>(null);
-  const [saveErr, setSaveErr] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // the form, and every edit in it, and says why in the save bar.
+  const [loadErr, setLoadErr] = useState<ApiError | null>(null);
+  const advertisingPoll = usePoll<AdvertisingReply>(ADVERTISING_PATH, 30_000);
+  // The operator's edits; null shows what is saved.
+  const [advertisingDraft, setAdvertisingDraft] = useState<AdvertisingDraft | null>(null);
+  // A save's reply stands in for the poll it made stale until the refresh it
+  // asked for lands, so the form does not flick back to the old values.
+  const [advertisingSave, setAdvertisingSave] = useState<{
+    advertising: Advertising;
+    over: AdvertisingReply | null;
+  } | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const action = useAction(advertisingPoll.refresh);
+  // Stays until the next edit, so a failed rebuild request cannot fade unread.
+  const [report, setReport] = useState<ReportLine[] | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  const loadSettings = useCallback(() => {
+    setLoadErr(null);
     api<Settings>(SETTINGS_PATH)
-      .then(setSettings)
-      .catch((e: Error) => {
+      .then((loaded) => {
+        setSettings(loaded);
+        setSavedSettings(loaded);
+      })
+      .catch((e: unknown) => {
         captureError(e, { action: ACTIONS.settingsLoad, surface: SURFACES.settings });
-        setLoadErr(e.message);
+        setLoadErr(toApiError(e));
       });
   }, []);
 
-  if (loadErr) return <div className="error-banner">{loadErr}</div>;
-  if (!settings) return <p className="muted">Loading…</p>;
+  useEffect(loadSettings, [loadSettings]);
+
+  if (loadErr) return <ApiErrorBanner error={loadErr} onRetry={loadSettings} />;
+  if (!settings || !savedSettings) {
+    return (
+      <p className="muted" role="status">
+        Loading…
+      </p>
+    );
+  }
+
+  const exampleEmail = exampleContactEmail(platform.site_url);
+  const savedAdvertising =
+    advertisingSave && advertisingSave.over === advertisingPoll.data
+      ? advertisingSave.advertising
+      : advertisingPoll.data?.advertising;
+  const advertising: AdvertisingForm | null = savedAdvertising
+    ? { saved: fromAdvertising(savedAdvertising), draft: advertisingDraft ?? fromAdvertising(savedAdvertising) }
+    : null;
+  const advertisingDirty = advertising !== null && isAdvertisingDirty(advertising.draft, advertising.saved);
+
+  const goToEmail = () => {
+    const input = emailRef.current;
+    if (!input) return;
+    input.scrollIntoView({ block: 'center' });
+    input.focus({ preventScroll: true });
+  };
 
   const save = async () => {
-    setSaveErr(null);
-    setSaved(false);
-    try {
-      // `engines`, `llm_credentials` and `claude_usage` are derived
-      // server-side and read-only; the API ignores them, but sending back a
-      // field we were handed invites a round-trip bug later. Credentials go
-      // only as typed here: the API never sent one, so there is nothing to
-      // send back.
-      const {
-        engines: _engines,
-        llm_credentials: _credentials,
-        claude_usage: _usage,
-        ...writable
-      } = settings;
-      const next = await api<Settings>(SETTINGS_PATH, {
+    const problem = advertising ? advertisingProblem(advertising.draft, exampleEmail) : null;
+    if (advertising && problem) {
+      setEmailError(problem);
+      setReport([
+        { key: 'blocked', tone: 'fail', subject: 'Nothing saved.', text: blockedSaveHint(advertising.draft) },
+      ]);
+      goToEmail();
+      return;
+    }
+    const advertisingWrite = advertisingDirty ? advertising.draft : null;
+    setReport(null);
+    // `engines`, `llm_credentials` and `claude_usage` are derived
+    // server-side and read-only; the API ignores them, but sending back a
+    // field we were handed invites a round-trip bug later. Credentials go
+    // only as typed here: the API never sent one, so there is nothing to
+    // send back.
+    const {
+      engines: _engines,
+      llm_credentials: _credentials,
+      claude_usage: _usage,
+      ...writable
+    } = settings;
+    const [settingsResult, advertisingResult] = await Promise.allSettled([
+      api<Settings>(SETTINGS_PATH, {
         method: 'PUT',
         body: JSON.stringify({ ...writable, llm: { ...writable.llm, ...pending } }),
-      });
+      }),
+      advertisingWrite
+        ? api<AdvertisingSaveReply>(ADVERTISING_PATH, {
+            method: 'PUT',
+            body: JSON.stringify(advertisingSaveBody(advertisingWrite)),
+          })
+        : null,
+    ]);
+
+    const lines: ReportLine[] = [];
+    if (settingsResult.status === 'fulfilled') {
+      const next = settingsResult.value;
       setSettings(next);
+      setSavedSettings(next);
       setPending({});
       setSaves((n) => n + 1);
-      setSaved(true);
       onSaved?.();
-      // Shape only: which engines and sign-ins are chosen, and which
-      // credentials are set. Never a credential value.
-      const status = next.llm_credentials;
-      track(EVENTS.settingsSaved, {
-        publish_mode: next.publish_mode,
-        worker_enabled: next.worker_enabled,
-        scout_interval_hours: next.scout_interval_hours,
-        max_revision_rounds: next.max_revision_rounds,
-        max_assembly_rewrite_rounds: next.max_assembly_rewrite_rounds,
-        prose_engine: next.llm?.prose_engine,
-        claude_auth: next.llm?.claude_auth,
-        codex_auth_mode: next.llm?.codex_auth_mode,
-        models_configured: Object.keys(next.models ?? {}).length,
-        gemini_key_set: Boolean(status?.gemini_api_key?.set),
-        claude_token_set: Boolean(status?.claude_token?.set),
-        anthropic_key_set: Boolean(status?.anthropic_api_key?.set),
-        codex_login_set: Boolean(status?.codex_auth?.set),
-        openai_key_set: Boolean(status?.openai_api_key?.set),
-      });
-      setTimeout(() => setSaved(false), 2500);
-    } catch (e) {
-      captureError(e, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
-      setSaveErr((e as Error).message);
+      track(EVENTS.settingsSaved, settingsSavedProps(next));
+      lines.push({ key: 'settings', tone: 'ok', subject: 'Settings', text: 'saved.' });
+    } else {
+      captureError(settingsResult.reason, { action: ACTIONS.settingsSave, surface: SURFACES.settings });
+      const message = describeApiError(toApiError(settingsResult.reason));
+      lines.push({ key: 'settings', tone: 'fail', subject: 'Settings', text: `not saved: ${message}` });
     }
+
+    if (advertisingResult.status === 'fulfilled' && advertisingResult.value) {
+      const reply = advertisingResult.value;
+      setAdvertisingSave({ advertising: reply.advertising, over: advertisingPoll.data });
+      setAdvertisingDraft(null);
+      setEmailError(null);
+      advertisingPoll.refresh();
+      track(EVENTS.advertisingSaved, {
+        open_spaces: reply.advertising.open_spaces,
+        contact_email_set: reply.advertising.contact_email !== null,
+        status: reply.rebuild.dispatched ? 'rebuild_dispatched' : 'rebuild_failed',
+      });
+      lines.push({ key: 'advertising', subject: 'Advertising', ...advertisingReportLine(reply) });
+    } else if (advertisingResult.status === 'rejected') {
+      captureError(advertisingResult.reason, { action: ACTIONS.advertisingSave, surface: SURFACES.settings });
+      const error = toApiError(advertisingResult.reason);
+      const refusal = agentRefusalText(error);
+      // A refused value is shown on the field it names; an outage is not the field's fault.
+      if (error.kind === 'request') setEmailError(refusal);
+      lines.push({ key: 'advertising', tone: 'fail', subject: 'Advertising', text: `not saved: ${refusal}` });
+    }
+
+    setReport(lines);
   };
 
   const llm = settings.llm ?? {};
   const engines = settings.engines;
   const credentials = settings.llm_credentials;
-  const setLlm = (next: LlmSettings) => setSettings({ ...settings, llm: { ...llm, ...next } });
+  const edit = (next: Settings) => {
+    setReport(null);
+    setSettings(next);
+  };
+  const setLlm = (next: LlmSettings) => edit({ ...settings, llm: { ...llm, ...next } });
+  const unsaved = (panel: SettingsPanel) => isPanelDirty(panel, settings, savedSettings, pending);
   const engine: ProseEngine = llm.prose_engine ?? 'claude';
   // The credential field each sign-in choice shows: the kind chosen, or on
   // Automatic the kind the engine signs in with now.
@@ -166,6 +272,19 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   // This is the warning that was missing: the toggle said Claude, no token was
   // set anywhere, and every stage quietly ran on Gemini instead.
   const engineBroken = engineReady(engine, llm, credentials, engines) === false;
+  const engineStatus = (panel: ProseEngine, auth: AuthMode) => (
+    <ToneBadge
+      value={engineBadge(panel, engine, engineReady(panel, llm, credentials, engines), engines?.[panel], auth)}
+    />
+  );
+  const editAdvertising = (patch: Partial<AdvertisingDraft>) => {
+    if (!advertising) return;
+    const draft = { ...advertising.draft, ...patch };
+    setReport(null);
+    setAdvertisingDraft(draft);
+    // Once a problem is shown, it follows the typing until it is fixed.
+    if (emailError !== null) setEmailError(advertisingProblem(draft, exampleEmail));
+  };
   const credentialField = (
     key: LlmCredentialKey,
     label: string,
@@ -185,20 +304,21 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         const next = { ...pending };
         if (value === undefined) delete next[key];
         else next[key] = value;
+        setReport(null);
         setPending(next);
       }}
     />
   );
 
   return (
-    <div className="card">
-      <p className="muted" style={{ marginTop: 0 }}>
+    <div className="settings-form">
+      <p className="settings-intro">
         AI engine keys, tokens and logins are shared by every site, and once saved they are never
         shown again: replace or clear them instead. Everything else here belongs to{' '}
         <strong>{platform.name}</strong>.
       </p>
       {engineBroken && (
-        <div className="warn-banner">
+        <div className="warn-banner" role="alert">
           <MissingCredential
             engine={engine}
             mode={engine === 'claude' ? llm.claude_auth : engine === 'codex' ? llm.codex_auth_mode : undefined}
@@ -206,32 +326,39 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         </div>
       )}
 
-      <div className="section" style={{ marginTop: 0 }}>
-        <h2>Article writing</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
+      <Panel title="Article writing" unsaved={unsaved('writing')}>
+        <p className="panel-help">
           The engine every stage that writes or judges the article runs on: topic scout, researcher,
           keyword strategist, angle editor, outliner, writer, SEO reviewer and editor. The image agent
           always runs on Gemini.
         </p>
-        <div className="settings-grid">
-          <label htmlFor="settings-prose-engine">Every article stage uses</label>
-          <select
-            id="settings-prose-engine"
-            value={engine}
-            onChange={(e) => setLlm({ prose_engine: e.target.value as ProseEngine })}
-          >
-            <option value="claude">
-              Claude — best judgement and prose, on your Claude plan or an API key
-            </option>
-            <option value="codex">OpenAI Codex — on your ChatGPT plan or an OpenAI API key</option>
-            <option value="gemini">Gemini — same engine as the image agent</option>
-          </select>
+        <div className="fields">
+          <Field id="settings-prose-engine" label="Every article stage uses">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={engine}
+                onChange={(e) => setLlm({ prose_engine: e.target.value as ProseEngine })}
+              >
+                <option value="claude">
+                  Claude - best judgement and prose, on your Claude plan or an API key
+                </option>
+                <option value="codex">OpenAI Codex - on your ChatGPT plan or an OpenAI API key</option>
+                <option value="gemini">Gemini - same engine as the image agent</option>
+              </select>
+            )}
+          </Field>
         </div>
-      </div>
+      </Panel>
 
-      <div className="section">
-        <h2>Claude engine</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
+      <DisclosurePanel
+        title="Claude engine"
+        defaultOpen={engine === 'claude'}
+        unsaved={unsaved('claude')}
+        status={engineStatus('claude', claudeAuth)}
+      >
+        <p className="panel-help">
           Runs through the Claude Agent SDK, with Opus 5 as the default model. A subscription token
           runs on your Claude plan at $0 marginal cost: mint a one-year token on any machine with{' '}
           <code>claude setup-token</code> (Pro/Max/Team/Enterprise) and paste it here. An Anthropic
@@ -250,33 +377,45 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
             }
           />
         )}
-        <div className="settings-grid">
-          <label htmlFor="settings-claude-auth">Sign in with</label>
-          <select
-            id="settings-claude-auth"
-            value={llm.claude_auth ?? ''}
-            onChange={(e) => setLlm({ claude_auth: authFromChoice(e.target.value) })}
-          >
-            <option value="">Automatic — the subscription token if one is set, else an API key</option>
-            <option value="subscription">Subscription token only — your Claude plan</option>
-            <option value="api_key">API key only — billed per token</option>
-          </select>
+        <div className="fields">
+          <Field id="settings-claude-auth" label="Sign in with">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={llm.claude_auth ?? ''}
+                onChange={(e) => setLlm({ claude_auth: authFromChoice(e.target.value) })}
+              >
+                <option value="">Automatic - the subscription token if one is set, else an API key</option>
+                <option value="subscription">Subscription token only - your Claude plan</option>
+                <option value="api_key">API key only - billed per token</option>
+              </select>
+            )}
+          </Field>
           {claudeAuth === 'subscription'
             ? credentialField('claude_token', 'Claude subscription token', 'Paste the token from claude setup-token')
             : credentialField('anthropic_api_key', 'Anthropic API key', 'Paste an API key from console.anthropic.com')}
-          <label htmlFor="settings-claude-model">Claude model</label>
-          <input
-            id="settings-claude-model"
-            placeholder="claude-opus-5 (default)"
-            value={llm.claude_model ?? ''}
-            onChange={(e) => setLlm({ claude_model: e.target.value })}
-          />
+          <Field id="settings-claude-model" label="Claude model">
+            {(control) => (
+              <input
+                {...control}
+                className="input"
+                placeholder="claude-opus-5 (default)"
+                value={llm.claude_model ?? ''}
+                onChange={(e) => setLlm({ claude_model: e.target.value })}
+              />
+            )}
+          </Field>
         </div>
-      </div>
+      </DisclosurePanel>
 
-      <div className="section">
-        <h2>OpenAI Codex engine</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
+      <DisclosurePanel
+        title="OpenAI Codex engine"
+        defaultOpen={engine === 'codex'}
+        unsaved={unsaved('codex')}
+        status={engineStatus('codex', codexAuth)}
+      >
+        <p className="panel-help">
           Runs GPT models through the Codex SDK, with no tools beyond web search on the stages that
           verify facts. A ChatGPT subscription login runs on your ChatGPT plan: run{' '}
           <code>codex login</code> and paste the contents of <code>~/.codex/auth.json</code> here.
@@ -287,17 +426,21 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           it here instead. An OpenAI API key is billed per token.
           <Readiness engine="codex" readiness={engines?.codex} />
         </p>
-        <div className="settings-grid">
-          <label htmlFor="settings-codex-auth-mode">Sign in with</label>
-          <select
-            id="settings-codex-auth-mode"
-            value={llm.codex_auth_mode ?? ''}
-            onChange={(e) => setLlm({ codex_auth_mode: authFromChoice(e.target.value) })}
-          >
-            <option value="">Automatic — the subscription login if one is set, else an API key</option>
-            <option value="subscription">Subscription login only — your ChatGPT plan</option>
-            <option value="api_key">API key only — billed per token</option>
-          </select>
+        <div className="fields">
+          <Field id="settings-codex-auth-mode" label="Sign in with">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={llm.codex_auth_mode ?? ''}
+                onChange={(e) => setLlm({ codex_auth_mode: authFromChoice(e.target.value) })}
+              >
+                <option value="">Automatic - the subscription login if one is set, else an API key</option>
+                <option value="subscription">Subscription login only - your ChatGPT plan</option>
+                <option value="api_key">API key only - billed per token</option>
+              </select>
+            )}
+          </Field>
           {codexAuth === 'subscription'
             ? credentialField(
                 'codex_auth',
@@ -306,222 +449,388 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
                 codexLoginProblem,
               )
             : credentialField('openai_api_key', 'OpenAI API key', 'Paste an API key from platform.openai.com')}
-          <label htmlFor="settings-codex-model">Codex model</label>
-          <input
-            id="settings-codex-model"
-            placeholder="gpt-6.2-sol (default)"
-            value={llm.codex_model ?? ''}
-            onChange={(e) => setLlm({ codex_model: e.target.value })}
-          />
+          <Field id="settings-codex-model" label="Codex model">
+            {(control) => (
+              <input
+                {...control}
+                className="input"
+                placeholder="gpt-6.2-sol (default)"
+                value={llm.codex_model ?? ''}
+                onChange={(e) => setLlm({ codex_model: e.target.value })}
+              />
+            )}
+          </Field>
         </div>
-      </div>
+      </DisclosurePanel>
 
-      <div className="section">
-        <h2>Gemini engine</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Runs the image agent — vision-checking candidate photos and generating a
-          hero with the image model below when none is usable, which is why that one
-          stage is pinned here — plus every other stage when the engine above says so.
-          Social cards for channel posts are generated with the same image model.
-          Goes through Google ADK, with Google Search grounding on the stages that
-          verify facts. Where a GCP service account runs the agent (Vertex ADC) the
-          key is optional.
-          Values are stored in the platform database — set ADMIN_TOKEN if the API is
+      <DisclosurePanel
+        title="Gemini engine"
+        defaultOpen={engine === 'gemini'}
+        unsaved={unsaved('gemini')}
+        status={engineStatus('gemini', 'api_key')}
+      >
+        <p className="panel-help">
+          Runs the image agent - vision-checking candidate photos and generating a hero with the image
+          model below when none is usable, which is why that one stage is pinned here - plus every
+          other stage when the engine above says so. Social cards for channel posts are generated with
+          the same image model. Goes through Google ADK, with Google Search grounding on the stages
+          that verify facts. Where a GCP service account runs the agent (Vertex ADC) the key is
+          optional. Values are stored in the platform database - set ADMIN_TOKEN if the API is
           reachable by others.
           <Readiness engine="gemini" readiness={engines?.gemini} />
         </p>
-        <div className="settings-grid">
+        <div className="fields">
           {credentialField('gemini_api_key', 'AI Studio API key', 'Paste a key from aistudio.google.com')}
-          <label htmlFor="settings-gemini-model">Default model</label>
-          <input
-            id="settings-gemini-model"
-            placeholder="gemini-2.5-flash (default)"
-            value={llm.gemini_model ?? ''}
-            onChange={(e) => setLlm({ gemini_model: e.target.value })}
-          />
-          <label htmlFor="settings-image-model">Image model</label>
-          <select
-            id="settings-image-model"
-            value={shownImageModel(llm.image_model)}
-            onChange={(e) => {
-              if (isImageModel(e.target.value)) setLlm({ image_model: e.target.value });
-            }}
-          >
-            {IMAGE_MODELS.map((model) => (
-              <option key={model} value={model}>
-                {IMAGE_MODEL_LABELS[model]}
-              </option>
-            ))}
-          </select>
+          <Field id="settings-gemini-model" label="Default model">
+            {(control) => (
+              <input
+                {...control}
+                className="input"
+                placeholder="gemini-2.5-flash (default)"
+                value={llm.gemini_model ?? ''}
+                onChange={(e) => setLlm({ gemini_model: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field id="settings-image-model" label="Image model">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={shownImageModel(llm.image_model)}
+                onChange={(e) => {
+                  if (isImageModel(e.target.value)) setLlm({ image_model: e.target.value });
+                }}
+              >
+                {IMAGE_MODELS.map((model) => (
+                  <option key={model} value={model}>
+                    {IMAGE_MODEL_LABELS[model]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
         </div>
-      </div>
+      </DisclosurePanel>
 
-      <div className="section">
-        <h2>Pipeline</h2>
-      <div className="settings-grid">
-        <label>Autonomous topic scout</label>
-        <select
-          value={String(settings.scout_interval_hours ?? 24)}
-          onChange={(e) =>
-            setSettings({ ...settings, scout_interval_hours: Number(e.target.value) })
-          }
-        >
-          <option value="0">off — only run manually from the Topics tab</option>
-          <option value="6">every 6 hours</option>
-          <option value="12">every 12 hours</option>
-          <option value="24">daily</option>
-          <option value="72">every 3 days</option>
-          <option value="168">weekly</option>
-        </select>
-
-        <label>Publish mode</label>
-        <select
-          value={settings.publish_mode}
-          onChange={(e) => setSettings({ ...settings, publish_mode: e.target.value })}
-        >
-          <option value="approval">approval — human approves before publishing (recommended)</option>
-          <option value="auto">auto — publish to the live site without approval</option>
-          <option value="draft">draft — write the post as a draft, never dispatch</option>
-        </select>
-
-        <label htmlFor="daily-topic">Daily website article</label>
-        <div>
-          <select
+      <Panel title="Pipeline" unsaved={unsaved('pipeline')}>
+        <div className="fields">
+          <Field id="settings-scout-interval" label="Autonomous topic scout">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.scout_interval_hours ?? 24)}
+                onChange={(e) => edit({ ...settings, scout_interval_hours: Number(e.target.value) })}
+              >
+                <option value="0">off - only run manually from the Topics tab</option>
+                <option value="6">every 6 hours</option>
+                <option value="12">every 12 hours</option>
+                <option value="24">daily</option>
+                <option value="72">every 3 days</option>
+                <option value="168">weekly</option>
+              </select>
+            )}
+          </Field>
+          <Field id="settings-publish-mode" label="Publish mode">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={settings.publish_mode}
+                onChange={(e) => edit({ ...settings, publish_mode: e.target.value })}
+              >
+                <option value="approval">approval - human approves before publishing (recommended)</option>
+                <option value="auto">auto - publish to the live site without approval</option>
+                <option value="draft">draft - write the post as a draft, never dispatch</option>
+              </select>
+            )}
+          </Field>
+          <Field
             id="daily-topic"
-            value={String(settings.daily_auto_topic === true)}
-            onChange={(e) => setSettings({ ...settings, daily_auto_topic: e.target.value === 'true' })}
+            label="Daily website article"
+            hint="Requires auto publish, scouting and the worker. An article still failing review after the revision rounds waits for approval, and no new daily article starts while one waits. Scheduled articles stay off social channels."
           >
-            <option value="false">off — editors pick topics</option>
-            <option value="true">on — pick one fresh topic every 24 hours</option>
-          </select>
-          <p className="muted">
-            Requires auto publish, scouting and the worker. Uses the usual editorial checks.
-            Scheduled articles stay off social channels.
-          </p>
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.daily_auto_topic === true)}
+                onChange={(e) => edit({ ...settings, daily_auto_topic: e.target.value === 'true' })}
+              >
+                <option value="false">off - editors pick topics</option>
+                <option value="true">on - pick one fresh topic every 24 hours</option>
+              </select>
+            )}
+          </Field>
+          <Field
+            id={explainerRotationId}
+            label="Evergreen explainers"
+            hint="Applies to the daily website article."
+          >
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.explainer_rotation === true)}
+                onChange={(e) => edit({ ...settings, explainer_rotation: e.target.value === 'true' })}
+              >
+                <option value="false">off - the soonest event goes first</option>
+                <option value="true">every other day - an explainer after each preview</option>
+              </select>
+            )}
+          </Field>
+          <Field id="settings-max-revision-rounds" label="Max revision rounds">
+            {(control) => (
+              <input
+                {...control}
+                className="input num"
+                type="number"
+                min={0}
+                max={5}
+                value={settings.max_revision_rounds}
+                onChange={(e) => edit({ ...settings, max_revision_rounds: Number(e.target.value) })}
+              />
+            )}
+          </Field>
+          <Field id="max-assembly-rewrite-rounds" label="Max assembly rewrite rounds">
+            {(control) => (
+              <input
+                {...control}
+                className="input num"
+                type="number"
+                min={0}
+                max={5}
+                value={settings.max_assembly_rewrite_rounds}
+                onChange={(e) => edit({ ...settings, max_assembly_rewrite_rounds: Number(e.target.value) })}
+              />
+            )}
+          </Field>
+          <Field id="settings-worker-enabled" label="Worker enabled">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.worker_enabled)}
+                onChange={(e) => edit({ ...settings, worker_enabled: e.target.value === 'true' })}
+              >
+                <option value="true">yes - pipeline runs</option>
+                <option value="false">no - pause all article stages</option>
+              </select>
+            )}
+          </Field>
         </div>
+      </Panel>
 
-        <label>Max revision rounds</label>
-        <input
-          type="number"
-          min={0}
-          max={5}
-          value={settings.max_revision_rounds}
-          onChange={(e) => setSettings({ ...settings, max_revision_rounds: Number(e.target.value) })}
-        />
+      <AdvertisingPanel
+        form={advertising}
+        error={advertisingPoll.error}
+        unsaved={advertisingDirty}
+        emailError={emailError}
+        exampleEmail={exampleEmail}
+        emailRef={emailRef}
+        onEdit={editAdvertising}
+        onEmailBlur={(draft) => setEmailError(advertisingProblem(draft, exampleEmail))}
+        onRetry={advertisingPoll.refresh}
+      />
 
-        <label htmlFor="max-assembly-rewrite-rounds">Max assembly rewrite rounds</label>
-        <input
-          id="max-assembly-rewrite-rounds"
-          type="number"
-          min={0}
-          max={5}
-          value={settings.max_assembly_rewrite_rounds}
-          onChange={(e) => setSettings({ ...settings, max_assembly_rewrite_rounds: Number(e.target.value) })}
-        />
-
-        <label>Worker enabled</label>
-        <select
-          value={String(settings.worker_enabled)}
-          onChange={(e) => setSettings({ ...settings, worker_enabled: e.target.value === 'true' })}
-        >
-          <option value="true">yes — pipeline runs</option>
-          <option value="false">no — pause all article stages</option>
-        </select>
-      </div>
-      </div>
-
-      <div className="section">
-        <h2>Distribution</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
+      <DisclosurePanel
+        title="Distribution"
+        unsaved={unsaved('distribution')}
+        status={<ToneBadge value={distributionBadge(settings.distribution_enabled ?? false)} />}
+      >
+        <p className="panel-help">
           Social posting for published articles. Channels, their tokens and their queues are on the
           Channels tab; these are the defaults a new queue item is created with. First comment keeps
           the link out of the caption and needs an image we may upload; in body earns the link
           preview card but spends the network's monthly body-link budget. A network's own setting
           wins over the default.
         </p>
-        <div className="settings-grid">
-          <label htmlFor="distribution-enabled">Distribution enabled</label>
-          <select
-            id="distribution-enabled"
-            value={String(settings.distribution_enabled ?? false)}
-            onChange={(e) =>
-              setSettings({ ...settings, distribution_enabled: e.target.value === 'true' })
-            }
-          >
-            <option value="true">yes - queue published articles for every connected channel</option>
-            <option value="false">no - queue nothing and post nothing</option>
-          </select>
-          <PlacementRow
+        <div className="fields">
+          <Field id="distribution-enabled" label="Distribution enabled">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.distribution_enabled ?? false)}
+                onChange={(e) => edit({ ...settings, distribution_enabled: e.target.value === 'true' })}
+              >
+                <option value="true">yes - queue published articles for every connected channel</option>
+                <option value="false">no - queue nothing and post nothing</option>
+              </select>
+            )}
+          </Field>
+          <PlacementField
             id="distribution_link_placement"
             label="Default link placement"
             value={settings.distribution_link_placement}
-            onChange={(v) => setSettings({ ...settings, distribution_link_placement: v })}
+            onChange={(v) => edit({ ...settings, distribution_link_placement: v })}
           />
           {networkPlacementKeys(settings).map((key) => (
-            <PlacementRow
+            <PlacementField
               key={key}
               id={key}
               label={`${providerLabel(key.replace(/_link_placement$/, ''))} link placement`}
               value={settings[key]}
-              onChange={(v) => setSettings({ ...settings, [key]: v })}
+              onChange={(v) => edit({ ...settings, [key]: v })}
             />
           ))}
         </div>
-      </div>
+      </DisclosurePanel>
 
-      <div className="section">
-        <h2>Model per agent</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Empty = the engine defaults above. Model ids route the engine too:
-          claude-* runs on Claude, gpt-* (and o3-style or codex-* ids) on OpenAI
-          Codex, and anything else on Gemini — so you can put any single agent on
-          any engine here, signed in the way that engine is set to above. The image
-          agent is not listed: it needs Gemini's vision and image generation and
-          always runs there.
+      <DisclosurePanel
+        title="Model per agent"
+        unsaved={unsaved('models')}
+        status={<span className="sum-meta">{overrideSummary(settings.models)}</span>}
+      >
+        <p className="panel-help">
+          Empty = the engine defaults above. Model ids route the engine too: claude-* runs on Claude,
+          gpt-* (and o3-style or codex-* ids) on OpenAI Codex, and anything else on Gemini - so you
+          can put any single agent on any engine here, signed in the way that engine is set to above.
+          The image agent is not listed: it needs Gemini's vision and image generation and always
+          runs there.
         </p>
-        <div className="settings-grid">
+        <div className="fields">
           {AGENTS.map((agent) => (
-            <SettingRow
-              key={agent}
-              agent={agent}
-              value={settings.models?.[agent] ?? ''}
-              onChange={(v) => {
-                const models = { ...(settings.models ?? {}) };
-                if (v) models[agent] = v;
-                else delete models[agent];
-                setSettings({ ...settings, models });
-              }}
-            />
+            <Field key={agent} id={`settings-model-${agent}`} label={AGENT_LABELS[agent]}>
+              {(control) => (
+                <input
+                  {...control}
+                  className="input"
+                  placeholder="(default)"
+                  value={settings.models?.[agent] ?? ''}
+                  onChange={(e) => {
+                    const models = { ...(settings.models ?? {}) };
+                    if (e.target.value) models[agent] = e.target.value;
+                    else delete models[agent];
+                    edit({ ...settings, models });
+                  }}
+                />
+              )}
+            </Field>
           ))}
         </div>
-      </div>
+      </DisclosurePanel>
 
-      <div className="row" style={{ marginTop: 18 }}>
-        <button className="btn" onClick={save}>
-          Save settings
-        </button>
-        {saved && <span style={{ color: 'var(--green)' }}>Saved ✓</span>}
-        {saveErr && (
-          <span role="alert" style={{ color: 'var(--red)' }}>
-            Not saved: {saveErr}
-          </span>
-        )}
+      <div className="savebar">
+        <div className="savebar-row">
+          <BusyButton
+            busy={action.busy === 'save'}
+            busyLabel="Saving…"
+            onClick={() => void action.runExclusive('save', save)}
+          >
+            Save settings
+          </BusyButton>
+          {advertisingDirty && (
+            <span className="savebar-note">Saving Advertising rebuilds the live {platform.name} site.</span>
+          )}
+        </div>
+        <div role="status">
+          {report && (
+            <ul className="report" aria-label="Save result">
+              {report.map((line) => (
+                <li key={line.key} className={line.tone}>
+                  <span className="g" aria-hidden="true">
+                    {REPORT_GLYPH[line.tone]}
+                  </span>
+                  <span>
+                    <b>{line.subject}</b> {line.text}
+                    {line.key === 'blocked' && (
+                      <>
+                        {' '}
+                        <button type="button" className="linkish" onClick={goToEmail}>
+                          Go to the contact email
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/** The per-network placement settings present, e.g. `facebook_link_placement`. */
-function networkPlacementKeys(settings: Settings): Array<`${string}_link_placement`> {
-  return Object.keys(settings)
-    .filter(
-      (key): key is `${string}_link_placement` =>
-        key.endsWith('_link_placement') && key !== 'distribution_link_placement',
-    )
-    .sort();
+/** The site's contact email and what its open offer spaces show, loaded on their own. */
+function AdvertisingPanel({
+  form,
+  error,
+  unsaved,
+  emailError,
+  exampleEmail,
+  emailRef,
+  onEdit,
+  onEmailBlur,
+  onRetry,
+}: {
+  form: AdvertisingForm | null;
+  error: ApiError | null;
+  unsaved: boolean;
+  emailError: string | null;
+  exampleEmail: string;
+  emailRef: RefObject<HTMLInputElement | null>;
+  onEdit: (patch: Partial<AdvertisingDraft>) => void;
+  onEmailBlur: (draft: AdvertisingDraft) => void;
+  onRetry: () => void;
+}) {
+  return (
+    <Panel title="Advertising" unsaved={unsaved}>
+      {error && (
+        <div className="panel-error">
+          <ApiErrorBanner error={error} onRetry={onRetry} />
+        </div>
+      )}
+      {!form && !error && (
+        <p className="muted panel-loading" role="status">
+          Loading…
+        </p>
+      )}
+      {form && (
+        <div className="fields">
+          <Field id="settings-contact-email" label="Contact email" error={emailError ?? undefined}>
+            {(control) => (
+              <input
+                {...control}
+                ref={emailRef}
+                className="input"
+                type="email"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={exampleEmail}
+                value={form.draft.contact_email}
+                onChange={(e) => onEdit({ contact_email: e.target.value })}
+                onBlur={() => onEmailBlur(form.draft)}
+              />
+            )}
+          </Field>
+          <Field id="settings-open-spaces" label="Open offer spaces">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={form.draft.open_spaces}
+                onChange={(e) => {
+                  if (isOpenSpaces(e.target.value)) onEdit({ open_spaces: e.target.value });
+                }}
+              >
+                {OPEN_SPACES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {OPEN_SPACES_LABELS[mode]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
+      )}
+    </Panel>
+  );
 }
 
-function PlacementRow({
+function PlacementField({
   id,
   label,
   value,
@@ -533,30 +842,19 @@ function PlacementRow({
   onChange: (v: LinkPlacement) => void;
 }) {
   return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value ?? 'first_comment'} onChange={(e) => onChange(e.target.value as LinkPlacement)}>
-        <option value="first_comment">first comment - no link in the caption (recommended)</option>
-        <option value="in_body">in body - link preview card, spends body-link budget</option>
-      </select>
-    </>
-  );
-}
-
-function SettingRow({
-  agent,
-  value,
-  onChange,
-}: {
-  agent: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <>
-      <label className="mono">{agent}</label>
-      <input placeholder="(default)" value={value} onChange={(e) => onChange(e.target.value)} />
-    </>
+    <Field id={id} label={label}>
+      {(control) => (
+        <select
+          {...control}
+          className="select"
+          value={value ?? 'first_comment'}
+          onChange={(e) => onChange(e.target.value as LinkPlacement)}
+        >
+          <option value="first_comment">first comment - no link in the caption (recommended)</option>
+          <option value="in_body">in body - link preview card, spends body-link budget</option>
+        </select>
+      )}
+    </Field>
   );
 }
 
@@ -580,32 +878,26 @@ function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (
       track(EVENTS.claudeUsageChecked, { status: claudeUsageOutcome(reply.claude_usage), surface: SURFACES.settings });
     } catch (e) {
       captureError(e, { action: ACTIONS.claudeUsageCheck, surface: SURFACES.settings });
-      setCheckErr((e as Error).message);
+      setCheckErr(describeApiError(toApiError(e)));
     } finally {
       setChecking(false);
     }
   };
 
   return (
-    <div style={{ marginBottom: 12 }}>
-      <div className="row">
-        <span role="status" style={usage.hold_until ? { color: 'var(--amber)' } : undefined}>
-          {claudeUsageLine(usage, clock)}
+    <div className="usage-row">
+      <span role="status" className={usage.hold_until ? 'usage-line held' : 'usage-line'}>
+        {claudeUsageLine(usage, clock)}
+      </span>
+      <BusyButton className="btn secondary" busy={checking} busyLabel="Checking…" onClick={check}>
+        Check usage now
+      </BusyButton>
+      {checkErr && (
+        <span role="alert" className="usage-error">
+          Not checked: {checkErr}
         </span>
-        <button type="button" className="btn secondary small" onClick={check} disabled={checking}>
-          {checking ? 'Checking…' : 'Check usage now'}
-        </button>
-        {checkErr && (
-          <span role="alert" style={{ color: 'var(--red)' }}>
-            Not checked: {checkErr}
-          </span>
-        )}
-      </div>
-      {note && (
-        <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-          {note}
-        </div>
       )}
+      {note && <p className="usage-note">{note}</p>}
     </div>
   );
 }
@@ -617,7 +909,7 @@ function Readiness({ engine, readiness }: { engine: ProseEngine; readiness?: Eng
   return (
     <>
       {' '}
-      <span style={{ color: 'var(--green)' }}>
+      <span className="ready">
         Ready ({how}
         {SOURCE_LABEL[readiness.source ?? ''] ?? 'configured'}).
       </span>
@@ -653,7 +945,7 @@ function MissingCredential({ engine, mode }: { engine: ProseEngine; mode?: AuthM
         will refuse to start until you paste a subscription token below (mint
         one with <code>claude setup-token</code>) or set{' '}
         <code>CLAUDE_CODE_OAUTH_TOKEN</code> on the agent service. Stages no
-        longer downgrade themselves — a silent fallback is how a run ends up on{' '}
+        longer downgrade themselves - a silent fallback is how a run ends up on{' '}
         <code>gemini-2.5-flash</code> while this page says Opus 5.
       </>
     );
@@ -704,28 +996,29 @@ function CredentialField({
 }) {
   const [replacing, setReplacing] = useState(false);
   const savedHere = status?.source === 'admin-settings';
-  const input = (
+  const input = (control: FieldControlProps) => (
     <input
-      id={id}
+      {...control}
+      className="input"
       type="password"
       autoComplete="off"
       spellCheck={false}
       placeholder={placeholder}
       value={pending ?? ''}
       onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
-      style={{ flex: 1, minWidth: 0 }}
     />
   );
 
-  let control;
-  let hint: string | null = null;
+  // With no input to label, the row itself carries the field's id and hint.
+  let render: (control: FieldControlProps) => ReactNode;
+  let hint: string | undefined;
   if (savedHere && pending === '') {
-    control = (
-      <div className="row">
+    render = (control) => (
+      <div className="cred-row" id={control.id} aria-describedby={control['aria-describedby']}>
         <span className="badge amber">Cleared for every site when you save</span>
         <button
           type="button"
-          className="btn ghost small"
+          className="btn ghost"
           aria-label={`Keep the saved ${label}`}
           onClick={() => onChange(undefined)}
         >
@@ -734,12 +1027,12 @@ function CredentialField({
       </div>
     );
   } else if (savedHere && !replacing) {
-    control = (
-      <div className="row">
+    render = (control) => (
+      <div className="cred-row" id={control.id} aria-describedby={control['aria-describedby']}>
         <span className="badge green">Saved</span>
         <button
           type="button"
-          className="btn secondary small"
+          className="btn secondary"
           aria-label={`Replace the saved ${label}`}
           onClick={() => setReplacing(true)}
         >
@@ -747,7 +1040,7 @@ function CredentialField({
         </button>
         <button
           type="button"
-          className="btn ghost small"
+          className="btn ghost"
           aria-label={`Clear the saved ${label}`}
           onClick={() => onChange('')}
         >
@@ -756,12 +1049,13 @@ function CredentialField({
       </div>
     );
   } else if (savedHere) {
-    control = (
-      <div className="row">
-        {input}
+    render = (control) => (
+      <div className="cred-row">
+        {input(control)}
         <button
           type="button"
-          className="btn ghost small"
+          className="btn ghost"
+          aria-label={`Cancel replacing the saved ${label}`}
           onClick={() => {
             setReplacing(false);
             onChange(undefined);
@@ -773,24 +1067,22 @@ function CredentialField({
     );
     hint = 'The saved value stays until you save a new one.';
   } else {
-    control = <div className="row">{input}</div>;
+    render = (control) => <div className="cred-row">{input(control)}</div>;
     if (status?.source) hint = `Not saved here: using ${envName} from the agent's environment.`;
   }
 
   return (
-    <>
-      <label htmlFor={id}>
-        {label} <span className="muted">(all sites)</span>
-      </label>
-      <div>
-        {control}
-        {problem && <div className="field-error">{problem}</div>}
-        {hint && (
-          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-            {hint}
-          </div>
-        )}
-      </div>
-    </>
+    <Field
+      id={id}
+      label={
+        <>
+          {label} <span className="opt">(all sites)</span>
+        </>
+      }
+      hint={hint}
+      error={problem ?? undefined}
+    >
+      {render}
+    </Field>
   );
 }

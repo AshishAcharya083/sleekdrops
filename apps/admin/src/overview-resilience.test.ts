@@ -46,24 +46,46 @@ test('the Overview renders its content alongside the banner, never instead of it
     /if \(error\) return/,
     'returning on error is exactly the bug: the stat grid and sessions table disappear',
   );
-  const grid = overview.indexOf('<div className="grid cols-4">');
-  const table = overview.indexOf('<table>');
-  const banner = overview.lastIndexOf('<ApiErrorBanner error={error} />', grid);
-  assert.ok(banner !== -1, 'the banner sits above the stat grid');
+  const grid = overview.indexOf('<div className="stat-grid">');
+  const table = overview.indexOf('<SessionTable');
+  const banner = overview.lastIndexOf(
+    '<ApiErrorBanner error={error ?? board.error ?? history.error} onRetry={retryAll} />',
+    grid,
+  );
+  assert.ok(banner !== -1, 'the banner, with its Retry, sits above the stat grid');
   assert.ok(grid !== -1 && table > grid, 'the stat grid and the sessions table are still rendered');
 });
 
 test('only a first load that never succeeded shows the loading placeholder', () => {
-  // The placeholder is now the needs-attention skeleton, sized to the surface
-  // it stands in for; the branch itself is unchanged - a failure is named, and
-  // anything else is a first load in progress.
-  const placeholder = /if \(!data\) \{\s*return error \? <ApiErrorBanner error=\{error\} \/> : <NeedsAttentionSkeleton \/>;/;
+  // A failure is named, with Retry, and anything else is a first load in
+  // progress. The site card renders in both: it comes from the platform list
+  // the shell holds, not from these polls.
+  const placeholder =
+    /if \(!data\) \{\s*return \(\s*<>\s*<SiteCard platform=\{platform\} \/>\s*\{error \? <ApiErrorBanner error=\{error\} onRetry=\{retryAll\} \/> : <OverviewSkeleton \/>\}/;
   assert.match(
     overview,
     placeholder,
-    'with no data the tab shows the failure if there is one, and the placeholder otherwise',
+    'with no data the tab shows the site card, then the failure if there is one and the placeholder otherwise',
   );
   assert.match(overview, /function NeedsAttentionSkeleton\(\)/, 'the placeholder is a real surface');
+  assert.match(
+    overview,
+    /<div className="stat-grid" aria-busy="true">/,
+    'and the stat tiles have one too, announced as loading',
+  );
+});
+
+test('Retry reloads every poll on the Overview at once', () => {
+  const retry = /const retryAll = \(\) => \{([\s\S]*?)\};/.exec(overview);
+  assert.ok(retry, 'the Overview no longer has one retry for all its polls');
+  for (const poll of ['refresh()', 'board.refresh()', 'history.refresh()']) {
+    assert.ok(retry[1].includes(poll), `Retry must call ${poll}`);
+  }
+  assert.equal(
+    overview.match(/<ApiErrorBanner error=\{[^}]*\} onRetry=\{retryAll\} \/>/g)?.length,
+    2,
+    'both the never-loaded and the stale banner offer it',
+  );
 });
 
 test('the Overview marks the sections the agent could not load', () => {
@@ -91,6 +113,7 @@ test('every polling tab is covered by that guarantee', () => {
       'Pipeline.tsx',
       'Published.tsx',
       'Sessions.tsx',
+      'Settings.tsx',
       'Topics.tsx',
     ],
   );

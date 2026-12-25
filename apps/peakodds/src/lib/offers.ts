@@ -10,6 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { EDITIONS, getEdition, isEditionId, type Edition, type EditionId } from '../data/editions.ts';
+import { addCalendarDays } from './format.ts';
 import { goPath, type GoLinkRow } from './go-redirect.ts';
 import { OFFER_PLACEMENTS, isOfferPlacement, type OfferPlacement } from './offer-placements.ts';
 import { isRecord } from './posts.ts';
@@ -121,6 +122,11 @@ export async function offersFor(
   return selectOffers({ ...(await loadOfferData(cacheFile)), editionId, placement, now });
 }
 
+/** The address advertisers email, from the site's Advertising settings; null when none is set. Fails as offersFor does. */
+export async function advertisingContact(cacheFile: string = resolve(OFFERS_CACHE_FILE)): Promise<string | null> {
+  return (await loadOfferData(cacheFile)).advertising.contact_email;
+}
+
 /**
  * The space's offers: the betting links with an offer that carry the
  * placement, are for the edition or for every edition, and have not ended by
@@ -139,6 +145,11 @@ export function selectOffers({ links, advertising, editionId, placement, now }: 
   return { placement, editionId, capacity, offers, open: openSpaces(capacity - offers.length, advertising) };
 }
 
+/** Whether the space shows anything: an offer, or a 'Your brand here' card in an open place. */
+export function offerSpaceShows(space: Pick<OfferSpace, 'offers' | 'open'>): boolean {
+  return space.offers.length > 0 || (space.open.mode === 'house' && space.open.count > 0);
+}
+
 /** The link's offer in `edition`; none for a link without a partner, an offer line or a T&Cs line. */
 function offerOf(link: OfferLinkRow, edition: Edition): Offer[] {
   if (link.partner_name === null || link.offer_title === null || link.terms === null) return [];
@@ -151,7 +162,7 @@ function offerOf(link: OfferLinkRow, edition: Edition): Offer[] {
       offerTitle: link.offer_title,
       promoCode: link.promo_code,
       terms: link.terms,
-      endsOn: dayAfter === null ? null : addDays(dayAfter, -1),
+      endsOn: dayAfter === null ? null : addCalendarDays(dayAfter, -1),
       endsAt: dayAfter === null ? null : startOfDayIn(dayAfter, edition.timeZone),
       href: goPath(link.slug),
     },
@@ -177,13 +188,6 @@ function calendarDayOf(expiresAt: string): string {
   const match = CALENDAR_DAY.exec(expiresAt);
   if (!match) throw new Error(`'${expiresAt}' does not start with a calendar day`);
   return match[0];
-}
-
-function addDays(day: string, days: number): string {
-  const [year, month, date] = day.split('-').map(Number);
-  const shifted = new Date(Date.UTC(year, month - 1, date + days));
-  const pad = (n: number, width: number) => String(n).padStart(width, '0');
-  return `${pad(shifted.getUTCFullYear(), 4)}-${pad(shifted.getUTCMonth() + 1, 2)}-${pad(shifted.getUTCDate(), 2)}`;
 }
 
 /** The instant `day` starts in `timeZone`. */

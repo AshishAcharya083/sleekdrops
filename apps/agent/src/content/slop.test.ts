@@ -8,7 +8,6 @@ import {
   detectSlop,
   formatSlopReport,
   houseBlockWords,
-  proseLines,
   slopSeverity,
   HOUSE_BLOCKS,
   SCAN_THRESHOLDS,
@@ -163,14 +162,6 @@ Read the [comprehensive guide](/go/robust-seamless-delve) for more.`;
   // block and the /go/ slug must not be.
   const found = rules(draft);
   assert.deepEqual(found, ['AI vocabulary: "comprehensive" (as a filler adjective)']);
-});
-
-test('proseLines preserves line numbering across stripped regions', () => {
-  const lines = proseLines('one\n```\nrobust\n```\nfour');
-  assert.equal(lines.length, 5);
-  assert.equal(lines[0], 'one');
-  assert.equal(lines[2], '');
-  assert.equal(lines[4], 'four');
 });
 
 test('formatSlopReport is empty for a clean draft and actionable otherwise', () => {
@@ -680,7 +671,7 @@ test('registered social house text is exempt wherever it appears', () => {
   }
   assert.ok(
     SOCIAL_HOUSE_BLOCKS.every((entry) => entry.mandated),
-    'both are owed to the reader whatever else the caption has room for',
+    'every one is owed to the reader whatever else the caption has room for',
   );
   assert.equal(
     new Set([...HOUSE_BLOCKS, ...SOCIAL_HOUSE_BLOCKS].map((entry) => entry.id)).size,

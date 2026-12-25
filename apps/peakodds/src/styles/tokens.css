@@ -41,6 +41,7 @@
   --color-rule: rgb(27 21 48 / 0.25);
   --color-halftone: rgb(27 21 48 / 0.17);
   --color-ink-faint: rgb(27 21 48 / 0.4);
+  --color-cream-faint: rgb(255 241 201 / 0.35); /* dashed rules on an ink panel */
   /* Ball glyphs in the post artwork */
   --color-ball-red: #e2363f;
   --color-ball-orange: #ff8a2a;
@@ -80,6 +81,7 @@
   --tracking-label: 0.12em;
   --leading-display: 0.9;
   --leading-body: 1.65;
+  --text-label-xs: 0.625rem; /* 10, a results bar label on phones */
   --text-label-sm: 0.6875rem; /* 11, as-at stamps and tags */
   --text-label: 0.75rem; /* 12 */
   --text-label-lg: 0.8125rem; /* 13, the pick badge */
@@ -90,6 +92,8 @@
   --text-display-sm: clamp(2rem, 3.4vw, 2.75rem); /* 32 floor */
   --text-display-md: clamp(2.125rem, 5.2vw, 4.375rem); /* 34 floor */
   --text-display-lg: clamp(2.5rem, 8vw, 7rem); /* 40 floor */
+  --text-display-trust: clamp(2rem, 6vw, 4.75rem); /* 32 floor, a trust page title */
+  --text-title-trust: clamp(1.375rem, 2.4vw, 1.625rem); /* 22-26, a trust page section */
   --text-odds: 2.75rem; /* 44, a price in an odds chip */
   --text-wordmark: 1.625rem; /* 26 */
   --text-tile-sm: var(--text-lg); /* 18 */
@@ -196,10 +200,12 @@
   --tilt-sticker-sm: -4deg;
   --tilt-sticker-md: -8deg;
   --tilt-sticker-lg: -12deg;
+  --tilt-card: 1deg; /* the Advertise contact card's lean */
   /* Focus */
   --focus-ring: 3px solid var(--color-grape);
   --focus-ring-on-ink: 3px solid var(--color-lime);
   --focus-offset: 3px;
+  --focus-offset-inline: 1px; /* an inline link's ring, clear of the next word */
   --focus-halo: 0 0 0 2px var(--color-cream); /* parts a ring from a fill it sits on */
 
   /* Layout */
@@ -209,9 +215,44 @@
   --header-height: 78px;
   --tap-target: 44px;
   --tap-target-inline: 24px; /* the WCAG 2.5.8 minimum, for links stacked in a list */
+  /* The block inset that grows a one-line box to a tap target; lh resolves
+     where it is used, so it suits any font size and line height. */
+  --tap-target-reach: calc((1lh - var(--tap-target)) / 2);
   --width-trust-nav: 240px; /* trust pages' side navigation */
   --width-footer-brand: 240px; /* the footer's logo and trust links column */
   --width-consent: 680px; /* the consent banner */
+  --width-contact-card: clamp(360px, 38vw, 472px); /* the Advertise contact card beside the hero text */
+  --width-preview-rail: 320px; /* a match preview's rail: The range and its offer */
+  --width-share-link: 560px; /* a post's copy-link row under its masthead facts */
+
+  /* The edition picker and the 404 page */
+  --width-picker: 820px; /* the picker's centred column */
+  --size-picker-mark: 96px; /* the picker's logo mark, 96 x 80 */
+  --size-picker-mark-sm: 72px;
+  --shadow-picker-mark: drop-shadow(5px 5px 0 var(--color-ink));
+  --size-edition-card: 168px; /* an edition card's least height */
+  --size-edition-card-sm: 136px;
+  --shadow-hard-lift: 9px 9px 0 var(--color-ink); /* a card lifted on hover */
+  --space-not-found-top: 88px; /* the 404 grid's most top space */
+  --size-not-found-sticker: 420px; /* the sunburst 404 sticker */
+  --size-not-found-sticker-md: 260px;
+  --size-not-found-sticker-sm: 200px;
+  --motion-wiggle-delay: 300ms; /* the sticker's ball wiggles this long after the page shows */
+
+  /* Sport hubs and round pages */
+  --size-masthead-disc: 196px; /* the masthead's ball disc */
+  --size-masthead-disc-sm: 120px; /* the disc on tablets */
+  --width-rail: 300px; /* the rounds rail */
+
+  /* Edition home */
+  --motion-slap: 420ms; /* the masthead highlight slaps in */
+  --motion-slap-delay: 200ms;
+  --motion-rise-stagger: 70ms; /* each games column rises this long after the one before */
+  --tilt-mark: -2deg; /* the masthead highlight's lean */
+
+  /* Advertise page */
+  --size-rule-tick: 14px; /* the tick box before each 'Every ad carries' line */
+  --size-count-sticker: 28px; /* an ad space's offer-count sticker */
 
   /* Controls */
   --switch-width: 58px;
@@ -219,6 +260,38 @@
   --switch-inset: 3px; /* track around the thumb */
   --chance-bar-height: 16px;
   --chance-bar-min-width: 64px;
+
+  /* Calculators */
+  --size-calc-field: 56px; /* a calculator's lead input box and its FAQ rows */
+  --size-calc-field-md: 52px; /* a selection's price box */
+  --size-calc-box: 128px; /* a deduction or bonus box */
+  --size-calc-box-sm: 112px;
+  --size-calc-tile: 46px; /* a runner tile in the flexi calculator */
+  --size-calc-tile-max: 60px;
+  --text-calc-tile: 1.0625rem; /* 17, a runner number */
+  --border-calc-accent: 5px; /* the coloured edge of a calculator note or error */
+  --border-calc-prompt: 6px; /* the ink edge of the place-terms prompt */
+  --text-calc-lead: 1.625rem; /* 26, the potential return in the results bar */
+  --text-calc-figure-sm: 1.0625rem; /* 17, a results figure on phones */
+
+  /* Graphics drawn from a post body's graphic blocks (components/graphics/) */
+  --text-graphic-figure: clamp(2.5rem, 5vw, 3.25rem); /* 40-52, a stat tile's value */
+  --size-graphic-number: 30px; /* a key takeaway's number disc */
+  --size-graphic-step: 44px; /* a step's number square */
+  --size-graphic-mark: 36px; /* a callout's mark */
+  --size-graphic-mark-sm: 32px;
+  --size-graphic-bar: 26px; /* a bar chart's track */
+  --size-graphic-pair: 22px; /* a head to head track */
+  --width-graphic-label: 120px; /* a bar chart's label column */
+  --width-graphic-label-sm: 86px;
+  --width-graphic-value: 60px; /* a bar chart's value column */
+  --width-graphic-value-sm: 48px;
+  --size-graphic-side: 30px; /* a head to head side chip */
+  --size-graphic-tag-dot: 8px; /* a Fact tag's dot */
+  --size-graphic-tag-disc: 14px; /* an Assumption tag's ? disc */
+  --size-graphic-tag-diamond: 10px; /* a Made-up tag's diamond */
+  /* Sport charts (components/graphics/SportChart.astro and the frame's Show the data disclosure) */
+  --size-graphic-toggle: 22px; /* the +/- disc beside Show the data */
 
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */

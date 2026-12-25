@@ -19,10 +19,15 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
+import type { ArticleRow } from '../pipeline/types.js';
 
 export const AGENT_EVENTS = {
   assemblySentBack: 'assembly_sent_back',
   articleAssembledAfterSendBack: 'article_assembled_after_send_back',
+  articleHeldAfterFailedReview: 'article_held_after_failed_review',
+  dailyAutoTopicEnabled: 'daily_auto_topic_enabled',
+  dailyArticleScheduled: 'daily_article_scheduled',
+  dailyArticlePublished: 'daily_article_published',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -57,7 +62,29 @@ export interface AgentEventProperties {
     /** How many send-back rounds it took before assembly passed. */
     send_back_rounds: number;
   };
+  [AGENT_EVENTS.articleHeldAfterFailedReview]: {
+    article_id: string;
+    platform_id: string;
+    /** The revision rounds the article had spent when its review was forced through. */
+    revision_rounds: number;
+    /** The specifics the review's claim audit could not support; null when it ran no audit. */
+    unsupported_specifics: number | null;
+    /** Whether it is a scheduled daily article, which holds back the site's next one while it waits. */
+    daily_auto: boolean;
+  };
+  [AGENT_EVENTS.dailyAutoTopicEnabled]: {
+    platform_id: string;
+    scout_interval_hours: number;
+    worker_enabled: boolean;
+  };
+  [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties;
+  [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
 }
+
+/** The ids of one daily article, as its scheduled and published events carry them. */
+export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
+  article_id: string;
+};
 
 /** One event: its name, the distinct id it counts under, and its properties. */
 export type AgentEvent = {
@@ -103,7 +130,8 @@ export async function trackAgentEvent(event: AgentEvent, deps: ProductEventDeps 
     log.warn('analytics event dropped', {
       operation: 'track_event',
       event: event.name,
-      article_id: event.properties.article_id,
+      article_id: 'article_id' in event.properties ? event.properties.article_id : undefined,
+      platform_id: event.properties.platform_id,
       duration_ms: now().getTime() - startedAt,
       ...fields,
     });

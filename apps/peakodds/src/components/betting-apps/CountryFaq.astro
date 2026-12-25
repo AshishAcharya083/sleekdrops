@@ -1,0 +1,88 @@
+---
+// A country page's questions: whether betting is legal, the minimum age, who
+// regulates it and where to get help. The age and help answers are the
+// country's notice from data/footers.ts.
+import NoticeText from '@components/layout/NoticeText.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { BettingCountry } from '@data/betting-apps';
+import { COUNTRY_NOTICES } from '@data/footers';
+import { countryInSentence, legalityAnswer, regulatorAnswer } from '@lib/betting-app-pages';
+
+interface Props {
+  country: BettingCountry;
+}
+
+const { country } = Astro.props;
+const { age, help } = COUNTRY_NOTICES[country.slug];
+const where = countryInSentence(country);
+---
+
+<section aria-labelledby="country-faq">
+  <SectionHeading id="country-faq" title={`Betting in ${where}: questions`} />
+  <dl class="faq">
+    <div>
+      <dt>Is online betting legal in {where}?</dt>
+      <dd>{legalityAnswer(country)}</dd>
+    </div>
+    <div>
+      <dt>What is the minimum betting age?</dt>
+      <dd><NoticeText content={[age.headline]} />. <NoticeText content={age.detail} /></dd>
+    </div>
+    <div>
+      <dt>Who regulates online betting?</dt>
+      <dd>{regulatorAnswer(country)}</dd>
+    </div>
+    <div>
+      <dt>Where can I get help?</dt>
+      <dd>
+        {help.service}{help.headline.kind === 'contact' && <>, <NoticeText content={[help.headline]} /></>}.{' '}
+        <NoticeText content={help.detail} />
+      </dd>
+    </div>
+  </dl>
+</section>
+
+<style>
+  .faq {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6);
+    margin: 0;
+  }
+
+  .faq div {
+    min-width: 0;
+    padding: var(--space-5) var(--space-5) var(--space-6);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+  }
+
+  dt {
+    margin: 0;
+    font: 900 var(--text-lg) / 1.15 var(--font-display);
+    letter-spacing: var(--tracking-display);
+    overflow-wrap: normal;
+  }
+
+  dd {
+    margin: var(--space-2) 0 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-md);
+    line-height: 1.6;
+    --notice-strong-color: var(--color-ink);
+    --notice-link-color: var(--color-ink);
+    --notice-link-weight: 700;
+    --notice-underline-color: var(--color-flare);
+    --notice-link-gap: var(--space-0-5);
+    --notice-link-display: inline-block;
+    --notice-link-reach: var(--tap-target-reach);
+  }
+
+  @media (max-width: 640px) {
+    .faq {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-4);
+    }
+  }
+</style>

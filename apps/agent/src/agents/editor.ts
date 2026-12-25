@@ -18,7 +18,9 @@
 // unverified", the fix is to cut or hedge it — not to go and find a number
 // nobody reviewed and slide it into a draft on its way out.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor } from '../content/contract.js';
+import { voiceFor } from '../content/contract.js';
+import { articleGraphicMenu, GRAPHIC_EDIT_RULE, graphicWritingBrief } from '../content/graphics.js';
+import { opensWithTakeaways } from '../content/readability.js';
 import { detectSlop, formatSlopReport } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { ISSUE_PREFIX, SCAN_ISSUE_PATTERN } from './seoReviewer.js';
@@ -29,6 +31,7 @@ import {
   keywordPlanBrief,
   priceAndLinkRules,
   type PromptContext,
+  READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
   SOURCE_DISCIPLINE_BY_MODE,
@@ -73,6 +76,11 @@ const ISSUE_CLASS_GUIDE: Record<EditorIssuePrefix, string> = {
   this, and it runs again after your edit. Fix exactly what it names, at its
   source: rebuild a table row, replace a price that is not a decimal, take out a
   currency amount, reword a phrase it quotes. Change nothing else to do it.`,
+  [ISSUE_PREFIX.readability]: `- "${ISSUE_PREFIX.readability}" - the readability check measured a wall of
+  text, and it runs again after your edit. Split the paragraph it names, or
+  break the run with a bulleted or numbered list or a table built from what
+  those paragraphs already say. Keep every fact, figure and citation marker;
+  restructure, never pad and never cut substance to get under a limit.`,
 };
 
 /** The first line an edit reply carries when it revises the SEO title. */
@@ -128,8 +136,7 @@ export async function runEditor(
   // The edit pass gets the same single voice the writer had. Without it a
   // revision rounds the byline's rhythm off and every draft converges on the
   // house voice by the second pass, which undoes the point of having bylines.
-  const author =
-    authorById(article.outline?.author) ?? defaultAuthorFor(article.category);
+  const author = voiceFor(ctx.platform, article.outline?.author, article.category);
 
   const issues = issuesForEditor(article.seo_review);
   // Same corpus the reviewer scanned against, and the article's own published
@@ -145,6 +152,7 @@ export async function runEditor(
     .map(([, guide]) => guide);
   const seoTitle = article.outline?.seoTitle ?? article.title;
   const titleMayChange = issues.some((i) => TITLE_ISSUE_PREFIXES.some((prefix) => i.issue.startsWith(prefix)));
+  const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
   const result = await chat({
     platformId: ctx.platform.id,
@@ -156,9 +164,10 @@ export async function runEditor(
         siteContext(ctx),
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        antiSlopRules(ctx.edition),
+        antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
+        READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
@@ -167,7 +176,7 @@ export async function runEditor(
 works — this is a surgical edit, not a rewrite. Never add facts that are not in
 the research dossier: where an issue says a claim is unverified, cut it or
 hedge it in plain words rather than replacing it with a figure from memory.
-Keep all /go/<slug> links intact (fix them if malformed).
+Keep all /go/<slug> links intact (fix them if malformed).${graphics ? `\n${GRAPHIC_EDIT_RULE}` : ''}
 ${feedback ? `
 ADMIN FEEDBACK — highest priority, apply it even where it goes beyond the SEO
 issues (but never break the editorial rules or invent facts):
@@ -216,7 +225,7 @@ ${slopReport}`
     : 'Voice scan: clean. Do not introduce banned vocabulary, phrases or structures while editing.'
 }
 
-Research dossier (fact boundary):
+${graphics ? `${graphicWritingBrief(graphics, { opensWithTakeaways: opensWithTakeaways(article.outline?.structureShape) })}\n\n` : ''}Research dossier (fact boundary):
 ${JSON.stringify(article.research, null, 2)}
 
 Current draft:

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
   ArticleDetail,
@@ -44,8 +44,20 @@ import {
   untestableStageHint,
 } from '../api';
 import { toApiError, type ApiError } from '../api-error';
-import { ApiErrorBanner, Badge, Elapsed, ExpiredBadge, OutOfDateBadge } from '../components';
-import { failureNote } from '../failure';
+import { goPath } from '../betting-links';
+import {
+  ApiErrorBanner,
+  Badge,
+  ConfirmDialog,
+  Drawer,
+  Elapsed,
+  ExpiredBadge,
+  OutOfDateBadge,
+  ScrollTable,
+  ToneBadge,
+} from '../components';
+import { failureBadge, failureNote } from '../failure';
+import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
 import { HeroImageField } from '../HeroImageField';
 import { usePlatform, usePoll } from '../hooks';
@@ -85,6 +97,7 @@ export function Pipeline({
   // belongs to is the context column beside it.
   const [offersFor, setOffersFor] = useState<string | null>(null);
   const articles = data?.articles ?? [];
+  const boardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!openArticleId) return;
@@ -104,47 +117,78 @@ export function Pipeline({
   return (
     <>
       <ApiErrorBanner error={error} />
-      <div className="board">
-        {LANES.map((lane) => {
+      <div className="board" ref={boardRef} tabIndex={-1} role="region" aria-label="Pipeline board">
+        {LANES.map((lane, index) => {
           const items = articles.filter((a) => lane.stages.includes(a.stage));
+          const headingId = `pipeline-lane-${index}`;
           return (
-            <div className="lane" key={lane.title}>
-              <h4>
-                {lane.title} <span className="count">{items.length}</span>
-              </h4>
-              {items.map((a) => {
-                const sentBack = sentBackNote(a, data?.max_assembly_rewrite_rounds);
-                const reason = a.error ?? sentBack?.reason;
-                return (
-                  <div className="cardlet" key={a.id} onClick={() => setOpenId(a.id)}>
-                    <div>{a.title}</div>
-                    <div className="meta">
-                      <Badge value={a.stage} />
-                      <Badge value={a.status} />
-                      <FailureBadge article={a} />
-                      {sentBack && <span className="badge amber sent-back">{sentBack.badge}</span>}
-                      {isEventExpired(a.event_starts_at) && <ExpiredBadge />}
-                      {a.seo_score && <span className="badge">SEO {a.seo_score}</span>}
-                      {a.hero_image_url && <span className="badge violet">🖼️ hero</span>}
-                    </div>
-                    {reason && <div className="cardlet-reason">{reason.slice(0, 120)}</div>}
-                  </div>
-                );
-              })}
-              {items.length === 0 && <p className="muted" style={{ padding: '4px 6px', fontSize: 12 }}>empty</p>}
-            </div>
+            <section className="lane" key={lane.title} aria-labelledby={headingId}>
+              <h2 className="lane-h" id={headingId}>
+                {lane.title} <span className="lane-count">{items.length}</span>
+              </h2>
+              {items.length === 0 ? (
+                <p className="lane-empty">empty</p>
+              ) : (
+                <ul className="lane-list">
+                  {items.map((a) => (
+                    <li key={a.id}>
+                      <LaneCard
+                        article={a}
+                        maxRewriteRounds={data?.max_assembly_rewrite_rounds}
+                        onOpen={() => setOpenId(a.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           );
         })}
       </div>
       {openId && (
         <ArticlePanel
           id={openId}
+          summary={articles.find((a) => a.id === openId) ?? null}
           onClose={() => setOpenId(null)}
           onChanged={refresh}
           onOpenOffers={offersEnabled(platform) ? () => setOffersFor(openId) : null}
+          returnFocus={() =>
+            boardRef.current?.querySelector<HTMLElement>(`[data-article-id="${CSS.escape(openId)}"]`) ??
+            boardRef.current
+          }
         />
       )}
     </>
+  );
+}
+
+/** One article on the board: a button that opens its panel. */
+function LaneCard({
+  article,
+  maxRewriteRounds,
+  onOpen,
+}: {
+  article: ArticleSummary;
+  maxRewriteRounds: number | undefined;
+  onOpen: () => void;
+}) {
+  const sentBack = sentBackNote(article, maxRewriteRounds);
+  const reason = article.error ?? sentBack?.reason;
+  return (
+    <button type="button" className="cardlet" data-article-id={article.id} onClick={onOpen}>
+      {article.title}
+      <span className="cardlet-meta">
+        {/* A Done card's stage and status are both 'done': one badge says it. */}
+        {article.stage !== article.status && <Badge value={article.stage} />}
+        <Badge value={article.status} />
+        <FailureBadge article={article} />
+        {sentBack && <ToneBadge value={{ tone: 'amber', label: sentBack.badge }} />}
+        {isEventExpired(article.event_starts_at) && <ExpiredBadge />}
+        {article.seo_score && <ToneBadge value={{ tone: 'neutral', label: `SEO ${article.seo_score}` }} />}
+        {article.hero_image_url && <ToneBadge value={{ tone: 'violet', label: 'hero' }} />}
+      </span>
+      {reason && <span className="cardlet-reason">{reason.slice(0, 120)}</span>}
+    </button>
   );
 }
 
@@ -158,14 +202,10 @@ function FailureBadge({
 }: {
   article: Pick<ArticleSummary, 'status' | 'failure_class' | 'stage_attempts'>;
 }) {
-  const note = failureNote(article);
-  if (!note) return null;
-  return (
-    <span className={`badge ${note.tone}`} title={note.title}>
-      {note.badge}
-    </span>
-  );
+  const badge = failureBadge(article);
+  return badge && <ToneBadge value={badge} />;
 }
+
 
 /**
  * The same verdict spelled out above the error message, where an operator who
@@ -180,13 +220,49 @@ function FailureExplainer({
   const note = failureNote(article);
   if (!note) return null;
   return (
-    <div style={{ marginBottom: 8 }}>
+    <>
       <strong>
         {article.failure_class} failure, {article.stage_attempts}{' '}
         {article.stage_attempts === 1 ? 'attempt' : 'attempts'} - {note.label}
       </strong>
-      <div style={{ fontSize: 12, marginTop: 2 }}>{note.title}</div>
-    </div>
+      <span className="fail-why">{note.title}</span>
+    </>
+  );
+}
+
+/** One of the panel's three groups - Run, Draft, Brief - opened by an ink rule. */
+function PanelGroup({ title, children }: { title: string; children: ReactNode }) {
+  const headingId = useId();
+  return (
+    <section className="ap-group" aria-labelledby={headingId}>
+      <h3 className="ap-group-h" id={headingId}>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** A labelled section inside a group, with an optional control at the end of its heading. */
+function PanelSection({
+  heading,
+  action,
+  className,
+  children,
+}: {
+  heading: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className={className ? `ap-sec ${className}` : 'ap-sec'}>
+      <h4 className="ap-sec-h">
+        {heading}
+        {action}
+      </h4>
+      {children}
+    </section>
   );
 }
 
@@ -250,19 +326,21 @@ function EvidenceSection({ research }: { research: ResearchDetail }) {
   const gate = research.sufficiency;
   if (!gate) return null;
   return (
-    <div className="section">
-      <h2>
-        Evidence <span className={`badge ${gate.pass ? 'green' : 'red'}`}>{gate.pass ? 'sufficient' : 'too thin'}</span>
-      </h2>
-      <div className="card">
-        <div className="row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
+    <PanelSection
+      heading={
+        <>
+          Evidence{' '}
+          <ToneBadge value={gate.pass ? { tone: 'green', label: 'sufficient' } : { tone: 'red', label: 'too thin' }} />
+        </>
+      }
+    >
+      <div className="ap-card">
+        <div className="ap-chips">
           {EVIDENCE_COUNTS.filter(([key]) => gate.counts[key] !== undefined).map(([key, label]) => (
-            <span className="badge" key={key}>
-              {label}: {gate.counts[key]}
-            </span>
+            <ToneBadge key={key} value={{ tone: 'neutral', label: `${label}: ${gate.counts[key]}` }} />
           ))}
         </div>
-        <p className="muted" style={{ marginBottom: 0, fontSize: 12 }}>
+        <p className="note">
           Deterministic gate, run in code at the end of research. Checked {fmtTime(gate.checkedAt)}.
           A {gate.postType} clears it by carrying attributed owner complaints, failure modes and
           dated prices - the material a spec sheet cannot supply. A piece that came up short failed
@@ -270,7 +348,7 @@ function EvidenceSection({ research }: { research: ResearchDetail }) {
         </p>
       </div>
       {gate.shortfalls.length > 0 && (
-        <div className="card table-scroll" tabIndex={0} role="region" aria-label="Evidence strata that came up short" style={{ marginTop: 8 }}>
+        <ScrollTable label="Evidence strata that came up short">
           <table>
             <thead>
               <tr>
@@ -285,7 +363,7 @@ function EvidenceSection({ research }: { research: ResearchDetail }) {
                   <td className="mono">{s.stratum}</td>
                   <td>
                     {s.label}{' '}
-                    <span style={{ color: 'var(--red)' }}>
+                    <span className="ap-short">
                       {s.have}/{s.need}
                     </span>
                   </td>
@@ -294,9 +372,9 @@ function EvidenceSection({ research }: { research: ResearchDetail }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
-    </div>
+    </PanelSection>
   );
 }
 
@@ -315,29 +393,24 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
     ['target', `${plan.wordCountTarget} words`],
   ];
   return (
-    <div className="section">
-      <h2>
-        Keyword plan{' '}
-        <button className="btn secondary small" onClick={() => setOpen(!open)}>
+    <PanelSection
+      heading="Keyword plan"
+      action={
+        <button className="btn secondary small push" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'hide' : 'show'} detail
         </button>
-      </h2>
-      <div className="card">
-        <p className="mono" style={{ marginTop: 0, fontSize: 15 }}>
-          {plan.primaryKeyword}
-        </p>
-        <div className="row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
+      }
+    >
+      <div className="ap-card">
+        <p className="ap-kw">{plan.primaryKeyword}</p>
+        <div className="ap-chips">
           {chips
             .filter(([, value]) => value)
             .map(([label, value]) => (
-              <span className="badge" key={label}>
-                {label}: {value}
-              </span>
+              <ToneBadge key={label} value={{ tone: 'neutral', label: `${label}: ${value}` }} />
             ))}
         </div>
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-          {plan.rationale}
-        </p>
+        <p className="note">{plan.rationale}</p>
         {open && (
           <>
             <PlanList label="Gaps we're exploiting" items={plan.contentGaps} />
@@ -347,10 +420,8 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
             <PlanList label="SERP features" items={plan.serpFeatures} />
             {plan.snippetTarget?.question && (
               <>
-                <h4 style={{ marginBottom: 4 }}>
-                  Snippet target ({plan.snippetTarget.format})
-                </h4>
-                <p style={{ marginTop: 0, fontSize: 13 }}>
+                <h5>Snippet target ({plan.snippetTarget.format})</h5>
+                <p>
                   <strong>{plan.snippetTarget.question}</strong>
                   <br />
                   <span className="muted">{plan.snippetTarget.answer}</span>
@@ -368,7 +439,7 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
           </>
         )}
       </div>
-    </div>
+    </PanelSection>
   );
 }
 
@@ -386,28 +457,38 @@ function KeywordPlanSection({ plan }: { plan: KeywordPlan }) {
 function EditorialAngleSection({ angle }: { angle: EditorialAngle }) {
   const gain = angle.informationGain ?? [];
   return (
-    <div className="section">
-      <h2>
-        Editorial angle{' '}
-        <span className={`badge ${angle.defensible ? 'green' : 'amber'}`}>
-          {angle.defensible ? 'has a take' : 'no defensible take'}
-        </span>
-      </h2>
-      <div className="card">
-        <p style={{ marginTop: 0, fontSize: 15 }}>{angle.thesis || '(no thesis recorded)'}</p>
-        <div className="row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
-          <span className="badge">shape: {angle.shape}</span>
-          <span className="badge">beat: {angle.byline}</span>
-          <span className="badge">
-            {gain.length} claim{gain.length === 1 ? '' : 's'} the top results miss
-          </span>
+    <PanelSection
+      heading={
+        <>
+          Editorial angle{' '}
+          <ToneBadge
+            value={
+              angle.defensible
+                ? { tone: 'green', label: 'has a take' }
+                : { tone: 'amber', label: 'no defensible take' }
+            }
+          />
+        </>
+      }
+    >
+      <div className="ap-card">
+        <p className="lede">{angle.thesis || '(no thesis recorded)'}</p>
+        <div className="ap-chips">
+          <ToneBadge value={{ tone: 'neutral', label: `shape: ${angle.shape}` }} />
+          <ToneBadge value={{ tone: 'neutral', label: `beat: ${angle.byline}` }} />
+          <ToneBadge
+            value={{
+              tone: 'neutral',
+              label: `${gain.length} claim${gain.length === 1 ? '' : 's'} the top results miss`,
+            }}
+          />
         </div>
         {angle.reader && (
-          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+          <p className="note">
             <strong>Written for:</strong> {angle.reader}
           </p>
         )}
-        <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
+        <p className="note">
           {angle.defensible ? (
             <>
               <strong>The take:</strong> {angle.contrarianTake}
@@ -421,8 +502,8 @@ function EditorialAngleSection({ angle }: { angle: EditorialAngle }) {
         </p>
         {gain.length > 0 && (
           <>
-            <h4 style={{ marginBottom: 4 }}>What this piece says that the top results don't</h4>
-            <ul style={{ marginTop: 0, fontSize: 13 }}>
+            <h5>What this piece says that the top results don't</h5>
+            <ul>
               {gain.map((g, i) => (
                 <li key={i}>
                   {g.claim}
@@ -438,18 +519,10 @@ function EditorialAngleSection({ angle }: { angle: EditorialAngle }) {
             </ul>
           </>
         )}
-        {angle.shapeRationale && (
-          <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
-            Shape: {angle.shapeRationale}
-          </p>
-        )}
-        {angle.bylineRationale && (
-          <p className="muted" style={{ marginTop: 0, marginBottom: 0, fontSize: 12 }}>
-            Beat: {angle.bylineRationale}
-          </p>
-        )}
+        {angle.shapeRationale && <p className="note">Shape: {angle.shapeRationale}</p>}
+        {angle.bylineRationale && <p className="note">Beat: {angle.bylineRationale}</p>}
       </div>
-    </div>
+    </PanelSection>
   );
 }
 
@@ -461,21 +534,23 @@ function EditorialAngleSection({ angle }: { angle: EditorialAngle }) {
 function StructureShapeSection({ shape }: { shape: StructureShape }) {
   const { passages, words } = shape.passageBudget;
   return (
-    <div className="section">
-      <h2>Structure</h2>
-      <div className="card">
-        <div className="row" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
-          <span className="badge">{shape.name}</span>
-          <span className="badge">
-            {passages} extractable answer{passages === 1 ? '' : 's'} · {words.min}-{words.max} words
-          </span>
-          <span className="badge">FAQ: {shape.faq}</span>
-          {shape.selectedBy && <span className="badge">from the {shape.selectedBy}</span>}
+    <PanelSection heading="Structure">
+      <div className="ap-card">
+        <div className="ap-chips">
+          <ToneBadge value={{ tone: 'neutral', label: shape.name }} />
+          <ToneBadge
+            value={{
+              tone: 'neutral',
+              label: `${passages} extractable answer${passages === 1 ? '' : 's'} · ${words.min}-${words.max} words`,
+            }}
+          />
+          <ToneBadge value={{ tone: 'neutral', label: `FAQ: ${shape.faq}` }} />
+          {shape.selectedBy && <ToneBadge value={{ tone: 'neutral', label: `from the ${shape.selectedBy}` }} />}
         </div>
-        <p className="muted" style={{ marginTop: 0, fontSize: 13, whiteSpace: 'pre-wrap' }}>
+        <p className="note keep-lines">
           <strong>Opening:</strong> {shape.openingStyle}
         </p>
-        <ul style={{ marginTop: 0, fontSize: 13 }}>
+        <ul>
           {shape.sections.map((section) => (
             <li key={section.kind}>
               {section.label}
@@ -490,7 +565,7 @@ function StructureShapeSection({ shape }: { shape: StructureShape }) {
           ))}
         </ul>
       </div>
-    </div>
+    </PanelSection>
   );
 }
 
@@ -498,8 +573,8 @@ function PlanList({ label, items }: { label: string; items: string[] }) {
   if (!items || items.length === 0) return null;
   return (
     <>
-      <h4 style={{ marginBottom: 4 }}>{label}</h4>
-      <ul style={{ marginTop: 0, fontSize: 13 }}>
+      <h5>{label}</h5>
+      <ul>
         {items.map((item, i) => (
           <li key={i}>{item}</li>
         ))}
@@ -508,17 +583,91 @@ function PlanList({ label, items }: { label: string; items: string[] }) {
   );
 }
 
+/** The SEO reviewer's verdict on the current draft. */
+function SeoReviewSection({
+  review,
+  outOfDate,
+}: {
+  review: NonNullable<ArticleDetail['article']['seo_review']>;
+  outOfDate: boolean;
+}) {
+  return (
+    <PanelSection
+      heading={
+        <>
+          SEO review — {review.score}/100 {outOfDate && <OutOfDateBadge />}
+        </>
+      }
+    >
+      <div className="ap-card">
+        {review.dimensions && (
+          <div className="ap-chips">
+            {orderedDimensions(review.dimensions).map(([name, value]) => (
+              <ToneBadge
+                key={name}
+                value={{
+                  tone: value >= 80 ? 'green' : value >= 60 ? 'amber' : 'red',
+                  label: `${name} ${value}`,
+                  title: DIMENSION_HELP[name] ?? name,
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {review.competitorDelta && (
+          <p className="note">
+            Versus the top {review.competitorDelta.comparedWith.length} captured result(s):{' '}
+            <strong>{review.competitorDelta.verdict}</strong>.{' '}
+            {review.competitorDelta.additions.length === 0
+              ? 'Nothing this piece carries that they do not.'
+              : review.competitorDelta.additions.map((a) => a.claim).join(' · ')}
+          </p>
+        )}
+        {review.claimAudit && (
+          <p className="note">
+            Claim audit: {review.claimAudit.unsupported} of {review.claimAudit.checked} specific(s) are
+            not carried by the dossier.{' '}
+            {review.claimAudit.unsupported > 0
+              ? 'Each one blocks a pass on its own.'
+              : 'Every figure in the draft traces back to the research.'}
+          </p>
+        )}
+        {review.slop && (
+          <p className="note">
+            Anti-slop scan: {review.slop.score}/100 over {review.slop.words} words,{' '}
+            {review.slop.findings} finding(s). Run in code before the reviewer saw the draft — banned
+            vocabulary blocks a pass on its own.
+          </p>
+        )}
+        <p>{review.summary}</p>
+        {(review.issues ?? []).map((issue, i) => (
+          <p className="ap-issue" key={i}>
+            <Badge value={issue.severity} /> {issue.issue}
+            <span className="fix">Fix: {issue.fix}</span>
+          </p>
+        ))}
+      </div>
+    </PanelSection>
+  );
+}
+
 function ArticlePanel({
   id,
+  summary,
   onClose,
   onChanged,
   onOpenOffers,
+  returnFocus,
 }: {
   id: string;
+  /** The board's row for this article, so the drawer is named before its detail loads. */
+  summary: ArticleSummary | null;
   onClose: () => void;
   onChanged: () => void;
   /** Null on a platform with no monetisation: it has no offers to review. */
   onOpenOffers: (() => void) | null;
+  /** Where focus goes on close when the control that opened the panel is gone. */
+  returnFocus: () => HTMLElement | null;
 }) {
   const [detail, setDetail] = useState<ArticleDetail | null>(null);
   // Classified, so a refused action names its own cause: the agent's sentence
@@ -532,6 +681,7 @@ function ArticlePanel({
   const [confirming, setConfirming] = useState<Confirmation | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestStageResult | null>(null);
+  const feedbackId = useId();
 
   const load = () => {
     api<ArticleDetail>(`/api/articles/${id}`)
@@ -657,7 +807,7 @@ function ArticlePanel({
    */
   const timedOutSession = stoppedSession(sessions);
   const stoppedStage = (timedOutSession && sessionStage(timedOutSession)) ?? article?.stage ?? null;
-  const budgetSeconds = stageBudgetSeconds(stoppedStage, detail?.budgets);
+  const budgetSeconds = stageBudgetSeconds(stoppedStage, detail?.budgets ?? null);
   /**
    * Whether the retry engine would take this run at all. A live claim is the
    * one thing it refuses outright; a claim nothing is renewing is the stalled
@@ -669,12 +819,38 @@ function ArticlePanel({
   const reviewStale = Boolean(article?.review_stale ?? detail?.reviewStale);
   const reviewStaleReason = detail?.reviewStaleReason ?? REVIEW_STALE_REASON;
 
+  const controls = article
+    ? runControls({
+        article,
+        retryable,
+        leaseLapsed,
+        reviewStale,
+        reviewStaleReason,
+        busy,
+        testing,
+        onRetry: (stage) => setConfirming({ kind: 'retry', stage }),
+        onRerunAll: () => setConfirming({ kind: 'rerun' }),
+        onTest: (stage) => void testStage(stage),
+        onCancel: () => void action('cancel'),
+        onApprove: () => void action('approve-publish'),
+        onRepublish: () => void action('republish'),
+      })
+    : null;
+  const primary = article ? primaryAction(article.status, article.stage) : null;
+  const primaryControl = controls && primary && controls[primary].button ? controls[primary] : null;
+
   return (
-    <div className="detail-overlay" onClick={onClose}>
-      <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
-        <button className="close-x" onClick={onClose}>
-          ×
-        </button>
+    <>
+      <Drawer
+        size="wide"
+        title={article?.title ?? summary?.title ?? 'Article'}
+        intro={article ? <RunStrip article={article} /> : undefined}
+        // A confirmation over the panel takes Escape for itself.
+        busy={confirming !== null}
+        onClose={onClose}
+        returnFocus={returnFocus}
+        footer={primaryControl ? <PrimaryFooter control={primaryControl} /> : undefined}
+      >
         <ApiErrorBanner error={err} />
         {!detail || !article ? (
           // An error has already said what went wrong above; a skeleton under
@@ -682,276 +858,235 @@ function ArticlePanel({
           err ? null : <RunDetailSkeleton />
         ) : (
           <>
-            <h2>{article.title}</h2>
-            <div className="row">
-              <Badge value={article.stage} />
-              <Badge value={article.status} />
-              <FailureBadge article={article} />
-              <span className="muted mono">{article.slug ?? 'no slug yet'}</span>
-              <span className="muted">rev {article.revision_round}</span>
-              {(article.attempt ?? 1) > 1 && (
-                <span className="badge gray">attempt {article.attempt}</span>
+            <PanelGroup title="Run">
+              {reviewStale && (
+                <div className="warn-banner" role="status">
+                  {REVIEW_STALE_BANNER}
+                </div>
               )}
-            </div>
 
-            {reviewStale && (
-              <div className="warn-banner" role="status" style={{ marginTop: 12 }}>
-                {REVIEW_STALE_BANNER}
-              </div>
-            )}
-
-            {article.status === 'timed_out' ? (
-              <div className="stop-card">
-                <div className="stop-h">
-                  <strong>⏱ Timed out</strong>
-                  <span className="muted mono">{stoppedStage ?? '—'}</span>
-                </div>
-                <p className="oneline">
-                  {timedOutSentence(budgetSeconds, {
-                    error: timedOutSession?.error ?? article.error,
-                  })}
-                </p>
-                <BudgetLine budgetSeconds={budgetSeconds} />
-                {/* Already scrubbed by the agent, and rendered exactly as it
-                    arrived: it names the stage and the last call it made. */}
-                {(timedOutSession?.error ?? article.error) && (
-                  <pre>{timedOutSession?.error ?? article.error}</pre>
-                )}
-              </div>
-            ) : (
-              // The budget is on the run detail whatever state it is in - the
-              // stop card carries it when the budget is what ended the run.
-              article.error && (
-                // pre-wrap because the evidence gate's message is a list: which
-                // stratum came up short, and where that evidence is gathered.
-                // Collapsed to one line it is unreadable at exactly the moment
-                // an operator needs to read it.
-                <div className="error-banner" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>
-                  <FailureExplainer article={article} />
-                  {article.error}
-                </div>
-              )
-            )}
-
-            {article.status !== 'timed_out' && <BudgetLine budgetSeconds={budgetSeconds} />}
-
-            <RunActions
-              article={article}
-              retryable={retryable}
-              leaseLapsed={leaseLapsed}
-              reviewStale={reviewStale}
-              reviewStaleReason={reviewStaleReason}
-              busy={busy}
-              testing={testing}
-              onRetry={(stage) => setConfirming({ kind: 'retry', stage })}
-              onRerunAll={() => setConfirming({ kind: 'rerun' })}
-              onTest={(stage) => void testStage(stage)}
-              onCancel={() => void action('cancel')}
-              onApprove={() => void action('approve-publish')}
-              onRepublish={() => void action('republish')}
-            />
-
-            {testResult && (
-              <TestResultPanel result={testResult} onClose={() => setTestResult(null)} />
-            )}
-
-            <StageTimeline
-              article={article}
-              sessions={sessions}
-              budgets={detail.budgets}
-              outOfDate={outOfDate}
-            />
-
-            <AttemptHistory
-              sessions={sessions}
-              budgets={detail.budgets}
-              outOfDate={outOfDate}
-              testing={testing}
-              busy={busy}
-              running={article.status === 'running'}
-              retryable={retryable}
-              onRetry={(stage) => setConfirming({ kind: 'retry', stage })}
-              onTest={(stage) => void testStage(stage)}
-            />
-
-            <HeroImageSection
-              key={article.id}
-              article={article}
-              onSaved={() => {
-                load();
-                onChanged();
-              }}
-            />
-
-            {article.draft_md && article.status !== 'running' && (
-              <div className="section">
-                <h2>Feedback to the writer</h2>
-                <div className="card">
-                  <textarea
-                    rows={3}
-                    style={{ width: '100%', resize: 'vertical' }}
-                    placeholder='e.g. "Lead with the Dyson, drop the price table, add a section on battery life"'
-                    value={feedback}
-                    onChange={(e) => setFeedback(e.target.value)}
-                  />
-                  <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
-                    <button className="btn" disabled={!feedback.trim()} onClick={sendFeedback}>
-                      Send to editor
-                    </button>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      re-runs edit → SEO review → assemble → publish with your notes applied
-                    </span>
-                    {feedbackSent && <span style={{ fontSize: 12 }}>✓ queued</span>}
+              {article.status === 'timed_out' ? (
+                <div className="stop-card">
+                  <div className="stop-h">
+                    <strong>
+                      <span aria-hidden="true">⏱</span> Timed out
+                    </strong>
+                    <span className="muted mono">{stoppedStage ?? '—'}</span>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {article.research && <EvidenceSection research={article.research} />}
-
-            {article.keyword_plan && <KeywordPlanSection plan={article.keyword_plan} />}
-
-            {article.editorial_angle && <EditorialAngleSection angle={article.editorial_angle} />}
-
-            {article.structure_shape && <StructureShapeSection shape={article.structure_shape} />}
-
-            {article.seo_review && (
-              <div className="section">
-                <h2>
-                  SEO review — {article.seo_review.score}/100{' '}
-                  {outOfDate.has('seo_review') && <OutOfDateBadge />}
-                </h2>
-                <div className="card">
-                  {article.seo_review.dimensions && (
-                    <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
-                      {orderedDimensions(article.seo_review.dimensions).map(([name, value]) => (
-                        <span
-                          key={name}
-                          className={`badge${value >= 80 ? ' green' : value >= 60 ? ' amber' : ' red'}`}
-                          title={DIMENSION_HELP[name] ?? name}
-                        >
-                          {name} {value}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {article.seo_review.competitorDelta && (
-                    <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
-                      Versus the top {article.seo_review.competitorDelta.comparedWith.length}{' '}
-                      captured result(s):{' '}
-                      <strong>{article.seo_review.competitorDelta.verdict}</strong>.{' '}
-                      {article.seo_review.competitorDelta.additions.length === 0
-                        ? 'Nothing this piece carries that they do not.'
-                        : article.seo_review.competitorDelta.additions
-                            .map((a) => a.claim)
-                            .join(' · ')}
-                    </p>
-                  )}
-                  {article.seo_review.claimAudit && (
-                    <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
-                      Claim audit: {article.seo_review.claimAudit.unsupported} of{' '}
-                      {article.seo_review.claimAudit.checked} specific(s) are not carried by the
-                      dossier.{' '}
-                      {article.seo_review.claimAudit.unsupported > 0
-                        ? 'Each one blocks a pass on its own.'
-                        : 'Every figure in the draft traces back to the research.'}
-                    </p>
-                  )}
-                  {article.seo_review.slop && (
-                    <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
-                      Anti-slop scan: {article.seo_review.slop.score}/100 over{' '}
-                      {article.seo_review.slop.words} words, {article.seo_review.slop.findings}{' '}
-                      finding(s). Run in code before the reviewer saw the draft — banned vocabulary
-                      blocks a pass on its own.
-                    </p>
-                  )}
-                  <p style={{ marginTop: 0 }}>{article.seo_review.summary}</p>
-                  {(article.seo_review.issues ?? []).map((issue, i) => (
-                    <p key={i} style={{ fontSize: 13 }}>
-                      <Badge value={issue.severity} /> {issue.issue}
-                      <br />
-                      <span className="muted">Fix: {issue.fix}</span>
-                    </p>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {onOpenOffers && (
-              <div className="section">
-                <h2>
-                  Offer coverage{' '}
-                  <button className="btn secondary small" onClick={onOpenOffers}>
-                    review offers
-                  </button>
-                </h2>
-                <div className="card">
-                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                    Which products in this card carry a commissionable link and a dated price, and
-                    which fall back to a search. A launch-window SKU is in no feed and cannot be
-                    polled, so an offer only gets there by hand.
+                  <p className="oneline">
+                    {timedOutSentence(budgetSeconds, {
+                      error: timedOutSession?.error ?? article.error,
+                    })}
                   </p>
+                  <BudgetLine budgetSeconds={budgetSeconds} />
+                  {/* Already scrubbed by the agent, and rendered exactly as it
+                      arrived: it names the stage and the last call it made. */}
+                  {(timedOutSession?.error ?? article.error) && (
+                    <pre>{timedOutSession?.error ?? article.error}</pre>
+                  )}
                 </div>
-              </div>
-            )}
+              ) : (
+                // The budget is on the run detail whatever state it is in - the
+                // stop card carries it when the budget is what ended the run.
+                article.error && (
+                  // pre-wrap because the evidence gate's message is a list: which
+                  // stratum came up short, and where that evidence is gathered.
+                  // Collapsed to one line it is unreadable at exactly the moment
+                  // an operator needs to read it.
+                  <div className="fail-card">
+                    <FailureExplainer article={article} />
+                    {article.error}
+                  </div>
+                )
+              )}
 
-            {article.affiliate_links && article.affiliate_links.length > 0 && (
-              <div className="section">
-                <h2>Affiliate links</h2>
-                <div className="card table-scroll" tabIndex={0} role="region" aria-label="Affiliate links">
-                  <table>
-                    <tbody>
-                      {article.affiliate_links.map((l) => (
-                        <tr key={l.slug}>
-                          <td className="mono">/go/{l.slug}</td>
-                          <td className="mono muted" style={{ wordBreak: 'break-all' }}>
-                            {l.default_url}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+              {article.status !== 'timed_out' && <BudgetLine budgetSeconds={budgetSeconds} />}
 
-            {article.draft_md && (
-              <div className="section">
-                <h2>
-                  Draft{' '}
-                  <button className="btn secondary small" onClick={() => setShowDraft(!showDraft)}>
-                    {showDraft ? 'hide' : 'show'} ({article.draft_md.split(/\s+/).length} words)
-                  </button>
-                </h2>
-                {showDraft && <pre>{article.draft_md}</pre>}
-              </div>
-            )}
+              {controls && <RunActions controls={controls} primary={primary} />}
 
-            {confirming?.kind === 'retry' && (
-              <RetryConfirm
-                title={article.title}
-                stage={confirming.stage}
-                onCancel={() => setConfirming(null)}
-                onConfirm={() => {
-                  setConfirming(null);
-                  void action('retry-stage', { stage: confirming.stage }, { stage: confirming.stage });
+              {testResult && (
+                <TestResultPanel result={testResult} onClose={() => setTestResult(null)} />
+              )}
+
+              <StageTimeline
+                article={article}
+                sessions={sessions}
+                budgets={detail.budgets}
+                outOfDate={outOfDate}
+              />
+
+              <AttemptHistory
+                sessions={sessions}
+                budgets={detail.budgets}
+                outOfDate={outOfDate}
+                testing={testing}
+                busy={busy}
+                running={article.status === 'running'}
+                retryable={retryable}
+                onRetry={(stage) => setConfirming({ kind: 'retry', stage })}
+                onTest={(stage) => void testStage(stage)}
+              />
+            </PanelGroup>
+
+            <PanelGroup title="Draft">
+              {article.draft_md && article.status !== 'running' && (
+                <PanelSection heading={<label htmlFor={feedbackId}>Feedback to the writer</label>}>
+                  <div className="ap-card">
+                    <textarea
+                      id={feedbackId}
+                      className="textarea"
+                      rows={3}
+                      placeholder='e.g. "Lead with the Dyson, drop the price table, add a section on battery life"'
+                      value={feedback}
+                      onChange={(e) => setFeedback(e.target.value)}
+                    />
+                    <div className="fb-row">
+                      <button className="btn" disabled={!feedback.trim()} onClick={sendFeedback}>
+                        Send to editor
+                      </button>
+                      <span className="ahint">
+                        re-runs edit → SEO review → assemble → publish with your notes applied
+                      </span>
+                      <span className="fb-ok" role="status">
+                        {feedbackSent && (
+                          <>
+                            <span aria-hidden="true">✓</span> queued
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                </PanelSection>
+              )}
+
+              {article.seo_review && (
+                <SeoReviewSection review={article.seo_review} outOfDate={outOfDate.has('seo_review')} />
+              )}
+
+              {article.draft_md && (
+                <PanelSection
+                  heading="Draft"
+                  action={
+                    <button
+                      className="btn secondary small push"
+                      aria-expanded={showDraft}
+                      onClick={() => setShowDraft(!showDraft)}
+                    >
+                      {showDraft ? 'hide' : 'show'} ({article.draft_md.split(/\s+/).length} words)
+                    </button>
+                  }
+                >
+                  {showDraft && (
+                    <pre className="ap-draft" tabIndex={0} aria-label="Draft">
+                      {article.draft_md}
+                    </pre>
+                  )}
+                </PanelSection>
+              )}
+
+              <HeroImageSection
+                key={article.id}
+                article={article}
+                onSaved={() => {
+                  load();
+                  onChanged();
                 }}
               />
-            )}
-            {confirming?.kind === 'rerun' && (
-              <RerunAllConfirm
-                title={article.title}
-                onCancel={() => setConfirming(null)}
-                onConfirm={() => {
-                  setConfirming(null);
-                  void action('rerun-all');
-                }}
-              />
+
+              {onOpenOffers && (
+                <PanelSection
+                  heading="Offer coverage"
+                  action={
+                    <button className="btn secondary small push" onClick={onOpenOffers}>
+                      review offers
+                    </button>
+                  }
+                >
+                  <div className="ap-card">
+                    <p className="note">
+                      Which products in this card carry a commissionable link and a dated price, and
+                      which fall back to a search. A launch-window SKU is in no feed and cannot be
+                      polled, so an offer only gets there by hand.
+                    </p>
+                  </div>
+                </PanelSection>
+              )}
+
+              {article.affiliate_links && article.affiliate_links.length > 0 && (
+                <PanelSection heading="Affiliate links" className="ap-links">
+                  <ScrollTable label="Affiliate links">
+                    <table>
+                      <tbody>
+                        {article.affiliate_links.map((l) => (
+                          <tr key={l.slug}>
+                            <td className="mono">{goPath(l.slug)}</td>
+                            <td className="mono muted ap-url">{l.default_url}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </ScrollTable>
+                </PanelSection>
+              )}
+            </PanelGroup>
+
+            {hasBrief(article) && (
+              <PanelGroup title="Brief">
+                {article.research && <EvidenceSection research={article.research} />}
+                {article.keyword_plan && <KeywordPlanSection plan={article.keyword_plan} />}
+                {article.editorial_angle && <EditorialAngleSection angle={article.editorial_angle} />}
+                {article.structure_shape && <StructureShapeSection shape={article.structure_shape} />}
+              </PanelGroup>
             )}
           </>
         )}
-      </div>
-    </div>
+      </Drawer>
+
+      {article && confirming?.kind === 'retry' && (
+        <RetryConfirm
+          title={article.title}
+          stage={confirming.stage}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            setConfirming(null);
+            void action('retry-stage', { stage: confirming.stage }, { stage: confirming.stage });
+          }}
+        />
+      )}
+      {article && confirming?.kind === 'rerun' && (
+        <RerunAllConfirm
+          title={article.title}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            setConfirming(null);
+            void action('rerun-all');
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Whether the article carries any of the Brief group's sections. */
+const hasBrief = (article: ArticleDetail['article']): boolean =>
+  Boolean(
+    article.research?.sufficiency ||
+      article.keyword_plan ||
+      article.editorial_angle ||
+      article.structure_shape,
+  );
+
+/** Where the run stands, under the drawer's title. */
+function RunStrip({ article }: { article: ArticleDetail['article'] }) {
+  return (
+    <span className="run-strip">
+      <Badge value={article.stage} />
+      <Badge value={article.status} />
+      <FailureBadge article={article} />
+      <span className="mono">{article.slug ?? 'no slug yet'}</span>
+      <span className="rev">rev {article.revision_round}</span>
+      {(article.attempt ?? 1) > 1 && <ToneBadge value={{ tone: 'gray', label: `attempt ${article.attempt}` }} />}
+    </span>
   );
 }
 
@@ -962,25 +1097,26 @@ function ArticlePanel({
  */
 function RunDetailSkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading the run">
-      <span className="skel" style={{ width: '70%', height: 20 }} />
-      <div className="row" style={{ marginTop: 12 }}>
-        <span className="skel" style={{ width: 84, height: 20 }} />
-        <span className="skel" style={{ width: 84, height: 20 }} />
-        <span className="skel" style={{ width: 160, height: 20 }} />
+    <div className="ap-skel" aria-busy="true" aria-label="Loading the run">
+      <div className="skel-row">
+        <span className="skel pill" />
+        <span className="skel pill" />
+        <span className="skel pill wide" />
       </div>
-      <div className="stop-card" style={{ borderStyle: 'dashed' }}>
-        <span className="skel" style={{ width: 150, height: 18 }} />
-        <span className="skel" style={{ width: '90%', height: 14, marginTop: 12 }} />
-        <span className="skel" style={{ width: '60%', height: 14, marginTop: 8 }} />
+      <div className="skel-card">
+        <span className="skel line short" />
+        <span className="skel line" />
+        <span className="skel line short" />
       </div>
-      <div className="actions">
+      <div className="skel-card">
         {[0, 1].map((i) => (
-          <div className="agroup" key={i}>
-            <span className="skel" style={{ width: 120, height: 11 }} />
-            <span className="skel" style={{ width: 200, height: 44 }} />
-            <span className="skel" style={{ width: 160, height: 44 }} />
-          </div>
+          <Fragment key={i}>
+            <span className="skel line short" />
+            <div className="skel-row">
+              <span className="skel sbtn" />
+              <span className="skel sbtn alt" />
+            </div>
+          </Fragment>
         ))}
       </div>
     </div>
@@ -999,31 +1135,15 @@ function BudgetLine({ budgetSeconds }: { budgetSeconds: number }) {
   return (
     <div className="budget">
       <span>{stageBudgetLine(budgetSeconds)}</span>
-      <span className="lock">🔒 read-only</span>
+      <span className="lock">
+        <span aria-hidden="true">🔒</span> read-only
+      </span>
     </div>
   );
 }
 
-/**
- * Every recovery the API supports, one click from the run that needs it and
- * grouped by what it costs you: repair this run, check a stage without
- * changing anything, start over, stop.
- */
-function RunActions({
-  article,
-  retryable,
-  leaseLapsed,
-  reviewStale,
-  reviewStaleReason,
-  busy,
-  testing,
-  onRetry,
-  onRerunAll,
-  onTest,
-  onCancel,
-  onApprove,
-  onRepublish,
-}: {
+/** What the run controls act on, and the handlers they call. */
+interface RunControlInput {
   article: ArticleDetail['article'];
   /** Whether the agent's retry engine would accept this run at all. */
   retryable: boolean;
@@ -1039,7 +1159,36 @@ function RunActions({
   onCancel: () => void;
   onApprove: () => void;
   onRepublish: () => void;
-}) {
+}
+
+/** One run control: its button (null when the state does not offer it) and the line that explains it. */
+interface RunControl {
+  button: ((describedBy?: string) => ReactNode) | null;
+  hint: ReactNode;
+}
+
+type RunControls = Record<PrimaryAction | 'test' | 'rerun', RunControl>;
+
+/**
+ * Every recovery the API supports, one click from the run that needs it. The
+ * panel puts the one its state waits on in the drawer footer and the rest in
+ * the body, grouped by what it costs you.
+ */
+function runControls({
+  article,
+  retryable,
+  leaseLapsed,
+  reviewStale,
+  reviewStaleReason,
+  busy,
+  testing,
+  onRetry,
+  onRerunAll,
+  onTest,
+  onCancel,
+  onApprove,
+  onRepublish,
+}: RunControlInput): RunControls {
   const stage = article.stage === 'done' ? 'publish' : article.stage;
   /**
    * The stage the primary retry actually re-runs. It is the run's own stage,
@@ -1060,13 +1209,13 @@ function RunActions({
     article.status,
   );
 
-  return (
-    <div className="actions">
-      <div className="agroup">
-        <span className="alabel">Recover this run</span>
+  return {
+    retry: {
+      button: (describedBy) => (
         <button
           className="btn"
           disabled={!retryable || queueingRetry}
+          aria-describedby={describedBy}
           onClick={() => onRetry(retryStage)}
         >
           {queueingRetry
@@ -1075,23 +1224,20 @@ function RunActions({
               ? `Retry from this stage (${stage})`
               : `Retry from ${retryStage}`}
         </button>
-        <span className="ahint">
-          {retryable ? (
-            <>
-              Re-runs {retryLabel} against the output already stored for the stage before it, then
-              carries on forward.{' '}
-              {retryStage !== stage &&
-                `${label} itself cannot re-run while its review is out of date. `}
-              Everything after {retryLabel} is regenerated.
-            </>
-          ) : (
-            retryBlockedReason(article.status)
-          )}
-        </span>
-      </div>
-
-      <div className="agroup">
-        <span className="alabel">Check without changing anything</span>
+      ),
+      hint: retryable ? (
+        <>
+          Re-runs {retryLabel} against the output already stored for the stage before it, then
+          carries on forward.{' '}
+          {retryStage !== stage && `${label} itself cannot re-run while its review is out of date. `}
+          Everything after {retryLabel} is regenerated.
+        </>
+      ) : (
+        retryBlockedReason(article.status)
+      ),
+    },
+    test: {
+      button: () => (
         <button
           className="btn secondary"
           disabled={running || testing !== null || !testable}
@@ -1099,62 +1245,118 @@ function RunActions({
         >
           {testing ? `Testing ${testing}…` : 'Test this step only'}
         </button>
-        <span className="ahint">
-          {testable
-            ? `Runs ${label} on its own and shows you what came back. Writes nothing to the article - the model call is still billed, and shows up in the attempt history as a test run.`
-            : `${untestableStageHint(stage)} Test an earlier stage from the attempt history below.`}
-        </span>
-      </div>
-
-      {article.status === 'waiting_approval' && (
-        <div className="agroup">
-          <span className="alabel">Publish</span>
-          <button
-            className="btn"
-            disabled={reviewStale || busy === 'approve_publish'}
-            aria-disabled={reviewStale ? 'true' : undefined}
-            aria-describedby={reviewStale ? 'approve-blocked-reason' : undefined}
-            onClick={onApprove}
-          >
-            ✅ Approve &amp; publish
-          </button>
-          <span className="ahint" id={reviewStale ? 'approve-blocked-reason' : undefined}>
-            {reviewStale
-              ? // Led in rather than opened with: the reason is the agent's own
-                // sentence and starts on a stage name, not a capital.
-                `Publishing is blocked: ${reviewStaleReason}. Retry from ${STAGE_LABELS.seo_review} above, and this unlocks once the review passes on the current draft.`
-              : 'Pushes the assembled article to the live site.'}
-          </span>
-        </div>
-      )}
-
-      <div className="agroup">
-        <span className="alabel">Start over, or stop</span>
-        {/* Refused only under a live claim - a stalled run is rebuilt from the
-            top the same as a stopped one. */}
+      ),
+      hint: testable
+        ? `Runs ${label} on its own and shows you what came back. Writes nothing to the article - the model call is still billed, and shows up in the attempt history as a test run.`
+        : `${untestableStageHint(stage)} Test an earlier stage from the attempt history below.`,
+    },
+    approve: {
+      button: (describedBy) => (
+        <button
+          className="btn"
+          disabled={reviewStale || busy === 'approve_publish'}
+          aria-disabled={reviewStale ? 'true' : undefined}
+          aria-describedby={describedBy}
+          onClick={onApprove}
+        >
+          <span aria-hidden="true">✅</span> Approve &amp; publish
+        </button>
+      ),
+      hint: reviewStale
+        ? // Led in rather than opened with: the reason is the agent's own
+          // sentence and starts on a stage name, not a capital.
+          `Publishing is blocked: ${reviewStaleReason}. Retry from ${STAGE_LABELS.seo_review} above, and this unlocks once the review passes on the current draft.`
+        : 'Pushes the assembled article to the live site.',
+    },
+    rerun: {
+      // Refused only under a live claim - a stalled run is rebuilt from the
+      // top the same as a stopped one.
+      button: () => (
         <button className="btn secondary" disabled={running && !leaseLapsed} onClick={onRerunAll}>
           Run whole pipeline again
         </button>
-        {article.stage === 'done' && article.status === 'done' && (
-          <button className="btn ghost" onClick={onRepublish}>
-            ♻️ Publish again
-          </button>
-        )}
-        {cancellable && (
-          // Kept live while a retry is being queued: a run that has just been
-          // committed to spend must never be the one thing nothing can stop.
-          <button className="btn danger" disabled={cancelling} onClick={onCancel}>
-            {cancelling ? 'Cancelling…' : 'Cancel run'}
-          </button>
-        )}
-        <span className="ahint">
-          {queueingRetry
-            ? 'Cancel stops the queued retry before it starts, or the running stage once it begins.'
-            : cancelling
-              ? 'The stage is being stopped; the run lands on cancelled once it lets go.'
-              : `Re-running the whole pipeline re-bills every stage from ${STAGE_LABELS.research} onward, including the ones that already succeeded.`}
+      ),
+      hint: `Re-running the whole pipeline re-bills every stage from ${STAGE_LABELS.research} onward, including the ones that already succeeded.`,
+    },
+    republish: {
+      button: (describedBy) => (
+        <button className="btn ghost" aria-describedby={describedBy} onClick={onRepublish}>
+          <span aria-hidden="true">♻️</span> Publish again
+        </button>
+      ),
+      hint: null,
+    },
+    cancel: {
+      // Kept live while a retry is being queued: a run that has just been
+      // committed to spend must never be the one thing nothing can stop.
+      button: cancellable
+        ? (describedBy) => (
+            <button
+              className="btn danger"
+              disabled={cancelling}
+              aria-describedby={describedBy}
+              onClick={onCancel}
+            >
+              {cancelling ? 'Cancelling…' : 'Cancel run'}
+            </button>
+          )
+        : null,
+      hint: queueingRetry
+        ? 'Cancel stops the queued retry before it starts, or the running stage once it begins.'
+        : cancelling
+          ? 'The stage is being stopped; the run lands on cancelled once it lets go.'
+          : null,
+    },
+  };
+}
+
+/** The action the article's state waits on, with the line that says what it does. */
+function PrimaryFooter({ control }: { control: RunControl }) {
+  const hintId = useId();
+  return (
+    <>
+      {control.hint && (
+        <span className="foot-status" id={hintId}>
+          {control.hint}
         </span>
-      </div>
+      )}
+      <div className="action-group push-end">{control.button?.(control.hint ? hintId : undefined)}</div>
+    </>
+  );
+}
+
+/**
+ * The controls the footer does not carry, one ruled row per consequence:
+ * repair this run, check a stage without changing anything, start over or
+ * stop. Recover this run stays while the run is live, so the reason its retry
+ * is held is still on screen.
+ */
+function RunActions({ controls, primary }: { controls: RunControls; primary: PrimaryAction | null }) {
+  const cancel = primary === 'cancel' ? null : controls.cancel.button;
+  return (
+    <div className="run-actions" role="group" aria-label="Run actions">
+      {primary !== 'retry' && (
+        <ActionRow label="Recover this run" hint={controls.retry.hint}>
+          {controls.retry.button?.()}
+        </ActionRow>
+      )}
+      <ActionRow label="Check without changing anything" hint={controls.test.hint}>
+        {controls.test.button?.()}
+      </ActionRow>
+      <ActionRow label="Start over, or stop" hint={(cancel && controls.cancel.hint) || controls.rerun.hint}>
+        {controls.rerun.button?.()}
+        {cancel?.()}
+      </ActionRow>
+    </div>
+  );
+}
+
+function ActionRow({ label, hint, children }: { label: string; hint: ReactNode; children: ReactNode }) {
+  return (
+    <div className="agroup">
+      <span className="alabel">{label}</span>
+      <div className="abtns">{children}</div>
+      <span className="ahint">{hint}</span>
     </div>
   );
 }
@@ -1162,11 +1364,10 @@ function RunActions({
 /** What an isolated test run returned. Nothing here reached the article. */
 function TestResultPanel({ result, onClose }: { result: TestStageResult; onClose: () => void }) {
   return (
-    <div className="section">
-      <h2>Test run - {result.stage}</h2>
-      <div className="test-result">
+    <PanelSection heading={`Test run - ${result.stage}`}>
+      <div className="test-result" role="status">
         <div className="trh">
-          <span className="badge violet">wrote nothing</span>
+          <ToneBadge value={{ tone: 'violet', label: 'wrote nothing' }} />
           {result.agent && <span className="mono muted">{result.agent}</span>}
           {result.model && <span className="mono muted">{result.model}</span>}
           {result.cost_usd !== undefined && (
@@ -1182,14 +1383,18 @@ function TestResultPanel({ result, onClose }: { result: TestStageResult; onClose
             Dismiss
           </button>
         </div>
-        <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
+        <p className="muted">
           This ran {result.stage} in isolation. The article, its stages and its stored output are
           untouched - only the spend is recorded.
         </p>
-        {result.summary && <p style={{ marginTop: 0 }}>{result.summary}</p>}
-        {result.output !== undefined && <pre>{formatOutput(result.output)}</pre>}
+        {result.summary && <p>{result.summary}</p>}
+        {result.output !== undefined && (
+          <pre tabIndex={0} aria-label="Test run output">
+            {formatOutput(result.output)}
+          </pre>
+        )}
       </div>
-    </div>
+    </PanelSection>
   );
 }
 
@@ -1225,8 +1430,7 @@ function StageTimeline({
   const currentAt = STAGE_ORDER.indexOf(article.stage as (typeof STAGE_ORDER)[number]);
 
   return (
-    <div className="section">
-      <h2>Stages</h2>
+    <PanelSection heading="Stages">
       <div className="stages">
         {STAGE_ORDER.filter((stage) => stage !== 'done').map((stage) => {
           const attempts = byStage.get(stage) ?? [];
@@ -1237,7 +1441,15 @@ function StageTimeline({
           const stale = outOfDate.has(stage);
           const current = stage === article.stage;
           const stopped = current && ['timed_out', 'failed'].includes(article.status);
-          const cls = stale ? 'stale' : stopped ? 'stopped' : last?.status === 'done' ? 'ok' : '';
+          const cls = stale
+            ? 'stale'
+            : stopped
+              ? 'stopped'
+              : current
+                ? 'now'
+                : last?.status === 'done'
+                  ? 'ok'
+                  : '';
           const cost = attempts.reduce((sum, s) => sum + Number(s.cost_usd ?? 0), 0);
           const at = STAGE_ORDER.indexOf(stage);
           return (
@@ -1250,24 +1462,22 @@ function StageTimeline({
                   {last?.agent ? ` · ${last.agent}` : ''}
                 </small>
               </div>
-              <div className="row" style={{ gap: 6 }}>
+              <div className="sbadges">
                 {stale && <OutOfDateBadge />}
                 {last ? (
                   <Badge value={last.status} />
                 ) : stale ? null : currentAt > at ? (
-                  <span className="badge gray">no record</span>
+                  <ToneBadge value={{ tone: 'gray', label: 'no record' }} />
                 ) : (
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    not run yet
-                  </span>
+                  <span className="notrun">not run yet</span>
                 )}
-                {current && <span className="badge blue">current</span>}
+                {current && <ToneBadge value={{ tone: 'blue', label: 'current' }} />}
               </div>
               <div className="num">
                 {last ? (
                   <Elapsed
                     seconds={elapsedSeconds(last.started_at, last.ended_at)}
-                    budgetSeconds={stageBudgetSeconds(stage, budgets)}
+                    budgetSeconds={stageBudgetSeconds(stage, budgets ?? null)}
                     status={last.status}
                   />
                 ) : (
@@ -1286,7 +1496,7 @@ function StageTimeline({
           );
         })}
       </div>
-    </div>
+    </PanelSection>
   );
 }
 
@@ -1320,104 +1530,109 @@ function AttemptHistory({
   if (groups.length === 0 && ungrouped.length === 0) return null;
 
   return (
-    <div className="section">
-      <h2>Attempt history</h2>
-      {groups.map((group) => {
-        const budget = stageBudgetSeconds(group.stage, budgets);
-        const runs = group.sessions.filter((s) => s.kind !== 'test');
-        const last = runs[runs.length - 1];
-        const cost = group.sessions.reduce((sum, s) => sum + Number(s.cost_usd ?? 0), 0);
-        const tests = group.sessions.length - runs.length;
-        return (
-          <details className="attempt" key={group.stage} open={outOfDate.has(group.stage)}>
-            <summary>
-              <span className="chev" aria-hidden="true">
-                ▶
-              </span>
-              <span className="sum-name">{group.stage}</span>
-              {outOfDate.has(group.stage) && <OutOfDateBadge />}
-              {last && <Badge value={last.status} />}
-              <span className="sum-meta">
-                {runs.length} attempt{runs.length === 1 ? '' : 's'}
-                {tests > 0 ? ` · ${tests} test run${tests === 1 ? '' : 's'}` : ''} · {fmtCost(cost)}
-              </span>
-            </summary>
-            <div className="abody" tabIndex={0} role="region" aria-label={`Attempt history table for ${group.stage}`}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Attempt</th>
-                    <th>Status</th>
-                    <th>Model</th>
-                    <th>Started</th>
-                    <th>Elapsed</th>
-                    <th>Cost</th>
-                    <th>Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {group.sessions.map((s) => (
-                    <tr key={s.id}>
-                      <td className="mono">
-                        #{s.attempt ?? 1}
-                        {s.kind === 'test' && <span className="badge violet">test</span>}
-                      </td>
-                      <td>
-                        <Badge value={s.status} />
-                      </td>
-                      <td className="mono muted">{s.model ?? '—'}</td>
-                      <td className="muted">{fmtTime(s.started_at)}</td>
-                      <td>
-                        <Elapsed
-                          seconds={elapsedSeconds(s.started_at, s.ended_at)}
-                          budgetSeconds={budget}
-                          status={s.status}
-                        />
-                      </td>
-                      <td className="mono">{fmtCost(s.cost_usd)}</td>
-                      <td className="muted" style={{ maxWidth: 260, whiteSpace: 'pre-wrap' }}>
-                        {s.error ?? s.summary ?? '…'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="attempt-actions">
-              <button
-                className="btn small"
-                disabled={!retryable || busy === 'retry_stage'}
-                onClick={() => onRetry(group.stage)}
-              >
-                Retry from this stage
-              </button>
-              <button
-                className="btn secondary small"
-                disabled={running || testing !== null || !isTestableStage(group.stage)}
-                onClick={() => onTest(group.stage)}
-              >
-                {testing === group.stage ? 'Testing…' : 'Test this step only'}
-              </button>
-              <span className="ahint">
-                {isTestableStage(group.stage)
-                  ? `Retry re-runs ${group.stage} and everything after it. Test runs it on its own and writes nothing.`
-                  : `Retry re-runs ${group.stage} and everything after it. ${untestableStageHint(group.stage)}`}
-              </span>
-            </div>
-          </details>
-        );
-      })}
+    <>
       {groups.length > 0 && (
-        <p className="attempt-hint">
-          Each attempt table scrolls sideways for model, started and result - drag it, or focus it
-          and use the arrow keys.
-        </p>
+        <PanelSection heading="Attempt history">
+          {groups.map((group) => {
+            const budget = stageBudgetSeconds(group.stage, budgets ?? null);
+            const runs = group.sessions.filter((s) => s.kind !== 'test');
+            const last = runs[runs.length - 1];
+            const cost = group.sessions.reduce((sum, s) => sum + Number(s.cost_usd ?? 0), 0);
+            const tests = group.sessions.length - runs.length;
+            return (
+              <details className="attempt" key={group.stage} open={outOfDate.has(group.stage)}>
+                <summary>
+                  <span className="chev" aria-hidden="true">
+                    ▶
+                  </span>
+                  <span className="sum-name">{group.stage}</span>
+                  {outOfDate.has(group.stage) && <OutOfDateBadge />}
+                  {last && <Badge value={last.status} />}
+                  <span className="sum-meta">
+                    {runs.length} attempt{runs.length === 1 ? '' : 's'}
+                    {tests > 0 ? ` · ${tests} test run${tests === 1 ? '' : 's'}` : ''} · {fmtCost(cost)}
+                  </span>
+                </summary>
+                <ScrollTable label={`Attempt history table for ${group.stage}`}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Attempt</th>
+                        <th>Status</th>
+                        <th>Model</th>
+                        <th>Started</th>
+                        <th>Elapsed</th>
+                        <th>Cost</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.sessions.map((s) => (
+                        <tr key={s.id}>
+                          <td className="mono">
+                            #{s.attempt ?? 1}
+                            {s.kind === 'test' && (
+                              <>
+                                {' '}
+                                <ToneBadge value={{ tone: 'violet', label: 'test' }} />
+                              </>
+                            )}
+                          </td>
+                          <td>
+                            <Badge value={s.status} />
+                          </td>
+                          <td className="mono muted">{s.model ?? '—'}</td>
+                          <td className="muted">{fmtTime(s.started_at)}</td>
+                          <td>
+                            <Elapsed
+                              seconds={elapsedSeconds(s.started_at, s.ended_at)}
+                              budgetSeconds={budget}
+                              status={s.status}
+                            />
+                          </td>
+                          <td className="mono">{fmtCost(s.cost_usd)}</td>
+                          <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </ScrollTable>
+                <div className="attempt-actions">
+                  <button
+                    className="btn small"
+                    disabled={!retryable || busy === 'retry_stage'}
+                    aria-label={`Retry from this stage: ${group.stage}`}
+                    onClick={() => onRetry(group.stage)}
+                  >
+                    Retry from this stage
+                  </button>
+                  <button
+                    className="btn secondary small"
+                    disabled={running || testing !== null || !isTestableStage(group.stage)}
+                    aria-label={`Test this step only: ${group.stage}`}
+                    onClick={() => onTest(group.stage)}
+                  >
+                    {testing === group.stage ? 'Testing…' : 'Test this step only'}
+                  </button>
+                  <span className="ahint">
+                    {isTestableStage(group.stage)
+                      ? `Retry re-runs ${group.stage} and everything after it. Test runs it on its own and writes nothing.`
+                      : `Retry re-runs ${group.stage} and everything after it. ${untestableStageHint(group.stage)}`}
+                  </span>
+                </div>
+              </details>
+            );
+          })}
+          <p className="attempt-hint">
+            Each attempt table scrolls sideways for model, started and result - drag it, or focus it
+            and use the arrow keys.
+          </p>
+        </PanelSection>
       )}
 
       {ungrouped.length > 0 && (
-        <>
-          <h2 style={{ marginTop: 16 }}>Sessions without a stage</h2>
-          <div className="card table-scroll" tabIndex={0} role="region" aria-label="Agent sessions with no recorded stage">
+        <PanelSection heading="Sessions without a stage">
+          <ScrollTable label="Agent sessions with no recorded stage">
             <table>
               <thead>
                 <tr>
@@ -1436,14 +1651,12 @@ function AttemptHistory({
                     <td>
                       <Badge value={s.status} />
                     </td>
-                    <td className="muted" style={{ maxWidth: 260 }}>
-                      {s.error ?? s.summary ?? '…'}
-                    </td>
+                    <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
                     <td className="mono">{fmtCost(s.cost_usd)}</td>
                     <td>
                       <Elapsed
                         seconds={elapsedSeconds(s.started_at, s.ended_at)}
-                        budgetSeconds={sessionBudgetSeconds(s, budgets)}
+                        budgetSeconds={sessionBudgetSeconds(s, budgets ?? null)}
                         status={s.status}
                       />
                     </td>
@@ -1452,14 +1665,14 @@ function AttemptHistory({
                 ))}
               </tbody>
             </table>
-          </div>
-          <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+          </ScrollTable>
+          <p className="sessions-note">
             Topic searches, and runs recorded before attempts were tracked per stage. The panel does
             not guess which stage they belonged to.
           </p>
-        </>
+        </PanelSection>
       )}
-    </div>
+    </>
   );
 }
 
@@ -1483,46 +1696,47 @@ function RetryConfirm({
   const kept = stagesKeptBy(stage);
   const regenerated = stagesRegeneratedBy(stage);
   return (
-    <div
-      className="confirm-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
-    >
-      <div className="confirm-modal wide" role="alertdialog" aria-modal="true" aria-label={`Retry from ${stage}`}>
-        <h3>Retry from {stage}?</h3>
-        <p className="confirm-topic">{title}</p>
-        <div className="stage-split">
-          <div>
-            <h4>Kept, read from storage</h4>
-            <ul className="kept">
-              {kept.length === 0 ? <li>nothing - this is the first stage</li> : null}
-              {kept.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <h4>Regenerated, and re-billed</h4>
-            <ul className="regen">
-              {regenerated.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          Until each regenerated stage has run again it is marked “{OUT_OF_DATE_LABEL}”, and an
-          article whose review is out of date cannot be approved for publishing.
-        </p>
-        <div className="confirm-actions">
+    <ConfirmDialog
+      wide
+      title={`Retry from ${stage}?`}
+      busy={false}
+      onCancel={onCancel}
+      actions={
+        <>
           <button className="btn secondary" onClick={onCancel}>
             Keep it as it is
           </button>
           <button className="btn" onClick={onConfirm}>
             Retry from {stage}
           </button>
+        </>
+      }
+    >
+      <p className="confirm-topic">{title}</p>
+      <div className="stage-split">
+        <div>
+          <h4>Kept, read from storage</h4>
+          <ul className="kept">
+            {kept.length === 0 ? <li>nothing - this is the first stage</li> : null}
+            {kept.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h4>Regenerated, and re-billed</h4>
+          <ul className="regen">
+            {regenerated.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
         </div>
       </div>
-    </div>
+      <p className="confirm-note">
+        Until each regenerated stage has run again it is marked “{OUT_OF_DATE_LABEL}”, and an
+        article whose review is out of date cannot be approved for publishing.
+      </p>
+    </ConfirmDialog>
   );
 }
 
@@ -1538,55 +1752,51 @@ function RerunAllConfirm({
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
   return (
-    <div
-      className="confirm-overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && onCancel()}
-    >
-      <div
-        className="confirm-modal wide"
-        role="alertdialog"
-        aria-modal="true"
-        aria-label="Run the whole pipeline again"
-      >
-        <h3>Run the whole pipeline again?</h3>
-        <p className="confirm-topic">{title}</p>
-        <div className="stage-split">
-          <div>
-            <h4>Kept, read from storage</h4>
-            <ul className="kept">
-              <li>nothing - the run starts at research</li>
-            </ul>
-          </div>
-          <div>
-            <h4>Regenerated, and re-billed</h4>
-            <ul className="regen">
-              {stagesRegeneratedBy('research').map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <label className="ack">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            onChange={(e) => setAcknowledged(e.target.checked)}
-          />
-          <span>
-            I understand every stage re-runs from scratch and every model call is billed again. To
-            fix one stage, retry from that stage instead.
-          </span>
-        </label>
-        <div className="confirm-actions">
+    <ConfirmDialog
+      wide
+      title="Run the whole pipeline again?"
+      busy={false}
+      onCancel={onCancel}
+      actions={
+        <>
           <button className="btn secondary" onClick={onCancel}>
             Keep it as it is
           </button>
           <button className="btn danger" disabled={!acknowledged} onClick={onConfirm}>
             Run everything again
           </button>
+        </>
+      }
+    >
+      <p className="confirm-topic">{title}</p>
+      <div className="stage-split">
+        <div>
+          <h4>Kept, read from storage</h4>
+          <ul className="kept">
+            <li>nothing - the run starts at research</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Regenerated, and re-billed</h4>
+          <ul className="regen">
+            {stagesRegeneratedBy('research').map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
         </div>
       </div>
-    </div>
+      <label className="ack">
+        <input
+          type="checkbox"
+          checked={acknowledged}
+          onChange={(e) => setAcknowledged(e.target.checked)}
+        />
+        <span>
+          I understand every stage re-runs from scratch and every model call is billed again. To
+          fix one stage, retry from that stage instead.
+        </span>
+      </label>
+    </ConfirmDialog>
   );
 }
 
@@ -1594,7 +1804,7 @@ function RerunAllConfirm({
  * Hero image for one article. The image agent misses often enough that the
  * operator needs a way in: drop a file here and it becomes the hero, outranking
  * anything the agent found. On a published article the change reaches the site
- * on the next publish - the "Publish again" action above, which is free.
+ * on the next publish - the "Publish again" action in the footer, which is free.
  */
 function HeroImageSection({
   article,
@@ -1668,16 +1878,23 @@ function HeroImageSection({
   };
 
   return (
-    <div className="section">
-      <h2>
-        Hero image{' '}
-        {attached && (
-          <span className={`badge ${fromOperator ? 'violet' : ''}`}>
-            {fromOperator ? 'yours' : 'found by the image agent'}
-          </span>
-        )}
-      </h2>
-      <div className="card">
+    <PanelSection
+      heading={
+        <>
+          Hero image{' '}
+          {attached && (
+            <ToneBadge
+              value={
+                fromOperator
+                  ? { tone: 'violet', label: 'yours' }
+                  : { tone: 'neutral', label: 'found by the image agent' }
+              }
+            />
+          )}
+        </>
+      }
+    >
+      <div className="ap-card">
         <HeroImageField
           label={null}
           url={attached}
@@ -1690,7 +1907,7 @@ function HeroImageSection({
           onAltChange={setAlt}
           hint={
             article.published_at
-              ? 'Already published — hit “Publish again” above to push the new image to the live site (deterministic, no LLM cost).'
+              ? 'Already published — hit “Publish again” below to push the new image to the live site (deterministic, no LLM cost).'
               : 'Used as the hero when the article publishes. With one attached the image agent stands down.'
           }
         />
@@ -1700,6 +1917,6 @@ function HeroImageSection({
           </button>
         )}
       </div>
-    </div>
+    </PanelSection>
   );
 }

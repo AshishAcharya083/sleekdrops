@@ -67,7 +67,7 @@ function anAngle(): EditorialAngle {
       byline: 'home',
       bylineRationale: 'A durability argument about a household appliance.',
     },
-    { postType: 'guide', category: 'Home', competitorUrls: ['https://choice.com.au/vacuums'], shapes },
+    { postType: 'guide', category: 'Home', competitorUrls: ['https://choice.com.au/vacuums'], shapes, platform },
   );
 }
 
@@ -164,7 +164,7 @@ test('the angle record survives JSONB and reaches the panel whole', { skip }, as
 test('an article with no defensible take says so to the panel and the prompts', { skip }, async () => {
   const angle = normaliseAngle(
     { thesis: 'The Ninja is the pick.', defensible: false, weakness: 'No owner complaints were gathered.', shape: 'ranked-list', byline: 'home' },
-    { postType: 'roundup', category: 'Home', competitorUrls: [], shapes },
+    { postType: 'roundup', category: 'Home', competitorUrls: [], shapes, platform },
   );
   const article = await insertArticle({
     post_type: 'roundup', stage: 'write', status: 'queued', editorial_angle: JSON.stringify(angle),

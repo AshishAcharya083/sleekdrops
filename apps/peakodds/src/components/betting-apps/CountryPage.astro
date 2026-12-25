@@ -1,0 +1,100 @@
+---
+// One country's best-betting-apps page: its ranked licensed apps beside its
+// rules and help, then how the list was made and a short FAQ. Names only: no
+// link to a betting site, no logo, offer or call to action.
+import AppRankList from '@components/betting-apps/AppRankList.astro';
+import CountryFaq from '@components/betting-apps/CountryFaq.astro';
+import CountryPicker from '@components/betting-apps/CountryPicker.astro';
+import CountryRules from '@components/betting-apps/CountryRules.astro';
+import HowWeChose from '@components/betting-apps/HowWeChose.astro';
+import NoticeText from '@components/layout/NoticeText.astro';
+import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
+import EmptyPanel from '@components/listing/EmptyPanel.astro';
+import Fact from '@components/listing/Fact.astro';
+import ListingColumns from '@components/listing/ListingColumns.astro';
+import ListingPage from '@components/listing/ListingPage.astro';
+import Masthead from '@components/listing/Masthead.astro';
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import type { BettingCountry } from '@data/betting-apps';
+import { editionLabel } from '@data/edition-labels';
+import type { Edition } from '@data/editions';
+import { COUNTRY_NOTICES } from '@data/footers';
+import {
+  BETTING_APPS_HREF,
+  BETTING_APPS_TITLE,
+  countryHeading,
+  countryInSentence,
+  countryLede,
+  emptyListLine,
+  rankNote,
+} from '@lib/betting-app-pages';
+import { formatPubDate } from '@lib/format';
+
+interface Props {
+  country: BettingCountry;
+  edition: Edition;
+}
+
+const { country, edition } = Astro.props;
+const { age } = COUNTRY_NOTICES[country.slug];
+---
+
+<ListingPage>
+  <div class="betting-apps">
+    <Masthead
+      titleScale="round"
+      eyebrow={[editionLabel(edition.id), country.name]}
+      title={countryHeading(country)}
+      highlight={country.name}
+      lede={countryLede(country)}
+    >
+      <Breadcrumbs slot="crumbs" parent={{ label: BETTING_APPS_TITLE, href: BETTING_APPS_HREF }} current={country.name} />
+      <Fact slot="facts" term="Minimum age"><NoticeText content={[age.headline]} /></Fact>
+      <Fact slot="facts" term="Regulator">{country.regulatorShortName}</Fact>
+      <Fact slot="facts" term="Last checked">
+        <time datetime={country.lastChecked}>{formatPubDate(country.lastChecked, edition)}</time>
+      </Fact>
+    </Masthead>
+    <div class="wrap">
+      <CountryPicker />
+      <div class="list">
+        <ListingColumns railFirstOnTablet>
+          <SectionHeading lead title={`Top betting apps in ${countryInSentence(country)}`} note={rankNote(country) ?? undefined} />
+          {
+            country.apps.length > 0 ? (
+              <AppRankList country={country} />
+            ) : (
+              <EmptyPanel
+                title={`No ${country.name} apps listed`}
+                headingLevel={3}
+                compact
+                actions={[{ label: 'See every country', href: BETTING_APPS_HREF, primary: true }]}
+              >
+                {emptyListLine(country)}
+              </EmptyPanel>
+            )
+          }
+          <CountryRules slot="rail" country={country} />
+        </ListingColumns>
+      </div>
+      <HowWeChose country={country} edition={edition} />
+      <CountryFaq country={country} />
+    </div>
+  </div>
+</ListingPage>
+
+<style>
+  .betting-apps {
+    --eyebrow-accent-fill: var(--color-lime);
+  }
+
+  .list {
+    margin-top: var(--space-10);
+  }
+
+  @media (max-width: 640px) {
+    .list {
+      margin-top: var(--space-8);
+    }
+  }
+</style>

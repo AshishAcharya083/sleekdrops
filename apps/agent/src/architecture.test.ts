@@ -8,6 +8,8 @@ import { dirname, extname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 import { ciFilePaths, readRepoFile, repoFilePaths, repoFolders } from './lib/workflowSource.js';
+import { DEVELOPMENT_BRANCH, PRODUCTION_BRANCH } from './platform/siteBranches.js';
+import { graphicTypesOn, type GraphicPlatform } from './content/graphics.js';
 
 const SOURCE_ROOT = dirname(fileURLToPath(import.meta.url));
 const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs']);
@@ -94,6 +96,48 @@ test('a heroes/ path literal is caught however it is quoted', () => {
         "const i = 'heroes';",
       ].join('\n'),
     ),
+    [],
+  );
+});
+
+// [agent.image-conversion] ----------------------------------------------------
+
+const JPEG_MODULE = 'distribution/render/jpeg.ts';
+
+/** An import of sharp, or of a second image library doing its job, however it is written. */
+const IMAGE_LIBRARY_IMPORT =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"`](?:sharp|jimp|@jimp\/[^'"`]*|gm|canvas|@napi-rs\/canvas|imagemagick)['"`]/g;
+
+function imageLibraryImports({ path, source }: RepoFile): string[] {
+  return [...source.matchAll(IMAGE_LIBRARY_IMPORT)].map(
+    (match) =>
+      `[agent.image-conversion] ${path} imports ${match[0].replace(/^.*?['"`]/, '').replace(/['"`]$/, '')}` +
+      ` - convert or resize images only through toJpeg in ${JPEG_MODULE}`,
+  );
+}
+
+test('only the JPEG module imports an image library', async () => {
+  const sources = await productionSources();
+  const wrapper = sources.find(({ path }) => path === JPEG_MODULE);
+  assert.ok(wrapper && imageLibraryImports(wrapper).length > 0, `${JPEG_MODULE} no longer imports sharp`);
+  assert.deepEqual(sources.filter(({ path }) => path !== JPEG_MODULE).flatMap(imageLibraryImports), []);
+});
+
+test('an image library import is caught however it is written, outside the JPEG module', () => {
+  const caught = [
+    "import sharp from 'sharp';",
+    'const { default: sharp } = await import("sharp");',
+    "const Jimp = require('jimp');",
+    "import { Jimp } from '@jimp/core';",
+    'import "sharp";',
+  ].flatMap((source) => imageLibraryImports({ path: 'distribution/render/image.ts', source }));
+  assert.equal(caught.length, 5);
+  assert.equal(
+    caught[0],
+    `[agent.image-conversion] distribution/render/image.ts imports sharp - convert or resize images only through toJpeg in ${JPEG_MODULE}`,
+  );
+  assert.deepEqual(
+    imageLibraryImports({ path: 'tools/heroImages.ts', source: "// sharp edges\nimport { sharpen } from './sharpen.js';" }),
     [],
   );
 });
@@ -398,8 +442,8 @@ const PAGES_SITES = [
   { app: 'apps/peakodds', public: true },
 ] as const;
 const RELEASE_BRANCHES = [
-  { branch: 'develop', siteEnv: 'preview' },
-  { branch: 'main', siteEnv: 'production' },
+  { branch: DEVELOPMENT_BRANCH, siteEnv: 'preview' },
+  { branch: PRODUCTION_BRANCH, siteEnv: 'production' },
 ] as const;
 const PAGES_DEPLOY_ACTION = './.github/actions/pages-deploy';
 /** Where a workflow writes a folder of its own, outside the checkout. */
@@ -1189,30 +1233,70 @@ test('a final stage with no USER, a named user or root is caught, and a USER inh
 // [agent.web-search] ----------------------------------------------------------
 
 const WEB_SEARCH_MODULE = 'tools/webSearch.ts';
+const WEB_ACCESS_MODULE = 'tools/webAccess.ts';
+const WEB_SERVICES = [
+  {
+    module: WEB_SEARCH_MODULE,
+    setting: /\bSEARXNG_URL\b|\bconfig\s*\.\s*searxngUrl\b|\bsearxngUrl\b[^}]*\}\s*=\s*config\b/,
+    problem: `reads the search service's address - search only through ${WEB_SEARCH_MODULE}`,
+  },
+  {
+    module: WEB_ACCESS_MODULE,
+    setting: /\bWEB_ACCESS_(?:URL|TOKEN)\b|\bconfig\s*\.\s*webAccess\b|\bwebAccess\b[^}]*\}\s*=\s*config\b/,
+    problem: `reads the web access address or token - reach the service only through ${WEB_ACCESS_MODULE}`,
+  },
+];
 /**
- * The search service's address appears in two more places, neither a search:
+ * Each service's settings appear in two more places, neither a search:
  * config.ts, where every variable is read ([agent.config]), and the offline
- * test guard that clears it.
+ * test guard that clears them.
  */
-const SEARCH_ADDRESS_FILES = new Set([WEB_SEARCH_MODULE, 'config.ts', 'lib/testOffline.ts']);
-const SEARCH_ADDRESS = /\bSEARXNG_URL\b|\bconfig\s*\.\s*searxngUrl\b/;
+const SETTINGS_FILES = new Set(['config.ts', 'lib/testOffline.ts']);
 
-function searchAddressLines({ path, source }: RepoFile): string[] {
-  if (SEARCH_ADDRESS_FILES.has(path)) return [];
+function webServiceSettingLines({ path, source }: RepoFile): string[] {
+  if (SETTINGS_FILES.has(path)) return [];
+  const others = WEB_SERVICES.filter(({ module }) => module !== path);
   return source
     .split('\n')
     .flatMap((line, index) =>
-      SEARCH_ADDRESS.test(line)
-        ? [`[agent.web-search] ${path}:${index + 1} reads the search service's address - search only through ${WEB_SEARCH_MODULE}`]
-        : [],
+      others.filter(({ setting }) => setting.test(line)).map(({ problem }) => `[agent.web-search] ${path}:${index + 1} ${problem}`),
     );
 }
 
-test('only the web search module reads the search service address', async () => {
-  const sources = await productionSources();
-  assert.ok(sources.some(({ path }) => path === WEB_SEARCH_MODULE), `[agent.web-search] found no ${WEB_SEARCH_MODULE} to check`);
+const WEB_ACCESS_CALLERS = new Set([WEB_SEARCH_MODULE, 'tools/webpage.ts']);
+const WEB_ACCESS_IMPORT = /\bfrom\s*['"][^'"]*\/webAccess\.js['"]|\bimport\(\s*['"][^'"]*\/webAccess\.js['"]/;
 
-  assert.deepEqual(sources.flatMap(searchAddressLines), []);
+function webAccessImports({ path, source }: RepoFile): string[] {
+  return !WEB_ACCESS_CALLERS.has(path) && WEB_ACCESS_IMPORT.test(source)
+    ? [`[agent.web-search] ${path} imports the web access client - search through ${WEB_SEARCH_MODULE} and read pages through tools/webpage.ts`]
+    : [];
+}
+
+test('only search and page reading use the web access client', async () => {
+  assert.deepEqual((await productionSources()).flatMap(webAccessImports), []);
+});
+
+test('a module that goes to the web access client directly is caught', () => {
+  assert.deepEqual(
+    [
+      { path: 'agents/researcher.ts', source: "import { webAccess } from '../tools/webAccess.js';" },
+      { path: 'llm/searchTools.ts', source: "const { webAccess } = await import('../tools/webAccess.js');" },
+      { path: 'tools/webpage.ts', source: "import { webAccess } from './webAccess.js';" },
+    ].flatMap(webAccessImports),
+    ['agents/researcher.ts', 'llm/searchTools.ts'].map(
+      (path) =>
+        `[agent.web-search] ${path} imports the web access client - search through tools/webSearch.ts and read pages through tools/webpage.ts`,
+    ),
+  );
+});
+
+test("only each web service's own module reads its address", async () => {
+  const sources = await productionSources();
+  for (const { module } of WEB_SERVICES) {
+    assert.ok(sources.some(({ path }) => path === module), `[agent.web-search] found no ${module} to check`);
+  }
+
+  assert.deepEqual(sources.flatMap(webServiceSettingLines), []);
 });
 
 test('the search service address is caught however another module reaches it', () => {
@@ -1223,11 +1307,148 @@ test('the search service address is caught however another module reaches it', (
       { path: 'llm/searchTools.ts', source: 'const base = config .searxngUrl;' },
       { path: WEB_SEARCH_MODULE, source: "const base = config.searxngUrl;\nthrow new MissingConfigError('SEARXNG_URL', '');" },
       { path: 'config.ts', source: "searxngUrl: baseUrl(env('SEARXNG_URL'))," },
-    ].flatMap(searchAddressLines),
+    ].flatMap(webServiceSettingLines),
     [
       "[agent.web-search] agents/researcher.ts:1 reads the search service's address - search only through tools/webSearch.ts",
       "[agent.web-search] tools/searx.ts:2 reads the search service's address - search only through tools/webSearch.ts",
       "[agent.web-search] llm/searchTools.ts:1 reads the search service's address - search only through tools/webSearch.ts",
     ],
   );
+});
+
+test('the web access address and token are caught however another module reaches them', () => {
+  const problem = 'reads the web access address or token - reach the service only through tools/webAccess.ts';
+  assert.deepEqual(
+    [
+      { path: 'agents/researcher.ts', source: 'const res = await fetch(`${config.webAccess.url}/v1/search`);' },
+      { path: 'llm/searchTools.ts', source: "import 'x';\nconst token = process.env.WEB_ACCESS_TOKEN ?? '';" },
+      { path: 'agents/topicScout.ts', source: 'const { webAccess } = config;' },
+      { path: WEB_SEARCH_MODULE, source: 'const base = config .webAccess.url;' },
+      { path: 'tools/webpage.ts', source: 'const client = deps.webAccess ?? webAccess;' },
+      { path: WEB_ACCESS_MODULE, source: 'const url = deps.url ?? config.webAccess.url;' },
+      { path: 'config.ts', source: "url: baseUrl(env('WEB_ACCESS_URL'))," },
+    ].flatMap(webServiceSettingLines),
+    [
+      `[agent.web-search] agents/researcher.ts:1 ${problem}`,
+      `[agent.web-search] llm/searchTools.ts:2 ${problem}`,
+      `[agent.web-search] agents/topicScout.ts:1 ${problem}`,
+      `[agent.web-search] tools/webSearch.ts:1 ${problem}`,
+    ],
+  );
+});
+
+// [repo.post-graphics] --------------------------------------------------------
+
+const GRAPHICS_MODULE = 'apps/agent/src/content/graphics.ts';
+const GRAPHIC_SITES: ReadonlyArray<{ app: string; platform: GraphicPlatform }> = [
+  { app: 'apps/peakodds', platform: 'peakodds' },
+  { app: 'apps/sleekdrops', platform: 'sleekdrops' },
+];
+const graphicSpecOf = (app: string): string => `${app}/src/lib/graphic-spec.ts`;
+const graphicRendererOf = (app: string): string => `${app}/src/components/graphics/`;
+const GRAPHIC_SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.js', '.mjs', '.astro']);
+
+/** A ```graphic fence written out, in a string, a template or a regular expression. */
+const GRAPHIC_FENCE_LITERAL = /(?:```|\\`\\`\\`)[ \t]*graphic\b/;
+const GRAPHIC_SPEC_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"`][^'"`]*\/graphic-spec(?:\.[cm]?[jt]s)?['"`]/;
+const SITE_GRAPHIC_TYPES = /export const GRAPHIC_TYPES\b[^=]*=\s*\[([^\]]*)\]/;
+
+/** Production source in the agent and the two sites, by repository path. */
+function graphicCodeFiles(): RepoFile[] {
+  const roots = ['apps/agent/src/', ...GRAPHIC_SITES.map(({ app }) => `${app}/src/`)];
+  return repoFilePaths()
+    .filter((path) => roots.some((root) => path.startsWith(root)))
+    .filter((path) => GRAPHIC_SOURCE_EXTENSIONS.has(extname(path)) && !/\.test\.[cm]?[jt]s$/.test(path))
+    .map((path) => ({ path, source: readRepoFile(path) }));
+}
+
+function postGraphicsProblems(files: RepoFile[]): string[] {
+  const specs = new Set(GRAPHIC_SITES.map(({ app }) => graphicSpecOf(app)));
+  const fenceWriters = files
+    .filter(({ path }) => path !== GRAPHICS_MODULE && !specs.has(path))
+    .flatMap(({ path, source }) =>
+      source.split('\n').flatMap((line, index) =>
+        GRAPHIC_FENCE_LITERAL.test(line)
+          ? [`[repo.post-graphics] ${path}:${index + 1} writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`]
+          : [],
+      ),
+    );
+  return [...fenceWriters, ...GRAPHIC_SITES.flatMap((site) => siteGraphicProblems(site, files))];
+}
+
+function siteGraphicProblems({ app, platform }: (typeof GRAPHIC_SITES)[number], files: RepoFile[]): string[] {
+  const specPath = graphicSpecOf(app);
+  const spec = files.find(({ path }) => path === specPath);
+  if (!spec) return [`[repo.post-graphics] ${app} has no ${specPath} mirroring ${GRAPHICS_MODULE}`];
+
+  const problems: string[] = [];
+  if (!spec.source.includes(`Mirrors ${GRAPHICS_MODULE}`)) {
+    problems.push(`[repo.post-graphics] ${specPath} does not say it mirrors ${GRAPHICS_MODULE}`);
+  }
+  const listed = SITE_GRAPHIC_TYPES.exec(spec.source)?.[1];
+  if (listed === undefined) {
+    problems.push(`[repo.post-graphics] ${specPath} declares no GRAPHIC_TYPES array`);
+  } else {
+    const drawn = [...listed.matchAll(/['"]([^'"]+)['"]/g)].map((match) => match[1]);
+    const offered: string[] = graphicTypesOn(platform);
+    problems.push(
+      ...drawn
+        .filter((type) => !offered.includes(type))
+        .map((type) => `[repo.post-graphics] ${specPath} defines ${type}, which the agent catalogue does not offer ${platform}`),
+      ...offered
+        .filter((type) => !drawn.includes(type))
+        .map((type) => `[repo.post-graphics] ${specPath} does not define ${type}, which the agent catalogue offers ${platform}`),
+    );
+  }
+  const renderer = graphicRendererOf(app);
+  problems.push(
+    ...files
+      .filter(({ path }) => path.startsWith(`${app}/src/`) && !path.startsWith(`${app}/src/lib/`) && !path.startsWith(renderer))
+      .filter(({ source }) => GRAPHIC_SPEC_IMPORT.test(source))
+      .map(({ path }) => `[repo.post-graphics] ${path} imports graphic-spec - draw graphics only in the site's renderer, ${renderer}`),
+  );
+  return problems;
+}
+
+test('graphics are defined once in the agent catalogue, mirrored by each site and drawn only by its renderer', () => {
+  const files = graphicCodeFiles();
+  assert.ok(files.some(({ path }) => path === GRAPHICS_MODULE), `[repo.post-graphics] found no ${GRAPHICS_MODULE} to check`);
+  assert.deepEqual(postGraphicsProblems(files), []);
+});
+
+test('a second fence parser, a drifted or unmarked site mirror and a second renderer are all caught', () => {
+  const goodSpec = (types: string[], marker = `Mirrors ${GRAPHICS_MODULE}`) =>
+    `// ${marker}\nexport const GRAPHIC_TYPES = [\n${types.map((type) => `  '${type}',`).join('\n')}\n] as const;`;
+  const peakodds = graphicTypesOn('peakodds');
+  const sleekdrops = graphicTypesOn('sleekdrops');
+  const good: RepoFile[] = [
+    { path: GRAPHICS_MODULE, source: "const OPEN = /^```graphic$/;" },
+    { path: 'apps/peakodds/src/lib/graphic-spec.ts', source: goodSpec(peakodds) },
+    { path: 'apps/sleekdrops/src/lib/graphic-spec.ts', source: goodSpec(sleekdrops) },
+    { path: 'apps/peakodds/src/components/graphics/BarChart.astro', source: "import type { Graphic } from '@lib/graphic-spec';" },
+    { path: 'apps/peakodds/src/lib/markdown.ts', source: "import { GRAPHIC_FENCE } from './graphic-spec.ts';" },
+  ];
+  assert.deepEqual(postGraphicsProblems(good), []);
+
+  const bad: RepoFile[] = [
+    { path: GRAPHICS_MODULE, source: '' },
+    { path: 'apps/agent/src/agents/writer.ts', source: 'const block = `\\`\\`\\`graphic\\n${json}`;' },
+    { path: 'apps/sleekdrops/src/lib/posts.ts', source: "if (line.startsWith('```graphic')) blocks.push(line);" },
+    { path: 'apps/peakodds/src/lib/graphic-spec.ts', source: goodSpec([...peakodds.filter((type) => type !== 'callout'), 'pie-chart']) },
+    { path: 'apps/sleekdrops/src/lib/graphic-spec.ts', source: goodSpec(sleekdrops, 'Mirrors the agent') },
+    { path: 'apps/sleekdrops/src/components/article/Chart.astro', source: "import { type Graphic } from '../../lib/graphic-spec.ts';" },
+  ];
+  assert.deepEqual(postGraphicsProblems(bad), [
+    `[repo.post-graphics] apps/agent/src/agents/writer.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`,
+    `[repo.post-graphics] apps/sleekdrops/src/lib/posts.ts:1 writes the graphic fence - read graphic blocks through GRAPHIC_FENCE from ${GRAPHICS_MODULE} or the site's lib/graphic-spec.ts`,
+    '[repo.post-graphics] apps/peakodds/src/lib/graphic-spec.ts defines pie-chart, which the agent catalogue does not offer peakodds',
+    '[repo.post-graphics] apps/peakodds/src/lib/graphic-spec.ts does not define callout, which the agent catalogue offers peakodds',
+    `[repo.post-graphics] apps/sleekdrops/src/lib/graphic-spec.ts does not say it mirrors ${GRAPHICS_MODULE}`,
+    "[repo.post-graphics] apps/sleekdrops/src/components/article/Chart.astro imports graphic-spec - draw graphics only in the site's renderer, apps/sleekdrops/src/components/graphics/",
+  ]);
+
+  assert.deepEqual(postGraphicsProblems([{ path: GRAPHICS_MODULE, source: '' }]), [
+    `[repo.post-graphics] apps/peakodds has no apps/peakodds/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
+    `[repo.post-graphics] apps/sleekdrops has no apps/sleekdrops/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
+  ]);
 });

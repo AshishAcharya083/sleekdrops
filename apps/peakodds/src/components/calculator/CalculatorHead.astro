@@ -1,0 +1,37 @@
+---
+// A calculator page's Open Graph tags, keywords, hreflang links to its copy
+// on the other edition, and its WebApplication and FAQPage JSON-LD, for the
+// layout's head slot. The keywords carry the typo and casual spellings the
+// page also shows as 'Also searched as'.
+import type { CalculatorPage } from '@data/calculators';
+import type { Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { calculatorAlternates, calculatorStructuredData } from '@lib/calculator-pages';
+import type { PageMeta } from '@lib/page-meta';
+import { jsonLdText } from '@lib/preview';
+
+interface Props {
+  edition: Edition;
+  page: CalculatorPage;
+  meta: PageMeta;
+  /** The path the page gives SiteLayout, such as '/global/lucky-15-calculator'. */
+  canonicalPath: string;
+}
+
+const { edition, page, meta, canonicalPath } = Astro.props;
+// BaseLayout has already failed the page, naming the setting, when there is no site.
+if (!Astro.site) throw new Error('PEAKODDS_SITE_URL is not set');
+const site = Astro.site;
+const canonicalUrl = new URL(canonicalPath, site).href;
+const alternates = calculatorAlternates(page.slug).map(({ hreflang, href }) => ({ hreflang, href: new URL(href, site).href }));
+const structuredData = jsonLdText(calculatorStructuredData(page, edition.id, canonicalUrl));
+---
+
+<meta name="keywords" content={page.keywords.join(', ')} />
+{alternates.map((alternate) => <link rel="alternate" hreflang={alternate.hreflang} href={alternate.href} />)}
+<meta property="og:type" content="website" />
+<meta property="og:title" content={meta.title} />
+<meta property="og:description" content={meta.description} />
+<meta property="og:url" content={canonicalUrl} />
+<meta property="og:site_name" content={SITE_NAME} />
+<script is:inline type="application/ld+json" set:html={structuredData} />

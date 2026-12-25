@@ -54,6 +54,7 @@ export const EVENTS = {
   publishedPostDeleted: 'Published Post Deleted',
   publishedHeroUpdated: 'Published Post Hero Updated',
   settingsSaved: 'Settings Saved',
+  advertisingSaved: 'Advertising Saved',
   channelActioned: 'Channel Actioned',
   distributionItemActioned: 'Distribution Item Actioned',
   connectionSettingChanged: 'Connection Setting Changed',
@@ -64,6 +65,9 @@ export const EVENTS = {
   bettingLinkRemoved: 'Betting Link Removed',
   liveLinkOpened: 'Live Link Opened',
   claudeUsageChecked: 'Claude Usage Checked',
+  metaSignInStarted: 'Meta Sign-In Started',
+  metaSignInCompleted: 'Meta Sign-In Completed',
+  metaAccountsConnected: 'Meta Accounts Connected',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -73,10 +77,12 @@ export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
  * apps/admin/docs/analytics-events.md lists each one.
  */
 export const SURFACES = {
+  bettingLinks: 'betting-links',
   channels: 'channels',
   draftRow: 'draft-row',
   manualDrawer: 'manual-drawer',
   offers: 'offers',
+  overviewSiteCard: 'overview-site-card',
   overviewStuck: 'overview-stuck',
   pipeline: 'pipeline',
   published: 'published',
@@ -113,6 +119,7 @@ export const ACTIONS = {
   publishedPostDelete: 'published_post_delete',
   settingsLoad: 'settings_load',
   settingsSave: 'settings_save',
+  advertisingSave: 'advertising_save',
   claudeUsageCheck: 'claude_usage_check',
   platformProfileLoad: 'platform_profile_load',
   platformProfileHistoryLoad: 'platform_profile_history_load',
@@ -129,9 +136,33 @@ export const ACTIONS = {
   bettingLinkEdit: 'betting_link_edit',
   bettingLinkRemove: 'betting_link_remove',
   operatorIdentify: 'operator_identify',
+  metaSignInStart: 'meta_sign_in_start',
+  metaSignInExchange: 'meta_sign_in_exchange',
+  metaAccountsConnect: 'meta_accounts_connect',
 } as const;
 
 export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
+
+/** The `outcome` of a Meta Sign-In Completed event: how the operator came back from Meta. */
+export const META_SIGN_IN_OUTCOMES = {
+  listed: 'listed',
+  cancelled: 'cancelled',
+  refused: 'refused',
+} as const;
+
+/**
+ * The `target` of a Live Link Opened event: what the operator opened outside
+ * the panel. apps/admin/docs/analytics-events.md lists each one on its event.
+ */
+export const LIVE_LINK_TARGETS = {
+  siteArticle: 'site_article',
+  socialPost: 'social_post',
+  siteProduction: 'site_production',
+  siteDevelopment: 'site_development',
+  siteAdvertise: 'site_advertise',
+} as const;
+
+export type LiveLinkTarget = (typeof LIVE_LINK_TARGETS)[keyof typeof LIVE_LINK_TARGETS];
 
 /** What a failure report may carry: structural props, with its action named from ACTIONS. */
 export type ErrorAttributes = EventProps & { action?: ErrorAction };

@@ -1,0 +1,263 @@
+---
+// The flexi calculator's figures, labelled as an estimate: combinations,
+// estimated return and flexi in the calculator's ResultsBar, then the flexi
+// sum or what to do next, and how the figures were worked out, all in the
+// bar's slot so they stick with it. Above 1020px the
+// working shows under the figures; at 1020px and below it opens above them
+// from a toggle in the bar. scripts/exotics-calculator.ts fills every line; a
+// line with nothing to say stays hidden.
+import ResultsBar from '@components/calculator/ResultsBar.astro';
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import Icon from '@components/ui/Icon.astro';
+import { EXOTICS_FIGURES } from '~/scripts/exotics-calculator.ts';
+---
+
+<ResultsBar caption="Estimate" figures={EXOTICS_FIGURES}>
+  <p class="line" data-exotics-breakdown hidden></p>
+  <p class="message" data-exotics-message>Pick runners for 1st, 2nd and 3rd to count combinations</p>
+  <div class="working" data-exotics-working>
+    <button class="toggle" type="button" aria-expanded="false" aria-controls="exotics-working-lines" data-exotics-working-toggle disabled>
+      <span>How this was worked out<span data-exotics-working-count></span></span>
+      <span class="chevron"><Icon name="chevron" size={18} /></span>
+    </button>
+    <div class="lines" id="exotics-working-lines" data-exotics-working-lines>
+      <div class="lines-head">
+        <h3><Eyebrow parts={['How this was worked out']} /></h3>
+        <span class="note"><Eyebrow parts={[]}><span data-exotics-working-note hidden></span></Eyebrow></span>
+      </div>
+      <p class="empty" data-exotics-working-empty>Nothing to work out yet.</p>
+      <table data-exotics-working-table hidden>
+        <thead>
+          <tr>
+            <th scope="col"><Eyebrow parts={['Step']} /></th>
+            <th scope="col"><Eyebrow parts={['Result']} /></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+      <template data-exotics-working-row>
+        <tr>
+          <td><span data-working-step></span><span class="why" data-working-why></span></td>
+          <td data-working-result></td>
+        </tr>
+      </template>
+    </div>
+  </div>
+</ResultsBar>
+
+<script>
+  // The working folds away under the sticky results bar on tablets and phones.
+  for (const toggle of document.querySelectorAll<HTMLButtonElement>('[data-exotics-working-toggle]')) {
+    toggle.addEventListener('click', () => {
+      toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    });
+  }
+</script>
+
+<style>
+  /* The panel only groups the toggle and lines for the script; both are laid
+     out as items of the bar's flex column. */
+  .working {
+    display: contents;
+  }
+
+  .line,
+  .message {
+    order: 2;
+    margin: 0;
+    padding: var(--space-2-5) var(--space-4-5);
+    border-top: var(--border-tag) dashed var(--color-cream-faint);
+  }
+
+  .line {
+    font: 700 var(--text-label) / 1.45 var(--font-mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .message {
+    color: var(--color-yolk-2);
+    font: 800 var(--text-sm) / 1.4 var(--font-body);
+  }
+
+  .line[hidden],
+  .message[hidden],
+  .empty[hidden],
+  table[hidden] {
+    display: none;
+  }
+
+  .toggle {
+    display: none;
+  }
+
+  .lines {
+    order: 3;
+    min-width: 0;
+    max-height: 440px;
+    overflow: auto;
+    border-top: var(--border-tag) solid var(--color-cream);
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .lines-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-0-5) var(--space-3);
+    padding: var(--space-3) var(--space-3-5) var(--space-2);
+  }
+
+  .lines-head h3,
+  .note {
+    display: flex;
+  }
+
+  .lines-head h3 {
+    margin: 0;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-caption);
+  }
+
+  .note {
+    --eyebrow-size: var(--text-label-sm);
+    --eyebrow-tracking: 0.08em;
+  }
+
+  .empty {
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-3-5);
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 700 var(--text-sm) / 1.3 var(--font-mono);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: var(--border-tag) solid var(--color-ink);
+    background: var(--color-cream-2);
+    text-align: right;
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-label-sm);
+  }
+
+  td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1.5px dashed var(--color-rule);
+    text-align: right;
+    vertical-align: top;
+  }
+
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+
+  td:last-child {
+    white-space: nowrap;
+  }
+
+  .why {
+    display: block;
+    margin-top: 3px;
+    color: var(--color-ink-2);
+    font: 600 var(--text-label) / 1.4 var(--font-body);
+  }
+
+  tfoot td {
+    border-bottom: 0;
+    background: var(--color-lime);
+    font-weight: 800;
+  }
+
+  /* Tablets and phones: the results are a sticky bar, so the working folds behind a toggle. */
+  @media (max-width: 1020px) {
+    .toggle {
+      order: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      min-height: var(--tap-target);
+      padding: 0 var(--space-4);
+      border: 0;
+      border-bottom: var(--border-tag) solid var(--color-cream-faint);
+      border-radius: var(--radius-card) var(--radius-card) 0 0;
+      background: transparent;
+      color: var(--color-cream);
+      font: 800 var(--text-sm) / 1 var(--font-body);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .toggle:focus-visible {
+      outline: var(--focus-ring-on-ink);
+      outline-offset: calc(-1 * var(--space-1));
+    }
+
+    .toggle:disabled {
+      color: var(--color-grey-2);
+      cursor: not-allowed;
+    }
+
+    .chevron {
+      display: inline-flex;
+      transform: rotate(180deg);
+    }
+
+    .toggle[aria-expanded='true'] .chevron {
+      transform: none;
+    }
+
+    .lines {
+      order: 2;
+      display: none;
+      max-height: min(46vh, 340px);
+      border-top: 0;
+      border-bottom: var(--border-tag) solid var(--color-cream);
+      border-radius: 0;
+    }
+
+    .toggle[aria-expanded='true'] + .lines {
+      display: block;
+    }
+
+    .lines-head h3 {
+      display: none;
+    }
+
+    .line,
+    .message {
+      order: 4;
+      padding: var(--space-1-5) var(--space-4) var(--space-2-5);
+      border-top: 0;
+    }
+
+    .line {
+      font-size: var(--text-label-sm);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .line,
+    .message {
+      padding-inline: var(--space-2-5);
+    }
+
+    .toggle {
+      padding-inline: var(--space-3);
+    }
+  }
+</style>

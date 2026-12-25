@@ -2,6 +2,7 @@
 //
 // `StructureShape` is the shape recorded on an article (content/shapes.ts):
 // the structure behind one of the catalogue's shape ids.
+import { z } from 'zod';
 import type { ShapeRecord as StructureShape } from '../content/shapes.js';
 import type { HeroImageSource } from '../distribution/types.js';
 
@@ -56,8 +57,17 @@ export type ArticleStatus =
   | 'cancelled'
   | 'done';
 
-/** Status of one agent_sessions row. Mirrors ArticleStatus's timeout state. */
-export type SessionStatus = 'running' | 'done' | 'failed' | 'timed_out';
+/**
+ * Status of one agent_sessions row. Mirrors ArticleStatus's timeout state.
+ * Mirrors apps/admin/src/stages.ts (SESSION_STATUSES), the panel's status filter.
+ */
+export const SESSION_STATUSES = ['running', 'done', 'failed', 'timed_out'] as const;
+
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+
+export function isSessionStatus(value: unknown): value is SessionStatus {
+  return typeof value === 'string' && (SESSION_STATUSES as readonly string[]).includes(value);
+}
 
 /** Why a stage stopped: it spent its budget, or its lease went unrenewed. */
 export type StageTimeoutCause = 'budget' | 'lease';
@@ -603,6 +613,22 @@ export interface EditorialAngle {
   bylineRationale: string;
 }
 
+/**
+ * One graphic the outliner plans for the piece. The writer writes it, and may
+ * change it where writing shows a better fit; which types an article may plan
+ * is the outliner's check, against the catalogue for its platform and sport.
+ */
+export const plannedGraphicSchema = z.object({
+  type: z.string().trim().min(1),
+  /** The heading it sits under, or "opening" for the key takeaways. */
+  section: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  /** The dossier facts, figures or prices that fill it. */
+  data: z.string().trim().min(1),
+});
+
+export type PlannedGraphic = z.infer<typeof plannedGraphicSchema>;
+
 export interface ContentBrief {
   seoTitle: string;
   dek: string;
@@ -636,6 +662,8 @@ export interface ContentBrief {
    * shape downstream.
    */
   structureShape?: StructureShape;
+  /** The graphics the piece carries. Absent on a brief outlined before agents chose graphics. */
+  graphics?: PlannedGraphic[];
 }
 
 export interface SeoReview {
@@ -692,7 +720,7 @@ export interface SeoReview {
     picks: Array<{ pick: string; cons: string[]; hedged: boolean }>;
     notes: string;
   };
-  /** Set by the runner when revision rounds ran out but we shipped anyway. */
+  /** Set by the runner when revision rounds ran out with the review still failing; such an article never publishes without an editor. */
   forcedThrough?: boolean;
 }
 

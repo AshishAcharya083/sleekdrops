@@ -21,12 +21,18 @@ catalogs:
     astro:
       specifier: ^4.16.19
       version: 4.16.19
+    sharp:
+      specifier: ^0.34.5
+      version: 0.34.5
     typescript:
       specifier: ^5.6.0
       version: 5.9.3
     wrangler:
       specifier: 4.93.1
       version: 4.93.1
+    zod:
+      specifier: ^3.25.0
+      version: 3.25.76
 
 patchedDependencies:
   '@getdevteam/analytics-web@0.13.4':
@@ -136,8 +142,11 @@ importers:
       pg:
         specifier: ^8.16.0
         version: 8.22.0
+      sharp:
+        specifier: 'catalog:'
+        version: 0.34.5
       zod:
-        specifier: ^3.25.0
+        specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
       '@types/node':
@@ -173,9 +182,15 @@ importers:
       astro:
         specifier: 'catalog:'
         version: 4.16.19(@types/node@25.9.5)(rollup@4.62.2)(typescript@5.9.3)
+      sharp:
+        specifier: 'catalog:'
+        version: 0.34.5
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -211,11 +226,14 @@ importers:
         specifier: ^2.0.0
         version: 2.0.0(typescript@5.9.3)
       sharp:
-        specifier: ^0.34.5
+        specifier: 'catalog:'
         version: 0.34.5
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

@@ -36,6 +36,8 @@
   --font-type: 'American Typewriter', 'Courier New', Courier, monospace;
   --mono: ui-monospace, 'SF Mono', Menlo, monospace;
   --gutter: 32px;
+  /* The faint ink wash a Pipeline lane sits on. */
+  --well: rgba(21, 20, 18, 0.035);
   /* The site accent, ink until the shell names a site (site-accent.ts). It
      marks the current tab and the Overview's Production link, nothing else. */
   --accent: var(--ink);
@@ -57,8 +59,14 @@ body {
   font: 15px/1.5 var(--font-body);
 }
 
-:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 3px solid var(--focus); outline-offset: 2px;
+}
+
+/* Read by assistive tech, never drawn. */
+.sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
 
 /* ── Shell: one container for the header and every tab ───────────────── */
@@ -178,18 +186,221 @@ body {
 /* A card holding a table: the table keeps its natural column widths and
    scrolls inside the card, instead of an 8-column session list pushing the
    whole panel sideways on a phone. */
-.card.table-scroll { padding: 0; overflow-x: auto; }
+/* Positioned, so a visually hidden header label stays inside the scrolling
+   card instead of widening the page. */
+.card.table-scroll { position: relative; padding: 0; overflow-x: auto; }
 .card.table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 /* Columns keep their natural width and the card scrolls, rather than a wide
    session table squeezing one word per line on a tablet. The detail panel is
    a 720px drawer, so its own tables keep a narrower floor. */
 .card.table-scroll table { min-width: 980px; }
 .detail-panel .card.table-scroll table { min-width: 640px; }
+.drawer.wide .card.table-scroll table { min-width: 640px; }
+.drawer.wide .ap-links .card.table-scroll table { min-width: 460px; }
 .card.table-scroll td.mono { white-space: nowrap; }
+
+/* ── Stacked-row tables ([admin.stacked-rows]) ───────────────────────────
+   Switched on by <ScrollTable stack> and nowhere else. Above the tablet
+   breakpoint it is the ordinary dense table; at 900px and below every row is
+   a paper card of its own: the thead stays for assistive tech only, each cell
+   prints its data-label above its value, an empty cell drops out, and the
+   actions keep a full-width row of their own. Three cell classes print no
+   label: .stack-media (a thumbnail), .stack-lead (the card's heading, beside
+   the media) and .stack-actions. */
+.table-stack { --stack-media-width: 72px; --stack-gap-x: 22px; }
+.table-stack .stack-actions .acts {
+  display: flex; gap: 8px; flex-wrap: nowrap; justify-content: flex-end;
+}
+@media (max-width: 900px) {
+  .card.table-scroll.table-stack {
+    overflow: visible; border: 0; border-radius: 0; background: transparent;
+  }
+  .card.table-scroll.table-stack table { min-width: 0; }
+  .table-stack table, .table-stack tbody { display: block; }
+  .table-stack thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  .card.table-scroll.table-stack tr {
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px var(--stack-gap-x);
+    margin-bottom: 12px; padding: 14px 16px;
+    background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px;
+  }
+  .card.table-scroll.table-stack table.stale tbody tr {
+    background: repeating-linear-gradient(
+      -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
+    );
+  }
+  .card.table-scroll.table-stack td {
+    display: block; flex: 0 1 auto; min-width: 0; width: auto;
+    padding: 0; border: 0; background: transparent;
+  }
+  .card.table-scroll.table-stack td:empty { display: none; }
+  .card.table-scroll.table-stack td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 3px;
+    color: var(--muted); font: 400 11px/1.3 var(--font-type);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .card.table-scroll.table-stack td.stack-media::before,
+  .card.table-scroll.table-stack td.stack-lead::before,
+  .card.table-scroll.table-stack td.stack-actions::before { content: none; }
+  .card.table-scroll.table-stack td.stack-media { flex: none; }
+  .card.table-scroll.table-stack td.stack-lead { flex: 1 1 100%; }
+  .card.table-scroll.table-stack td.stack-media + td.stack-lead {
+    flex-basis: calc(100% - var(--stack-media-width) - var(--stack-gap-x));
+  }
+  .card.table-scroll.table-stack td.stack-actions {
+    flex: 1 1 100%; padding-top: 12px; border-top: 1px dashed var(--border-strong);
+  }
+  .card.table-scroll.table-stack .stack-actions .acts { flex-wrap: wrap; justify-content: flex-start; }
+  .card.table-scroll.table-stack td.stack-actions .acts > :last-child { margin-left: auto; }
+}
+/* The wide variant (<ScrollTable stack="wide">) is the same card switched in
+   at the wide breakpoint, for a table whose columns stop fitting before the
+   tablet one. Below the tablet breakpoint the block above applies as well,
+   with the same values. */
+@media (max-width: 1040px) {
+  .card.table-scroll.table-stack.stack-from-wide {
+    overflow: visible; border: 0; border-radius: 0; background: transparent;
+  }
+  .card.table-scroll.table-stack.stack-from-wide table { min-width: 0; }
+  .table-stack.stack-from-wide table, .table-stack.stack-from-wide tbody { display: block; }
+  .table-stack.stack-from-wide thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  .card.table-scroll.table-stack.stack-from-wide tr {
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px var(--stack-gap-x);
+    margin-bottom: 12px; padding: 14px 16px;
+    background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px;
+  }
+  .card.table-scroll.table-stack.stack-from-wide td {
+    display: block; flex: 0 1 auto; min-width: 0; width: auto;
+    padding: 0; border: 0; background: transparent;
+  }
+  .card.table-scroll.table-stack.stack-from-wide td:empty { display: none; }
+  .card.table-scroll.table-stack.stack-from-wide td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 3px;
+    color: var(--muted); font: 400 11px/1.3 var(--font-type);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .card.table-scroll.table-stack.stack-from-wide td.stack-lead::before { content: none; }
+  .card.table-scroll.table-stack.stack-from-wide td.stack-lead { flex: 1 1 100%; }
+}
+/* The grid card (<ScrollTable stack stackLayout="grid">): the labelled
+   fields flow in a grid, .stack-lead and .stack-end share the head row
+   without reordering the DOM, and .stack-wide takes a full row. Every field
+   keeps its label here, the lead one included. */
+@media (max-width: 900px) {
+  .card.table-scroll.table-stack.stack-grid tr {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 12px 16px; margin-bottom: 10px;
+  }
+  .card.table-scroll.table-stack.stack-grid td.stack-wide { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .card.table-scroll.table-stack.stack-grid td.stack-lead { grid-row: 1; grid-column: 1 / -2; flex-basis: auto; }
+  .card.table-scroll.table-stack.stack-grid td.stack-lead[data-label]::before { content: attr(data-label); }
+  .card.table-scroll.table-stack.stack-grid td.stack-end { grid-row: 1; grid-column: -2 / -1; }
+  .card.table-scroll.table-stack.stack-grid td.mono { white-space: normal; overflow-wrap: anywhere; }
+}
+/* The list (<ScrollTable stack stackLayout="list">), for a short table that
+   must never scroll sideways: above the wide breakpoint the columns share the
+   card's width, and at it and below the card keeps its chrome and each row
+   becomes a compact line group. The lead and end cells share the first line,
+   each .stack-wide cell takes a full line, and the other cells follow as
+   label-value pairs that wrap whole. It stacks at the wide breakpoint, not
+   the tablet one, because its columns no longer fit beside each other there. */
+.card.table-scroll.table-stack.stack-list table { min-width: 0; }
+.card.table-scroll.table-stack.stack-list td.stack-wide { overflow-wrap: anywhere; }
+/* Just above the wide breakpoint eight columns need every pixel to fit. */
+.card.table-scroll.table-stack.stack-list th,
+.card.table-scroll.table-stack.stack-list td { padding-inline: 10px; }
+@media (max-width: 1040px) {
+  .card.table-scroll.table-stack.stack-list {
+    overflow-x: auto; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--panel);
+  }
+  .card.table-scroll.table-stack.stack-list table,
+  .card.table-scroll.table-stack.stack-list tbody { display: block; }
+  .card.table-scroll.table-stack.stack-list thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
+  .card.table-scroll.table-stack.stack-list tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 0;
+    padding: 12px 16px 13px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
+  }
+  .card.table-scroll.table-stack.stack-list tr:last-child { border-bottom: 0; }
+  .card.table-scroll.table-stack.stack-list tbody tr:hover { background: var(--panel-2); }
+  .card.table-scroll.table-stack.stack-list tbody tr:hover td { background: transparent; }
+  .card.table-scroll.table-stack.stack-list td {
+    display: block; order: 4; min-width: 0; padding: 0; border: 0;
+  }
+  .card.table-scroll.table-stack.stack-list td:empty { display: none; }
+  .card.table-scroll.table-stack.stack-list td.stack-lead { order: 1; flex: none; }
+  .card.table-scroll.table-stack.stack-list td.stack-end { order: 2; margin-right: auto; }
+  .card.table-scroll.table-stack.stack-list td.stack-wide { order: 3; flex: 1 1 100%; }
+  .card.table-scroll.table-stack.stack-list td[data-label] {
+    display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px;
+    max-width: 100%; white-space: nowrap;
+  }
+  /* A model id wider than the row drops below its label, and breaks only
+     when it is still wider than the row on a line of its own. */
+  .card.table-scroll.table-stack.stack-list td.mono[data-label] { white-space: normal; overflow-wrap: anywhere; }
+  .card.table-scroll.table-stack.stack-list td.stack-wide[data-label] { display: block; white-space: normal; }
+  .card.table-scroll.table-stack.stack-list td[data-label]::before {
+    content: attr(data-label); display: inline; margin: 0;
+    color: var(--muted); font: 400 11px/1.3 var(--font-type);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .card.table-scroll.table-stack.stack-list td.stack-lead::before,
+  .card.table-scroll.table-stack.stack-list td.stack-end::before,
+  .card.table-scroll.table-stack.stack-list td.stack-wide::before { content: none; }
+}
+@media (max-width: 520px) {
+  .card.table-scroll.table-stack.stack-list tr { padding: 12px 14px 13px; gap: 6px 14px; }
+}
+
+/* Last known good, not fresh: rows striped under an error banner, text at
+   full contrast (StaleNote says why). */
+table.stale tbody tr {
+  background: repeating-linear-gradient(
+    -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
+  );
+}
+table.stale tbody tr:hover td { background: transparent; }
+
 /* Said once, below the width where those columns stop fitting: the card
    scrolls, and it is focusable so the columns past the fold are reachable. */
 .scroll-hint { display: none; color: var(--muted); font-size: 13px; margin: 8px 2px 0; }
 @media (max-width: 1040px) { .scroll-hint { display: block; } }
+
+/* The shared session table (SessionTable in components.tsx). */
+.session-table .article-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; }
+@media (min-width: 901px) {
+  .session-table td.summary { min-width: 220px; max-width: 340px; overflow-wrap: anywhere; }
+}
+/* The Overview's short list (stackLayout="list") fits its card: the summary
+   gives up its floor, and stacked, the article reads as the row's title. */
+.stack-list .session-table td.summary { min-width: 0; max-width: 320px; }
+@media (max-width: 1040px) {
+  .stack-list .session-table td.summary { max-width: none; }
+  .stack-list .session-table .article-cell { font-size: 15px; font-weight: 700; }
+}
+
+/* The Sessions tab's filters, on the page above the table. */
+.session-filters {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 28px; margin-bottom: 14px;
+}
+.session-filters .filter-status { flex: 0 1 auto; min-width: 0; }
+.session-filters .chips { margin-bottom: 0; }
+.session-filters .field { flex: 1 1 220px; max-width: 300px; margin: 0; }
+.session-filters .select { min-height: 44px; }
+.filter-label {
+  display: block; margin-bottom: 6px; color: var(--muted); font: 400 11.5px/1.3 var(--font-type);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.session-filters .select:disabled { color: var(--muted); background: var(--bg); cursor: not-allowed; }
+.more-note { margin: 10px 2px 0; color: var(--muted); font-size: 13px; }
+.more-note strong { color: var(--text); font-weight: 600; }
 
 .section { margin-top: 22px; }
 .section > h2 {
@@ -218,7 +429,7 @@ tr.clickable { cursor: pointer; }
 .badge.green { background: var(--green-soft); color: var(--green); }
 .badge.amber { background: var(--amber-soft); color: var(--amber); }
 .badge.red { background: var(--red-soft); color: var(--red); }
-.badge.blue { background: var(--panel); color: var(--text-2); }
+.badge.blue { background: var(--violet-soft); color: var(--violet); }
 .badge.violet { background: var(--violet-soft); color: var(--violet); }
 .badge.gray { background: var(--bg); color: var(--muted); }
 
@@ -237,13 +448,16 @@ button.btn:disabled {
   box-shadow: none; cursor: not-allowed;
 }
 button.btn.secondary, button.btn.ghost { background: var(--panel); color: var(--ink); }
+button.btn.secondary:disabled, button.btn.ghost:disabled { background: var(--bg); color: var(--muted); }
+/* The page's one primary action in the current site's accent. */
+button.btn.accent { border-color: var(--ink); background: var(--accent); color: var(--on-accent); }
+button.btn.accent:disabled { border-color: var(--border-strong); background: var(--bg); color: var(--muted); }
 button.btn.danger { border-color: var(--red); background: var(--red); color: var(--on-strong); }
 /* A 36px face with a 46px hit area: the ::after reaches 5px above and below. */
 button.btn.small { min-height: 36px; padding: 5px 11px; font-size: 13px; white-space: nowrap; }
 button.btn.small::after { content: ''; position: absolute; inset: -5px 0; }
 button.btn.violet { border-color: var(--violet); background: var(--violet); color: var(--on-strong); }
 button.btn.violet-outline { border-color: var(--violet); background: var(--panel); color: var(--violet); }
-button.btn.approve-inline { border-color: var(--violet); background: var(--violet-soft); color: var(--violet); }
 
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .muted { color: var(--muted); }
@@ -261,8 +475,7 @@ button.btn.approve-inline { border-color: var(--violet); background: var(--viole
 .warn-banner { background: var(--amber-soft); border: 2px solid var(--amber); }
 .notice-banner { background: var(--violet-soft); border: 2px solid var(--violet); }
 .error-banner .banner-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
-.board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-@media (max-width: 1000px) { .board { grid-template-columns: repeat(2, 1fr); } }
+/* The Offers screen's context lane keeps its own look; the board's is scoped under .board. */
 .lane { background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px; padding: 10px; }
 .lane h4 {
   margin: 2px 4px 10px; font: 400 11.5px/1.3 var(--font-type); color: var(--muted);
@@ -275,28 +488,106 @@ button.btn.approve-inline { border-color: var(--violet); background: var(--viole
 }
 .cardlet:hover { border-color: var(--ink); }
 .cardlet .meta { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.cardlet-reason { color: var(--red); margin-top: 6px; font-size: 12px; }
-.badge.sent-back { white-space: normal; }
+/* ── Pipeline board: four lanes, 2 x 2 at tablet, one per row on a phone ── */
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: 14px; }
+@media (max-width: 900px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .board { grid-template-columns: minmax(0, 1fr); } }
+.board .lane {
+  min-width: 0; padding: 10px; border: 1.5px solid var(--border-strong); border-radius: 12px;
+  background: var(--well);
+}
+.lane-h {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0;
+  padding: 4px 6px 10px; font: 800 14.5px/1.3 var(--font-body); letter-spacing: -0.01em;
+}
+.lane-count {
+  flex: none; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: var(--panel);
+  font: 700 12px/1.5 var(--font-type);
+}
+.lane-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.lane-empty { margin: 0; padding: 4px 6px 6px; color: var(--muted); font-size: 13px; }
+.board .cardlet {
+  display: block; width: 100%; min-height: 44px; margin: 0; padding: 12px; border: 1.5px solid var(--ink);
+  border-radius: 10px; background: var(--panel); color: var(--ink); font: 600 14px/1.35 var(--font-body);
+  text-align: left; cursor: pointer; overflow-wrap: anywhere;
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+.board .cardlet:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+.board .cardlet:active { transform: none; box-shadow: none; }
+.cardlet-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+/* A long sent-back pill wraps inside a narrow lane rather than overflowing it. */
+.cardlet-meta .badge { max-width: 100%; white-space: normal; }
+.cardlet-reason {
+  display: block; margin-top: 6px; color: var(--red); font-size: 12.5px; font-weight: 400; line-height: 1.45;
+}
 
-.topic-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-bottom: 1px solid var(--border); }
-.topic-row:last-child { border-bottom: none; }
+/* ── Topics tab ───────────────────────────────────────────────────────── */
+.topics > .section:first-of-type { margin-top: 0; }
+.topics-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+.topics-toolbar .tb-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.topics-toolbar .tb-select { margin-left: auto; }
+.sel-count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card.topic-list { padding: 0; overflow: hidden; }
+
+/* A suggestion: a 44px checkbox cell, the content, the time. */
+.topic-row {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 10px; align-items: start;
+  padding: 12px 16px 14px 6px; border-top: 1px solid var(--border); cursor: pointer;
+}
+.topic-row:first-child { border-top: 0; }
 .topic-row:hover { background: var(--panel-2); }
-.topic-row input[type='checkbox'] { margin-top: 4px; accent-color: var(--ink); width: 15px; height: 15px; flex: none; }
-.topic-row .title { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.topic-row .why { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
-.topic-row .why.clamp-2 {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.topic-row:has(input:checked) { background: var(--accent-soft); }
+/* The negative margin lines the box up with the title's first line. */
+.topic-row .check { display: grid; place-items: center; width: 44px; height: 44px; margin-top: -11px; }
+.topic-row input[type='checkbox'] { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.topic-body { display: block; min-width: 0; }
+.topic-title { display: block; font-size: 15px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.topic-why {
+  display: block; margin-top: 3px; color: var(--text-2); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
 }
-.topic-row .kw { margin-top: 5px; display: flex; gap: 5px; flex-wrap: wrap; }
-.topic-row .row-actions { display: flex; gap: 6px; align-items: flex-start; flex: none; flex-wrap: wrap; }
+.topic-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.topic-when { padding-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.4; white-space: nowrap; }
 
-/* Manual draft topics: 3px violet left border sets them apart from scouted rows. */
-.draft-topic-row { border-left: 3px solid var(--violet); }
-.draft-attach-note {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--violet);
-  font-size: 11px; margin-top: 5px; font-family: var(--mono);
+/* A draft manual topic: the brief, its time, its actions. */
+.draft-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 20px; align-items: start;
+  padding: 14px 16px; border-top: 1px solid var(--border);
 }
-td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.draft-row:first-child { border-top: 0; }
+.draft-main { min-width: 0; }
+.draft-row .topic-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.draft-row .edition-line { margin-top: 6px; }
+.draft-instructions {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 6px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.draft-attach { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; color: var(--violet); font: 12px/1.4 var(--mono); }
+.draft-row .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Decided topics: the dense table, stacked from the wide breakpoint down. */
+.card.table-scroll table.decided { min-width: 0; }
+.decided td { vertical-align: middle; }
+.decided td.stack-lead { width: 40%; }
+.decided .title-cell {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; overflow-wrap: anywhere;
+}
+.decided .when { color: var(--muted); white-space: nowrap; }
+@media (max-width: 1040px) {
+  .decided .title-cell { font-size: 15px; font-weight: 700; }
+}
+@media (max-width: 520px) {
+  .topics-toolbar .tb-group { width: 100%; }
+  .topics-toolbar .tb-group .btn { flex: 1 1 auto; }
+  .topics-toolbar .tb-select { margin-left: 0; }
+  .topics-toolbar .sel-count { flex-basis: 100%; }
+  .topic-row { grid-template-columns: 44px minmax(0, 1fr); padding-right: 14px; }
+  .topic-row .topic-when { grid-column: 2; padding-top: 0; }
+  .draft-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .draft-row .acts {
+    margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--border-strong);
+  }
+  .draft-row .acts .btn { flex: 1 1 auto; }
+}
 
 .detail-overlay {
   position: fixed; inset: 0; background: var(--overlay); z-index: 50;
@@ -344,27 +635,39 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
   margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
 .drawer-head p { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
-.drawer .close-x { float: none; font-size: 22px; line-height: 1; flex: none; padding: 0 2px; }
-.drawer-body { padding: 18px 22px 6px; }
+.drawer.wide { width: min(720px, 100%); }
+@media (max-width: 520px) { .drawer.wide { width: 100%; border-left: 0; } }
+/* A 44 x 44 hit box round the same glyph; the negative margin keeps the head's height. */
+.drawer .close-x {
+  display: grid; place-items: center; flex: none; float: none; width: 44px; height: 44px;
+  margin: -10px -12px -10px 0; padding: 0; border-radius: 10px; font-size: 22px; line-height: 1;
+}
+.drawer .close-x:hover:not(:disabled) { color: var(--ink); background: var(--panel-2); }
+.drawer-body { flex: 1 1 auto; padding: 18px 22px 6px; }
+.drawer-body .sec-label {
+  margin: 18px 0 10px; font: 400 12px/1.3 var(--font-type); color: var(--text-2);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
 
 .field { margin-bottom: 18px; }
-.field > label {
+fieldset.field { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+.field > label, .field > .field-label, .field > legend {
   display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
   color: var(--muted); font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
   letter-spacing: 0.1em;
 }
+.field > legend { padding: 0; }
 .field .req { color: var(--violet); font-size: 11px; font-weight: 700; }
 .field .opt { color: var(--muted); font-size: 11px; font-weight: 500; }
 .field .count { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 500; }
 .field .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; line-height: 1.5; }
-/* A hint shared by a row of fields, tucked up under the row it explains. */
-.field-hint { color: var(--muted); font-size: 12px; margin: -10px 0 18px; line-height: 1.5; }
 
 .input, .textarea, .select {
-  width: 100%; background: var(--panel); border: 1.5px solid var(--border-strong);
+  width: 100%; min-width: 0; min-height: 44px; background: var(--panel); border: 1.5px solid var(--border-strong);
   color: var(--ink); border-radius: 8px; padding: 10px 12px; font-size: 14px;
   font-family: inherit;
 }
+.input { min-height: 44px; }
 .input::placeholder, .textarea::placeholder { color: var(--muted); }
 .input:focus, .textarea:focus, .select:focus {
   border-color: var(--ink); outline: 3px solid var(--focus); outline-offset: 2px;
@@ -373,12 +676,10 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
 .textarea.compact { min-height: 64px; }
 .textarea.tall { min-height: 220px; }
 .textarea.mono-input { font-family: var(--mono); font-size: 12px; }
-.input.invalid, .textarea.invalid {
+.input.invalid, .textarea.invalid, .input[aria-invalid='true'] {
   border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft);
 }
 .input[readonly] { color: var(--muted); background: var(--bg); }
-.select-row { display: flex; gap: 12px; }
-.select-row .field { flex: 1; min-width: 0; }
 .field-error { display: flex; align-items: center; gap: 6px; color: var(--red); font-size: 12px; margin-top: 6px; }
 
 .dropzone {
@@ -430,12 +731,13 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
 .hero-alt > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .hero-thumb {
   display: block; width: 72px; height: 40px; object-fit: cover;
-  border-radius: 5px; border: 1px solid var(--border); background: var(--panel-2);
+  border-radius: 6px; border: 1.5px solid var(--ink); background: var(--panel-2);
 }
 .hero-thumb.empty {
-  display: flex; align-items: center; justify-content: center;
-  color: var(--muted); border-style: dashed;
+  display: grid; place-items: center;
+  border: 1.5px dashed var(--border-strong); color: var(--muted);
 }
+.hero-thumb.empty .line-icon { width: 18px; height: 18px; stroke-width: 1.8; }
 .hero-alt .hint { margin-top: 5px; }
 
 .or-row { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; }
@@ -490,20 +792,88 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
   position: sticky; bottom: 0; background: var(--panel); flex-wrap: wrap;
 }
 .drawer-foot .foot-status { font-size: 12px; }
+.drawer.wide .drawer-foot .foot-status { flex: 1 1 260px; min-width: 0; color: var(--muted); line-height: 1.5; }
 .drawer-foot .action-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .drawer-foot .action-group.push-end { margin-left: auto; }
 
-/* Success state (replaces the form body after a draft is saved) */
-.success-wrap { text-align: center; padding: 26px 8px 12px; }
-.success-icon {
-  width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 12px;
-  display: flex; align-items: center; justify-content: center; font-size: 24px;
-  background: var(--violet-soft);
+/* ── The manual topic drawer, in the control-desk look ───────────────────
+   Scoped to the drawer, so the hero field keeps its look on the Published
+   and Pipeline tabs. */
+.mt-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
+.manual-topic-drawer .drawer-body > .warn-banner { margin-bottom: 18px; }
+.manual-topic-drawer .dropzone {
+  display: block; min-height: 44px; padding: 18px 16px; border: 1.5px dashed var(--border-strong);
+  background: var(--panel-2);
 }
-.success-wrap h3 { margin: 0 0 6px; font-size: 16px; }
-.success-wrap p { margin: 0 auto 4px; max-width: 380px; font-size: 13px; }
-.success-actions {
-  display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px;
+.manual-topic-drawer .dropzone:hover:not(:disabled),
+.manual-topic-drawer .dropzone.dragging { border-color: var(--ink); background: var(--panel); }
+.manual-topic-drawer .dropzone.invalid { border-color: var(--red); background: var(--red-soft); }
+.manual-topic-drawer .dropzone .dz-icon { display: none; }
+.manual-topic-drawer .dropzone .dz-main { margin-top: 0; font-size: 14px; }
+.manual-topic-drawer .dropzone .dz-main b {
+  color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
+.manual-topic-drawer .dropzone .dz-sub { font-size: 12px; }
+.manual-topic-drawer .hero-card { border: 1.5px solid var(--ink); background: var(--panel); }
+.manual-topic-drawer .hero-preview { border: 1.5px solid var(--ink); }
+.manual-topic-drawer .hero-meta { font-size: 12px; }
+.manual-topic-drawer .hero-alt { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border-strong); }
+.manual-topic-drawer .hero-alt > label {
+  margin-bottom: 6px; color: var(--muted); font: 400 11px/1.3 var(--font-type);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.manual-topic-drawer .file-chips { display: grid; }
+.manual-topic-drawer .file-chip { padding: 6px 6px 6px 12px; border: 1.5px solid var(--ink); background: var(--panel); }
+.manual-topic-drawer .file-chip .fc-icon { border: 1.5px solid var(--violet); }
+.manual-topic-drawer .file-chip .fc-name { font-size: 14px; font-weight: 700; }
+.manual-topic-drawer .file-chip .fc-meta { gap: 8px; margin-top: 1px; font: 12px var(--mono); }
+.manual-topic-drawer .file-chip .fc-remove {
+  min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text-2);
+  font: 700 13px var(--font-body); text-decoration: underline; text-underline-offset: 3px;
+}
+.manual-topic-drawer .file-chip .fc-remove:hover { background: var(--red-soft); color: var(--red); }
+.manual-topic-drawer .or-row { margin: 14px 0 10px; }
+.manual-topic-drawer .or-row::before, .manual-topic-drawer .or-row::after { background: var(--border-strong); }
+.manual-topic-drawer .or-row span {
+  font: 400 11px/1.3 var(--font-type); text-transform: uppercase; letter-spacing: 0.1em;
+}
+.manual-topic-drawer .paste-card { border: 1.5px solid var(--ink); background: var(--panel); }
+.manual-topic-drawer .paste-card-head { gap: 8px; padding: 0 4px 0 14px; background: var(--bg); }
+.manual-topic-drawer .paste-card-head .pc-label { overflow-wrap: anywhere; }
+.manual-topic-drawer .paste-card-head .pc-actions { flex: none; gap: 0; }
+.manual-topic-drawer .paste-card-head button {
+  min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--text-2); font: 700 13px var(--font-body);
+}
+.manual-topic-drawer .paste-card-head button:hover { background: var(--panel-3); color: var(--ink); }
+.manual-topic-drawer .paste-mono { display: block; font-size: 12.5px; }
+.manual-topic-drawer .paste-toggle-btn {
+  min-height: 44px; padding: 0 14px; border: 1.5px dashed var(--border-strong); border-radius: 10px;
+  color: var(--ink); font: 700 14px var(--font-body);
+}
+.manual-topic-drawer .paste-toggle-btn:hover { border-color: var(--ink); background: var(--panel); }
+.manual-topic-drawer .paste-toggle-btn .ptb-chevron {
+  color: var(--muted); font: 400 11px var(--font-type); text-transform: uppercase; letter-spacing: 0.1em; opacity: 1;
+}
+.manual-topic-drawer .callout { border-radius: 10px; font-size: 13.5px; }
+.manual-topic-drawer .drawer-foot > .error-banner { flex-basis: 100%; margin: 0; }
+.manual-topic-drawer .drawer-foot .foot-status { flex: 1 1 160px; min-width: 0; color: var(--muted); font-size: 12.5px; }
+.manual-topic-drawer .drawer-foot .foot-status.has-issue { color: var(--red); font-weight: 700; }
+.manual-topic-drawer .drawer-foot .action-group { margin-left: auto; }
+/* The saved view: the notice, then what to do next. */
+.saved-view .notice-banner strong { display: block; margin-bottom: 2px; font-size: 15px; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 18px; }
+@media (max-width: 520px) {
+  .drawer.manual-topic-drawer { width: 100%; border-left: 0; }
+  .manual-topic-drawer .drawer-head,
+  .manual-topic-drawer .drawer-body,
+  .manual-topic-drawer .drawer-foot { padding-inline: 16px; }
+  .mt-selects { grid-template-columns: minmax(0, 1fr); }
+  .manual-topic-drawer .drawer-foot .foot-status { flex-basis: 100%; }
+  .manual-topic-drawer .drawer-foot .action-group {
+    display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-left: 0;
+  }
+  .manual-topic-drawer .drawer-foot .action-group > :last-child { grid-column: 1 / -1; }
+  .saved-actions .btn { flex: 1 1 auto; }
 }
 
 /* Confirm modal (idempotency guard echoing the topic title) */
@@ -515,17 +885,17 @@ td .title-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; 
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: 12px;
   padding: 20px 22px; width: min(420px, 100%);
 }
-.confirm-modal h3 { margin: 0 0 10px; font-size: 16px; }
+.confirm-modal h3 { margin: 0 0 10px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
 .confirm-modal p { margin: 0 0 8px; font-size: 13px; }
 .confirm-modal .confirm-topic {
   font-weight: 600; color: var(--violet); font-size: 14px; margin: 4px 0 12px;
   overflow-wrap: anywhere;
 }
-.confirm-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.confirm-modal .error-banner { margin: 10px 0 4px; font-size: 13px; }
+.confirm-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
 
 @media (max-width: 480px) {
   .drawer-foot .action-group { width: 100%; justify-content: flex-end; }
-  .select-row { flex-direction: column; }
 }
 
 /* ══ Stuck runs, retry controls and attempt history ═══════════════════════
@@ -604,63 +974,104 @@ button.btn.danger[aria-disabled='true'] {
 /* ── needs-attention panel (Overview) ─────────────────────────────────── */
 .attn {
   background: var(--panel); border: 1.5px solid var(--red);
-  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 18px; overflow: hidden;
+  border-left: 4px solid var(--red); border-radius: 12px; margin-bottom: 22px; overflow: hidden;
 }
 .attn.calm { border-color: var(--ink); border-left-color: var(--green); }
 .attn.neutral { border-color: var(--ink); border-left-color: var(--border-strong); }
 .attn-head {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 13px 16px; border-bottom: 1px solid var(--border);
+  padding: 13px 16px; border-bottom: 1.5px solid var(--border);
 }
 .attn-head h2 {
   margin: 0; font: 400 12px/1.3 var(--font-type); color: var(--ink); letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .attn-head .spacer { flex: 1 1 auto; }
-.attn-group { border-bottom: 1px solid var(--border); }
+.attn-group { border-bottom: 1.5px solid var(--border); }
 .attn-group:last-child { border-bottom: none; }
 .attn-group > h3 {
-  margin: 0; padding: 10px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
+  margin: 0; padding: 12px 16px 2px; font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
   letter-spacing: 0.1em; color: var(--muted);
 }
 /* The action column is sized, not `auto`: a row whose work can still be
    stopped carries two controls and one that cannot carries one, and letting
    the column shrink to its content slid the elapsed and status columns to a
-   different x on every row of the same list. */
+   different x on every row of the same list. 256px holds Open run beside the
+   widest stop label at full 44px size. */
 .attn-row {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) 118px 132px 216px;
-  gap: 12px 14px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px 256px;
+  gap: 12px 16px; align-items: start; padding: 12px 16px 14px; border-top: 1px solid var(--border);
 }
 .attn-group > h3 + .attn-row { border-top: none; }
 .attn-row:hover { background: var(--panel-2); }
 .attn-row .who { min-width: 0; }
-.attn-row .agent { font-family: var(--mono); font-size: 12px; color: var(--text); }
-.attn-row .title { font-size: 13.5px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
-.attn-row .why { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .agent {
+  display: flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 12.5px; color: var(--text-2);
+}
+.attn-row .title { font-size: 15px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+.attn-row .why { color: var(--text-2); font-size: 13.5px; margin-top: 4px; line-height: 1.5; overflow-wrap: anywhere; }
+.attn-row .clock { min-width: 0; }
+.attn-row .meter { width: 100%; max-width: 132px; }
 .attn-row .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.attn-row .acts .btn { white-space: nowrap; }
 /* The stop sits apart from the row's benign link rather than beside it: the
    danger styling and the glyph are the redundant signals, the gap is what
    stops a thumb landing on it by aim alone. */
 .attn-row .acts .btn.danger { margin-left: 12px; }
-.attn-empty { margin: 0; padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.attn-empty { margin: 0; padding: 14px 16px; color: var(--text-2); font-size: 14px; }
+.attn .error-banner { margin: 12px 16px 0; }
 /* What the surface says after a row-level stop - named run, what survived, and
    the way back in - standing in for a confirmation dialog the row does not ask
    for. */
 .attn-toast {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 12px 16px 0;
+  padding: 8px 8px 8px 14px; border: 1.5px solid var(--ink); border-radius: 10px;
+  background: var(--panel-2); font-size: 14px;
 }
-.attn-toast .line { flex: 1 1 260px; }
-/* The actions hold the right edge whether or not the line wraps, so the way
-   back in sits in the same place at every width. */
-.attn-toast .btn:first-of-type { margin-left: auto; }
+.attn-toast .line { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.attn-toast .btn.x { width: 44px; padding: 0; }
+/* The skeleton's placeholders, each the size of what replaces it. */
+.attn .skel.head-badge { width: 92px; height: 20px; }
+.attn .skel.agent-line { width: 120px; }
+.attn .skel.title-line { width: 70%; height: 14px; margin-top: 6px; }
+.attn .skel.why-line { width: 90%; margin-top: 6px; }
+.attn .skel.clock-line { width: 84px; }
+.attn .skel.status-pill { width: 84px; height: 20px; }
+.attn .skel.act-button { width: 96px; height: 44px; }
+/* tablet: who on its own row, then clock, badge and the actions at the right edge. */
 @media (max-width: 900px) {
-  .attn-row { grid-template-columns: auto auto 1fr; }
+  .attn-row { grid-template-columns: auto auto minmax(0, 1fr); }
   .attn-row .who { grid-column: 1 / -1; }
+  .attn-row .clock { min-width: 150px; }
 }
+/* phone: clock left and badge right, then both actions sharing the full width. */
 @media (max-width: 520px) {
-  .attn-row { grid-template-columns: 1fr 1fr; }
-  .attn-row .acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .attn-row { grid-template-columns: minmax(0, 1fr) auto; padding: 12px 14px 14px; }
+  .attn-row .clock { min-width: 0; }
+  .attn-row .acts { grid-column: 1 / -1; justify-content: stretch; gap: 12px; }
+  .attn-row .acts .btn { flex: 1 1 0; }
+  .attn-row .acts .btn.danger { margin-left: 0; }
+  .attn-toast .line { flex-basis: 100%; }
 }
+
+/* ── Overview stat tiles ──────────────────────────────────────────────── */
+/* Each tile spans three shared row tracks (label, number, sub), so the numbers
+   in a row line up even when one label wraps. */
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.stat-grid > .card {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 4px;
+  align-content: start; min-width: 0;
+}
+.stat-grid > .card h3 { margin: 0; }
+.stat-grid .big, .stat-grid .sub { overflow-wrap: anywhere; }
+.stat-grid .big { line-height: 1.25; }
+.stat-grid .skel.num { width: 56px; height: 26px; margin: 3px 0; }
+.stat-grid .skel.num.wide { width: 104px; }
+.stat-grid .skel.line { width: 80%; margin-top: 4px; }
+@media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .stat-grid { gap: 12px; } .stat-grid > .card { padding: 14px; } }
+
 /* `display: block` is load-bearing: every placeholder is a <span>, and an
    inline one ignores the width and height that size it to the content it
    stands in for - which is the whole point of the skeleton. */
@@ -679,110 +1090,192 @@ button.btn.danger[aria-disabled='true'] {
 /* ── run detail: the panel layers above a viewport-fixed backdrop ─────── */
 .detail-panel { position: relative; z-index: 1; }
 
-/* ── the stopped-run explainer ────────────────────────────────────────── */
+/* ══ Pipeline article panel ═════════════════════════════════════════════
+   The wide Drawer: a run strip under the title, then three groups - Run,
+   Draft, Brief - each opened by an ink rule and a typewriter label. */
+.run-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 2px; }
+.run-strip .mono { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.run-strip .rev { color: var(--muted); font-size: 12px; }
+
+.ap-group { margin: 0 0 26px; }
+.ap-group-h {
+  margin: 0 0 12px; padding-top: 10px; border-top: 2px solid var(--ink);
+  font: 400 12px/1.3 var(--font-type); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink);
+}
+.ap-sec { margin-top: 16px; }
+.ap-group-h + .ap-sec { margin-top: 0; }
+.ap-sec-h {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 28px; margin: 0 0 8px;
+  font: 400 11.5px/1.3 var(--font-type); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-2);
+}
+.ap-sec-h .push { margin-left: auto; }
+.ap-sec-h .badge { text-transform: none; }
+.ap-sec-h label { cursor: pointer; }
+.ap-card {
+  padding: 14px 16px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--panel);
+  font-size: 14px;
+}
+.ap-card > :first-child { margin-top: 0; }
+.ap-card > :last-child { margin-bottom: 0; }
+.ap-card p { margin: 0 0 8px; line-height: 1.55; }
+.ap-card .lede { font-size: 15px; line-height: 1.5; }
+.ap-card .note { color: var(--muted); font-size: 12.5px; }
+.ap-card .keep-lines { white-space: pre-wrap; }
+.ap-card h5 {
+  margin: 12px 0 4px; font: 400 11px/1.3 var(--font-type); letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-card ul { margin: 0 0 8px; padding-left: 18px; font-size: 13.5px; line-height: 1.55; }
+.ap-card li + li { margin-top: 3px; }
+.ap-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.ap-kw { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
+.ap-card + .card.table-scroll, details.attempt > .card.table-scroll { margin-top: 8px; }
+.ap-short { color: var(--red); font-weight: 700; }
+/* Beats the nowrap on .card.table-scroll td.mono so long URLs wrap. */
+.ap-links .card.table-scroll td.ap-url { white-space: normal; overflow-wrap: anywhere; }
+.ap-issue { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); font-size: 13.5px; }
+.ap-issue .fix { display: block; margin-top: 3px; color: var(--muted); }
+.drawer.wide pre {
+  margin: 10px 0 0; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  font: 12px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; overflow-x: auto;
+}
+.drawer.wide .ap-draft { max-height: 420px; overflow-y: auto; margin-top: 0; }
+.ap-group .warn-banner { margin-bottom: 12px; }
+.ap-group .input { min-height: 44px; }
+
+/* The status: the stopped-run explainer and the failure card. */
 .stop-card {
-  border: 1.5px solid var(--red);
-  background: var(--red-soft);
-  border-radius: 10px; padding: 16px; margin-top: 14px;
+  border: 2px solid var(--red); background: var(--red-soft); border-radius: 12px; padding: 14px 16px;
 }
 .stop-card .stop-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .stop-card .stop-h strong { font-size: 16px; color: var(--red); }
-.stop-card .oneline { font-size: 14px; line-height: 1.6; margin: 10px 0 0; color: var(--text); }
+.stop-card .oneline { font-size: 14px; line-height: 1.6; margin: 8px 0 0; color: var(--text); }
+/* pre-wrap: the evidence gate's message is a list, one stratum per line. */
+.fail-card {
+  padding: 14px 16px; border: 2px solid var(--red); border-radius: 12px; background: var(--red-soft);
+  font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.fail-card strong { display: block; white-space: normal; }
+.fail-card .fail-why { display: block; margin: 2px 0 10px; font-size: 12.5px; white-space: normal; }
 /* The budget line reads the same wherever it sits: inside the stop card it
    gains the dashed rule, on a healthy run it stands on its own. */
 .budget {
-  margin: 12px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center;
+  margin: 10px 0 0; font-size: 12px; color: var(--muted); display: flex; align-items: center;
   gap: 8px; flex-wrap: wrap;
 }
+.ap-group-h + .budget { margin-top: 0; }
 .stop-card .budget { border-top: 1px dashed var(--border-strong); padding-top: 10px; }
 .budget b { color: var(--text); font-family: var(--mono); font-weight: 600; }
-.stop-card pre { margin-top: 12px; }
 .lock {
-  font-size: 11px; color: var(--muted); border: 1px solid var(--border);
+  font-size: 11px; color: var(--muted); border: 1px solid var(--border-strong); background: var(--panel);
   border-radius: 999px; padding: 2px 8px; white-space: nowrap;
 }
 
-/* ── actions, grouped by consequence ──────────────────────────────────── */
-.actions {
-  border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2);
-  padding: 14px; margin-top: 14px;
+/* The run's actions, one dashed-ruled row per consequence. */
+.run-actions { margin-top: 14px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--panel-2); }
+.agroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 14px; }
+.agroup + .agroup { border-top: 1px dashed var(--border-strong); }
+.alabel {
+  font: 400 11px/1.3 var(--font-type); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
 }
-.actions .agroup { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
-.actions .agroup + .agroup { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.actions .alabel {
-  font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted);
-  font-weight: 600; flex: 0 0 100%; margin-bottom: -2px;
+.abtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ahint { color: var(--text-2); font-size: 12.5px; line-height: 1.5; }
+@media (min-width: 521px) {
+  .agroup { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 14px; }
+  .agroup .alabel { grid-column: 1 / -1; }
 }
-.actions .ahint {
-  flex: 1 1 220px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5;
-  align-self: center;
+/* A phone: the panel's one footer action takes the full width. */
+@media (max-width: 520px) {
+  .drawer.wide .drawer-foot .action-group { width: 100%; }
+  .drawer.wide .drawer-foot .action-group button.btn { flex: 1 1 auto; }
 }
 
+/* The isolated test-run result: a dashed violet rule, because it wrote nothing. */
+.test-result {
+  border: 1.5px dashed var(--violet); border-radius: 12px; background: var(--panel); padding: 14px 16px;
+}
+.test-result .trh { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.test-result .trh .spacer { flex: 1 1 auto; }
+.test-result p { margin: 0 0 6px; font-size: 13.5px; }
+
 /* ── stage timeline ───────────────────────────────────────────────────── */
-.stages { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.stages { border: 1.5px solid var(--ink); border-radius: 12px; overflow: hidden; background: var(--panel); }
 .stage-row {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) 132px 150px 96px; gap: 10px;
-  align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--border);
-  font-size: 13px; background: var(--panel);
+  display: grid; grid-template-columns: 14px minmax(0, 1fr) 150px 140px 92px; gap: 10px;
+  align-items: center; min-height: 44px; padding: 8px 12px; border-bottom: 1px solid var(--border);
+  font-size: 13px;
 }
 .stage-row:last-child { border-bottom: none; }
 .stage-row .sname { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .stage-row .sname small {
-  display: block; font-family: inherit; font-size: 11px; color: var(--muted); margin-top: 2px;
+  display: block; font-family: var(--font-body); font-size: 11.5px; color: var(--muted); margin-top: 1px;
 }
-.stage-row .dot { width: 9px; height: 9px; border-radius: 999px; background: var(--border-strong); margin: 0 auto; }
-.stage-row.ok .dot { background: var(--green); }
-.stage-row.stopped .dot { background: var(--red); }
+.stage-row .dot { width: 9px; height: 9px; border-radius: 999px; border: 1.5px solid var(--border-strong); }
+.stage-row.ok .dot { background: var(--green); border-color: var(--green); }
+.stage-row.stopped { background: var(--red-soft); }
+.stage-row.stopped .dot { background: var(--red); border-color: var(--red); }
+.stage-row.now { box-shadow: inset 3px 0 0 var(--ink); background: var(--panel-2); }
 .stage-row.stale { background: var(--amber-soft); box-shadow: inset 3px 0 0 var(--amber); }
-.stage-row.stale .dot { background: var(--amber); }
+.stage-row.stale .dot { background: var(--amber); border-color: var(--amber); }
+.stage-row .sbadges { display: flex; flex-wrap: wrap; gap: 5px; }
+.stage-row .notrun { color: var(--muted); font-size: 12px; }
 .stage-row .num { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-.stage-row .cost {
-  font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right;
-}
-/* Narrow: the stage name keeps the full row width and everything else stacks
-   under it. Sharing the row with the badges squeezed `seo_review` down to one
-   character per line on a phone. */
-@media (max-width: 760px) {
-  .stage-row { grid-template-columns: 18px minmax(0, 1fr); row-gap: 6px; }
-  .stage-row .sname { grid-column: 2; }
-  .stage-row .row, .stage-row .num, .stage-row .cost { grid-column: 2 / -1; text-align: left; }
+.stage-row .cost { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; }
+/* A phone: the name and its badges share the first line, elapsed and cost
+   sit under them. */
+@media (max-width: 520px) {
+  .stage-row { grid-template-columns: 14px minmax(0, 1fr) auto; row-gap: 4px; }
+  .stage-row .sbadges { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .stage-row .num { grid-column: 2; }
+  .stage-row .cost { grid-column: 3; }
 }
 
 /* ── attempt history, grouped per stage ───────────────────────────────── */
 details.attempt {
-  border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
-  margin-bottom: 10px; overflow: hidden;
+  border: 1.5px solid var(--border-strong); border-radius: 12px; background: var(--panel);
+  margin-bottom: 8px; overflow: hidden;
 }
-details.attempt[open] { border-color: var(--border-strong); }
+details.attempt[open] { border-color: var(--ink); }
 details.attempt > summary {
-  list-style: none; cursor: pointer; padding: 11px 14px; display: flex; align-items: center;
-  gap: 10px; flex-wrap: wrap; min-height: 44px;
+  list-style: none; cursor: pointer; padding: 10px 14px; display: flex; align-items: center;
+  gap: 8px 10px; flex-wrap: wrap; min-height: 44px;
 }
 details.attempt > summary::-webkit-details-marker { display: none; }
 details.attempt > summary:hover { background: var(--panel-2); }
 details.attempt > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 details.attempt .chev { color: var(--muted); font-size: 11px; transition: transform 120ms ease-out; flex: none; }
 details.attempt[open] .chev { transform: rotate(90deg); }
-details.attempt .sum-name { font-family: var(--mono); font-size: 12.5px; flex: 1 1 150px; min-width: 0; }
+details.attempt .sum-name { font-family: var(--mono); font-size: 12.5px; flex: 1 1 120px; min-width: 0; }
 details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
-/* The attempt table is wider than a phone: it scrolls inside its own region,
-   which is focusable so the columns past the fold are reachable by keyboard -
-   the same pattern the session tables use. */
-.abody { overflow-x: auto; border-top: 1px solid var(--border); }
-.abody:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
-.abody table { min-width: 640px; }
+details.attempt .card.table-scroll { margin: 0 12px; border-color: var(--border-strong); }
+.drawer td.result { min-width: 220px; max-width: 280px; white-space: pre-wrap; }
 .attempt-actions {
-  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  display: flex; gap: 8px 10px; flex-wrap: wrap; align-items: center; margin-top: 10px;
   padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel-2);
 }
 .attempt-actions .ahint { flex: 1 1 200px; min-width: 0; color: var(--muted); font-size: 12px; }
-.attempt-hint { display: none; color: var(--muted); font-size: 11.5px; margin: 6px 2px 0; }
-@media (max-width: 820px) { .attempt-hint { display: block; } }
+.attempt-hint { display: none; color: var(--muted); font-size: 12px; margin: 2px 2px 0; }
+@media (max-width: 900px) { .attempt-hint { display: block; } }
+.sessions-note { color: var(--muted); font-size: 12px; margin: 6px 2px 0; }
 
-/* ── the isolated test-run result ─────────────────────────────────────── */
-.test-result { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 14px; }
-.test-result .trh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.test-result .trh .spacer { flex: 1 1 auto; }
+/* Feedback to the writer. */
+.ap-card .textarea { min-height: 96px; }
+.fb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.fb-row .ahint { flex: 1 1 220px; min-width: 0; color: var(--muted); font-size: 12px; }
+.fb-ok { color: var(--green); font-size: 12px; font-weight: 700; }
+
+/* The panel's first load, sized to the real controls. */
+.ap-skel { display: grid; gap: 12px; }
+.ap-skel .skel-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ap-skel .skel.pill { width: 84px; height: 20px; }
+.ap-skel .skel.pill.wide { width: 160px; }
+.ap-skel .skel-card {
+  display: grid; gap: 10px; padding: 14px 16px; border: 2px dashed var(--border-strong); border-radius: 12px;
+}
+.ap-skel .skel.line { width: 90%; height: 14px; }
+.ap-skel .skel.line.short { width: 60%; }
+.ap-skel .skel.sbtn { width: 200px; height: 44px; border-radius: 10px; }
+.ap-skel .skel.sbtn.alt { width: 160px; }
 
 /* ── confirmations ────────────────────────────────────────────────────── */
 .confirm-modal.wide { width: min(520px, 100%); }
@@ -794,57 +1287,43 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
 .confirm-modal .stage-split ul { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.7; }
 .confirm-modal .stage-split .kept li { color: var(--green); }
 .confirm-modal .stage-split .regen li { color: var(--amber); }
+.confirm-modal .confirm-note { color: var(--muted); font-size: 12.5px; }
 .confirm-modal .ack {
-  display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--muted);
+  display: flex; gap: 8px; align-items: flex-start; min-height: 44px; font-size: 12.5px; color: var(--muted); cursor: pointer;
   border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 4px 0 12px;
 }
 .confirm-modal .ack input { accent-color: var(--ink); width: 16px; height: 16px; margin-top: 2px; flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .skel, .live { animation: none; }
-  button.btn, details.attempt .chev { transition: none; }
+  button.btn, details.attempt .chev, details.settings-panel > summary .chev, .board .cardlet { transition: none; }
+  .board .cardlet:hover { transform: none; }
   button.btn:hover:not(:disabled), button.btn:active:not(:disabled) { transform: none; }
   .site-switch button, .tab-bar button { transition: none; }
 }
 
 /* ══ Channels and the distribution queue ══════════════════════════════════
-   The seventh tab. Built from the tokens above: rules rather than shadow,
-   glyph-plus-word on every status, and one calm tier - the paper info banner
-   - for the 30-day rung of the token-expiry ladder, so a heads-up a month out
-   never reads with the urgency of the amber week or the red last day. */
+   The control desk applied to the Channels tab: one ink card for the channel
+   list, glyph-plus-word on every status through ToneBadge, and one calm tier -
+   the paper info banner - for the 30-day rung of the token-expiry ladder, so a
+   heads-up a month out never reads with the urgency of the amber week or the
+   red last day. The tab adds no accent of its own. */
 
 .info-banner { background: var(--panel); border: 2px solid var(--border-strong); }
 .info-banner strong { color: var(--text); }
 .banner-row { display: flex; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; }
 .banner-row .banner-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
-.banner-sub { display: block; margin-top: 6px; font-size: 12px; opacity: 0.85; }
+.banner-row .banner-text strong { font-weight: 800; }
+/* Full contrast: the sub line is never faded. */
+.banner-sub { display: block; margin-top: 4px; font-size: 13px; color: var(--text-2); }
+/* A Notice's leading glyph (✓, ▲) sits in the sentence it introduces. */
+.notice-banner .glyph, .warn-banner .glyph { font-weight: 800; margin-right: 4px; }
 
+.section.flush { margin-top: 0; }
 .section-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .section-head h2 {
   margin: 0; flex: 1 1 auto; font: 400 12px/1.3 var(--font-type); color: var(--text-2);
   text-transform: uppercase; letter-spacing: 0.1em;
-}
-.empty-channels h3 { text-transform: none; letter-spacing: 0; font-family: var(--font-body); font-size: 14px; color: var(--text); font-weight: 600; }
-.empty-channels p { margin: 6px 0 12px; font-size: 13px; }
-
-/* The channel list: a row per connected account, not a tab per network. */
-.chan-list {
-  background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
-}
-.chan-row {
-  display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px 14px;
-  align-items: start; padding: 14px; border-bottom: 1px solid var(--border);
-  transition: background 120ms ease-out, border-color 120ms ease-out;
-}
-.chan-row:last-child { border-bottom: none; }
-.chan-row.selected { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--ink); }
-/* Last known good, not fresh: the fill and the border say so, the text keeps
-   full contrast. Reusable for any row that is showing cached data. */
-.chan-row.stale {
-  background: repeating-linear-gradient(
-    -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
-  );
-  border: 1px dashed var(--border-strong);
 }
 .stale-note { font-size: 12px; margin: 6px 2px 0; }
 
@@ -854,63 +1333,113 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
 .empty-state p:last-child { margin-bottom: 0; }
 .empty-state .skel { width: 40%; }
 .empty-state .skel + .skel { width: 65%; margin-top: 8px; }
+
+/* Skeleton: placeholder bars, each sized inline to the line it stands in for. */
+.skeleton { display: grid; gap: 8px; min-width: 0; }
+
+/* The channel list: one ink card, a row per connected account. */
+.chan-list {
+  background: var(--panel); border: 1.5px solid var(--ink); border-radius: 12px; overflow: hidden;
+}
+.chan-row {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px 16px;
+  align-items: start; padding: 14px 16px; border-bottom: 1px solid var(--border);
+  transition: background-color 120ms ease-out;
+}
+.chan-row:last-child { border-bottom: 0; }
+.chan-row.selected { background: var(--panel-2); box-shadow: inset 4px 0 0 var(--ink); }
+/* Last known good: a hatched fill and dashed rules say so, the text keeps full contrast. */
+.chan-list.stale { border-style: dashed; }
+.chan-list.stale .chan-row {
+  background: repeating-linear-gradient(
+    -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
+  );
+  border-bottom-style: dashed; border-bottom-color: var(--border-strong);
+}
 .chan-glyph {
-  width: 36px; height: 36px; border-radius: 8px; background: var(--panel-3);
-  border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
-  font-weight: 700; color: var(--text); font-size: 15px;
+  display: grid; place-items: center; width: 40px; height: 40px; border: 1.5px solid var(--ink);
+  border-radius: 10px; background: var(--bg); color: var(--ink); font: 800 16px/1 var(--font-body);
 }
+.chan-glyph.blank { border-color: var(--border-strong); background: var(--panel-3); }
 .chan-main { min-width: 0; }
+/* A 44px target whose negative margins keep the row's height. */
 .chan-name {
-  background: none; border: none; padding: 0; color: var(--text); cursor: pointer; font: inherit;
-  font-size: 14px; font-weight: 600; text-align: left; overflow-wrap: anywhere;
-  min-height: 24px;
+  display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0 -6px; padding: 0;
+  border: 0; background: none; color: var(--ink); font: 700 15px/1.3 var(--font-body);
+  text-align: left; cursor: pointer; overflow-wrap: anywhere;
 }
-.chan-name:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.chan-name:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .chan-meta {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 4px;
-  color: var(--muted); font-size: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 2px;
+  color: var(--text-2); font-size: 13px;
 }
-.chan-meta .mono { overflow-wrap: anywhere; }
-.chan-waiting { color: var(--text); }
-.chan-note { font-size: 12px; margin: 6px 0 0; }
-.chan-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-
-/* Token expiry chip - the only place the expiry tier is coloured. */
-.tok {
-  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 6px;
-  font-family: var(--mono); font-size: 11.5px; border: 1px solid var(--border);
-  color: var(--muted); background: var(--panel-2); white-space: nowrap;
-}
-.tok.notice { color: var(--focus); border-color: currentColor; background: var(--panel); }
-.tok.warning { color: var(--amber); border-color: currentColor; background: var(--amber-soft); }
-.tok.critical, .tok.expired { color: var(--red); border-color: currentColor; background: var(--red-soft); }
-
+.chan-meta .mono { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.chan-waiting { color: var(--text); font-weight: 600; }
 /* Presence-only credential readback. */
 .secret {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px;
+  color: var(--text-2); font-size: 13px;
 }
-.secret .state { font-weight: 600; }
-.secret .state.set { color: var(--green); }
-.secret .state.stale { color: var(--muted); }
-.secret .state.missing { color: var(--red); }
-.secret .ref { color: var(--muted); overflow-wrap: anywhere; }
-.secret .when { color: var(--muted); }
-.secret .when .alert { color: var(--red); }
+.secret .ref { color: var(--muted); font: 12.5px var(--mono); overflow-wrap: anywhere; }
+.secret .alert { color: var(--red); font-weight: 700; }
+.chan-note { margin: 8px 0 0; color: var(--text-2); font-size: 13px; }
+.chan-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
+/* Continue with Facebook: the sign-in above the paste form, and the Pages it lists. */
+.meta-signin { margin-bottom: 4px; }
+.btn-meta { width: 100%; }
+.btn-meta svg { width: 20px; height: 20px; flex: none; }
+.btn-meta .fb-f { fill: var(--panel); }
+.btn-meta:disabled .fb-f { fill: var(--bg); }
+.signin-note { margin: 10px 0 0; font-size: 12.5px; display: flex; gap: 6px; align-items: baseline; }
+.signin-note .mono { overflow-wrap: anywhere; }
+.signin-failure { margin-top: 0; }
+.or-rule {
+  display: flex; align-items: center; gap: 12px; margin: 20px 0 18px; color: var(--muted);
+  font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase; letter-spacing: 0.1em;
+}
+.or-rule::before, .or-rule::after { content: ''; flex: 1 1 auto; height: 1px; background: var(--border-strong); }
+.pick-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pick-page { border: 1.5px solid var(--border-strong); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.pick-line {
+  display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px 14px; min-height: 64px; cursor: pointer;
+}
+.pick-line + .pick-line { border-top: 1px solid var(--border); background: var(--panel-2); }
+.pick-line.off { cursor: not-allowed; }
+.pick-line.off .pick-name { color: var(--muted); }
+.pick-line input { accent-color: var(--ink); width: 20px; height: 20px; margin: 0; }
+.pick-name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.pick-id { display: block; color: var(--muted); font: 12px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+.pick-none {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 62px;
+  border-top: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: 12.5px;
+}
+@media (max-width: 520px) {
+  .pick-line { grid-template-columns: 24px 36px minmax(0, 1fr); }
+  .pick-line .badge { grid-column: 3; justify-self: start; }
+  .pick-none { padding-left: 16px; }
+}
+
+/* Distribution settings. */
 .settings-label {
   color: var(--muted); font: 400 11.5px/1.3 var(--font-type); text-transform: uppercase;
   letter-spacing: 0.1em;
 }
-.settings-note { font-size: 12.5px; margin: 12px 0 0; line-height: 1.55; max-width: 760px; }
-.settings-note .saved { color: var(--green); }
-.budget-spent { color: var(--amber); font-size: 12.5px; }
+.budget-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
+.budget-spent { color: var(--amber); font-size: 13px; font-weight: 700; }
+.settings-note {
+  max-width: 760px; margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--border-strong);
+  color: var(--text-2); font-size: 13px; line-height: 1.55;
+}
+.settings-note .saved { color: var(--green); font-weight: 700; }
 
-/* Filter chips, then the bulk bar, then the table. */
+/* Filter chips, then select-all, then the bulk bar, then the table. */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip {
   background: var(--panel); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
-  border-radius: 20px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; font-family: inherit;
-  min-height: 32px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 20px; padding: 8px 14px; font-size: 12.5px; font-weight: 600; font-family: inherit;
+  min-height: 44px; display: inline-flex; align-items: center; gap: 6px;
   transition: background 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
 }
 .chip:hover { color: var(--text); border-color: var(--border-strong); }
@@ -918,120 +1447,277 @@ details.attempt .sum-meta { color: var(--muted); font-size: 12px; font-family: v
 .chip-n { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
 .chip[aria-pressed='true'] .chip-n { color: var(--text); }
 
-.bulkbar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 10px;
-  padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel-2);
+/* Select-all stays visible above the table at every width, header row or not. */
+.queue-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.select-all {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 14px 0 0;
+  border: 1.5px solid var(--border-strong); border-radius: 10px; background: var(--panel);
+  color: var(--ink); font: 600 13.5px/1.2 var(--font-body); cursor: pointer;
 }
-.bulkbar .bb-count { flex: 1 1 200px; min-width: 0; font-size: 13px; }
+.select-all:hover { border-color: var(--ink); }
+.select-all:has(input:disabled) { color: var(--muted); background: var(--bg); cursor: not-allowed; }
+.select-all .box { display: inline-grid; place-items: center; width: 44px; height: 40px; }
+.row-check { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.row-check:disabled { cursor: not-allowed; }
+
+.bulkbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px;
+  padding: 10px 12px 10px 16px; border: 2px solid var(--ink); border-radius: 12px;
+  background: var(--panel); box-shadow: 3px 3px 0 var(--border-strong);
+}
+.bulkbar .bb-count { flex: 1 1 200px; min-width: 0; font-size: 14px; }
+.bulkbar .bb-count strong { font-weight: 800; }
 .bulkbar .bb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-.row-check { accent-color: var(--ink); width: 16px; height: 16px; margin: 2px 0 0; cursor: pointer; }
-.row-check:disabled { cursor: not-allowed; opacity: 0.4; }
-.queue-card th.chk, .queue-card td.chk { width: 36px; padding-right: 0; }
-
-/* The recovery actions stay pinned to the card's trailing edge, so Retry and
-   Release are reachable without a sideways scroll at any width. */
-.queue-card th:last-child, .queue-card td:last-child {
-  position: sticky; right: 0; background: var(--panel);
-  box-shadow: -8px 0 10px -8px var(--border-strong);
+/* The queue table, on the shared stacked-row ScrollTable. */
+.queue-table td { vertical-align: top; }
+.queue-table th.chk, .queue-table td.chk { width: 52px; padding-right: 0; }
+/* Reading widths for the desk table only: a stacked card takes the full width. */
+@media (min-width: 901px) {
+  .queue-table td.stack-lead { min-width: 220px; max-width: 320px; }
+  .queue-table td.q-reason { min-width: 240px; max-width: 400px; }
 }
-.queue-card thead th:last-child { z-index: 1; }
-.queue-card .q-title { min-width: 220px; max-width: 320px; }
-.q-headline { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.q-slug { display: block; color: var(--muted); margin-top: 2px; word-break: break-all; }
-.q-placement { white-space: nowrap; }
-.q-sub { display: block; font-size: 11.5px; margin-top: 2px; }
-.queue-card .q-reason { min-width: 260px; max-width: 420px; }
-.reason-head { display: block; font-weight: 600; }
-.reason-head.hold, .reason-head.degraded { color: var(--amber); }
-.reason-head.error { color: var(--muted); }
-.reason-detail {
-  display: block; color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.5;
-  overflow-wrap: anywhere; word-break: break-word;
-}
-.reason-detail.mono { white-space: normal; }
-.q-actions { display: flex; gap: 6px; flex-wrap: nowrap; justify-content: flex-end; }
-.queue-card th:last-child { text-align: right; }
-.q-post { white-space: nowrap; }
-/* The checkbox's hit area, not the box, is the touch target. */
+.queue-table th.acts-h { text-align: right; }
+.queue-table tbody tr:has(.row-check:checked) { background: var(--panel-2); box-shadow: inset 4px 0 0 var(--ink); }
+/* A blank cell reads as a dash in the table; in a stacked card it drops out. */
+.queue-table td:empty::before { content: '\2014'; color: var(--muted); }
+/* The checkbox's 44 x 44 hit box, at every width; the margins keep the row's height. */
 .chk-hit {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 28px; min-height: 28px; margin: -6px 0 0 -6px; cursor: pointer;
+  display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -12px;
+  cursor: pointer;
 }
-
-/* Outcome toast. The message shrinks and wraps its own text, so the icon never
-   ends up alone on a line at the narrowest width. */
-.bulk-toast {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
-  padding: 10px 14px; border-radius: 8px; font-size: 13px; border: 1px solid var(--border);
-  background: var(--panel);
+.q-title { display: block; font: 700 14.5px/1.35 var(--font-body); overflow-wrap: anywhere; }
+.q-slug { display: block; margin-top: 3px; color: var(--muted); font: 13px var(--mono); overflow-wrap: anywhere; }
+/* Inline with 15px above and below: a 44px hit area that leaves the row height alone. */
+.q-slug a {
+  padding: 15px 0; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
-.bulk-toast.ok { border-color: var(--green); }
-.bulk-toast.ok .bt-icon { color: var(--green); }
-.bulk-toast.partial { border-color: var(--amber); }
-.bulk-toast.partial .bt-icon { color: var(--amber); }
-.bulk-toast .bt-icon { flex: none; font-weight: 700; }
-.bulk-toast .bt-msg { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.q-placement { white-space: nowrap; }
+.q-sub { display: block; margin-top: 2px; color: var(--text-2); font-size: 12.5px; }
+.reason-head { display: block; font-weight: 700; }
+.reason-head.hold, .reason-head.degraded { color: var(--amber); }
+.reason-head.error { color: var(--text-2); }
+.reason-detail {
+  display: block; margin-top: 3px; color: var(--text-2); font-size: 13px; line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.reason-detail.mono { font-size: 12.5px; }
+.q-post a, .item-facts a {
+  color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px; white-space: nowrap;
+}
 
 /* Queue item drawer. */
-.drawer .card.table-scroll table { min-width: 460px; }
+.drawer .card.table-scroll table { min-width: 0; }
 .drawer pre {
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-  padding: 12px; overflow-x: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word;
+  padding: 12px; overflow-x: auto; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word;
   margin: 0;
 }
 .reason-card {
-  border: 1.5px solid var(--amber); background: var(--amber-soft);
-  border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; font-size: 13px;
+  margin-bottom: 18px; padding: 12px 14px; border: 2px solid var(--amber); border-radius: 12px;
+  background: var(--amber-soft); font-size: 14px;
 }
 .reason-card.error { border-color: var(--red); background: var(--red-soft); }
-.reason-card strong { display: block; }
+.reason-card strong { display: block; font-weight: 800; }
 .reason-card.hold strong, .reason-card.degraded strong { color: var(--amber); }
 .reason-card p { margin: 6px 0 0; color: var(--text); line-height: 1.55; }
-.reason-card pre { margin-top: 10px; }
+.reason-card pre { margin-top: 10px; background: var(--panel); }
 .placement-options { display: grid; gap: 8px; }
 .placement-option {
-  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); font-size: 13px;
-  transition: border-color 120ms ease-out;
+  display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 12px 14px;
+  border: 1.5px solid var(--border-strong); border-radius: 10px; background: var(--panel-2);
+  font-size: 14px; cursor: pointer;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out;
 }
-.placement-option.on { border-color: var(--ink); }
-.placement-option input { accent-color: var(--ink); margin-top: 3px; flex: none; }
-.placement-option .hint { display: block; margin: 3px 0 0; }
+.placement-option:hover { border-color: var(--ink); }
+/* The checked option's 2px rule takes half a pixel from the padding, so nothing shifts. */
+.placement-option:has(input:checked) { border: 2px solid var(--ink); background: var(--panel); padding: 11.5px 13.5px; }
+.placement-option:has(input:disabled) { cursor: not-allowed; }
+.placement-option:has(input:disabled):hover { border-color: var(--border-strong); }
+.placement-option:has(input:checked:disabled):hover { border-color: var(--ink); }
+.placement-option input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink); }
+.placement-option b { display: block; font-weight: 700; }
+.placement-option .hint { display: block; margin: 3px 0 0; color: var(--text-2); font-size: 13px; }
 .item-facts {
-  display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 14px; margin: 0 0 18px; font-size: 13px;
+  display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 14px; margin: 0 0 18px; font-size: 14px;
 }
-.item-facts dt { color: var(--muted); }
+.item-facts dt {
+  color: var(--muted); font: 400 11.5px/1.9 var(--font-type); text-transform: uppercase; letter-spacing: 0.1em;
+}
 .item-facts dd { margin: 0; overflow-wrap: anywhere; }
+.insights td { white-space: nowrap; }
 
+/* tablet: the row's actions take a dashed row of their own under its details. */
 @media (max-width: 900px) {
-  .chan-row { grid-template-columns: 36px minmax(0, 1fr); }
-  .chan-actions { grid-column: 1 / -1; justify-content: flex-start; }
-  /* Row controls are touch targets from tablet down. */
-  .chip { min-height: 44px; padding: 8px 14px; }
-  .row-check { width: 20px; height: 20px; margin: 0; }
-  .chk-hit { min-width: 44px; min-height: 44px; margin: -10px 0 0 -12px; }
-  .queue-card th.chk, .queue-card td.chk { width: 48px; }
-  .chan-name { min-height: 44px; }
+  .chan-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .chan-actions {
+    grid-column: 1 / -1; justify-content: flex-start; padding-top: 12px;
+    border-top: 1px dashed var(--border-strong);
+  }
 }
-/* The shipped grid keeps a 220px label column at every width, which squeezes
-   a select to a few characters on a phone. Below 560px the label sits above
-   its control - on this tab and on Settings alike. */
-@media (max-width: 560px) {
+/* phone: a label sits above its control, on this tab and on Settings alike, and
+   each fact stacks under its label. */
+@media (max-width: 520px) {
   .settings-grid { grid-template-columns: minmax(0, 1fr); gap: 4px 0; }
   .settings-grid label, .settings-grid .settings-label { margin-top: 10px; }
-}
-@media (max-width: 520px) {
-  .item-facts { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
-  .item-facts dd { margin-bottom: 8px; }
+  .item-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .item-facts dd { margin-bottom: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chan-row, .chip, .placement-option { transition: none; }
+  .skel, .live { animation: none; }
 }
 
-/* ── Platform profile (Settings) ──────────────────────────────────────── */
-.profile-card { margin-top: 18px; }
-.profile-card .profile-title { font-size: 16px; margin: 0 0 6px; }
-.profile-card .field { max-width: 820px; }
-.profile-card .profile-author { max-width: 360px; }
-.profile-card td .badge { margin-left: 6px; }
+/* ── Settings tab: one column of control-desk panels ──────────────────────
+   The shell's .wrap gutter is the only side gutter. Platform profile sits
+   above the settings form; the save bar sticks inside the form only, so it
+   lets go once the profile panel is all that is on screen. */
+.settings { display: grid; gap: 16px; max-width: 960px; }
+.settings-form { display: grid; gap: 16px; min-width: 0; }
+.settings-intro { max-width: 82ch; margin: 0; color: var(--text-2); font-size: 14px; }
+.settings-form > .warn-banner { margin-bottom: 0; }
+
+.settings-panel {
+  min-width: 0; padding: 16px; border: 1.5px solid var(--ink); border-radius: 12px;
+  background: var(--panel);
+}
+.panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.settings-panel h2 { margin: 0; font: 800 17px/1.25 var(--font-body); letter-spacing: -0.01em; }
+.panel-help { max-width: 82ch; margin: 6px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.55; }
+.panel-help .ready { color: var(--green); font-weight: 700; }
+.panel-loading { margin: 16px 0 0; }
+.panel-error { margin-top: 14px; }
+.settings-panel .error-banner, .settings-panel .warn-banner { margin-bottom: 0; }
+
+/* A collapsible panel: its summary carries the status, so closing it hides nothing. */
+details.settings-panel > summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 44px;
+  margin: -8px -10px; padding: 0 10px; border-radius: 8px; list-style: none; cursor: pointer;
+}
+details.settings-panel > summary::-webkit-details-marker { display: none; }
+details.settings-panel > summary:hover { background: var(--panel-2); }
+details.settings-panel[open] > summary { margin-bottom: 6px; }
+.sum-meta { color: var(--muted); font: 400 12px/1.35 var(--font-type); letter-spacing: 0.06em; }
+details.settings-panel > summary .chev {
+  flex: none; width: 20px; height: 20px; margin-left: auto; fill: none; stroke: var(--ink);
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms ease-out;
+}
+details.settings-panel[open] > summary .chev { transform: rotate(180deg); }
+
+/* Fields: the label stacks above its control, and sits in a column beside it at desk width. */
+.fields { display: grid; gap: 16px; margin-top: 16px; }
+.fields > .field { min-width: 0; margin: 0; }
+.settings .field > label { color: var(--text-2); font-size: 12px; line-height: 1.35; }
+.settings .field .hint { font-size: 13px; }
+.settings .field-error { align-items: baseline; margin: 6px 0 0; font-size: 13px; font-weight: 700; }
+.settings :is(.input, .textarea, .select):hover { border-color: var(--ink); }
+.input.num { max-width: 140px; }
+
+.cred-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 44px; }
+.cred-row .input { flex: 1 1 240px; }
+
+.usage-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px;
+  padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--panel-2); font-size: 14px;
+}
+.usage-line { flex: 1 1 260px; min-width: 0; }
+.usage-line.held { color: var(--amber); }
+.usage-error { flex: 1 1 100%; color: var(--red); }
+.usage-note { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: 13px; }
+
+/* The save bar: paper on the foot of the viewport, its shadow masking what scrolls under it. */
+.savebar {
+  position: sticky; bottom: 0; z-index: 5; padding: 12px 16px; border: 1.5px solid var(--ink);
+  border-radius: 12px; background: var(--panel); box-shadow: 0 10px 0 var(--bg);
+}
+.savebar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+.savebar-note { flex: 1 1 240px; min-width: 0; color: var(--text-2); font-size: 14px; }
+.report {
+  display: grid; gap: 6px; margin: 10px 0 0; padding: 10px 0 0;
+  border-top: 1px dashed var(--border-strong); list-style: none;
+}
+.report li {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: baseline;
+  font-size: 14px; overflow-wrap: anywhere;
+}
+.report .g { font-weight: 800; text-align: center; }
+.report .ok .g { color: var(--green); }
+.report .warn .g { color: var(--amber); }
+.report .fail .g, .report .fail b { color: var(--red); }
+.linkish {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 2px; border: 0;
+  background: none; color: var(--ink); font: 700 14px var(--font-body); text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer;
+}
+
+/* Platform profile: sub-headings, the save row and the version history as a short list. */
+.sub-h {
+  margin: 22px 0 0; padding-top: 14px; border-top: 1.5px solid var(--border); color: var(--text-2);
+  font: 400 12px/1.3 var(--font-type); letter-spacing: 0.1em; text-transform: uppercase;
+}
+.sub-h + .panel-help { margin-top: 4px; }
+.author-row { display: grid; gap: 12px; margin-top: 22px; padding-top: 16px; border-top: 1.5px solid var(--border); }
+.author-row .field { max-width: 420px; margin: 0; }
+.notice-ok { color: var(--green); font-size: 14px; font-weight: 700; }
+.versions {
+  margin: 10px 0 0; padding: 0; border: 1.5px solid var(--ink); border-radius: 12px;
+  background: var(--panel); list-style: none; overflow: hidden;
+}
+.versions li {
+  display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center;
+  padding: 12px 16px; border-top: 1px solid var(--border);
+}
+.versions li:first-child { border-top: 0; }
+.versions .v { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font: 700 14px var(--mono); }
+.versions .who { min-width: 0; font-size: 14px; }
+.versions .who span { color: var(--muted); }
+.versions .who .what { display: block; margin-top: 2px; color: var(--text-2); font-size: 13.5px; overflow-wrap: anywhere; }
+.versions .empty { color: var(--muted); font-size: 14px; }
+
+/* desk */
+@media (min-width: 901px) {
+  .settings-panel { padding: 18px 20px; }
+  .fields > .field { display: grid; grid-template-columns: 230px minmax(0, 1fr); column-gap: 18px; align-items: start; }
+  /* 13px down, so the label lines up with the text inside a 44px control. */
+  .fields > .field > label { grid-column: 1; grid-row: 1 / span 4; margin: 13px 0 0; }
+  .fields > .field > :not(label) { grid-column: 2; }
+}
+/* phone */
+@media (max-width: 520px) {
+  .savebar { padding: 12px; }
+  .savebar-row > .btn { flex: 1 1 100%; }
+  .versions li { grid-template-columns: minmax(0, 1fr); }
+  .versions li .btn { justify-self: start; }
+}
+
+/* ══ Published tab (pages/Published.tsx) ═══════════════════════════════════
+   One dense row per live post at desktop, a stacked card from the tablet
+   breakpoint down (the .table-stack family above). */
+.line-icon {
+  flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.published td { vertical-align: middle; }
+/* The title and slug break anywhere, so without a floor the table would take
+   its 980px from this column; with one, a narrow window scrolls the card. */
+.published td.stack-lead { width: 36%; min-width: 300px; }
+.published .pub-date { white-space: nowrap; }
+.published .edition-event .event-time { white-space: normal; max-width: 170px; }
+.post-title { display: block; font-size: 14.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.post-slug {
+  display: block; margin-top: 3px; font-family: var(--mono); font-size: 13px;
+  color: var(--muted); overflow-wrap: anywhere;
+}
+/* Inline with 15px above and below: a 44px hit area that leaves the row height alone. */
+.post-slug a { display: inline; padding: 15px 0; color: var(--ink); text-decoration: none; }
+/* The underline sits on the slug alone, so the arrow can stay inline and the word joiner keeps it on the slug's last line. */
+.post-slug .slug-text { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.post-slug a:hover { color: var(--accent); }
+/* Flare never carries text: the underline takes it and the slug stays ink. */
+[data-site-accent='flare'] .post-slug a:hover { color: var(--ink); }
+[data-site-accent='flare'] .post-slug a:hover .slug-text { text-decoration-color: var(--accent); }
+.post-slug .ext { margin-left: 2px; font-family: var(--font-body); font-size: 12px; }
+.confirm-modal .confirm-slug { font-weight: 400; }

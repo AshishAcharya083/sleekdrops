@@ -1,0 +1,224 @@
+---
+// 'Where your ad runs': one card per offer space, each with a small
+// decorative wireframe of where the ad sits, what the space carries and how
+// many offers it shows, 3, 2 then 1 across. On tablets an odd last card spans
+// the row, its wireframe on the left, so no cell is left alone.
+import SectionHeading from '@components/listing/SectionHeading.astro';
+import MonoLabel from '@components/offers/MonoLabel.astro';
+import { plural } from '@lib/format';
+import { advertiseSpaces, offerCountLabel } from '@lib/advertise';
+
+const spaces = advertiseSpaces();
+const headingId = 'advertise-spaces';
+---
+
+<section class="spaces" aria-labelledby={headingId}>
+  <SectionHeading id={headingId} title="Where your ad runs" note={`${plural(spaces.length, 'space')} · each edition`} />
+  <ul class="cards" role="list">
+    {
+      spaces.map((space) => (
+        <li class="card">
+          <div class="wire" data-wire={space.placement} aria-hidden="true">
+            {space.placement === 'home' && (
+              <>
+                <i data-span="row" />
+                <i />
+                <i />
+                <i />
+                <i data-ad />
+                <i data-ad />
+                <i data-ad />
+              </>
+            )}
+            {space.placement === 'preview_rail' && (
+              <>
+                <i data-span="row" />
+                <i data-span="tall" />
+                <i />
+                <i data-ad />
+              </>
+            )}
+            {space.placement === 'guide_end' && (
+              <>
+                <i data-span="row" />
+                <i data-span="row" />
+                <i data-ad />
+                <i data-ad />
+              </>
+            )}
+          </div>
+          <h3>{space.title}</h3>
+          <p>{space.line}</p>
+          <div class="foot">
+            <span class="count">{offerCountLabel(space.capacity)}</span>
+            <MonoLabel parts={['Link', 'promo code', 'end date']} />
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(18px, 2vw, 26px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2-5);
+    min-width: 0;
+    padding: var(--space-4) var(--space-4) var(--space-4-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .wire {
+    display: grid;
+    grid-template-rows: 9px repeat(2, minmax(0, 1fr));
+    gap: var(--space-1-5);
+    aspect-ratio: 16 / 9;
+    padding: var(--space-2-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--texture-halftone), var(--texture-sunburst);
+  }
+
+  .wire[data-wire='home'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .wire[data-wire='preview_rail'] {
+    grid-template-columns: minmax(0, 1fr) 34%;
+  }
+
+  .wire[data-wire='guide_end'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 9px minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+
+  .wire i {
+    display: block;
+    min-height: 0;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-xs);
+    background: var(--color-paper);
+  }
+
+  .wire i[data-ad] {
+    background: var(--color-flare);
+  }
+
+  .wire i[data-span='row'] {
+    grid-column: 1 / -1;
+  }
+
+  .wire i[data-span='tall'] {
+    grid-row: span 2;
+  }
+
+  h3 {
+    margin: var(--space-1) 0 0;
+    font: 900 var(--text-2xl) / 1 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+
+  p {
+    margin: 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin-top: auto;
+    padding-top: var(--space-1-5);
+  }
+
+  .count {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--size-count-sticker);
+    padding: var(--space-1) var(--space-2-5);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-sticker);
+    background: var(--color-lime);
+    color: var(--color-ink);
+    font: 800 var(--text-label-lg) / 1.1 var(--font-mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transform: rotate(var(--tilt-sticker-xs));
+  }
+
+  @media (max-width: 1020px) {
+    .cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 641px) and (max-width: 1020px) {
+    .card:last-child:nth-child(odd) {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      align-content: start;
+      column-gap: var(--space-6);
+    }
+
+    .card:last-child:nth-child(odd) .wire {
+      grid-row: 1 / span 3;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .card {
+      transition:
+        transform var(--motion-lift) var(--ease-out),
+        box-shadow var(--motion-lift) var(--ease-out);
+    }
+
+    .card:hover {
+      transform: translate(calc(var(--press-hover) * -1), calc(var(--press-hover) * -1.5));
+      box-shadow: var(--shadow-hard-lg);
+    }
+
+    .card:hover .count {
+      animation: count-wiggle var(--motion-wiggle) var(--ease-out);
+    }
+
+    @keyframes count-wiggle {
+      0%,
+      100% {
+        rotate: 0deg;
+      }
+
+      30% {
+        rotate: -9deg;
+      }
+
+      65% {
+        rotate: 7deg;
+      }
+    }
+  }
+</style>

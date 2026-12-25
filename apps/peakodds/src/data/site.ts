@@ -1,5 +1,11 @@
 export const SITE_NAME = 'PunterGang';
 
+// Mirrors apps/agent/src/platform/peakodds/index.ts (peakoddsSeed.platform.bylineName):
+// every PunterGang piece publishes under the editorial team. A post's stored
+// author is the agent's voice id, never a name to print. site.test.ts and the
+// agent's peakodds.test.ts assert the same literal.
+export const BYLINE_NAME = `${SITE_NAME} Editorial Team`;
+
 export const SITE_DESCRIPTION =
   'Independent sports-betting previews and plain-English guides, with every price shown as the chance it implies. No bookmaker links, no promotions.';
 

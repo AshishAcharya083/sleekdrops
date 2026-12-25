@@ -1,12 +1,15 @@
 // PeakOdds' own formats: the `preview` post type and the three layouts behind
-// it. They are spread into the shared catalogue, and PeakOdds selects them by
-// id alongside the existing shapes its explainers and guides reuse.
+// it, and the shapes its guides and explainers take. They are spread into the
+// shared catalogue, and PeakOdds selects them by id. None of SleekDrops'
+// shopping shapes is offered here: their sections are written for buyers
+// choosing a product, which is not what a PunterGang reader is doing.
 //
 // What is missing is deliberate. Competitor previews carry a bookmaker column,
 // unit stakes and a sign-up offer under every pick; those are the referral
 // parts, and none of them is here. The responsible-gambling footer is not a
 // section either: the assembler appends it from the edition's data, so no
 // model ever writes it.
+import { KEY_TAKEAWAYS_OPENING, KEY_TAKEAWAYS_SECTION, READABILITY_LIMITS } from '../../content/readability.js';
 import type { PostTypeDef } from '../../content/catalogue.js';
 import type { ArticleShape } from '../../content/shapes.js';
 
@@ -23,6 +26,18 @@ export const PEAKODDS_POST_TYPES: PostTypeDef[] = [
       'tips for an upcoming fixture, round or player/award market - a picks table with indicative decimal odds and the time each price was seen, the reasoning for each pick, and a hedged verdict. Event-bound: it expires at the start time.',
   },
 ];
+
+/**
+ * What the shared post types mean on PunterGang. The catalogue's own wording
+ * is SleekDrops' ("best X for Y" buying guide, at least three contenders),
+ * which would ask a PunterGang writer for products.
+ */
+export const PEAKODDS_POST_TYPE_WORDING: Readonly<Record<string, string>> = {
+  article:
+    'a news or explainer piece on one development, rule, market or bet type - evidence-based, plain English, no length minimum.',
+  guide:
+    'a plain-English guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, and how that reading could be wrong. Scannable over long: no word minimum.',
+};
 
 const PICKS_TABLE_PURPOSE = `A markdown table with exactly these columns, in this order: ${PICKS_TABLE_COLUMNS.join(' | ')}.
 One row per pick. "Indicative odds (decimal)" is a bare decimal price such as 1.85 - never fractional, never American, never a currency symbol.
@@ -210,3 +225,232 @@ explicit time zone), who leads it on the evidence, and the lean. ${NO_FOOTER_NOT
     ],
   },
 ];
+
+const TAKEAWAYS_OPENING = `${KEY_TAKEAWAYS_OPENING} Then go straight into the first
+section: no scene-setting, no history of the sport and no hype.`;
+
+const SCANNABLE_NOTE = `Short paragraphs - one to three sentences, never more than ${READABILITY_LIMITS.paragraphSentences} - and a
+list, table or worked steps at least every ${READABILITY_LIMITS.paragraphsBetweenBreaks} paragraphs. Any sum or price-to-chance
+working goes in a numbered list or a table, never through a paragraph.`;
+
+/** PunterGang's guides and explainers. Every one opens with Key takeaways. */
+export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
+  {
+    id: 'punter-explainer',
+    description:
+      'How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, and where it catches punters out.',
+    name: 'Betting explainer',
+    openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
+    passageBudget: { passages: 2, words: { min: 30, max: 50 } },
+    faq: 'optional',
+    postTypes: ['article', 'guide'],
+    serpFormats: ['explained', 'explainer', 'what is', 'meaning', 'how does', 'how-to', 'rules', 'definition'],
+    sections: [
+      KEY_TAKEAWAYS_SECTION,
+      {
+        kind: 'definition',
+        label: 'What it means',
+        required: true,
+        slot: 'open',
+        purpose: 'The bet, market or rule in two or three plain sentences, from the governing body or a news source in the dossier.',
+        carriesAnswer: true,
+      },
+      {
+        kind: 'pricing',
+        label: 'How the price works',
+        required: true,
+        slot: 'body',
+        purpose:
+          'How it is priced, with each decimal price shown as the chance it implies, in a small table (price, implied chance). Every price is indicative, with its source and the time it was seen.',
+        carriesAnswer: true,
+      },
+      {
+        kind: 'worked-example',
+        label: 'A worked example',
+        required: true,
+        slot: 'body',
+        purpose:
+          'One example as numbered steps, labelled as an illustration with made-up figures unless every number comes from the dossier. No stake sizes, no staking advice.',
+        carriesAnswer: false,
+      },
+      {
+        kind: 'pitfalls',
+        label: 'Where it catches punters out',
+        required: true,
+        slot: 'body',
+        purpose: 'A bulleted list of the rules, dead-heat or void terms and misreadings that most often surprise people, each with its source.',
+        carriesAnswer: false,
+      },
+      {
+        kind: 'faq',
+        label: 'FAQ',
+        required: false,
+        slot: 'close',
+        purpose:
+          'Only for real long-tail questions the sections above leave open. Real questions ending in "?", answered in the passage word range.',
+        carriesAnswer: false,
+      },
+    ],
+  },
+  {
+    id: 'punter-guide',
+    description:
+      'A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.',
+    name: 'Sport guide',
+    openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
+    passageBudget: { passages: 2, words: { min: 35, max: 55 } },
+    faq: 'optional',
+    postTypes: ['guide', 'article'],
+    serpFormats: ['guide', 'season', 'window', 'trends', 'stats', 'form guide', 'team totals', 'ladder', 'standings'],
+    sections: [
+      KEY_TAKEAWAYS_SECTION,
+      {
+        kind: 'state-of-play',
+        label: 'Where things stand',
+        required: true,
+        slot: 'open',
+        purpose: 'What has changed and when, from dated sources in the dossier, in two or three short paragraphs.',
+        carriesAnswer: true,
+      },
+      {
+        kind: 'numbers',
+        label: 'The numbers that matter',
+        required: true,
+        slot: 'body',
+        purpose:
+          'A table of the figures the rest of the piece leans on - form, totals, results, indicative prices with their time and zone - each from a source in the dossier. Never a whole table copied from a data provider.',
+        carriesAnswer: false,
+      },
+      {
+        kind: 'angle',
+        label: '<team or angle>',
+        required: true,
+        slot: 'body',
+        purpose:
+          'One per team, player group or angle: a short paragraph on what the evidence shows, then a bulleted list of the two or three facts behind it.',
+        carriesAnswer: false,
+        repeats: true,
+      },
+      {
+        kind: 'markets',
+        label: 'What it means for the markets',
+        required: true,
+        slot: 'body',
+        purpose:
+          'How the evidence lines up against the indicative prices, each shown as the chance it implies. A judgement, hedged in plain words - never a certainty, never a stake.',
+        carriesAnswer: true,
+      },
+      {
+        kind: 'risks',
+        label: 'What could change this',
+        required: true,
+        slot: 'close',
+        purpose: 'A bulleted list of the injuries, fixtures, rule changes or price moves that would undo the reading.',
+        carriesAnswer: false,
+      },
+      {
+        kind: 'faq',
+        label: 'FAQ',
+        required: false,
+        slot: 'close',
+        purpose:
+          'Only for real long-tail questions the sections above leave open. Real questions ending in "?", answered in the passage word range.',
+        carriesAnswer: false,
+      },
+    ],
+  },
+  {
+    id: 'punter-questions',
+    description:
+      'The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question.',
+    name: 'Punter questions',
+    openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
+    passageBudget: { passages: 3, words: { min: 30, max: 50 } },
+    faq: 'omit',
+    postTypes: ['article', 'guide'],
+    serpFormats: ['q&a', 'faq', 'questions', 'informational', 'can you', 'should you'],
+    sections: [
+      KEY_TAKEAWAYS_SECTION,
+      {
+        kind: 'question',
+        label: '<question>?',
+        required: true,
+        slot: 'body',
+        purpose:
+          'One per question, in the order a punter asks them, answered outright in the first sentence, then a short list or table of the facts behind the answer. Every People Also Ask question the plan carries belongs here.',
+        carriesAnswer: true,
+        repeats: true,
+      },
+      {
+        kind: 'final-question',
+        label: '<the headline question>?',
+        required: true,
+        slot: 'close',
+        purpose: 'The headline question answered outright, with how that answer could turn out wrong.',
+        carriesAnswer: true,
+      },
+    ],
+  },
+];
+
+/**
+ * The myth-busting explainer: a belief punters hold, answered first and then
+ * shown with the maths. It opens on the answer rather than Key takeaways,
+ * because the answer is the passage search and answer engines quote.
+ */
+export const PUNTERGANG_MYTH_BUSTER_SHAPE: ArticleShape = {
+  id: 'myth-buster',
+  description:
+    'A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.',
+  name: 'Myth-busting explainer',
+  openingStyle: `Open with the short answer: the headline question or belief answered outright in
+the first sentence, then the one reason it holds. No scene-setting, no history of
+the sport and no hype.
+Every figure in the piece is either arithmetic worked on the page or comes from a
+dated source in the dossier, named with its date; a number that is neither is
+left out. The headline and every heading explain - why, what, how it works - and
+never promise a way to win, profit or beat the bookmaker.
+${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
+  passageBudget: { passages: 1, words: { min: 40, max: 60 } },
+  faq: 'required',
+  postTypes: ['article', 'guide'],
+  serpFormats: ['myth', 'myth-busting', 'misconception', 'debunk', 'truth about', 'does it work'],
+  sections: [
+    {
+      kind: 'short-answer',
+      label: 'The short answer',
+      required: true,
+      slot: 'open',
+      purpose:
+        'The headline question or belief answered outright in the first sentence, then the one reason it holds, in two or three plain sentences.',
+      carriesAnswer: true,
+    },
+    {
+      kind: 'worked-example',
+      label: 'The worked example',
+      required: true,
+      slot: 'body',
+      purpose:
+        'The maths as numbered steps or a table, built on one real example: an indicative decimal price from an odds-comparison or news source in the dossier, with the time it was seen and an explicit time zone. Every other figure is worked from it on the page. No bookmaker named, no stake sizes, no staking advice.',
+      carriesAnswer: false,
+    },
+    {
+      kind: 'what-it-means',
+      label: 'What this means for you',
+      required: true,
+      slot: 'body',
+      purpose:
+        'What the maths changes about how a punter reads a price, a tip or a run of results, and what it does not show. Never framed as a way to win, profit, beat the bookmaker or make money.',
+      carriesAnswer: false,
+    },
+    {
+      kind: 'faq',
+      label: 'Questions punters ask',
+      required: true,
+      slot: 'close',
+      purpose:
+        'The real questions punters ask about this belief, from the plan\'s People Also Ask list where it has them. Each one a real question ending in "?", answered in the passage word range.',
+      carriesAnswer: false,
+    },
+  ],
+};
