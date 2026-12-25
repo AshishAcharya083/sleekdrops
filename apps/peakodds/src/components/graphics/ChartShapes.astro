@@ -1,0 +1,112 @@
+---
+// The shapes of a sport chart's scene, as SVG elements. A group carries a
+// <title>, which browsers show on hover; the same facts are always in the
+// chart's tables for keyboard, touch and screen reader users.
+import type { Shape } from '@lib/chart-shapes';
+
+interface Props {
+  shapes: readonly Shape[];
+}
+
+const { shapes } = Astro.props;
+
+const ROUND = { 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+const paint = (shape: Exclude<Shape, { kind: 'text' } | { kind: 'group' }>) => ({
+  fill: shape.fill,
+  'fill-opacity': shape.fillOpacity,
+  stroke: shape.stroke,
+  'stroke-width': shape.strokeWidth,
+  'stroke-dasharray': shape.dash,
+  opacity: shape.opacity,
+  ...(shape.round ? ROUND : {}),
+});
+---
+
+{
+  shapes.map((shape) => {
+    switch (shape.kind) {
+      case 'rect':
+        return (
+          <rect
+            x={shape.x}
+            y={shape.y}
+            width={shape.width}
+            height={shape.height}
+            rx={shape.rx}
+            clip-path={shape.clip ? `url(#${shape.clip})` : undefined}
+            {...paint(shape)}
+          />
+        );
+      case 'circle':
+        return <circle cx={shape.cx} cy={shape.cy} r={shape.r} {...paint(shape)} />;
+      case 'line':
+        return <line x1={shape.x1} y1={shape.y1} x2={shape.x2} y2={shape.y2} {...paint(shape)} />;
+      case 'polyline':
+        return <polyline points={shape.points} {...paint(shape)} />;
+      case 'path':
+        return <path d={shape.d} clip-path={shape.clip ? `url(#${shape.clip})` : undefined} {...paint(shape)} />;
+      case 'text':
+        return (
+          <text
+            x={shape.x}
+            y={shape.y}
+            dy={shape.shift === undefined ? undefined : `${shape.shift}em`}
+            text-anchor={shape.anchor}
+            class:list={['text', shape.tone ?? 'axis', { halo: shape.halo }]}
+            style={shape.size === undefined ? undefined : `font-size: ${shape.size}px`}
+          >
+            {shape.text}
+          </text>
+        );
+      case 'group':
+        return (
+          <g>
+            {shape.title && <title>{shape.title}</title>}
+            <Astro.self shapes={shape.shapes} />
+          </g>
+        );
+    }
+  })
+}
+
+<style>
+  /* Sizes are in SVG units, so text scales with its chart. A chart that
+     scales its text up in a narrow frame sets these properties. */
+  .text {
+    font-family: var(--font-mono);
+    font-size: var(--chart-text, 12px);
+    font-weight: 600;
+    fill: var(--color-ink-2);
+  }
+
+  .strong {
+    font-weight: 800;
+    fill: var(--color-ink);
+  }
+
+  .glyph {
+    font-weight: 900;
+    fill: var(--color-ink);
+  }
+
+  .big {
+    font: 900 var(--chart-text-big, 16px) var(--font-display);
+    letter-spacing: -0.02em;
+    fill: var(--color-ink);
+  }
+
+  .zone {
+    font-size: var(--chart-text-zone, 11px);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    fill: var(--color-ink);
+  }
+
+  .halo {
+    paint-order: stroke;
+    stroke: var(--color-paper);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+</style>

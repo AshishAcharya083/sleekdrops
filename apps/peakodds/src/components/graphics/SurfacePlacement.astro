@@ -1,0 +1,18 @@
+---
+// Where things happened, on the sport's playing surface: a wagon wheel,
+// pitch map, shot map, shot chart or serve placement, laid out by
+// lib/sport-surfaces.ts.
+import SportChart from '@components/graphics/SportChart.astro';
+import type { GraphicOf } from '@lib/graphic-spec';
+import { placementView } from '@lib/sport-surfaces';
+import type { PostSource } from '@lib/posts';
+
+interface Props {
+  graphic: GraphicOf<'surface-placement'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+---
+
+<SportChart graphic={graphic} postSources={postSources} view={placementView(graphic)} />

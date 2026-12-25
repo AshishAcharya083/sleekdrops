@@ -1,0 +1,98 @@
+---
+// One drawing of a sport chart as static SVG: a progression chart's wide or
+// compact version (swapped where the chart is 560px wide), a playing
+// surface, or a key swatch. A chart drawing is an image named by its
+// summary; a swatch is decoration beside the words that name it.
+import ChartShapes from '@components/graphics/ChartShapes.astro';
+import { NARROW_SURFACE_TEXT, type PlotFit, type Scene } from '@lib/chart-shapes';
+
+interface Props {
+  scene: Scene;
+  fit: PlotFit | 'swatch';
+  /** The drawing's accessible name; a swatch has none. */
+  label?: string;
+}
+
+const { scene, fit, label } = Astro.props;
+const isSwatch = fit === 'swatch';
+const narrowText =
+  fit === 'surface'
+    ? `--narrow-text: ${NARROW_SURFACE_TEXT.text}px; --narrow-text-big: ${NARROW_SURFACE_TEXT.big}px; --narrow-text-zone: ${NARROW_SURFACE_TEXT.zone}px`
+    : undefined;
+---
+
+<svg
+  class="chart-svg"
+  data-fit={fit}
+  viewBox={`0 0 ${scene.width} ${scene.height}`}
+  width={isSwatch ? scene.width : undefined}
+  height={isSwatch ? scene.height : undefined}
+  role={label ? 'img' : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : 'true'}
+  focusable="false"
+  style={narrowText}
+>
+  {
+    scene.defs.length > 0 && (
+      <defs>
+        {scene.defs.map((def) =>
+          def.kind === 'hatch' ? (
+            <pattern id={def.id} width={def.size} height={def.size} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width={def.size} height={def.size} fill="var(--color-paper)" />
+              <line x1="0" y1="0" x2="0" y2={def.size} stroke="var(--color-ink)" stroke-width={def.strokeWidth} opacity="0.45" />
+            </pattern>
+          ) : (
+            <clipPath id={def.id}>
+              <rect x={def.x} y={def.y} width={def.width} height={def.height} />
+            </clipPath>
+          ),
+        )}
+      </defs>
+    )
+  }
+  <ChartShapes shapes={scene.shapes} />
+</svg>
+
+<style>
+  .chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .chart-svg[data-fit='compact'] {
+    display: none;
+  }
+
+  .chart-svg[data-fit='surface'] {
+    max-width: 460px;
+    margin-inline: auto;
+  }
+
+  .chart-svg[data-fit='swatch'] {
+    flex: none;
+    width: auto;
+    overflow: hidden;
+  }
+
+  /* The nearest size container is the chart's own body (SportChart.astro). */
+  @container (max-width: 560px) {
+    .chart-svg[data-fit='wide'] {
+      display: none;
+    }
+
+    .chart-svg[data-fit='compact'] {
+      display: block;
+    }
+
+    /* A playing surface keeps its whole shape on a phone, so its text grows
+       in SVG units to stay about 12px on screen. */
+    .chart-svg[data-fit='surface'] {
+      --chart-text: var(--narrow-text);
+      --chart-text-big: var(--narrow-text-big);
+      --chart-text-zone: var(--narrow-text-zone);
+    }
+  }
+</style>

@@ -1,0 +1,17 @@
+---
+// How a game unfolded: a cricket worm or Manhattan, a scoring worm or an
+// expected-goals race, laid out by lib/progression-chart.ts.
+import SportChart from '@components/graphics/SportChart.astro';
+import type { GraphicOf } from '@lib/graphic-spec';
+import { progressionView } from '@lib/progression-chart';
+import type { PostSource } from '@lib/posts';
+
+interface Props {
+  graphic: GraphicOf<'progression-chart'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+---
+
+<SportChart graphic={graphic} postSources={postSources} view={progressionView(graphic)} />

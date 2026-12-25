@@ -12,6 +12,8 @@ export const DRAWN_GRAPHIC_TYPES: readonly GraphicType[] = [
   'worked-example',
   'callout',
   'implied-chance-bar',
+  'progression-chart',
+  'surface-placement',
 ];
 
 export function isDrawnGraphic(block: GraphicBlock): boolean {
