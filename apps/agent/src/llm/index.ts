@@ -655,16 +655,20 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
+/** The fence a model sometimes wraps a whole markdown reply in. */
+const MARKDOWN_REPLY_FENCE = /^```(?:markdown|md)?\s*\n/i;
+
 /**
  * A stage's markdown reply as the body it should be: without the code fence or
  * the leading H1 a model sometimes adds anyway, trimmed.
  */
 export function cleanMarkdownReply(text: string): string {
-  return text
-    .replace(/^```(?:markdown|md)?\s*\n/i, '')
-    .replace(/\n```\s*$/i, '')
-    .replace(/^#\s+.*\n+/, '')
-    .trim();
+  // The closing fence goes only with an opening one: a body may end in a
+  // fenced block of its own, such as a graphic.
+  const unwrapped = MARKDOWN_REPLY_FENCE.test(text)
+    ? text.replace(MARKDOWN_REPLY_FENCE, '').replace(/\n```\s*$/, '')
+    : text;
+  return unwrapped.replace(/^#\s+.*\n+/, '').trim();
 }
 
 /**
