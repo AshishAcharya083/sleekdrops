@@ -160,6 +160,17 @@ test('an empty answer from SearXNG is a failed search only when engines did not 
   assert.deepEqual(await webSearch('no such thing', 6, deps), []);
 });
 
+test('a long list of engines that failed an empty search is cut short', async () => {
+  const engines = Array.from({ length: 40 }, (_, i): [string, string] => [`engine${i}`, 'access denied']);
+  const service = fakeSearchService({ refused: { results: [], unresponsive_engines: engines } });
+
+  await assert.rejects(webSearch('refused', 6, { searxngUrl: SEARXNG, fetch: service.fetch }), (err: Error) => {
+    assert.match(err.message, /^SearXNG general search found nothing, and these engines failed: engine0 \(access denied\), .*…$/);
+    assert.ok(err.message.length < 400, err.message);
+    return true;
+  });
+});
+
 test('without SEARXNG_URL every search fails closed, naming the setting', async () => {
   const service = fakeSearchService();
   const missing = (err: unknown) => err instanceof MissingConfigError && err.setting === 'SEARXNG_URL' && /SEARXNG_URL/.test(err.message);

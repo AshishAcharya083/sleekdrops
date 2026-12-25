@@ -28,6 +28,8 @@ const LONGEST_TURN_MS = 60 * SECOND_MS;
 const RESULTS_ASKED_FOR = 10;
 /** How much of a result's snippet a search listing quotes. */
 const SNIPPET_CHARS = 400;
+/** How much of SearXNG's list of engines that failed an empty search quotes. */
+const FAILED_ENGINES_CHARS = 300;
 
 const log = createLogger('web-search');
 const searchTurn = atMostAtOnce(SEARCHES_AT_ONCE);
@@ -254,7 +256,9 @@ async function searchSearxng(query: string, category: SearchCategory, deps: WebS
     const { results, unresponsive_engines } = reply.data;
     if (results.length === 0 && unresponsive_engines.length > 0) {
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
-      throw new Error(`${SEARCH_SERVICE} ${category} search found nothing, and these engines failed: ${engines}`);
+      throw new Error(
+        `${SEARCH_SERVICE} ${category} search found nothing, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}`,
+      );
     }
     return results;
   } catch (err) {

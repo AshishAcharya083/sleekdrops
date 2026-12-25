@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
+import { excerpt } from '../lib/excerpt.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../lib/timeUnits.js';
@@ -12,6 +13,8 @@ const PAGE_TIMEOUT_MS = 65 * SECOND_MS;
 const FAILURES_BEFORE_SET_ASIDE = 2;
 const SET_ASIDE_MS = 5 * MINUTE_MS;
 const SHORTEST_PACE_WAIT_MS = SECOND_MS;
+/** How much of the service's reason a page it could not read is given. */
+const UNREADABLE_REASON_CHARS = 300;
 
 const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 const ACCESS_REFUSED_STATUSES = new Set([401, 421]);
@@ -52,7 +55,7 @@ export function isSearchCategory(value: unknown): value is SearchCategory {
 
 export type SearchAnswer = { results: unknown[] } | { retryInMs: number; problem: string };
 
-export interface ReadPage {
+export interface ServicePage {
   url: string;
   title: string;
   content: string;
@@ -60,7 +63,7 @@ export interface ReadPage {
   warnings: string[];
 }
 
-export type PageAnswer = { page: ReadPage } | { unreadable: string };
+export type PageAnswer = { page: ServicePage } | { unreadable: string };
 
 export interface WebAccess {
   readonly configured: boolean;
@@ -77,7 +80,7 @@ export interface WebAccessDeps {
   log?: Logger;
 }
 
-type Reply = { ok: true; body: unknown } | { ok: false; kind: string; message: string };
+type Reply = { ok: true; body: unknown } | { ok: false; status: number; kind: string; message: string };
 
 const defaultLog = createLogger('web-access');
 
@@ -140,7 +143,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
   }
 
   function send(path: string, body: Record<string, unknown>, timeoutMs: number) {
-    const abort = new AbortController();
+    const timedOut = () => new Error(`${SERVICE} did not answer within ${timeoutMs / SECOND_MS}s`);
     const exchange = async () => {
       const res = await (deps.fetch ?? fetch)(`${url}${path}`, {
         method: 'POST',
@@ -151,17 +154,16 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
         },
         body: JSON.stringify(body),
         redirect: 'manual',
-        signal: abort.signal,
+        signal: AbortSignal.timeout(timeoutMs),
       });
       return { status: res.status, ok: res.ok, text: await res.text() };
     };
+    // The deadline backs up the signal: an answer that stops halfway must end
+    // on time even when the abort never reaches the body read.
     return withDeadline(
       timeoutMs,
-      () => exchange().catch((err: unknown) => Promise.reject(unreachable(err))),
-      () => {
-        abort.abort();
-        return new Error(`${SERVICE} did not answer within ${timeoutMs / SECOND_MS}s`);
-      },
+      () => exchange().catch((err: unknown) => Promise.reject(isTimeout(err) ? timedOut() : unreachable(err))),
+      timedOut,
     );
   }
 
@@ -178,24 +180,25 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
         if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a results list`);
         return { results: parsed.data.results };
       }
-      const problem = `${SERVICE} ${operation} failed: ${reply.message}`;
+      const problem = httpStatusErrorOf(SERVICE, operation, reply.status, reply.message);
       const retryInMs = reply.kind === 'rate_limited' ? namedWaitMs(reply.message) : null;
-      if (retryInMs === null) throw new Error(problem);
+      if (retryInMs === null) throw problem;
       notePace(retryInMs);
-      return { retryInMs, problem };
+      return { retryInMs, problem: problem.message };
     },
 
     async readPage(pageUrl, maxChars) {
       const body = { url: pageUrl, max_chars: maxChars, format: 'markdown' };
-      const reply = await post('page read', '/v1/fetch', body, PAGE_TIMEOUT_MS);
+      const operation = 'page read';
+      const reply = await post(operation, '/v1/fetch', body, PAGE_TIMEOUT_MS);
       if (!reply.ok) {
-        if (PAGE_VERDICTS.has(reply.kind)) return { unreadable: reply.message };
-        throw new Error(`${SERVICE} page read failed: ${reply.message}`);
+        if (PAGE_VERDICTS.has(reply.kind)) return { unreadable: unreadableReason(reply.message) };
+        throw httpStatusErrorOf(SERVICE, operation, reply.status, reply.message);
       }
       const parsed = pageBody.safeParse(reply.body);
-      if (!parsed.success) throw new Error(`${SERVICE} page read answered without a page`);
+      if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a page`);
       const { final_url, metadata, content, next_offset, warnings } = parsed.data;
-      if (content.trim() === '') return { unreadable: 'the page has no readable text' };
+      if (content.trim() === '') return { unreadable: unreadableReason('the page has no readable text') };
       return {
         page: { url: final_url, title: metadata.title ?? '', content, truncated: typeof next_offset === 'number', warnings },
       };
@@ -210,7 +213,7 @@ function readReply(status: number, ok: boolean, text: string): Reply | null {
   const body = parsedJson(text);
   if (ok) return body === undefined ? null : { ok: true, body };
   const failure = failureBody.safeParse(body);
-  return failure.success ? { ok: false, ...failure.data.error } : null;
+  return failure.success ? { ok: false, status, ...failure.data.error } : null;
 }
 
 function parsedJson(text: string): unknown {
@@ -224,6 +227,14 @@ function parsedJson(text: string): unknown {
 function namedWaitMs(message: string): number | null {
   const named = NAMED_WAIT.exec(message);
   return named ? Math.max(Number(named[1]) * WAIT_UNIT_MS[named[2]], SHORTEST_PACE_WAIT_MS) : null;
+}
+
+function unreadableReason(reason: string): string {
+  return `${SERVICE} could not read the page: ${excerpt(reason, UNREADABLE_REASON_CHARS)}`;
+}
+
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && err.name === 'TimeoutError';
 }
 
 function unsendableToken(): Error {

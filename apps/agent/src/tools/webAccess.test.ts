@@ -90,12 +90,28 @@ test('a search that matched nothing is an answer with no results, and one withou
   });
 });
 
-test('a search the service could not make fails in its own words', async () => {
+test('a search the service could not make fails in its own words, with the status it answered', async () => {
   const { client } = clientAnswering(failed(502, 'blocked', 'Every search provider failed. searxng: CAPTCHA'));
 
   await assert.rejects(client.search('anything', 'images', 6), {
-    message: 'web access images search failed: Every search provider failed. searxng: CAPTCHA',
+    name: 'HttpStatusError',
+    message: 'web access images search failed (HTTP 502): Every search provider failed. searxng: CAPTCHA',
   });
+});
+
+test('a long reason from the service is cut short wherever it is quoted', async () => {
+  const reason = `Every search provider failed. ${'searxng: CAPTCHA; '.repeat(40)}`;
+  const { client } = clientAnswering(failed(502, 'blocked', reason));
+
+  await assert.rejects(client.search('anything', 'general', 6), (err: Error) => {
+    assert.ok(err.message.length < 400, err.message);
+    assert.match(err.message, /^web access general search failed \(HTTP 502\): Every search provider failed\. .*…$/);
+    return true;
+  });
+  const answer = await client.readPage('https://example.com/', 12_000);
+  assert.ok('unreadable' in answer);
+  assert.ok(answer.unreadable.length < 400, answer.unreadable);
+  assert.match(answer.unreadable, /^web access could not read the page: Every search provider failed\. .*…$/);
 });
 
 test('a limit that names no wait is a failure, so nobody waits for nothing', async () => {
@@ -140,7 +156,9 @@ test('a page with more to read is marked truncated, and one without a title has 
 test('a page with no text is a page that could not be read, though the service answers 200', async () => {
   const { client } = clientAnswering({ body: { ...EXAMPLE_PAGE, content: '\n' } });
 
-  assert.deepEqual(await client.readPage('https://example.com/', 12_000), { unreadable: 'the page has no readable text' });
+  assert.deepEqual(await client.readPage('https://example.com/', 12_000), {
+    unreadable: 'web access could not read the page: the page has no readable text',
+  });
 });
 
 test('what the service says about the page itself is an answer', async () => {
@@ -155,7 +173,9 @@ test('what the service says about the page itself is an answer', async () => {
     [503, 'rate_limited'],
   ] as const) {
     const { client } = clientAnswering(failed(status, kind, `the page is ${kind}`));
-    assert.deepEqual(await client.readPage('https://example.com/', 12_000), { unreadable: `the page is ${kind}` });
+    assert.deepEqual(await client.readPage('https://example.com/', 12_000), {
+      unreadable: `web access could not read the page: the page is ${kind}`,
+    });
   }
 });
 
@@ -170,7 +190,7 @@ test('trouble that need not be the page is a failure', async () => {
   ] as const) {
     const { client } = clientAnswering(failed(status, kind, `trouble: ${kind}`));
     await assert.rejects(client.readPage('https://example.com/', 12_000), {
-      message: `web access page read failed: trouble: ${kind}`,
+      message: `web access page read failed (HTTP ${status}): trouble: ${kind}`,
     });
   }
 });
@@ -303,11 +323,8 @@ test('a token no header can carry is never sent and never quoted', async () => {
 });
 
 test('a service that never finishes its answer is given up on, 30 seconds for a search and 65 for a page', async () => {
-  const signals: AbortSignal[] = [];
-  const stalls: typeof fetch = async (_input, init) => {
-    signals.push(init?.signal as AbortSignal);
-    return new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode('{"results": [')) }));
-  };
+  const stalls: typeof fetch = async () =>
+    new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode('{"results": [')) }));
   const client = createWebAccess({ ...URL_AND_TOKEN, fetch: stalls });
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
@@ -315,12 +332,24 @@ test('a service that never finishes its answer is given up on, 30 seconds for a 
     const page = assert.rejects(client.readPage('https://example.com/', 12_000), { message: 'web access did not answer within 65s' });
     mock.timers.tick(30_000);
     await search;
-    assert.deepEqual(signals.map(({ aborted }) => aborted), [true, false]);
     mock.timers.tick(35_000);
     await page;
   } finally {
     mock.timers.reset();
   }
+});
+
+test('every call carries a time limit, and running out of it says which limit', async () => {
+  const signals: Array<AbortSignal | null | undefined> = [];
+  const timesOut: typeof fetch = async (_input, init) => {
+    signals.push(init?.signal);
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  const client = createWebAccess({ ...URL_AND_TOKEN, fetch: timesOut });
+
+  await assert.rejects(client.search('anything', 'general', 10), { message: 'web access did not answer within 30s' });
+  await assert.rejects(client.readPage('https://example.com/', 12_000), { message: 'web access did not answer within 65s' });
+  assert.ok(signals.length === 2 && signals.every((signal) => signal instanceof AbortSignal));
 });
 
 test('a redirect is not followed, so the token goes nowhere else', async () => {

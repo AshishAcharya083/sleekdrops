@@ -108,7 +108,9 @@ test('a page web access calls incomplete says so to whoever reads it', async () 
 test('a page the site refuses to web access is not tried again from another address', async () => {
   const { deps, readDirectly } = pageDeps(failed(502, 'blocked', 'the site refused access (HTTP 403)'));
 
-  await assert.rejects(fetchPageText('https://shop.example/', deps), { message: 'the site refused access (HTTP 403)' });
+  await assert.rejects(fetchPageText('https://shop.example/', deps), {
+    message: 'web access could not read the page: the site refused access (HTTP 403)',
+  });
   assert.deepEqual(readDirectly, []);
 });
 
