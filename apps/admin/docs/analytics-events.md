@@ -244,6 +244,7 @@ Platform settings were written. Shape only - which engines are configured and wh
 | `worker_enabled` | boolean | Whether the pipeline worker runs. |
 | `scout_interval_hours` | number | Autonomous scout interval, `0` = off. |
 | `daily_auto_topic` | boolean | Whether the site commissions one article a day from its scouted topics. It publishes on its own only with `publish_mode` `auto`. |
+| `explainer_rotation` | boolean | Whether the daily website article alternates an evergreen explainer with each preview. |
 | `max_revision_rounds` | number | |
 | `max_assembly_rewrite_rounds` | number | How often assembly sends one article back to the writer. |
 | `prose_engine` | string | The article-writing engine, e.g. `claude`, `codex` or `gemini`. |
