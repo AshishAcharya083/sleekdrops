@@ -259,6 +259,24 @@ export function articleSources(
 }
 
 /**
+ * The page's sources with each page a graphic cites added, so the graphic's
+ * source line links to a row of the list. Appended after the rows the body's
+ * citation markers are numbered against, so those keep their numbers.
+ */
+export function withGraphicSources(sources: readonly ArticleSource[], graphicUrls: readonly string[]): ArticleSource[] {
+  const listed = [...sources];
+  const seen = new Set(sources.map((source) => source.url));
+  for (const stated of graphicUrls) {
+    const parsed = parseSourceUrl(stated);
+    const publisher = parsed?.hostname.replace(/^www\./, '');
+    if (!parsed || !publisher || seen.has(parsed.href)) continue;
+    seen.add(parsed.href);
+    listed.push({ url: parsed.href, publisher });
+  }
+  return listed;
+}
+
+/**
  * The numbered source list the writer cites against, one line per source. The
  * indices are the ones the published article shows, because both come from
  * `articleSources` over the same dossier.

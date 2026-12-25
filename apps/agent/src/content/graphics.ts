@@ -839,15 +839,29 @@ export function openingTakeawayPoints(body: string): string[] | null {
   const lines = bodyLines(body);
   const first = lines.findIndex((line) => line.trim() !== '');
   const opening = graphicFenceSpans(lines)[0];
-  if (opening === undefined || opening.start !== first || opening.json === null) return null;
+  if (opening === undefined || opening.start !== first) return null;
+  const graphic = publishableGraphic(opening.json);
+  return graphic?.type === 'key-takeaways' ? [...graphic.data.points] : null;
+}
+
+/** The URLs a body's graphics cite, in the order they cite them. */
+export function graphicSourceUrls(body: string): string[] {
+  return graphicBlocks(body).flatMap(
+    (block) => publishableGraphic(block.json)?.sources.flatMap((source) => (source.url ? [source.url] : [])) ?? [],
+  );
+}
+
+/** A block's JSON as a graphic that meets its type's schema; null when it does not. */
+function publishableGraphic(json: string | null): Graphic | null {
+  if (json === null) return null;
   let value: unknown;
   try {
-    value = JSON.parse(opening.json);
+    value = JSON.parse(json);
   } catch {
     return null;
   }
   const parsed = parseGraphic(value);
-  return parsed.ok && parsed.graphic.type === 'key-takeaways' ? [...parsed.graphic.data.points] : null;
+  return parsed.ok ? parsed.graphic : null;
 }
 
 /**

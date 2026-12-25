@@ -39,8 +39,8 @@ import {
   previewOddsAsAt,
 } from '../content/compliance.js';
 import { offerLinkRow, pickOfferFrom } from '../content/offers.js';
-import { mapOutsideGraphicBlocks } from '../content/graphics.js';
-import { dossierSources, stripUnresolvedCitations } from '../content/sources.js';
+import { graphicSourceUrls, mapOutsideGraphicBlocks } from '../content/graphics.js';
+import { dossierSources, stripUnresolvedCitations, withGraphicSources } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { productSearchTerm, verifyAmazonProductUrl } from '../tools/amazon.js';
 import { editionToday, type PromptContext } from './context.js';
@@ -308,9 +308,10 @@ export async function runAssembler(
   // them. A marker numbered past the end of the list has nothing to link to,
   // so it goes the same way an unresolvable /go/ link does — the sentence
   // survives, the broken reference does not.
-  const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
+  const citedSources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
   // A graphic's JSON is no prose: a one-value array reads as a marker.
-  body = mapOutsideGraphicBlocks(body, (prose) => stripUnresolvedCitations(prose, sources.length));
+  body = mapOutsideGraphicBlocks(body, (prose) => stripUnresolvedCitations(prose, citedSources.length));
+  const sources = withGraphicSources(citedSources, graphicSourceUrls(body));
   frontmatter.readTime = estimateReadTime(body);
 
   // Structured-data inputs for the site's JSON-LD graph. `picks` is keyed off
