@@ -34,8 +34,9 @@ import {
   type SportChartView,
   type TextTone,
 } from './chart-shapes.ts';
-import { formatPercent, plural } from './format.ts';
+import { plural } from './format.ts';
 import type { GraphicOf, Surface } from './graphic-spec.ts';
+import { shareTexts } from './graphic-view.ts';
 
 export type SurfacePlacement = GraphicOf<'surface-placement'>;
 type PlacementData = SurfacePlacement['data'];
@@ -361,21 +362,6 @@ export function zoneOf(surface: Surface, mark: Pick<Mark, 'x' | 'y'>): string {
 
 function countOf(marks: readonly Mark[], outcome: string): number {
   return marks.filter((mark) => mark.outcome === outcome).length;
-}
-
-/**
- * Each count's share of their total as a whole percent, the remainders handed
- * out largest first so the shares always add up to 100%.
- */
-export function shareTexts(counts: readonly number[]): string[] {
-  const whole = counts.reduce((sum, count) => sum + count, 0);
-  if (whole === 0) return counts.map(() => formatPercent(0));
-  const exact = counts.map((count) => (count / whole) * 100);
-  const shares = exact.map(Math.floor);
-  const leftOver = 100 - shares.reduce((sum, value) => sum + value, 0);
-  const byRemainder = exact.map((value, index) => ({ index, remainder: value - shares[index] })).sort((a, b) => b.remainder - a.remainder);
-  for (const { index } of byRemainder.slice(0, leftOver)) shares[index] += 1;
-  return shares.map((value) => formatPercent(value));
 }
 
 function placementResult(data: PlacementData, outcomes: readonly string[]): string {

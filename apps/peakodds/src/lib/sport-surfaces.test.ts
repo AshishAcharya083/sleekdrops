@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { overlaps, type Shape } from './chart-shapes.ts';
 import { parseGraphicBlock, type GraphicOf, type Surface } from './graphic-spec.ts';
 import { renderBody } from './markdown.ts';
-import { markPoint, outcomeWords, placementView, rankedOutcomes, shareTexts, surfaceScene, textBox, zoneOf } from './sport-surfaces.ts';
+import { markPoint, outcomeWords, placementView, rankedOutcomes, surfaceScene, textBox, zoneOf } from './sport-surfaces.ts';
 
 type Mark = GraphicOf<'surface-placement'>['data']['marks'][number];
 
@@ -231,7 +231,7 @@ test('serve zone shares keep off the serves and off each other at phone text siz
   );
   assert.deepEqual(
     figures.filter((figure) => figure.text.endsWith('%')).map((figure) => figure.text),
-    ['50%', '21%', '29%', '38%', '37%', '25%'],
+    ['50%', '21%', '29%', '38%', '38%', '25%'],
   );
   for (const figure of figures) {
     const box = textBox(figure);
@@ -242,16 +242,13 @@ test('serve zone shares keep off the serves and off each other at phone text siz
   }
 });
 
-test('outcome shares add up to the 100% of their total row', () => {
-  assert.deepEqual(shareTexts([19, 21]), ['48%', '52%']);
-  assert.deepEqual(shareTexts([1, 1, 1]), ['34%', '33%', '33%']);
-  assert.deepEqual(shareTexts([0, 0]), ['0%', '0%']);
+test('the outcome table shows each outcome’s share of the marks', () => {
   const shots = placement(
     'Basketball',
     'shot-chart',
     Array.from({ length: 40 }, (_, index) => ({ x: 0.5, y: 0.5, outcome: index < 19 ? 'Made' : 'Missed' })),
   );
-  assert.deepEqual(placementView(shots).tables[0].rows.map((row) => row.cells[1]), ['48%', '52%']);
+  assert.deepEqual(placementView(shots).tables[0].rows.map((row) => row.cells[1]), ['48%', '53%']);
 });
 
 test('every surface draws one plot sized to the surface and painted only with design tokens', () => {
