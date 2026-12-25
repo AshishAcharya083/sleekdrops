@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { graphicBlockMarkdown } from './graphics.js';
 import { KEY_TAKEAWAYS, opensWithTakeaways, READABILITY_LIMITS, readabilityProblems } from './readability.js';
 
 const plain = { opensWithTakeaways: false };
@@ -78,6 +79,17 @@ test('a takeaways shape must open with the heading and 3-5 short points', () => 
 
   const longPoint = Array.from({ length: KEY_TAKEAWAYS.pointWords + 1 }, () => 'word').join(' ');
   assert.deepEqual(kinds(takeaways([...THREE_POINTS, longPoint]), options), ['long-takeaway']);
+});
+
+test('a takeaways shape may open with the key-takeaways graphic instead, held to the same points', () => {
+  const options = (points: string[]) => ({ opensWithTakeaways: true, openingTakeawayPoints: points });
+  const drawn = (points: string[]) =>
+    `${graphicBlockMarkdown({ type: 'key-takeaways', title: 'Key takeaways', alt: 'The points.', sources: [{ label: 'PunterGang' }], assumptions: [], data: { points } })}\n\n${paragraph(2)}`;
+  assert.deepEqual(kinds(drawn(THREE_POINTS), options(THREE_POINTS)), []);
+  assert.deepEqual(kinds(drawn(THREE_POINTS.slice(0, 2)), options(THREE_POINTS.slice(0, 2))), ['takeaways-count']);
+  const longPoint = Array.from({ length: KEY_TAKEAWAYS.pointWords + 1 }, () => 'word').join(' ');
+  assert.deepEqual(kinds(drawn([...THREE_POINTS, longPoint]), options([...THREE_POINTS, longPoint])), ['long-takeaway']);
+  assert.deepEqual(kinds(drawn(THREE_POINTS), { opensWithTakeaways: true }), ['missing-takeaways'], 'a block that is no takeaways graphic');
 });
 
 test('a list item wrapped over two lines is one point', () => {

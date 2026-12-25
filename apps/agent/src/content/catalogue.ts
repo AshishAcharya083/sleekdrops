@@ -4,6 +4,7 @@
 // editable profile. What a platform owns is the choice - platform.postTypes
 // and platform.articleShapes are ids into these lists, in the order that
 // platform wants them offered.
+import { withTakeawaysOpening } from './readability.js';
 import { LIBRARY_SHAPES } from './shapeLibrary.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import {
@@ -13,6 +14,7 @@ import {
   PUNTERGANG_GUIDE_SHAPES,
   PUNTERGANG_MYTH_BUSTER_SHAPE,
 } from '../platform/peakodds/formats.js';
+import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
 import type { ArticleShape } from './shapes.js';
 import type { Platform } from '../platform/types.js';
 
@@ -51,6 +53,15 @@ const POST_TYPE_WORDING: ReadonlyMap<string, Readonly<Record<string, string>>> =
   [PEAKODDS_PLATFORM_ID, PEAKODDS_POST_TYPE_WORDING],
 ]);
 
+/**
+ * How a platform's new articles open whatever their shape, keyed by platform
+ * id. SleekDrops' shopping shapes keep their own openings for the prose, after
+ * the Key takeaways box every new SleekDrops article starts with.
+ */
+const SHAPE_OPENING: ReadonlyMap<string, (shape: ArticleShape) => ArticleShape> = new Map([
+  [SLEEKDROPS_PLATFORM_ID, withTakeawaysOpening],
+]);
+
 /** The catalogue entry for every id, looked up in the order the platform lists them. */
 function select<T extends { id: string }>(
   catalogue: readonly T[],
@@ -77,7 +88,9 @@ export function getPostTypes(platform: Platform): PostTypeDef[] {
 
 /** The article shapes this platform publishes, in platform order. */
 export function getArticleShapes(platform: Platform): ArticleShape[] {
-  return select(SHAPE_CATALOGUE, platform.articleShapes, 'article shape', platform);
+  const shapes = select(SHAPE_CATALOGUE, platform.articleShapes, 'article shape', platform);
+  const opening = SHAPE_OPENING.get(platform.id);
+  return opening ? shapes.map(opening) : shapes;
 }
 
 /**

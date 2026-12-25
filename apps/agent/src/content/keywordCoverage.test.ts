@@ -56,6 +56,18 @@ test('the Key takeaways list a guide opens with is not its first paragraph', () 
   assert.deepEqual(placements(`${takeaways}\n\nGarcia by decision.\n\n${opening}\n\n${heading}`), ['first paragraph']);
 });
 
+test('a graphic block a guide opens with is not its first paragraph', () => {
+  const takeaways = '```graphic\n{"type": "key-takeaways", "title": "Key takeaways", "data": {"points": ["Garcia has the reach."]}}\n```';
+  const heading = '## Rodriguez vs Garcia prediction: the case for Garcia\n\nGarcia has the reach.';
+  const placements = (body: string) =>
+    keywordGaps({ ...PLAN, secondaryKeywords: [] }, { seoTitle: 'Rodriguez vs Garcia prediction', body }).map(
+      (gap) => gap.placement,
+    );
+
+  assert.deepEqual(placements(`${takeaways}\n\nOur Rodriguez vs Garcia prediction is Garcia by decision.\n\n${heading}`), []);
+  assert.deepEqual(placements(`${takeaways}\n\nGarcia by decision.\n\n${heading}`), ['first paragraph']);
+});
+
 test('a secondary keyword absent from the body is a medium-severity gap, filed once', () => {
   const gaps = keywordGaps(
     { ...PLAN, secondaryKeywords: ['ufc dallas odds', 'UFC Dallas odds', 'garcia reach advantage', ''] },

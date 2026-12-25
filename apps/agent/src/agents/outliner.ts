@@ -12,8 +12,18 @@
 // live SERP read. Selection is deterministic code (content/shapes.ts), so the
 // running order of an article is a decision on the row, reproducible and
 // visible in the admin panel, instead of whatever the outliner improvised.
-import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
+import { z } from 'zod';
+import { chatJson, schemaCheck, UsageTracker } from '../llm/index.js';
 import { slugify, voiceFor } from '../content/contract.js';
+import {
+  articleGraphicMenu,
+  GRAPHICS_PER_ARTICLE,
+  graphicMenuText,
+  graphicTypesOffered,
+  type GraphicMenu,
+  TAKEAWAYS_GRAPHIC_TYPE,
+} from '../content/graphics.js';
+import { opensWithTakeaways } from '../content/readability.js';
 import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
 import type { ShapeRecord } from '../content/shapes.js';
 import {
@@ -25,7 +35,7 @@ import {
   SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
-import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
+import { type ArticleRow, type ContentBrief, type KeywordPlan, plannedGraphicSchema } from '../pipeline/types.js';
 import type { MonetisationMode, Platform } from '../platform/types.js';
 
 /** The outline prompt's examples, in the language of what the platform publishes. */
@@ -74,6 +84,7 @@ export async function runOutliner(
   });
   const budget = shape.passageBudget;
   const wording = OUTLINE_WORDING_BY_MODE[ctx.platform.monetisation];
+  const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
   const brief = await chatJson<ContentBrief>(
     {
@@ -119,8 +130,8 @@ ${angle ? `- The sections must argue the thesis. Every claim under "what this pi
   copying the running order of a competing page.
 ${plan ? `- seoTitle: use one of the plan's title options, or a better one under 60 chars.
 - dek: use the plan's meta description, or a better one in 140-160 chars.
-- wordCountTarget: ${plan.wordCountTarget}, from the live SERP read. Do not raise it to pad.` : ''}
-
+- wordCountTarget: ${plan.wordCountTarget}, from the live SERP read. Do not raise it to pad.
+` : ''}${graphics ? `\n${graphicPlanBrief(graphics, opensWithTakeaways(shape))}\n` : ''}
 Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
@@ -135,15 +146,65 @@ Return JSON:
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly ${budget.passages} of the sections),
                "points": string[] (what it must cover, ${wording.dossierItems}, and for an extractable section the answer block verbatim)}],
- "faq": ${faqInstruction(shape, plan)}}`,
+ "faq": ${faqInstruction(shape, plan)}${
+        graphics
+          ? `,
+ "graphics": [{"type": string (one of the graphic types above),
+               "section": string (the heading it sits under, or "opening"),
+               "title": string (what it shows, up to 90 chars),
+               "data": string (the dossier facts, figures or prices that fill it)}]`
+          : ''
+      }}`,
     },
     tracker,
-    // The slug and title are written straight onto the article row; a brief
-    // missing either leaves an untitled, unroutable piece in the pipeline.
-    requireKeys<ContentBrief>('seoTitle', 'slug', 'sections'),
+    schemaCheck(outlineReplySchema(graphics)),
   );
 
   return finaliseBrief(brief, { platform: ctx.platform, article, plan, shape });
+}
+
+/**
+ * The reply's fields the pipeline relies on. The slug and title are written
+ * straight onto the article row, so a brief missing either leaves an
+ * untitled, unroutable piece in the pipeline; a planned graphic must be one
+ * the article's site draws for its sport.
+ */
+function outlineReplySchema(graphics: GraphicMenu | null) {
+  const reply = z
+    .object({ seoTitle: z.string().trim().min(1), slug: z.string(), sections: z.array(z.unknown()) })
+    .passthrough();
+  if (!graphics) return reply;
+  const offered: readonly string[] = graphicTypesOffered(graphics);
+  const planned = plannedGraphicSchema.extend({
+    type: plannedGraphicSchema.shape.type.refine((type) => offered.includes(type), {
+      message: `must be one of ${offered.join(', ')}`,
+    }),
+  });
+  return reply.extend({
+    graphics: z
+      .array(planned)
+      .refine((list) => list.filter((graphic) => graphic.type !== TAKEAWAYS_GRAPHIC_TYPE).length <= GRAPHICS_PER_ARTICLE.max, {
+        message: `must plan at most ${GRAPHICS_PER_ARTICLE.max} graphics besides the key takeaways`,
+      }),
+  });
+}
+
+/** What the outliner is told about the graphics it plans. */
+function graphicPlanBrief(menu: GraphicMenu, takeaways: boolean): string {
+  const { min, max } = GRAPHICS_PER_ARTICLE;
+  return `Graphics - the site draws each graphic from data the writer puts in the body. Plan the
+ones this piece carries under "graphics":
+- ${min}-${max} besides the key takeaways, each chosen for what this piece argues and the
+  data the dossier holds. A type goes in the plan only when the dossier carries
+  every figure it needs: plan fewer when it cannot, never one on figures nobody
+  published.
+${takeaways ? `- The shape's Key takeaways section is drawn as a key-takeaways graphic: plan it
+  first, with section "opening".
+` : ''}- Place each under the section whose point it makes, and give it a title that says
+  what it shows.
+
+Graphic types for this piece, and the data each needs:
+${graphicMenuText(menu)}`;
 }
 
 /** What to ask the model for under "faq", given the shape's rule. */

@@ -298,6 +298,8 @@ one.
 One section per kind of buyer. The pick changes per segment and the piece says who each one is wrong for.
 
 OPENING - do not use any other opening formula:
+Open with the "Key takeaways" box, the key-takeaways graphic of
+3-5 short points, before any paragraph. Then open the prose like this:
 Open with the branch, not the winner. Two or three sentences that let a
 reader place themselves in one of the segments below, and an explicit statement
 that the pick changes per segment. Do not crown an overall winner in the
@@ -306,6 +308,9 @@ opening - this shape argues that there isn't one.
 RUNNING ORDER - the sections, in this order. "repeats" means one section per
 contender / segment / question, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:
+
+  - [open] Key takeaways (required)
+      The key-takeaways graphic titled "Key takeaways", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.
 
   - [open] Which of these you are (required, extractable answer)
       The segments, named as situations a reader recognises, and the pick each one lands on.
@@ -365,7 +370,7 @@ Brief:
   "structureShape": {
     "id": "segmented-buyers",
     "name": "Decision tree by use case",
-    "openingStyle": "Open with the branch, not the winner. Two or three sentences that let a\nreader place themselves in one of the segments below, and an explicit statement\nthat the pick changes per segment. Do not crown an overall winner in the\nopening - this shape argues that there isn't one.",
+    "openingStyle": "Open with the \"Key takeaways\" box, the key-takeaways graphic of\n3-5 short points, before any paragraph. Then open the prose like this:\nOpen with the branch, not the winner. Two or three sentences that let a\nreader place themselves in one of the segments below, and an explicit statement\nthat the pick changes per segment. Do not crown an overall winner in the\nopening - this shape argues that there isn't one.",
     "passageBudget": {
       "passages": 4,
       "words": {
@@ -385,6 +390,14 @@ Brief:
       "best for"
     ],
     "sections": [
+      {
+        "kind": "key-takeaways",
+        "label": "Key takeaways",
+        "required": true,
+        "slot": "open",
+        "purpose": "The key-takeaways graphic titled \"Key takeaways\", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.",
+        "carriesAnswer": false
+      },
       {
         "kind": "branches",
         "label": "Which of these you are",
@@ -428,7 +441,21 @@ Brief:
       }
     ],
     "selectedBy": "angle"
-  }
+  },
+  "graphics": [
+    {
+      "type": "spec-comparison",
+      "section": "Hard floors",
+      "title": "Dyson V15 and Shark Detect Pro",
+      "data": "Suction and eco run time from the facts."
+    },
+    {
+      "type": "pros-cons",
+      "section": "Hard floors",
+      "title": "Shark Detect Pro",
+      "data": "Run time against the battery replacement cost."
+    }
+  ]
 }
 
 Research dossier (your only source of specifics - every fact in it has been
@@ -589,6 +616,35 @@ Requirements:
 - The FAQ is "## FAQ", then one "### Question?" per brief entry with a
   40-60 word answer under each. Answer engines quote these pairs directly,
   so every heading is a real question ending in "?".
+
+Graphics - the site draws each graphic from a small block of JSON in the body, in its own style. You never write HTML, SVG or an image.
+- Carry 2-5 graphics besides the key takeaways, chosen for this piece from the types below by the data the dossier holds. The brief's "graphics" list is the plan: follow it, changing a type, title or place only for a better fit the dossier can fill. Fewer than 2 is right when the dossier cannot fill more; never invent a figure to make one.
+- The piece opens with its Key takeaways as a key-takeaways graphic titled "Key takeaways": the very first thing in the body, in place of a heading and a list, with 3-5 points of at most 25 words, each a fact or judgement the piece goes on to support.
+- Put each graphic on lines of its own after the paragraph that introduces it, never inside a list, quote or table. The prose says what the graphic shows; it does not repeat every figure.
+- Write each block exactly like this, the fences on lines of their own and the JSON on one line:
+```graphic
+{"type":"<type>","title":"...","alt":"...","sources":[{"label":"...","url":"https://..."}],"assumptions":[],"data":{}}
+```
+- "type" is one of the types listed for this piece, and "data" holds exactly the fields its shape shows, no others ("?" marks an optional field).
+- "title": what the graphic shows, in up to 90 characters.
+- "alt": the graphic as text for a reader who cannot see it, in up to 600 characters: what it shows and the figures that matter.
+- "sources": one to four, each a "label" and the "url" of the dossier source its figures came from - the one place a body carries a source's url. A graphic that takes any figure from the dossier cites at least one of those sources by its url, and never a url the dossier does not carry.
+- "assumptions": up to four. Every figure that is not in the dossier is stated here as the assumption it is, and the site then tags the graphic "Illustrative figures". [] when every figure comes from the dossier.
+- Every number in the title, the alt and the data is in the dossier or in the graphic's own assumptions. Never invent, estimate, round or convert a figure to fill a graphic, and never copy a source's whole table: show the figures the point needs.
+- Plain text in every field: no HTML, markdown, SVG, image or [n] citation marker - "sources" is how a graphic cites.
+- Every word is held to the same editorial and compliance rules as the article.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- spec-comparison: Two to four products side by side: up to ten spec rows, each a label and one value per product.
+  data: {"products": [text, ...], "rows": [{"label": text, "values": [text, ...]}, ...]}
+- pros-cons: What the product does well and where it falls short: one to six short points each.
+  data: {"pros": [text, ...], "cons": [text, ...]}
+- who-its-for: Who the product suits and who it does not: one to five short points each.
+  data: {"goodFor": [text, ...], "notFor": [text, ...]}
+- price-snapshot: One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).
+  data: {"date": text, "currency": text, "prices": [{"retailer": text, "price": number, "note"?: text}, ...]}
 
 Before you reply, reread your draft against the voice rules and the byline
 voice, and fix what you find. A draft that ships a banned word goes straight

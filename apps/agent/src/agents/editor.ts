@@ -19,6 +19,8 @@
 // nobody reviewed and slide it into a draft on its way out.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { voiceFor } from '../content/contract.js';
+import { articleGraphicMenu, GRAPHIC_EDIT_RULE, graphicWritingBrief } from '../content/graphics.js';
+import { opensWithTakeaways } from '../content/readability.js';
 import { detectSlop, formatSlopReport } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { ISSUE_PREFIX, SCAN_ISSUE_PATTERN } from './seoReviewer.js';
@@ -150,6 +152,7 @@ export async function runEditor(
     .map(([, guide]) => guide);
   const seoTitle = article.outline?.seoTitle ?? article.title;
   const titleMayChange = issues.some((i) => TITLE_ISSUE_PREFIXES.some((prefix) => i.issue.startsWith(prefix)));
+  const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
   const result = await chat({
     platformId: ctx.platform.id,
@@ -173,7 +176,7 @@ export async function runEditor(
 works — this is a surgical edit, not a rewrite. Never add facts that are not in
 the research dossier: where an issue says a claim is unverified, cut it or
 hedge it in plain words rather than replacing it with a figure from memory.
-Keep all /go/<slug> links intact (fix them if malformed).
+Keep all /go/<slug> links intact (fix them if malformed).${graphics ? `\n${GRAPHIC_EDIT_RULE}` : ''}
 ${feedback ? `
 ADMIN FEEDBACK — highest priority, apply it even where it goes beyond the SEO
 issues (but never break the editorial rules or invent facts):
@@ -222,7 +225,7 @@ ${slopReport}`
     : 'Voice scan: clean. Do not introduce banned vocabulary, phrases or structures while editing.'
 }
 
-Research dossier (fact boundary):
+${graphics ? `${graphicWritingBrief(graphics, { opensWithTakeaways: opensWithTakeaways(article.outline?.structureShape) })}\n\n` : ''}Research dossier (fact boundary):
 ${JSON.stringify(article.research, null, 2)}
 
 Current draft:

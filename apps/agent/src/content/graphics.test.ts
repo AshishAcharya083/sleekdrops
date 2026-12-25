@@ -1,23 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  articleGraphicMenu,
   CALLOUT_TONES,
   GRAPHIC_FENCE,
   GRAPHIC_TYPES,
+  graphicBlockMarkdown,
   graphicBlocks,
+  graphicMenuText,
   graphicProblems,
   graphicTypesFor,
+  graphicTypesOffered,
   graphicTypesOn,
   ILLUSTRATIVE_LABEL,
   IMPLIED_CHANCE_LABEL,
   isIllustrative,
+  mapOutsideGraphicBlocks,
   numbersIn,
+  openingTakeawayPoints,
   parseGraphic,
   PROGRESSION_KIND_SPORTS,
   PROGRESSION_KINDS,
   SCORE_SCALE,
   SURFACE_SPORTS,
   SURFACES,
+  rewriteGraphicBlocks,
+  takeawaysAsList,
 } from './graphics.js';
 import type { GraphicCheckContext, GraphicEvidence, GraphicPlatform } from './graphics.js';
 import type { ComplianceContext } from './compliance.js';
@@ -611,6 +619,21 @@ test('a shop price passes only when the research saw it that day in that currenc
   ]);
 });
 
+test('a graphic may not cite a raw merchant link, even one the research took a price from', () => {
+  const amazonUrl = 'https://www.amazon.com.au/dp/B0C1234567';
+  const seenOnAmazon: GraphicCheckContext = {
+    ...sleekdrops(),
+    evidence: {
+      ...EVIDENCE,
+      priceObservations: [{ product: 'Wavecast Go 2', value: 139, currency: 'AUD', retailer: 'Amazon', dateChecked: '2026-12-24', sourceUrl: amazonUrl }],
+    },
+  };
+  const fromAmazon = { ...snapshot, sources: [{ label: 'Amazon', url: amazonUrl }] };
+  assert.deepEqual(graphicProblems(fenced(fromAmazon), seenOnAmazon), [
+    `graphic 1 (line 1): cites ${amazonUrl}, a raw merchant link a published body may not carry`,
+  ]);
+});
+
 test('a SleekDrops graphic may not quote a price in its text, other than its own dated prices', () => {
   const pros = { ...SLEEKDROPS_BLOCKS['pros-cons'], data: { pros: ['Loud for its size'], cons: ['Costs A$40 more than the Splash'] } };
   assert.deepEqual(graphicProblems(fenced(pros), sleekdrops()), [
@@ -633,4 +656,71 @@ test('a block that is not JSON or not a graphic is reported by its number', () =
   assert.equal(problems.length, 2);
   assert.match(problems[0], /^graphic 1 \(line 1\): is not valid JSON: /);
   assert.equal(problems[1], 'graphic 2 (line 5): title: String must contain at least 1 character(s)');
+});
+
+// ------------------------------------------------------------------ what a writer is offered
+
+test("an article is offered its platform's types for its sport, and no score graphic while it has no scores of its own", () => {
+  const cricket = articleGraphicMenu('peakodds', 'Cricket');
+  assert.deepEqual(cricket, { platform: 'peakodds', sport: 'Cricket', ownScores: [] });
+  assert.deepEqual(graphicTypesOffered(cricket!), graphicTypesOn('peakodds'));
+  assert.deepEqual(articleGraphicMenu('peakodds', 'Racing')?.sport, null);
+
+  const sleekdrops = articleGraphicMenu('sleekdrops', 'Home')!;
+  assert.deepEqual(graphicTypesOffered(sleekdrops), ['key-takeaways', 'spec-comparison', 'pros-cons', 'who-its-for', 'price-snapshot']);
+  assert.ok(graphicTypesOffered({ ...sleekdrops, ownScores: [4.2] }).includes('score-bars'));
+  assert.equal(articleGraphicMenu('another-site', 'Home'), null);
+});
+
+test("the menu gives each type's data fields, narrowed to the kinds and surfaces the article's sport is drawn on", () => {
+  const football = graphicMenuText(articleGraphicMenu('peakodds', 'Football')!);
+  assert.ok(football.includes('  data: {"tiles": [{"label": text, "value": number, "unit"?: text, "note"?: text}, ...]}'));
+  assert.ok(football.includes('"sport": "Football", "kind": "xg-race", "periodLabel": text'));
+  assert.ok(football.includes('"sport": "Football", "surface": "shot-map", "marks": [{"x": number, "y": number, "outcome": text, "label"?: text}, ...]'));
+  assert.ok(!graphicMenuText(articleGraphicMenu('peakodds', 'Golf')!).includes('- progression-chart:'));
+});
+
+const TWO_BLOCKS = ['Intro.', '', fenced(takeaways), '', 'Middle [3].', '', fenced(worm), '', 'End.'].join('\n');
+
+test('a graphic block is replaced or removed in place, and the prose around it is left as written', () => {
+  const replaced = rewriteGraphicBlocks(TWO_BLOCKS, (_, index) => (index === 1 ? graphicBlockMarkdown(bars) : undefined));
+  assert.equal(replaced, TWO_BLOCKS.replace(fenced(worm), ['```graphic', JSON.stringify(bars), '```'].join('\n')));
+
+  const removed = rewriteGraphicBlocks(TWO_BLOCKS, (_, index) => (index === 0 ? '' : undefined));
+  assert.equal(removed, ['Intro.', '', 'Middle [3].', '', fenced(worm), '', 'End.'].join('\n'));
+});
+
+test('a graphic left open is replaced up to the blank line that ends its JSON, not to the end of the body', () => {
+  const body = ['Intro.', '```graphic', JSON.stringify(takeaways), '', 'The rest of the piece.'].join('\n');
+  assert.equal(rewriteGraphicBlocks(body, () => graphicBlockMarkdown(takeaways)), [
+    'Intro.',
+    graphicBlockMarkdown(takeaways),
+    '',
+    'The rest of the piece.',
+  ].join('\n'));
+});
+
+test("an edit to the prose never reaches a graphic's JSON", () => {
+  const oneValue = { ...worm, data: { ...worm.data, series: [{ label: 'Australia', values: [12] }] } };
+  const body = ['Middle [3].', fenced(oneValue), 'End [4].'].join('\n');
+  const stripped = mapOutsideGraphicBlocks(body, (prose) => prose.replace(/ ?\[\d+\]/g, ''));
+  assert.equal(stripped, ['Middle.', fenced(oneValue), 'End.'].join('\n'));
+  assert.equal(mapOutsideGraphicBlocks('No graphics [2].', (prose) => prose.toUpperCase()), 'NO GRAPHICS [2].');
+
+  const opening = `${fenced(oneValue)}\n\nIntro [1].\n\n${fenced(oneValue)}\n\nEnd.`;
+  assert.equal(
+    mapOutsideGraphicBlocks(opening, (prose) => prose.replace(/ ?\[\d+\]/g, '').trim()),
+    `${fenced(oneValue)}\n\nIntro.\n\n${fenced(oneValue)}\n\nEnd.`,
+    'a body that opens with a graphic still does, and a trimming transform keeps the blank lines around a fence',
+  );
+});
+
+test('the takeaways a body opens with are read from its opening graphic, and kept as a list when it is dropped', () => {
+  assert.deepEqual(openingTakeawayPoints(`\n${fenced(takeaways)}\n\nIntro.`), takeaways.data.points);
+  assert.equal(openingTakeawayPoints(TWO_BLOCKS), null, 'not the first thing in the body');
+  assert.equal(openingTakeawayPoints(`${fenced(worm)}\n\nIntro.`), null, 'not a takeaways graphic');
+
+  const [opening, chart] = graphicBlocks(`${fenced(takeaways)}\n\n${fenced(worm)}`);
+  assert.equal(takeawaysAsList(opening), ['## Key takeaways', '', ...takeaways.data.points.map((point) => `- ${point}`)].join('\n'));
+  assert.equal(takeawaysAsList(chart), null);
 });

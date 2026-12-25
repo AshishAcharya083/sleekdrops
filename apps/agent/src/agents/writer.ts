@@ -27,6 +27,8 @@
 // claim audit fails any unsourced specific that background lets slip in.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
 import { voiceFor } from '../content/contract.js';
+import { articleGraphicMenu, graphicWritingBrief } from '../content/graphics.js';
+import { opensWithTakeaways } from '../content/readability.js';
 import { structureBrief } from '../content/shapes.js';
 import { dossierSources, numberedSourceList } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
@@ -102,6 +104,7 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
   // marker the writer puts in the body points at the entry the reader sees.
   const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
   const operator = operatorBrief(topic);
+  const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
   const result = await chat({
     platformId: ctx.platform.id,
@@ -195,7 +198,7 @@ ${amazon && ctx.edition.currency ? `  Never print a marketplace price (see the e
 ${shape && brief.faq?.length ? `- The FAQ is "## FAQ", then one "### Question?" per brief entry with a
   ${shape?.passageBudget.words.min}-${shape?.passageBudget.words.max} word answer under each. Answer engines quote these pairs directly,
   so every heading is a real question ending in "?".` : ''}
-
+${graphics ? `\n${graphicWritingBrief(graphics, { opensWithTakeaways: opensWithTakeaways(shape) })}\n` : ''}
 Before you reply, reread your draft against the voice rules and the byline
 voice, and fix what you find. A draft that ships a banned word goes straight
 back to you, and one that reads like the generic house voice rather than the

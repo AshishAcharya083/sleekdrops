@@ -148,6 +148,8 @@ one.
 One section per kind of buyer. The pick changes per segment and the piece says who each one is wrong for.
 
 OPENING - do not use any other opening formula:
+Open with the "Key takeaways" box, the key-takeaways graphic of
+3-5 short points, before any paragraph. Then open the prose like this:
 Open with the branch, not the winner. Two or three sentences that let a
 reader place themselves in one of the segments below, and an explicit statement
 that the pick changes per segment. Do not crown an overall winner in the
@@ -156,6 +158,9 @@ opening - this shape argues that there isn't one.
 RUNNING ORDER - the sections, in this order. "repeats" means one section per
 contender / segment / question, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:
+
+  - [open] Key takeaways (required)
+      The key-takeaways graphic titled "Key takeaways", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.
 
   - [open] Which of these you are (required, extractable answer)
       The segments, named as situations a reader recognises, and the pick each one lands on.
@@ -304,6 +309,29 @@ Build the outline to execute the shape, the angle and the keyword plan:
 - dek: use the plan's meta description, or a better one in 140-160 chars.
 - wordCountTarget: 1800, from the live SERP read. Do not raise it to pad.
 
+Graphics - the site draws each graphic from data the writer puts in the body. Plan the
+ones this piece carries under "graphics":
+- 2-5 besides the key takeaways, each chosen for what this piece argues and the
+  data the dossier holds. A type goes in the plan only when the dossier carries
+  every figure it needs: plan fewer when it cannot, never one on figures nobody
+  published.
+- The shape's Key takeaways section is drawn as a key-takeaways graphic: plan it
+  first, with section "opening".
+- Place each under the section whose point it makes, and give it a title that says
+  what it shows.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- spec-comparison: Two to four products side by side: up to ten spec rows, each a label and one value per product.
+  data: {"products": [text, ...], "rows": [{"label": text, "values": [text, ...]}, ...]}
+- pros-cons: What the product does well and where it falls short: one to six short points each.
+  data: {"pros": [text, ...], "cons": [text, ...]}
+- who-its-for: Who the product suits and who it does not: one to five short points each.
+  data: {"goodFor": [text, ...], "notFor": [text, ...]}
+- price-snapshot: One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).
+  data: {"date": text, "currency": text, "prices": [{"retailer": text, "price": number, "note"?: text}, ...]}
+
 Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
@@ -319,6 +347,10 @@ Return JSON:
                "extractable": boolean (true for exactly 4 of the sections),
                "points": string[] (what it must cover, which products/facts from the
                dossier to use, and for an extractable section the answer block verbatim)}],
- "faq": [{"question": string}] (3-5 long-tail questions — prefer the plan's PAA list)}
+ "faq": [{"question": string}] (3-5 long-tail questions — prefer the plan's PAA list),
+ "graphics": [{"type": string (one of the graphic types above),
+               "section": string (the heading it sits under, or "opening"),
+               "title": string (what it shows, up to 90 chars),
+               "data": string (the dossier facts, figures or prices that fill it)}]}
 
 === outcome: ok

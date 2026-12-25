@@ -24,6 +24,7 @@ import {
   runSeoReviewer,
 } from './seoReviewer.js';
 import { promptContextFromSeed } from './context.js';
+import { graphicBlockMarkdown } from '../content/graphics.js';
 import { readabilityProblems } from '../content/readability.js';
 import { selectShape, shapeRecord } from '../content/shapes.js';
 import { detectSlop } from '../content/slop.js';
@@ -475,7 +476,7 @@ test('a wall of text is filed as Readability issues and sends the draft back, ho
   assert.deepEqual(
     readability.map((issue) => [issue.severity, issue.issue]),
     [
-      ['high', `${ISSUE_PREFIX.readability}the draft does not open with a "## Key takeaways" heading followed by a bulleted list.`],
+      ['high', `${ISSUE_PREFIX.readability}the draft does not open with the Key takeaways graphic.`],
       ['high', `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 3 with no list, table or graphic between them.`],
     ],
   );
@@ -557,11 +558,26 @@ const readabilityIssues = (review: SeoReview): string[] =>
 
 const shortParagraph = (i: number) => `Point ${i} takes one short sentence. It adds a second.`;
 
+const TAKEAWAY_POINTS = [
+  'A line gives the underdog a head start.',
+  'Prices near 1.90 imply about a 52.6% chance.',
+  'The margin is the gap above 100%.',
+];
+
+const TAKEAWAYS_LIST = ['## Key takeaways', ...TAKEAWAY_POINTS.map((point) => `- ${point}`)].join('\n\n');
+
+/** The same takeaways as the opening graphic the writer now draws them in. */
+const TAKEAWAYS_GRAPHIC = graphicBlockMarkdown({
+  type: 'key-takeaways',
+  title: 'Key takeaways',
+  alt: TAKEAWAY_POINTS.join(' '),
+  sources: [{ label: 'PunterGang' }],
+  assumptions: [],
+  data: { points: TAKEAWAY_POINTS },
+});
+
 const SCANNABLE_GUIDE = [
-  '## Key takeaways',
-  '- A line gives the underdog a head start.',
-  '- Prices near 1.90 imply about a 52.6% chance.',
-  '- The margin is the gap above 100%.',
+  TAKEAWAYS_LIST,
   '## What it means',
   shortParagraph(1),
   shortParagraph(2),
@@ -574,18 +590,23 @@ test('the review sends a PunterGang guide without Key takeaways back, and passes
   assert.deepEqual(readabilityIssues(scannable), []);
   assert.equal(scannable.pass, true);
 
+  const drawn = await reviewDraft(peakoddsSeed, 'punter-guide', SCANNABLE_GUIDE.replace(TAKEAWAYS_LIST, TAKEAWAYS_GRAPHIC));
+  assert.deepEqual(readabilityIssues(drawn), []);
+  assert.equal(drawn.pass, true);
+
   const untitled = SCANNABLE_GUIDE.replace('## Key takeaways\n\n', '');
   const review = await reviewDraft(peakoddsSeed, 'punter-guide', untitled);
   assert.deepEqual(readabilityIssues(review), [
-    `${ISSUE_PREFIX.readability}the draft does not open with a "## Key takeaways" heading followed by a bulleted list.`,
+    `${ISSUE_PREFIX.readability}the draft does not open with the Key takeaways graphic.`,
   ]);
   assert.equal(review.pass, false);
 });
 
-test('the review sends a wall of paragraphs back on SleekDrops, which owes no Key takeaways', async () => {
+test('the review sends a SleekDrops wall of paragraphs with no Key takeaways back', async () => {
   const wall = Array.from({ length: 6 }, (_, i) => shortParagraph(i)).join('\n\n');
   const review = await reviewDraft(sleekdropsSeed, 'question-led', wall);
   assert.deepEqual(readabilityIssues(review), [
+    `${ISSUE_PREFIX.readability}the draft does not open with the Key takeaways graphic.`,
     `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 1 with no list, table or graphic between them.`,
   ]);
   assert.equal(review.pass, false);

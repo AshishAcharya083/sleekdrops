@@ -128,7 +128,7 @@ one.
 A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
 
 OPENING - do not use any other opening formula:
-Open with the "## Key takeaways" heading and its bulleted list of
+Open with the "Key takeaways" box, the key-takeaways graphic of
 3-5 short points, before any paragraph. Then go straight into the first
 section: no scene-setting, no history of the sport and no hype.
 Short paragraphs - one to three sentences, never more than 4 - and a
@@ -141,7 +141,7 @@ fixture / pick / team or angle / question, not one section. Headings are written
 piece in this shape's naming, not copied from the labels below:
 
   - [open] Key takeaways (required)
-      A "## Key takeaways" heading, then a bulleted list of 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.
+      The key-takeaways graphic titled "Key takeaways", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.
 
   - [open] Where things stand (required, extractable answer)
       What has changed and when, from dated sources in the dossier, in two or three short paragraphs.
@@ -239,6 +239,47 @@ Build the outline to execute the shape, the angle and the keyword plan:
 - dek: use the plan's meta description, or a better one in 140-160 chars.
 - wordCountTarget: 1100, from the live SERP read. Do not raise it to pad.
 
+Graphics - the site draws each graphic from data the writer puts in the body. Plan the
+ones this piece carries under "graphics":
+- 2-5 besides the key takeaways, each chosen for what this piece argues and the
+  data the dossier holds. A type goes in the plan only when the dossier carries
+  every figure it needs: plan fewer when it cannot, never one on figures nobody
+  published.
+- The shape's Key takeaways section is drawn as a key-takeaways graphic: plan it
+  first, with section "opening".
+- Place each under the section whose point it makes, and give it a title that says
+  what it shows.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- stat-tiles: One to four headline figures: tiles, each a label, a number value, an optional unit and an optional one-line note.
+  data: {"tiles": [{"label": text, "value": number, "unit"?: text, "note"?: text}, ...]}
+- bar-chart: Two to ten bars, each a label and an amount of one measure (zero or more), in one optional unit.
+  data: {"unit"?: text, "bars": [{"label": text, "value": number}, ...]}
+- comparison: Two subjects side by side: two columns, then up to eight rows, each a label and one short value per column.
+  data: {"columns": [text, text], "rows": [{"label": text, "values": [text, text]}, ...]}
+- steps: Two to eight steps in order, or dated events on a timeline: each a label with an optional detail and an optional when.
+  data: {"steps": [{"label": text, "detail"?: text, "when"?: text}, ...]}
+- worked-example: A made-up calculation a reader can follow: one to six lines, each a label and its working, then the result. The site always labels it as a made-up example, so it needs at least one assumption stating its inputs.
+  data: {"lines": [{"label": text, "working": text}, ...], "result": text}
+- callout: One boxed point of up to 300 characters, with a tone of note, tip or warning.
+  data: {"tone": "note" | "tip" | "warning", "text": text}
+- implied-chance-bar: The chance each selection's decimal odds imply, which the site works out and labels "Chance implied by the odds", never as a prediction. Needs one to six selections, each a label and its decimal odds from the research, plus seenAt, the time the prices were seen with its UTC offset (2026-12-24T19:30:00+11:00), and timeZone, its IANA name (Australia/Sydney).
+  data: {"seenAt": text, "timeZone": text, "selections": [{"label": text, "decimalOdds": number}, ...]}
+- progression-chart: How a game unfolded, for one or two series of the same length: a cricket worm (the running total of runs) or manhattan (runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball (the running margin), or an xg-race (running expected goals) for Football. Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as what it scored in each period from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.
+  Every kind takes the amount scored in each period, never a running total: the site adds them up itself, so for overs 1-3 scored 8, 7 and 12 write [8, 7, 12], not [8, 15, 27]. Series start at the first period of the match or innings, and the site prints each series' sum as its score. A worm with two series is read as both teams' completed innings and the site names the winner from them, so two series only for two whole innings; part of an innings is one series.
+  data: {"sport": "Football", "kind": "xg-race", "periodLabel": text, "series": [{"label": text, "values": [number, ...]}, ...], "markers"?: [{"series": number, "period": number, "label": text}, ...]}
+- surface-placement: Where things happened, drawn on the playing area: a cricket wagon-wheel or pitch-map, a football shot-map, a basketball shot-chart or tennis serve-placement. Needs the sport, the surface and up to 60 marks, each an x, y, outcome and optional label, placed only where a researched page published them; never invent positions.
+  x and y are in 0..1 inclusive. x runs left to right and y top to bottom, as the drawing is seen:
+  - wagon-wheel: the ground from above, batter at (0.5, 0.5), bowler's end towards y=0. A mark is where the shot finished.
+  - pitch-map: the strip seen from behind the bowler, y=0 at the bowler's popping crease, y=1 at the batter's stumps, x=0.5 on middle stump. A mark is where the ball pitched.
+  - shot-map: the attacking half, goal centred at the top (y=0), halfway line at y=1. A mark is where the shot was taken.
+  - shot-chart: a half court, basket centred at the top (y=0), halfway line at y=1.
+  - serve-placement: the receiver's service boxes seen from behind the server, service line at y=0, net at y=1, centre service line at x=0.5.
+  outcome is a short plain label (4, Goal, Made, Ace).
+  data: {"sport": "Football", "surface": "shot-map", "marks": [{"x": number, "y": number, "outcome": text, "label"?: text}, ...]}
+
 Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
@@ -254,6 +295,10 @@ Return JSON:
                "extractable": boolean (true for exactly 2 of the sections),
                "points": string[] (what it must cover, which facts, figures and prices
                from the dossier to use, and for an extractable section the answer block verbatim)}],
- "faq": [{"question": string}] (only the long-tail questions no section above answers — prefer the plan's PAA list; [] when there are none)}
+ "faq": [{"question": string}] (only the long-tail questions no section above answers — prefer the plan's PAA list; [] when there are none),
+ "graphics": [{"type": string (one of the graphic types above),
+               "section": string (the heading it sits under, or "opening"),
+               "title": string (what it shows, up to 90 chars),
+               "data": string (the dossier facts, figures or prices that fill it)}]}
 
 === outcome: ok

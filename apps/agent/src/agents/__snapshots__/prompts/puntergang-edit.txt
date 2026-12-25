@@ -207,6 +207,7 @@ works — this is a surgical edit, not a rewrite. Never add facts that are not i
 the research dossier: where an issue says a claim is unverified, cut it or
 hedge it in plain words rather than replacing it with a figure from memory.
 Keep all /go/<slug> links intact (fix them if malformed).
+Keep every graphic block - its ```graphic fences and the JSON between them - where it is and as it is, unless an issue below names it. A graphic you change or add follows the graphic rules below.
 
 EDITORIAL ANGLE - decided before the piece was outlined. This is what the
 article argues, and every stage after it is held to this record.
@@ -247,6 +248,53 @@ These issue classes are not fixed the same way as an ordinary editorial note:
   restructure, never pad and never cut substance to get under a limit.
 
 Voice scan: clean. Do not introduce banned vocabulary, phrases or structures while editing.
+
+Graphics - the site draws each graphic from a small block of JSON in the body, in its own style. You never write HTML, SVG or an image.
+- Carry 2-5 graphics besides the key takeaways, chosen for this piece from the types below by the data the dossier holds. The brief's "graphics" list is the plan: follow it, changing a type, title or place only for a better fit the dossier can fill. Fewer than 2 is right when the dossier cannot fill more; never invent a figure to make one.
+- The piece opens with its Key takeaways as a key-takeaways graphic titled "Key takeaways": the very first thing in the body, in place of a heading and a list, with 3-5 points of at most 25 words, each a fact or judgement the piece goes on to support.
+- Put each graphic on lines of its own after the paragraph that introduces it, never inside a list, quote or table. The prose says what the graphic shows; it does not repeat every figure.
+- Write each block exactly like this, the fences on lines of their own and the JSON on one line:
+```graphic
+{"type":"<type>","title":"...","alt":"...","sources":[{"label":"...","url":"https://..."}],"assumptions":[],"data":{}}
+```
+- "type" is one of the types listed for this piece, and "data" holds exactly the fields its shape shows, no others ("?" marks an optional field).
+- "title": what the graphic shows, in up to 90 characters.
+- "alt": the graphic as text for a reader who cannot see it, in up to 600 characters: what it shows and the figures that matter.
+- "sources": one to four, each a "label" and the "url" of the dossier source its figures came from - the one place a body carries a source's url. A graphic that takes any figure from the dossier cites at least one of those sources by its url, and never a url the dossier does not carry.
+- "assumptions": up to four. Every figure that is not in the dossier is stated here as the assumption it is, and the site then tags the graphic "Illustrative figures". [] when every figure comes from the dossier.
+- Every number in the title, the alt and the data is in the dossier or in the graphic's own assumptions. Never invent, estimate, round or convert a figure to fill a graphic, and never copy a source's whole table: show the figures the point needs.
+- Plain text in every field: no HTML, markdown, SVG, image or [n] citation marker - "sources" is how a graphic cites.
+- Every word is held to the same editorial and compliance rules as the article.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- stat-tiles: One to four headline figures: tiles, each a label, a number value, an optional unit and an optional one-line note.
+  data: {"tiles": [{"label": text, "value": number, "unit"?: text, "note"?: text}, ...]}
+- bar-chart: Two to ten bars, each a label and an amount of one measure (zero or more), in one optional unit.
+  data: {"unit"?: text, "bars": [{"label": text, "value": number}, ...]}
+- comparison: Two subjects side by side: two columns, then up to eight rows, each a label and one short value per column.
+  data: {"columns": [text, text], "rows": [{"label": text, "values": [text, text]}, ...]}
+- steps: Two to eight steps in order, or dated events on a timeline: each a label with an optional detail and an optional when.
+  data: {"steps": [{"label": text, "detail"?: text, "when"?: text}, ...]}
+- worked-example: A made-up calculation a reader can follow: one to six lines, each a label and its working, then the result. The site always labels it as a made-up example, so it needs at least one assumption stating its inputs.
+  data: {"lines": [{"label": text, "working": text}, ...], "result": text}
+- callout: One boxed point of up to 300 characters, with a tone of note, tip or warning.
+  data: {"tone": "note" | "tip" | "warning", "text": text}
+- implied-chance-bar: The chance each selection's decimal odds imply, which the site works out and labels "Chance implied by the odds", never as a prediction. Needs one to six selections, each a label and its decimal odds from the research, plus seenAt, the time the prices were seen with its UTC offset (2026-12-24T19:30:00+11:00), and timeZone, its IANA name (Australia/Sydney).
+  data: {"seenAt": text, "timeZone": text, "selections": [{"label": text, "decimalOdds": number}, ...]}
+- progression-chart: How a game unfolded, for one or two series of the same length: a cricket worm (the running total of runs) or manhattan (runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball (the running margin), or an xg-race (running expected goals) for Football. Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as what it scored in each period from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.
+  Every kind takes the amount scored in each period, never a running total: the site adds them up itself, so for overs 1-3 scored 8, 7 and 12 write [8, 7, 12], not [8, 15, 27]. Series start at the first period of the match or innings, and the site prints each series' sum as its score. A worm with two series is read as both teams' completed innings and the site names the winner from them, so two series only for two whole innings; part of an innings is one series.
+  data: {"sport": "Football", "kind": "xg-race", "periodLabel": text, "series": [{"label": text, "values": [number, ...]}, ...], "markers"?: [{"series": number, "period": number, "label": text}, ...]}
+- surface-placement: Where things happened, drawn on the playing area: a cricket wagon-wheel or pitch-map, a football shot-map, a basketball shot-chart or tennis serve-placement. Needs the sport, the surface and up to 60 marks, each an x, y, outcome and optional label, placed only where a researched page published them; never invent positions.
+  x and y are in 0..1 inclusive. x runs left to right and y top to bottom, as the drawing is seen:
+  - wagon-wheel: the ground from above, batter at (0.5, 0.5), bowler's end towards y=0. A mark is where the shot finished.
+  - pitch-map: the strip seen from behind the bowler, y=0 at the bowler's popping crease, y=1 at the batter's stumps, x=0.5 on middle stump. A mark is where the ball pitched.
+  - shot-map: the attacking half, goal centred at the top (y=0), halfway line at y=1. A mark is where the shot was taken.
+  - shot-chart: a half court, basket centred at the top (y=0), halfway line at y=1.
+  - serve-placement: the receiver's service boxes seen from behind the server, service line at y=0, net at y=1, centre service line at x=0.5.
+  outcome is a short plain label (4, Goal, Made, Ace).
+  data: {"sport": "Football", "surface": "shot-map", "marks": [{"x": number, "y": number, "outcome": text, "label"?: text}, ...]}
 
 Research dossier (fact boundary):
 {

@@ -8,8 +8,9 @@
 // is the one exception: each answer sits under its own question, which the
 // site builds FAQPage markup from, so its answers are not counted as a run.
 //
-// A shape that opens with Key takeaways is also held to it here: the heading
-// first, then a list of short points.
+// A shape that opens with Key takeaways is also held to it here: the
+// key-takeaways graphic first, or the heading and list a draft written before
+// graphics carries, then short points either way.
 import { excerpt } from '../lib/excerpt.js';
 import {
   countWords,
@@ -20,6 +21,7 @@ import {
   proseLines,
   SENTENCE_BOUNDARY,
 } from '../lib/markdownText.js';
+import type { ArticleShape, ShapeSection } from './shapes.js';
 
 /** Every threshold the check gates on. The writer and editor prompts quote the same numbers. */
 export const READABILITY_LIMITS = {
@@ -39,6 +41,30 @@ export const KEY_TAKEAWAYS = {
   pointWords: 25,
 } as const;
 
+/** The section a shape opens with to ask for Key takeaways. */
+export const KEY_TAKEAWAYS_SECTION: ShapeSection = {
+  kind: KEY_TAKEAWAYS.kind,
+  label: KEY_TAKEAWAYS.heading,
+  required: true,
+  slot: 'open',
+  purpose: `The key-takeaways graphic titled "${KEY_TAKEAWAYS.heading}", with ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words each: the facts and the judgement the piece goes on to support, nothing it does not.`,
+  carriesAnswer: false,
+};
+
+/** How a shape that opens with Key takeaways tells the writer to start. */
+export const KEY_TAKEAWAYS_OPENING = `Open with the "${KEY_TAKEAWAYS.heading}" box, the key-takeaways graphic of
+${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} short points, before any paragraph.`;
+
+/** A shape that keeps its own opening for the prose but starts with Key takeaways first. */
+export function withTakeawaysOpening(shape: ArticleShape): ArticleShape {
+  if (opensWithTakeaways(shape)) return shape;
+  return {
+    ...shape,
+    openingStyle: `${KEY_TAKEAWAYS_OPENING} Then open the prose like this:\n${shape.openingStyle}`,
+    sections: [KEY_TAKEAWAYS_SECTION, ...shape.sections],
+  };
+}
+
 export type ReadabilityProblemKind =
   | 'long-paragraph'
   | 'unbroken-run'
@@ -57,6 +83,12 @@ export interface ReadabilityProblem {
 export interface ReadabilityOptions {
   /** The draft's shape opens with a Key takeaways list. */
   opensWithTakeaways: boolean;
+  /**
+   * The points of the key-takeaways graphic the draft opens with, as the
+   * graphic catalogue reads them (openingTakeawayPoints); null or absent when
+   * it opens with none.
+   */
+  openingTakeawayPoints?: readonly string[] | null;
 }
 
 /** How much of a paragraph or point a problem quotes, so the editor can find it. */
@@ -66,7 +98,7 @@ const QUOTED_TEXT_CHARS = 60;
 export function readabilityProblems(markdown: string, options: ReadabilityOptions): ReadabilityProblem[] {
   const list = markdownBlocks(normaliseBreaks(markdown).split('\n'), proseLines(markdown));
   return [
-    ...(options.opensWithTakeaways ? takeawaysProblems(list) : []),
+    ...(options.opensWithTakeaways ? takeawaysProblems(list, options.openingTakeawayPoints ?? null) : []),
     ...longParagraphs(list),
     ...unbrokenRuns(list),
   ].sort((a, b) => a.line - b.line);
@@ -130,35 +162,46 @@ function unbrokenRuns(list: MarkdownBlock[]): ReadabilityProblem[] {
   return problems;
 }
 
-function takeawaysProblems(list: MarkdownBlock[]): ReadabilityProblem[] {
-  const { heading, minPoints, maxPoints, pointWords } = KEY_TAKEAWAYS;
+/** The opening takeaways and the line they start on, from the graphic or from the heading and list. */
+function openingTakeaways(list: MarkdownBlock[], graphicPoints: readonly string[] | null): { line: number; points: readonly string[] } | null {
   const [first, second] = list;
-  if (first?.kind !== 'heading' || !isTakeawaysHeading(first.text) || second?.kind !== 'list') {
+  if (first?.kind === 'fence' && graphicPoints !== null) return { line: first.line, points: graphicPoints };
+  if (first?.kind === 'heading' && isTakeawaysHeading(first.text) && second?.kind === 'list') {
+    return { line: second.line, points: second.items };
+  }
+  return null;
+}
+
+function takeawaysProblems(list: MarkdownBlock[], graphicPoints: readonly string[] | null): ReadabilityProblem[] {
+  const { heading, minPoints, maxPoints, pointWords } = KEY_TAKEAWAYS;
+  const takeaways = openingTakeaways(list, graphicPoints);
+  if (!takeaways) {
     return [
       {
         kind: 'missing-takeaways',
-        line: first?.line ?? 1,
-        message: `the draft does not open with a "## ${heading}" heading followed by a bulleted list`,
-        fix: `Start the body with "## ${heading}" and a bulleted list of ${minPoints}-${maxPoints} short points drawn from the piece, before anything else.`,
+        line: list[0]?.line ?? 1,
+        message: `the draft does not open with the ${heading} graphic`,
+        fix: `Start the body with the key-takeaways graphic titled "${heading}", holding ${minPoints}-${maxPoints} short points drawn from the piece, before anything else.`,
       },
     ];
   }
+  const { line, points } = takeaways;
   const problems: ReadabilityProblem[] = [];
-  if (second.items.length < minPoints || second.items.length > maxPoints) {
+  if (points.length < minPoints || points.length > maxPoints) {
     problems.push({
       kind: 'takeaways-count',
-      line: second.line,
-      message: `the ${heading} list has ${second.items.length} point(s)`,
+      line,
+      message: `the ${heading} list has ${points.length} point(s)`,
       fix: `Give the ${heading} list ${minPoints}-${maxPoints} points, each one the piece goes on to support.`,
     });
   }
-  for (const item of second.items) {
-    const words = countWords([item]);
+  for (const point of points) {
+    const words = countWords([point]);
     if (words > pointWords) {
       problems.push({
         kind: 'long-takeaway',
-        line: second.line,
-        message: `a ${heading} point runs ${words} words ("${quoted(item)}")`,
+        line,
+        message: `a ${heading} point runs ${words} words ("${quoted(point)}")`,
         fix: `Cut each ${heading} point to ${pointWords} words or fewer: one fact or judgement per point, with the detail left for the body.`,
       });
     }

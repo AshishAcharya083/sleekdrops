@@ -41,6 +41,8 @@ const { runSeoReviewer } = await import('./seoReviewer.js');
 const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runComplianceFixer } = await import('./complianceFixer.js');
+const { runGraphicFixer } = await import('./graphicFixer.js');
+const { articleGraphicMenu, graphicBlockReports } = await import('../content/graphics.js');
 const { complianceReport } = await import('../content/compliance.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord } = await import('../content/shapes.js');
@@ -279,6 +281,10 @@ const brief: ContentBrief = {
   sections: [{ heading: 'Hard floors', kind: 'segment', points: ['Shark Detect Pro'] }],
   faq: [{ question: 'How long do stick vacuum batteries last?' }],
   structureShape: shape,
+  graphics: [
+    { type: 'spec-comparison', section: 'Hard floors', title: 'Dyson V15 and Shark Detect Pro', data: 'Suction and eco run time from the facts.' },
+    { type: 'pros-cons', section: 'Hard floors', title: 'Shark Detect Pro', data: 'Run time against the battery replacement cost.' },
+  ],
 } as ContentBrief;
 
 const draft = `## Hard floors
@@ -291,13 +297,15 @@ The [Shark Detect Pro](/go/shark-detect-pro) ran 61 minutes in eco mode.[1]
 
 Owners report 18-24 months.`;
 
-const replies: Array<[RegExp, string]> = [
+// A reply is read when the call is made, so it may name a fixture declared further down.
+const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
   [/^Propose the search queries/, '{"candidates": ["best cordless stick vacuum australia"]}'],
   [/You are a senior SEO strategist/, JSON.stringify(plan)],
   [/You are the commissioning editor/, JSON.stringify(angle)],
+  [/Create the SEO content brief[\s\S]*Category: Football/, () => JSON.stringify(pgBrief)],
   [/Create the SEO content brief/, JSON.stringify(brief)],
   [/^Grade one thing, hard/, '{"additions": [], "missing": [], "verdict": "on par"}'],
   [/^Audit every specific/, '{"claims": [], "notes": ""}'],
@@ -319,6 +327,7 @@ const replies: Array<[RegExp, string]> = [
     }),
   ],
   [/^Reword each flagged sentence/, '{"replacements": []}'],
+  [/^Repair each graphic below/, '{"graphics": [{"block": 1, "graphic": null}]}'],
   [/products/i, '{"products": []}'],
 ];
 
@@ -326,7 +335,8 @@ function stubbed(calls: StubbedCall[]) {
   return async (call: StubbedCall): Promise<string> => {
     calls.push(call);
     if (call.kind === 'image') throw new Error('stubbed image model returns no image');
-    return replies.find(([pattern]) => pattern.test(call.prompt))?.[1] ?? '{}';
+    const reply = replies.find(([pattern]) => pattern.test(call.prompt))?.[1] ?? '{}';
+    return typeof reply === 'function' ? reply() : reply;
   };
 }
 
@@ -605,6 +615,10 @@ const pgBrief: ContentBrief = {
   sections: [{ heading: 'Key takeaways', kind: 'key-takeaways', points: ['Window dates', 'Scoring rates'] }],
   faq: [],
   structureShape: pgShape,
+  graphics: [
+    { type: 'key-takeaways', section: 'opening', title: 'Key takeaways', data: 'The window dates and the Arsenal scoring rate.' },
+    { type: 'stat-tiles', section: 'Where things stand', title: 'Arsenal so far', data: '31 league goals in 17 matches, from the Premier League stats.' },
+  ],
 } as ContentBrief;
 
 const pgDraft = `## Key takeaways
@@ -723,4 +737,23 @@ test('puntergang outline myth-buster', async () => {
       tracker(),
     ),
   );
+});
+
+// The graphics repair at assembly: a tile with a figure the dossier does not
+// carry, as the check reports it.
+test('puntergang graphics repair', async () => {
+  const tiles = {
+    type: 'stat-tiles',
+    title: 'Arsenal so far',
+    alt: 'Arsenal have 33 league goals in 17 matches.',
+    sources: [{ label: 'Premier League', url: 'https://www.premierleague.com/stats/clubs' }],
+    assumptions: [],
+    data: { tiles: [{ label: 'League goals', value: 33 }, { label: 'Matches', value: 17 }] },
+  };
+  const menu = articleGraphicMenu(puntergang.platform.id, 'Football')!;
+  const body = ['```graphic', JSON.stringify(tiles), '```'].join('\n');
+  const failing = graphicBlockReports(body, { platform: menu.platform, sport: menu.sport, evidence: pgDossier, compliance: puntergang }).map(
+    (report) => ({ block: report.index + 1, json: report.block.json, problems: report.problems }),
+  );
+  await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
 });

@@ -9,9 +9,9 @@
 // parts, and none of them is here. The responsible-gambling footer is not a
 // section either: the assembler appends it from the edition's data, so no
 // model ever writes it.
-import { KEY_TAKEAWAYS, READABILITY_LIMITS } from '../../content/readability.js';
+import { KEY_TAKEAWAYS_OPENING, KEY_TAKEAWAYS_SECTION, READABILITY_LIMITS } from '../../content/readability.js';
 import type { PostTypeDef } from '../../content/catalogue.js';
-import type { ArticleShape, ShapeSection } from '../../content/shapes.js';
+import type { ArticleShape } from '../../content/shapes.js';
 
 /**
  * The picks table header, column for column. `content/compliance.ts` rejects any other.
@@ -226,18 +226,7 @@ explicit time zone), who leads it on the evidence, and the lean. ${NO_FOOTER_NOT
   },
 ];
 
-/** The opening every PunterGang guide and explainer starts with. */
-const KEY_TAKEAWAYS_SECTION: ShapeSection = {
-  kind: KEY_TAKEAWAYS.kind,
-  label: KEY_TAKEAWAYS.heading,
-  required: true,
-  slot: 'open',
-  purpose: `A "## ${KEY_TAKEAWAYS.heading}" heading, then a bulleted list of ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words each: the facts and the judgement the piece goes on to support, nothing it does not.`,
-  carriesAnswer: false,
-};
-
-const TAKEAWAYS_OPENING = `Open with the "## ${KEY_TAKEAWAYS.heading}" heading and its bulleted list of
-${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} short points, before any paragraph. Then go straight into the first
+const TAKEAWAYS_OPENING = `${KEY_TAKEAWAYS_OPENING} Then go straight into the first
 section: no scene-setting, no history of the sport and no hype.`;
 
 const SCANNABLE_NOTE = `Short paragraphs - one to three sentences, never more than ${READABILITY_LIMITS.paragraphSentences} - and a

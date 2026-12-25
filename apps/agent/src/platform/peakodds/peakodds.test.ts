@@ -245,7 +245,7 @@ test('guides and explainers take PunterGang shapes, every guide shape opening wi
       if (shape.id !== PUNTERGANG_MYTH_BUSTER_SHAPE.id) {
         assert.equal(shape.sections[0].kind, KEY_TAKEAWAYS.kind, `${shape.id} does not open with the takeaways`);
         assert.equal(shape.sections[0].label, KEY_TAKEAWAYS.heading);
-        assert.match(shape.openingStyle, /## Key takeaways/);
+        assert.match(shape.openingStyle, /"Key takeaways" box, the key-takeaways graphic/);
       }
       assert.match(shape.openingStyle, /site appends/, `${shape.id} would ask the model for the footer`);
       const wording = [shape.description, shape.name, shape.openingStyle, ...shape.sections.flatMap((s) => [s.label, s.purpose])];

@@ -19,7 +19,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { platformImageModel, UsageTracker } from '../llm/index.js';
-import { assembleWithRepair } from './complianceRepair.js';
+import { assembleWithCheckedGraphics } from './checkedAssembly.js';
 import { parseStageParam, type StageParse } from './retry.js';
 import { ASSEMBLE_REPAIR_AGENT, modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
 import { scrubSecrets, stageBudgetSeconds, stageTimeoutError } from './stageTimeout.js';
@@ -101,8 +101,8 @@ const callAgent: StageCall = async function (
       return revised.seoTitle ? `SEO title: ${revised.seoTitle}\n\n${revised.body}` : revised.body;
     }
     case 'assemble': {
-      // The same repair the pipeline runs, on a copy: nothing it rewords is stored.
-      const { assembled } = await assembleWithRepair(ctx, article, [], tracker, () =>
+      // The same graphics check and repair the pipeline runs, on a copy: nothing it changes is stored.
+      const { assembled } = await assembleWithCheckedGraphics(ctx, article, [], tracker, () =>
         modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
       );
       return assembled;

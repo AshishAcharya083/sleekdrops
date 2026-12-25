@@ -2,6 +2,7 @@
 //
 // `StructureShape` is the shape recorded on an article (content/shapes.ts):
 // the structure behind one of the catalogue's shape ids.
+import { z } from 'zod';
 import type { ShapeRecord as StructureShape } from '../content/shapes.js';
 import type { HeroImageSource } from '../distribution/types.js';
 
@@ -612,6 +613,22 @@ export interface EditorialAngle {
   bylineRationale: string;
 }
 
+/**
+ * One graphic the outliner plans for the piece. The writer writes it, and may
+ * change it where writing shows a better fit; which types an article may plan
+ * is the outliner's check, against the catalogue for its platform and sport.
+ */
+export const plannedGraphicSchema = z.object({
+  type: z.string().trim().min(1),
+  /** The heading it sits under, or "opening" for the key takeaways. */
+  section: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  /** The dossier facts, figures or prices that fill it. */
+  data: z.string().trim().min(1),
+});
+
+export type PlannedGraphic = z.infer<typeof plannedGraphicSchema>;
+
 export interface ContentBrief {
   seoTitle: string;
   dek: string;
@@ -645,6 +662,8 @@ export interface ContentBrief {
    * shape downstream.
    */
   structureShape?: StructureShape;
+  /** The graphics the piece carries. Absent on a brief outlined before agents chose graphics. */
+  graphics?: PlannedGraphic[];
 }
 
 export interface SeoReview {

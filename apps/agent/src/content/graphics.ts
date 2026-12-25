@@ -28,7 +28,8 @@ import {
   researchSawOddsAt,
   type ComplianceContext,
 } from './compliance.js';
-import { parseOffsetTimestamp } from './contract.js';
+import { parseOffsetTimestamp, RAW_MERCHANT } from './contract.js';
+import { KEY_TAKEAWAYS } from './readability.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS, type PeakoddsSport } from '../platform/peakodds/index.js';
@@ -418,10 +419,15 @@ export const GRAPHIC_TYPES = [
   {
     type: 'progression-chart',
     description:
-      'How a game unfolded, for one or two series of the same length: a cricket worm (runs by over, accumulated) or manhattan ' +
-      '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball, or an xg-race (expected goals) for Football. ' +
-      'Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as its value in every period ' +
-      'from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.',
+      'How a game unfolded, for one or two series of the same length: a cricket worm (the running total of runs) or manhattan ' +
+      '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball (the running margin), or an xg-race ' +
+      '(running expected goals) for Football. Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), ' +
+      'each series as what it scored in each period from published figures, and optional markers such as wickets, each ' +
+      'naming its series and period by 0-based position.\n' +
+      'Every kind takes the amount scored in each period, never a running total: the site adds them up itself, so for ' +
+      'overs 1-3 scored 8, 7 and 12 write [8, 7, 12], not [8, 15, 27]. Series start at the first period of the match or ' +
+      "innings, and the site prints each series' sum as its score. A worm with two series is read as both teams' completed " +
+      'innings and the site names the winner from them, so two series only for two whole innings; part of an innings is one series.',
     platforms: PUNTERGANG,
     sports: sportsOf(PROGRESSION_KIND_SPORTS),
     data: progressionChartData,
@@ -562,6 +568,124 @@ function fitsSport(sports: readonly string[] | 'all', sport: string | null): boo
   return sports === 'all' || (sport !== null && sports.includes(sport));
 }
 
+// ------------------------------------------------------------------ what a writer is offered
+
+/** How many graphics an article carries besides its key takeaways. */
+export const GRAPHICS_PER_ARTICLE = { min: 2, max: 5 } as const;
+
+/** Types that show SleekDrops' own scores, offered only to an article that has some. */
+const OWN_SCORE_TYPES: ReadonlySet<GraphicType> = new Set<GraphicType>(['score-bars', 'value-chart']);
+
+/** What decides the graphics one article may carry. */
+export interface GraphicMenu {
+  platform: GraphicPlatform;
+  /** The article's sport on PunterGang; null elsewhere. */
+  sport: PeakoddsSport | null;
+  /** SleekDrops' own scores for the article, the only scores a graphic may show. */
+  ownScores: readonly number[];
+}
+
+/** The sport a platform's article is about, read from its category. */
+const SPORT_OF: Readonly<Record<GraphicPlatform, (category: string) => PeakoddsSport | null>> = {
+  [PEAKODDS_PLATFORM_ID]: (category) => (PEAKODDS_SPORTS.find((sport) => sport === category) ?? null),
+  [SLEEKDROPS_PLATFORM_ID]: () => null,
+};
+
+/** The menu for an article on this platform in this category; null on a platform that draws no graphics. */
+export function articleGraphicMenu(platformId: string, category: string): GraphicMenu | null {
+  if (!isGraphicPlatform(platformId)) return null;
+  // No stage scores a product yet, so no article has a score a graphic may show.
+  return { platform: platformId, sport: SPORT_OF[platformId](category), ownScores: [] };
+}
+
+/** The types a writer may choose for this article. */
+export function graphicTypesOffered(menu: GraphicMenu): GraphicType[] {
+  return graphicTypesFor(menu.platform, menu.sport).filter((type) => menu.ownScores.length > 0 || !OWN_SCORE_TYPES.has(type));
+}
+
+/** The values an enumerated field may take in this article, where the article narrows them. */
+type FieldValues = Readonly<Record<string, readonly string[]>>;
+
+function fieldValuesFor(menu: GraphicMenu): FieldValues {
+  const { sport } = menu;
+  if (sport === null) return {};
+  return {
+    sport: [sport],
+    kind: PROGRESSION_KINDS.filter((kind) => PROGRESSION_KIND_SPORTS[kind].includes(sport)),
+    surface: SURFACES.filter((surface) => SURFACE_SPORTS[surface].includes(sport)),
+  };
+}
+
+/** A schema as the field names and kinds of value a writer fills in, such as {"label": text, "value": number}. */
+function shapeOf(schema: z.ZodTypeAny, values: FieldValues, key = ''): string {
+  if (schema instanceof z.ZodEffects) return shapeOf(schema.innerType(), values, key);
+  if (schema instanceof z.ZodOptional) return shapeOf(schema.unwrap(), values, key);
+  if (schema instanceof z.ZodObject) {
+    const fields = Object.entries(schema.shape as Record<string, z.ZodTypeAny>).map(
+      ([name, field]) => `"${name}"${field.isOptional() ? '?' : ''}: ${shapeOf(field, values, name)}`,
+    );
+    return `{${fields.join(', ')}}`;
+  }
+  if (schema instanceof z.ZodArray) return `[${shapeOf(schema.element, values, key)}, ...]`;
+  if (schema instanceof z.ZodTuple) return `[${(schema.items as z.ZodTypeAny[]).map((item) => shapeOf(item, values, key)).join(', ')}]`;
+  if (schema instanceof z.ZodEnum) {
+    const options = values[key] ?? (schema.options as string[]);
+    return options.map((option) => `"${option}"`).join(' | ');
+  }
+  if (schema instanceof z.ZodNumber) return 'number';
+  return 'text';
+}
+
+/** Each type this article may carry, what it shows and the data it needs, as a writer reads them. */
+export function graphicMenuText(menu: GraphicMenu): string {
+  const values = fieldValuesFor(menu);
+  return graphicTypesOffered(menu)
+    .map((type) => {
+      const spec: GraphicTypeSpec = graphicTypeSpec(type);
+      return `- ${type}: ${spec.description.replaceAll('\n', '\n  ')}\n  data: ${shapeOf(spec.data, values)}`;
+    })
+    .join('\n');
+}
+
+/** What every field of a graphic holds, for whoever writes or repairs one. */
+export const GRAPHIC_FIELD_RULES: readonly string[] = [
+  '"type" is one of the types listed for this piece, and "data" holds exactly the fields its shape shows, no others ("?" marks an optional field).',
+  '"title": what the graphic shows, in up to 90 characters.',
+  '"alt": the graphic as text for a reader who cannot see it, in up to 600 characters: what it shows and the figures that matter.',
+  '"sources": one to four, each a "label" and the "url" of the dossier source its figures came from - the one place a body carries a source\'s url. A graphic that takes any figure from the dossier cites at least one of those sources by its url, and never a url the dossier does not carry.',
+  `"assumptions": up to four. Every figure that is not in the dossier is stated here as the assumption it is, and the site then tags the graphic "${ILLUSTRATIVE_LABEL}". [] when every figure comes from the dossier.`,
+  "Every number in the title, the alt and the data is in the dossier or in the graphic's own assumptions. Never invent, estimate, round or convert a figure to fill a graphic, and never copy a source's whole table: show the figures the point needs.",
+  'Plain text in every field: no HTML, markdown, SVG, image or [n] citation marker - "sources" is how a graphic cites.',
+  'Every word is held to the same editorial and compliance rules as the article.',
+];
+
+/** What an editor revising a draft is told about the graphics already in it. */
+export const GRAPHIC_EDIT_RULE =
+  'Keep every graphic block - its ' + '```' + GRAPHIC_FENCE + ' fences and the JSON between them - where it is and as it is, unless an issue below names it. ' +
+  'A graphic you change or add follows the graphic rules below.';
+
+/**
+ * What the writer, and an editor revising its draft, is told about graphics:
+ * how many, where, how a block is written, and every type the piece may use
+ * with the data it needs.
+ */
+export function graphicWritingBrief(menu: GraphicMenu, options: { opensWithTakeaways: boolean }): string {
+  const { min, max } = GRAPHICS_PER_ARTICLE;
+  const takeaways = options.opensWithTakeaways
+    ? `- The piece opens with its Key takeaways as a key-takeaways graphic titled "${KEY_TAKEAWAYS.heading}": the very first thing in the body, in place of a heading and a list, with ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words, each a fact or judgement the piece goes on to support.`
+    : `- A key-takeaways graphic, where the brief plans one, is the very first thing in the body, titled "${KEY_TAKEAWAYS.heading}", with ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words.`;
+  return `Graphics - the site draws each graphic from a small block of JSON in the body, in its own style. You never write HTML, SVG or an image.
+- Carry ${min}-${max} graphics besides the key takeaways, chosen for this piece from the types below by the data the dossier holds. The brief's "graphics" list is the plan: follow it, changing a type, title or place only for a better fit the dossier can fill. Fewer than ${min} is right when the dossier cannot fill more; never invent a figure to make one.
+${takeaways}
+- Put each graphic on lines of its own after the paragraph that introduces it, never inside a list, quote or table. The prose says what the graphic shows; it does not repeat every figure.
+- Write each block exactly like this, the fences on lines of their own and the JSON on one line:
+${graphicBlockMarkdown({ type: '<type>', title: '...', alt: '...', sources: [{ label: '...', url: 'https://...' }], assumptions: [], data: {} })}
+${GRAPHIC_FIELD_RULES.map((rule) => `- ${rule}`).join('\n')}
+
+Graphic types for this piece, and the data each needs:
+${graphicMenuText(menu)}`;
+}
+
 // ------------------------------------------------------------------ blocks in a body
 
 export interface GraphicFenceBlock {
@@ -589,11 +713,19 @@ const ANY_GRAPHIC_FENCE = new RegExp(
 );
 const CLOSING_FENCE = new RegExp(String.raw`^${CONTAINER_PREFIX}(\`{3,}|~{3,})[ \t]*$`);
 
-/** Every graphic block in a markdown body, in order. */
-export function graphicBlocks(body: string): GraphicFenceBlock[] {
-  // CommonMark ends a line at \r\n, \n or a lone \r.
-  const lines = body.split(/\r\n?|\n/);
-  const blocks: GraphicFenceBlock[] = [];
+/** A graphic block and the lines it takes up, 0-based and inclusive. */
+interface GraphicFenceSpan extends GraphicFenceBlock {
+  start: number;
+  end: number;
+}
+
+/**
+ * Every graphic block in a markdown body with the lines it spans. A block that
+ * is never closed is the last one found; it spans to the first blank line,
+ * which is where its JSON most likely ends.
+ */
+function graphicFenceSpans(lines: readonly string[]): GraphicFenceSpan[] {
+  const spans: GraphicFenceSpan[] = [];
   for (let i = 0; i < lines.length; i++) {
     const opening = ANY_GRAPHIC_FENCE.exec(lines[i])?.[1];
     if (opening === undefined) continue;
@@ -604,14 +736,156 @@ export function graphicBlocks(body: string): GraphicFenceBlock[] {
     const canonical = CANONICAL_FENCE.test(lines[i]);
     const close = lines.findIndex((line, j) => j > i && closes(line));
     if (close === -1) {
-      blocks.push({ line: i + 1, canonical, json: null });
+      const blank = lines.findIndex((line, j) => j > i && line.trim() === '');
+      spans.push({ line: i + 1, canonical, json: null, start: i, end: blank === -1 ? lines.length - 1 : blank - 1 });
       break;
     }
-    blocks.push({ line: i + 1, canonical, json: lines.slice(i + 1, close).join('\n') });
+    spans.push({ line: i + 1, canonical, json: lines.slice(i + 1, close).join('\n'), start: i, end: close });
     i = close;
   }
-  return blocks;
+  return spans;
 }
+
+// CommonMark ends a line at \r\n, \n or a lone \r.
+const bodyLines = (body: string): string[] => body.split(/\r\n?|\n/);
+
+/** Every graphic block in a markdown body, in order. */
+export function graphicBlocks(body: string): GraphicFenceBlock[] {
+  return graphicFenceSpans(bodyLines(body)).map(({ line, canonical, json }) => ({ line, canonical, json }));
+}
+
+/** A graphic as the one canonical block a body carries it in. */
+export function graphicBlockMarkdown(graphic: unknown): string {
+  return ['```' + GRAPHIC_FENCE, JSON.stringify(graphic), '```'].join('\n');
+}
+
+/**
+ * The body with graphic blocks replaced: `replace` gets each block with its
+ * 0-based position among them and returns the markdown to put in its place
+ * ('' removes it), or undefined to keep it as written. Lines end in \n after.
+ */
+export function rewriteGraphicBlocks(
+  body: string,
+  replace: (block: GraphicFenceBlock, index: number) => string | undefined,
+): string {
+  const lines = bodyLines(body);
+  const out: string[] = [];
+  let next = 0;
+  graphicFenceSpans(lines).forEach((span, index) => {
+    out.push(...lines.slice(next, span.start));
+    next = span.end + 1;
+    const replacement = replace({ line: span.line, canonical: span.canonical, json: span.json }, index);
+    if (replacement === undefined) {
+      out.push(...lines.slice(span.start, next));
+    } else if (replacement !== '') {
+      out.push(replacement);
+    } else if ((out.at(-1) ?? '').trim() === '' && (lines[next] ?? '').trim() === '') {
+      // A removed block leaves one blank line where it stood, not two.
+      next += 1;
+    }
+  });
+  out.push(...lines.slice(next));
+  return out.join('\n');
+}
+
+/**
+ * The body with `transform` applied to everything outside its graphic blocks,
+ * for an edit to the prose that must never reach a graphic's JSON: a
+ * citation marker "[12]" and a one-value array look the same to a regex.
+ */
+export function mapOutsideGraphicBlocks(body: string, transform: (markdown: string) => string): string {
+  const lines = bodyLines(body);
+  const spans = graphicFenceSpans(lines);
+  if (spans.length === 0) return transform(body);
+  // Only the prose between the blank lines around it is transformed, so a
+  // transform that trims its input cannot glue a paragraph to a fence.
+  const prose = (text: string): string => {
+    const [, before, inner, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text) ?? ['', '', text, ''];
+    return inner === '' ? text : `${before}${transform(inner)}${after}`;
+  };
+  const out: string[] = [];
+  let next = 0;
+  for (const span of spans) {
+    if (span.start > next) out.push(prose(lines.slice(next, span.start).join('\n')));
+    out.push(lines.slice(span.start, span.end + 1).join('\n'));
+    next = span.end + 1;
+  }
+  if (next < lines.length) out.push(prose(lines.slice(next).join('\n')));
+  return out.join('\n');
+}
+
+/** The type a block's JSON names when it parses, else null. */
+function blockType(block: GraphicFenceBlock): GraphicType | null {
+  if (block.json === null) return null;
+  try {
+    const value: unknown = JSON.parse(block.json);
+    const type = typeof value === 'object' && value !== null && 'type' in value ? value.type : null;
+    return isGraphicType(type) ? type : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The graphic type a piece's Key takeaways are drawn as; the per-article count leaves it out. */
+export const TAKEAWAYS_GRAPHIC_TYPE = 'key-takeaways' satisfies GraphicType;
+
+/** Whether a block is a key-takeaways graphic, which the per-article count leaves out. */
+export function isTakeawaysBlock(block: GraphicFenceBlock): boolean {
+  return blockType(block) === TAKEAWAYS_GRAPHIC_TYPE;
+}
+
+/**
+ * The points of a valid key-takeaways graphic that opens the body, before any
+ * other line; null when the body opens with anything else.
+ */
+export function openingTakeawayPoints(body: string): string[] | null {
+  const lines = bodyLines(body);
+  const first = lines.findIndex((line) => line.trim() !== '');
+  const opening = graphicFenceSpans(lines)[0];
+  if (opening === undefined || opening.start !== first) return null;
+  const graphic = publishableGraphic(opening.json);
+  return graphic?.type === TAKEAWAYS_GRAPHIC_TYPE ? [...graphic.data.points] : null;
+}
+
+/** The URLs a body's graphics cite, in the order they cite them. */
+export function graphicSourceUrls(body: string): string[] {
+  return graphicBlocks(body).flatMap(
+    (block) => publishableGraphic(block.json)?.sources.flatMap((source) => (source.url ? [source.url] : [])) ?? [],
+  );
+}
+
+/** A block's JSON as a graphic that meets its type's schema; null when it does not. */
+function publishableGraphic(json: string | null): Graphic | null {
+  if (json === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const parsed = parseGraphic(value);
+  return parsed.ok ? parsed.graphic : null;
+}
+
+/**
+ * A key-takeaways block written as the heading and list a page shows without
+ * it, so a takeaways graphic that cannot be published still leaves its points.
+ * A point one of `problems` names (data.points.N, as the publish check names
+ * a figure the research does not carry) is left out; null when no point is
+ * left or the points cannot be read.
+ */
+export function takeawaysAsList(block: GraphicFenceBlock, problems: readonly string[] = []): string | null {
+  if (!isTakeawaysBlock(block) || block.json === null) return null;
+  const value: unknown = JSON.parse(block.json);
+  const parsed = takeawayPointsSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const named = new Set(problems.flatMap((problem) => /^data\.points\.(\d+)\b/.exec(problem)?.[1] ?? []).map(Number));
+  const points = parsed.data.data.points.filter((_, index) => !named.has(index));
+  if (points.length === 0) return null;
+  return [`## ${KEY_TAKEAWAYS.heading}`, '', ...points.map((point) => `- ${point.trim()}`)].join('\n');
+}
+
+const takeawayPointsSchema = z.object({ data: z.object({ points: z.array(z.string().trim().min(1)).min(1) }) });
 
 // ------------------------------------------------------------------ the publish check
 
@@ -647,10 +921,22 @@ export interface GraphicCheckContext {
  * an operator or a model can act on; empty when every graphic passes.
  */
 export function graphicProblems(body: string, ctx: GraphicCheckContext): string[] {
-  return graphicBlocks(body).flatMap((block, index) => {
-    const label = `graphic ${index + 1} (line ${block.line})`;
-    return blockProblems(block, ctx).map((problem) => `${label}: ${problem}`);
-  });
+  return graphicBlockReports(body, ctx).flatMap((report) =>
+    report.problems.map((problem) => `graphic ${report.index + 1} (line ${report.block.line}): ${problem}`),
+  );
+}
+
+/** One graphic block of a body and what stops it being published; no problems when it passes. */
+export interface GraphicBlockReport {
+  /** 0-based position among the body's graphic blocks. */
+  index: number;
+  block: GraphicFenceBlock;
+  problems: string[];
+}
+
+/** Every graphic block of a body, each checked as graphicProblems checks it. */
+export function graphicBlockReports(body: string, ctx: GraphicCheckContext): GraphicBlockReport[] {
+  return graphicBlocks(body).map((block, index) => ({ index, block, problems: blockProblems(block, ctx) }));
 }
 
 function blockProblems(block: GraphicFenceBlock, ctx: GraphicCheckContext): string[] {
@@ -888,9 +1174,12 @@ function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
 function sourceProblems(graphic: Graphic, evidence: GraphicEvidence, fromResearch: boolean): string[] {
   const known = researchUrls(evidence);
   const cited = graphic.sources.flatMap((source) => (source.url ? [source.url] : []));
-  const problems = cited
-    .filter((url) => !known.has(url))
-    .map((url) => `cites ${url}, which is not one of the research's sources`);
+  const problems = [
+    ...cited.filter((url) => !known.has(url)).map((url) => `cites ${url}, which is not one of the research's sources`),
+    ...cited
+      .filter((url) => RAW_MERCHANT.test(url))
+      .map((url) => `cites ${url}, a raw merchant link a published body may not carry`),
+  ];
   if (fromResearch && !cited.some((url) => known.has(url))) {
     problems.push("takes figures from the research but cites none of the research's sources by URL");
   }

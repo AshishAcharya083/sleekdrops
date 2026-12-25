@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import {
+  cleanMarkdownReply,
   extractJson,
   JSON_REPROMPT_BUDGET,
   repromptJson,
@@ -180,4 +181,11 @@ test('a transport fault is not reprompted - chat() has already retried it', asyn
     /fetch failed/,
   );
   assert.equal(calls, 1, 're-asking a down socket for better JSON buys nothing');
+});
+
+test('a markdown reply loses the fence wrapped around it, but never the closing fence of a block it ends with', () => {
+  const graphic = '```graphic\n{"type": "key-takeaways"}\n```';
+  assert.equal(cleanMarkdownReply(`Intro.\n\n${graphic}\n`), `Intro.\n\n${graphic}`);
+  assert.equal(cleanMarkdownReply(`${graphic}\n\nIntro.`), `${graphic}\n\nIntro.`);
+  assert.equal(cleanMarkdownReply('```markdown\n# Title\n\nIntro.\n```'), 'Intro.');
 });

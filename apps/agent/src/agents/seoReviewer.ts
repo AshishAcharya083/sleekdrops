@@ -30,6 +30,7 @@ import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
 import { opensWithTakeaways, readabilityProblems, type ReadabilityProblem } from '../content/readability.js';
+import { openingTakeawayPoints } from '../content/graphics.js';
 import { structureBrief } from '../content/shapes.js';
 import {
   antiSlopRules,
@@ -586,7 +587,10 @@ Return JSON:
     claims,
     position: normalisePosition(review?.position),
     keywords: { plan, draft: { seoTitle: article.outline?.seoTitle ?? article.title, body: draft } },
-    readability: readabilityProblems(draft, { opensWithTakeaways: opensWithTakeaways(shape) }),
+    readability: readabilityProblems(draft, {
+      opensWithTakeaways: opensWithTakeaways(shape),
+      openingTakeawayPoints: openingTakeawayPoints(draft),
+    }),
   });
 }
 
