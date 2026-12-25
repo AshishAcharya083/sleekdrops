@@ -1,0 +1,82 @@
+---
+// The Key takeaways box that opens a guide: the lime header and two to five
+// points, each beside a yolk number disc.
+import { citedTextHtml } from '@lib/markdown';
+import type { GraphicOf } from '@lib/graphic-spec';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicFrame from './GraphicFrame.astro';
+
+interface Props {
+  graphic: GraphicOf<'key-takeaways'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+---
+
+<GraphicFrame
+  look="takeaways"
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+>
+  <ol class="points">
+    {
+      graphic.data.points.map((point) => (
+        <li class="point">
+          <Cited html={citedTextHtml(point, postSources.length)} />
+        </li>
+      ))
+    }
+  </ol>
+</GraphicFrame>
+
+<style>
+  .points {
+    display: grid;
+    gap: var(--space-3-5);
+    margin: 0;
+    padding: var(--space-5) var(--space-5-5) var(--space-5-5);
+    list-style: none;
+    counter-reset: takeaway;
+  }
+
+  .point {
+    display: grid;
+    grid-template-columns: var(--size-graphic-number) minmax(0, 1fr);
+    gap: var(--space-3-5);
+    align-items: start;
+    margin: 0;
+    padding: 0;
+    color: var(--color-ink);
+    font: 700 var(--text-prose) / 1.5 var(--font-body);
+    counter-increment: takeaway;
+  }
+
+  /* The list already numbers each point for screen readers. */
+  .point::before {
+    content: counter(takeaway);
+    content: counter(takeaway) / '';
+    display: grid;
+    place-items: center;
+    width: var(--size-graphic-number);
+    height: var(--size-graphic-number);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: 50%;
+    background: var(--color-yolk);
+    font: 900 var(--text-sm) / 1 var(--font-display);
+  }
+
+  @media (max-width: 640px) {
+    .points {
+      padding-inline: var(--space-4);
+    }
+
+    .point {
+      font-size: var(--text-body);
+    }
+  }
+</style>

@@ -1,0 +1,148 @@
+---
+// Labelled horizontal bars on one fixed scale from zero, each value written
+// beside its bar, with the scale's ticks under them. The bars and ticks are
+// decoration: every value is text in its row.
+import { isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import { barChartView } from '@lib/graphic-view';
+import type { PostSource } from '@lib/posts';
+import GraphicFrame from './GraphicFrame.astro';
+import GraphicTag from './GraphicTag.astro';
+
+interface Props {
+  graphic: GraphicOf<'bar-chart'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+const chart = barChartView(graphic.data);
+---
+
+<GraphicFrame
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+>
+  {isIllustrative(graphic) && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
+  <div class="chart">
+    <ul class="bars">
+      {
+        chart.rows.map((row) => (
+          <li class="row">
+            <span class="name">{row.label}</span>
+            <span class="track" aria-hidden="true">
+              <span class="fill" style={`--bar-width: ${row.width}`} />
+            </span>
+            <span class="value">{row.value}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="axis" aria-hidden="true">
+      <span class="ticks">
+        {chart.ticks.map((tick) => <span>{tick}</span>)}
+      </span>
+    </div>
+  </div>
+</GraphicFrame>
+
+<style>
+  /* One grid for the rows and the axis, so every track and value lines up. */
+  .chart {
+    display: grid;
+    grid-template-columns: var(--width-graphic-label) minmax(0, 1fr) minmax(60px, max-content);
+    column-gap: var(--space-3);
+    padding: var(--space-5) var(--space-5-5) var(--space-3-5);
+  }
+
+  .bars {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: var(--space-3-5) var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+  }
+
+  .name {
+    min-width: 0;
+    color: var(--color-ink);
+    font: 800 var(--text-md) / 1.2 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+
+  .track {
+    position: relative;
+    height: var(--size-graphic-bar);
+    overflow: hidden;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-full);
+    background: var(--color-cream);
+  }
+
+  .track::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    border-left: var(--border-tag) dotted var(--color-ink-faint);
+  }
+
+  .fill {
+    display: block;
+    width: var(--bar-width);
+    height: 100%;
+    border-right: var(--border-tag) solid var(--color-ink);
+    background: var(--color-lime);
+  }
+
+  .value {
+    color: var(--color-ink);
+    font: 900 var(--text-lg) / 1 var(--font-display);
+    letter-spacing: -0.02em;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .axis {
+    display: grid;
+    grid-column: 2;
+    padding-top: var(--space-1-5);
+  }
+
+  .ticks {
+    display: flex;
+    justify-content: space-between;
+    color: var(--color-muted);
+    font: 600 var(--text-label-sm) / 1 var(--font-mono);
+  }
+
+  @media (max-width: 640px) {
+    .chart {
+      grid-template-columns: var(--width-graphic-label-sm) minmax(0, 1fr) minmax(var(--space-12), max-content);
+      column-gap: var(--space-2);
+      padding-inline: var(--space-4);
+    }
+
+    .bars {
+      column-gap: var(--space-2);
+    }
+
+    .name {
+      font-size: var(--text-caption);
+    }
+  }
+</style>

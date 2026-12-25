@@ -1,0 +1,178 @@
+---
+// The chance each selection's decimal odds imply, worked out here from the
+// odds (lib/odds.ts impliedChance), never taken from the block: each price
+// beside the shared ChanceBar, the rounded chances added up, the line that
+// they are implied by the odds and not our prediction, and when the prices
+// were seen, in the edition's zone.
+import ChanceBar from '@components/ui/ChanceBar.astro';
+import type { Edition } from '@data/editions';
+import { formatAsAt } from '@lib/format';
+import { IMPLIED_CHANCE_LABEL, isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import { impliedChanceView } from '@lib/graphic-view';
+import type { PostSource } from '@lib/posts';
+import GraphicFrame from './GraphicFrame.astro';
+import GraphicTag from './GraphicTag.astro';
+
+interface Props {
+  graphic: GraphicOf<'implied-chance-bar'>;
+  edition: Edition;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, edition, postSources = [] } = Astro.props;
+const view = impliedChanceView(graphic.data);
+const seenAt = new Date(graphic.data.seenAt);
+---
+
+<GraphicFrame
+  kind={IMPLIED_CHANCE_LABEL}
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+  notes={['Chances worked out by PunterGang from the odds.']}
+>
+  {isIllustrative(graphic) && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
+  <ul class="rows">
+    {
+      view.rows.map((row) => (
+        <li class="row">
+          <span class="name">{row.label}</span>
+          <span class="price">
+            <b>{row.price}</b>
+            <span>Decimal odds</span>
+          </span>
+          <span class="bar">
+            <ChanceBar chance={row.chance} />
+          </span>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    view.total && (
+      <p class="total">
+        <span>{view.rows.length === 2 ? 'Both sides together' : 'All sides together'}</span>
+        <b>{view.total}</b>
+      </p>
+    )
+  }
+  <p class="label">
+    Implied by the odds, not our prediction
+    <span class="as-at">As at <time datetime={seenAt.toISOString()}>{formatAsAt(seenAt, edition)}</time></span>
+  </p>
+</GraphicFrame>
+
+<style>
+  .rows {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4-5) var(--space-5-5) var(--space-2);
+    list-style: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.6fr);
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+    margin: 0;
+    padding: var(--space-3) var(--space-3-5);
+    border: var(--border-ink) solid var(--color-ink);
+    border-radius: var(--radius-chip);
+    background: var(--color-cream);
+    color: var(--color-ink);
+  }
+
+  .name {
+    min-width: 0;
+    font: 800 var(--text-body) / 1.3 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+
+  .price {
+    display: grid;
+    justify-items: start;
+  }
+
+  .price b {
+    font: 800 var(--text-3xl) / 1 var(--font-mono);
+    letter-spacing: var(--tracking-price);
+  }
+
+  .price span {
+    margin-top: var(--space-1);
+    color: var(--color-muted);
+    font: 700 var(--text-label-xs) / 1.2 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  .bar {
+    min-width: 0;
+  }
+
+  .total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: var(--space-1) calc(var(--space-5-5) + var(--space-3-5)) 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .total b {
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+
+  .label {
+    margin: var(--space-3) var(--space-5-5) 0;
+    padding: var(--space-2-5) 0 var(--space-3-5);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    color: var(--color-ink);
+    font: 700 var(--text-sm) / 1.35 var(--font-body);
+  }
+
+  .as-at {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--color-muted);
+    font: 700 var(--text-label-sm) / 1.5 var(--font-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  /* The zone stays with its time, so it never ends a line alone. */
+  .as-at time {
+    color: var(--color-ink-2);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .rows {
+      padding-inline: var(--space-4);
+    }
+
+    .row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .bar {
+      grid-column: 1 / -1;
+    }
+
+    .total {
+      padding-inline: calc(var(--space-4) + var(--space-3-5));
+    }
+
+    .label {
+      margin-inline: var(--space-4);
+    }
+  }
+</style>

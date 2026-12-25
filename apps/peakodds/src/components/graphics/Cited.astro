@@ -1,0 +1,59 @@
+---
+// A graphic's text as citedTextHtml or graphicSourcesHtml in lib/markdown.ts
+// built it: escaped, its [n] markers raised in grape mono and linked to the
+// post's sources list exactly as they are in the prose around the graphic.
+interface Props {
+  /** Escaped HTML from lib/markdown.ts. */
+  html: string;
+}
+
+const { html } = Astro.props;
+---
+
+<span class="cited" set:html={html} />
+
+<style>
+  .cited :global(sup.citation) {
+    font-size: inherit;
+    line-height: 0;
+    vertical-align: baseline;
+  }
+
+  /* A hit area of about 24px around the glyphs, as in the prose. */
+  .cited :global(sup.citation a) {
+    position: relative;
+    display: inline-block;
+    top: -0.35em;
+    margin-left: var(--space-0-5);
+    padding: 0 var(--space-0-5);
+    color: var(--color-grape);
+    font: 700 var(--text-label) / 1 var(--font-mono);
+    letter-spacing: 0.02em;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .cited :global(sup.citation a::after) {
+    content: '';
+    position: absolute;
+    inset: -6px -3px;
+  }
+
+  .cited :global(a) {
+    color: var(--color-grape);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+
+  .cited :global(a:hover) {
+    text-decoration-thickness: 3px;
+  }
+
+  .cited :global(sup.citation a:hover) {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 2px;
+  }
+</style>

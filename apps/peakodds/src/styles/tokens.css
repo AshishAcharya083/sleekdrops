@@ -273,6 +273,17 @@
   --text-calc-lead: 1.625rem; /* 26, the potential return in the results bar */
   --text-calc-figure-sm: 1.0625rem; /* 17, a results figure on phones */
 
+  /* Graphics drawn from a post body's graphic blocks (components/graphics/) */
+  --text-graphic-figure: clamp(2.5rem, 5vw, 3.25rem); /* 40-52, a stat tile's value */
+  --size-graphic-number: 30px; /* a key takeaway's number disc */
+  --size-graphic-step: 44px; /* a step's number square */
+  --size-graphic-mark: 36px; /* a callout's mark */
+  --size-graphic-mark-sm: 32px;
+  --size-graphic-bar: 26px; /* a bar chart's track */
+  --size-graphic-pair: 22px; /* a head to head track */
+  --width-graphic-label: 120px; /* a bar chart's label column */
+  --width-graphic-label-sm: 86px;
+
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */
   --motion-press: 140ms; /* a button presses in */
