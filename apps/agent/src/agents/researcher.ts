@@ -14,7 +14,11 @@
 // floor — breadth the model does not have to think to ask for — and the search
 // tool is what the model uses on top of it to check the specifics that matter.
 import { chatJson, requireKeys, type ShapeCheck, UsageTracker } from '../llm/index.js';
+import { atMostAtOnce } from '../lib/atMostAtOnce.js';
+import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
+import { createLogger } from '../lib/log.js';
+import { withoutLinkAddresses } from '../lib/markdownText.js';
 import { fetchPageText } from '../tools/webpage.js';
 import { formatSearches, type SerpRead, webSearchMany } from '../tools/webSearch.js';
 import {
@@ -52,6 +56,8 @@ import type {
 } from '../pipeline/types.js';
 
 export { isCitedObservation };
+
+const log = createLogger('researcher');
 
 /**
  * The five strata, planned and searched separately.
@@ -249,13 +255,18 @@ export async function researchSweep(queries: string[], deps: SweepDeps = {}): Pr
   const searches = await search(queries, RESULTS_PER_SEARCH);
   const urls = [...new Set(searches.flatMap((s) => s.results.slice(0, PAGES_READ_PER_SEARCH).map((hit) => hit.url)))];
   const texts = new Map<string, string>();
-  await forEachAtMost(urls, PAGE_READS_AT_ONCE, async (url) => {
-    const text = await readPage(url).then(
-      (page) => excerpt(page.text, PAGE_EXCERPT_CHARS),
-      () => '',
-    );
-    if (text) texts.set(url, text);
-  });
+  const readTurn = atMostAtOnce(PAGE_READS_AT_ONCE);
+  const reads = await Promise.allSettled(
+    urls.map(async (url) => {
+      const { text } = await readTurn(() => readPage(url));
+      const kept = excerpt(withoutLinkAddresses(text), PAGE_EXCERPT_CHARS);
+      if (kept) texts.set(url, kept);
+    }),
+  );
+  const unread = reads.filter((read) => read.status === 'rejected');
+  if (unread.length > 0) {
+    log.warn('pages could not be read', { unread_pages: unread.length, pages: urls.length, error: errorText(unread[0].reason) });
+  }
   return searches.map((s) => ({
     ...s,
     results: s.results.map((hit, i) => {
@@ -263,15 +274,6 @@ export async function researchSweep(queries: string[], deps: SweepDeps = {}): Pr
       return pageText ? { ...hit, pageText } : hit;
     }),
   }));
-}
-
-/** Run `work` over every item with no more than `limit` in flight at once. */
-async function forEachAtMost<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const lane = async (): Promise<void> => {
-    while (next < items.length) await work(items[next++]);
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
 /**

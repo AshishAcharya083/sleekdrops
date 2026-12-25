@@ -106,11 +106,17 @@ export const config = {
   },
 
   /**
-   * The agent's own SearXNG service, the one search index every stage and
-   * Claude's web_search tool read (tools/webSearch.ts). Without it every web
-   * and image search fails closed and comes back empty.
+   * The agent's own SearXNG service, the search index every stage and Claude's
+   * web_search tool read (tools/webSearch.ts) when WEB_ACCESS_URL is unset or
+   * its service cannot answer. Without either every web and image search fails
+   * closed and comes back empty.
    */
   searxngUrl: baseUrl(env('SEARXNG_URL')),
+
+  webAccess: {
+    url: baseUrl(env('WEB_ACCESS_URL')),
+    token: env('WEB_ACCESS_TOKEN').trim(),
+  },
 
   /**
    * Hero-image storage: the public bucket of the SleekDrops Supabase project.

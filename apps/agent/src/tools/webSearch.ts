@@ -1,27 +1,38 @@
 // Web and image search for every stage that reads the live web: the topic
 // scout, the researcher, the keyword strategist, Claude's web_search tool and
-// the image agent. The one client of the agent's own SearXNG service
-// ([agent.web-search]), so a fact a model checks comes back from the same
-// index research used.
+// the image agent. Web access answers first, and the agent's own SearXNG
+// service ([agent.web-search]) when it cannot, so a fact a model checks is
+// looked up the same way research looked it up.
 import { z } from 'zod';
 import { config } from '../config.js';
+import { atMostAtOnce } from '../lib/atMostAtOnce.js';
+import { withDeadline } from '../lib/deadline.js';
+import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { httpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
+import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
+import { type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
 
 /**
- * Matches webpage.ts. A search is one HTTP call inside a stage that is
+ * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
  * otherwise waiting on a model, and a search that hung would take the whole
  * stage with it.
  */
 const SEARCH_TIMEOUT_MS = 15_000;
 const SEARCH_SERVICE = 'SearXNG';
+const SEARCHES_AT_ONCE = 3;
+const LONGEST_TURN_MS = 60 * SECOND_MS;
+const RESULTS_ASKED_FOR = 10;
 /** How much of a result's snippet a search listing quotes. */
 const SNIPPET_CHARS = 400;
+/** How much of SearXNG's list of engines that failed an empty search quotes. */
+const FAILED_ENGINES_CHARS = 300;
 
 const log = createLogger('web-search');
+const searchTurn = atMostAtOnce(SEARCHES_AT_ONCE);
 
 export interface SearchHit {
   title: string;
@@ -44,11 +55,40 @@ export interface ImageHit {
 
 /** What a search reaches, each defaulting to the real one. */
 export interface WebSearchDeps {
+  webAccess?: WebAccess;
   searxngUrl?: string;
   fetch?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
-type SearchCategory = 'general' | 'images';
+export const SEARCH_SERVICES = ['web_access', 'searxng'] as const;
+export type SearchService = (typeof SEARCH_SERVICES)[number];
+
+export function isSearchService(value: unknown): value is SearchService {
+  return typeof value === 'string' && (SEARCH_SERVICES as readonly string[]).includes(value);
+}
+
+interface Patience {
+  paceWaitMs: number;
+  goesFirst: boolean;
+}
+
+const SWEEP: Patience = { paceWaitMs: 90 * SECOND_MS, goesFirst: false };
+const MODEL_RUN: Patience = { paceWaitMs: 10 * SECOND_MS, goesFirst: true };
+
+interface Search<T> {
+  query: string;
+  category: SearchCategory;
+  maxResults: number;
+  patience: Patience;
+  read: Record<SearchService, (results: unknown[]) => T[]>;
+}
+
+interface Answered<T> {
+  hits: T[];
+  answeredBy: SearchService;
+}
 
 const webResult = z.object({
   url: z.string(),
@@ -56,51 +96,144 @@ const webResult = z.object({
   content: z.string().optional().default(''),
 });
 
+const webAccessResult = z.object({
+  url: z.string(),
+  title: z.string().optional().default(''),
+  snippet: z.string().optional().default(''),
+});
+
 const imageResult = z.object({
   img_src: z.string(),
   title: z.string().optional().default(''),
 });
 
-const searchReply = z.object({ results: z.array(z.unknown()) });
+const webAccessImage = z.object({
+  image_url: z.string(),
+  title: z.string().optional().default(''),
+});
+
+const searchReply = z.object({
+  results: z.array(z.unknown()),
+  unresponsive_engines: z.array(z.tuple([z.string(), z.string()])).catch([]),
+});
 
 /** One search, its ranked results only. */
 export async function webSearch(query: string, maxResults = 6, deps: WebSearchDeps = {}): Promise<SearchHit[]> {
-  return (await readSerp(query, maxResults, deps)).results;
-}
-
-/** One SERP read: the ranked results for a query, in SearXNG's order. */
-export async function readSerp(query: string, maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead> {
-  const results = await search(query, 'general', deps);
-  return { query, results: parsedItems(results, webResult, maxResults).map(({ url, title, content }) => ({ title, url, content })) };
+  return searchOnce(pageSearch(query, maxResults, MODEL_RUN), deps);
 }
 
 /**
- * Several searches at once. A search that fails, times out or answers with
+ * Several searches, a few at a time. A search that fails, times out or answers with
  * something other than results comes back empty for its query: a thin
  * dossier is a finding, a crashed stage is not.
  */
 export async function webSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
-  const settled = await Promise.allSettled(queries.map((query) => readSerp(query, maxResults, deps)));
-  const failures = settled.filter((outcome) => outcome.status === 'rejected');
-  if (failures.length > 0) {
-    log.warn('web_search_failed', { failed_searches: failures.length, searches: queries.length, error: failures[0].reason });
-  }
-  return settled.map((outcome, i) => (outcome.status === 'fulfilled' ? outcome.value : { query: queries[i], results: [] }));
+  const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP), deps)));
+  logOutcomes(settled);
+  return settled.map((outcome, i) => ({
+    query: queries[i],
+    results: outcome.status === 'fulfilled' ? outcome.value.hits : [],
+  }));
 }
 
 /** Image results for a query - candidate hero images for the image agent: the full image and its title. */
 export async function imageSearch(query: string, maxResults = 8, deps: WebSearchDeps = {}): Promise<ImageHit[]> {
-  const results = await search(query, 'images', deps);
-  return parsedItems(results, imageResult, Number.POSITIVE_INFINITY)
-    .flatMap(({ img_src, title }) => {
-      const url = webUrl(img_src);
-      return url ? [{ url, description: title }] : [];
-    })
-    .slice(0, maxResults);
+  return searchOnce(
+    {
+      query,
+      category: 'images',
+      maxResults,
+      patience: SWEEP,
+      read: {
+        web_access: (results) => parsedItems(results, webAccessImage).flatMap(({ image_url, title }) => imageHit(image_url, title)),
+        searxng: (results) => parsedItems(results, imageResult).flatMap(({ img_src, title }) => imageHit(img_src, title)),
+      },
+    },
+    deps,
+  );
+}
+
+function imageHit(address: string, title: string): ImageHit[] {
+  const url = webUrl(address);
+  return url ? [{ url, description: title }] : [];
+}
+
+function pageSearch(query: string, maxResults: number, patience: Patience): Search<SearchHit> {
+  return {
+    query,
+    category: 'general',
+    maxResults,
+    patience,
+    read: {
+      web_access: (results) =>
+        parsedItems(results, webAccessResult).map(({ url, title, snippet }) => ({ title, url, content: snippet })),
+      searxng: (results) => parsedItems(results, webResult).map(({ url, title, content }) => ({ title, url, content })),
+    },
+  };
+}
+
+async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[]> {
+  const [outcome] = await Promise.allSettled([search(wanted, deps)]);
+  logOutcomes([outcome]);
+  if (outcome.status === 'rejected') throw outcome.reason;
+  return outcome.value.hits;
+}
+
+async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answered<T>> {
+  const now = deps.now ?? Date.now;
+  const giveUpAt = now() + wanted.patience.paceWaitMs;
+  for (;;) {
+    const answer = await searchTurn(
+      () =>
+        withDeadline(
+          LONGEST_TURN_MS,
+          () => askOnce(wanted, giveUpAt - now(), deps),
+          () => new Error(`the ${wanted.category} search did not end within ${LONGEST_TURN_MS / SECOND_MS}s`),
+        ),
+      wanted.patience.goesFirst,
+    );
+    if ('hits' in answer) return { ...answer, hits: answer.hits.slice(0, wanted.maxResults) };
+    await (deps.sleep ?? sleep)(answer.retryInMs);
+  }
+}
+
+async function askOnce<T>(
+  { query, category, maxResults, read }: Search<T>,
+  patienceMs: number,
+  deps: WebSearchDeps,
+): Promise<Answered<T> | { retryInMs: number }> {
+  const client = deps.webAccess ?? webAccess;
+  const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
+  if (client.ready() || (client.configured && !hasFallback)) {
+    try {
+      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults));
+      if ('results' in answer) return { hits: read.web_access(answer.results), answeredBy: 'web_access' };
+      if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
+      if (!hasFallback) throw new Error(answer.problem);
+    } catch (err) {
+      if (!hasFallback) throw err;
+      log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
+    }
+  }
+  return { hits: read.searxng(await searchSearxng(query, category, deps)), answeredBy: 'searxng' };
+}
+
+function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
+  const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
+  if (failures.length > 0) {
+    log.warn('web_search_failed', { failed_searches: failures.length, searches: outcomes.length, error: errorText(failures[0].reason) });
+  }
+  const answers = outcomes.flatMap((outcome) => (outcome.status === 'fulfilled' ? [outcome.value] : []));
+  if (answers.length === 0) return;
+  const answeredBy = SEARCH_SERVICES.map((service) => [service, answers.filter((answer) => answer.answeredBy === service).length]);
+  log.info('web searches answered', {
+    ...Object.fromEntries(answeredBy),
+    without_results: answers.filter(({ hits }) => hits.length === 0).length,
+  });
 }
 
 /** One bounded call to SearXNG's JSON search, its results as it sent them. */
-async function search(query: string, category: SearchCategory, deps: WebSearchDeps): Promise<unknown[]> {
+async function searchSearxng(query: string, category: SearchCategory, deps: WebSearchDeps): Promise<unknown[]> {
   const base = deps.searxngUrl ?? config.searxngUrl;
   if (!base) throw new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
   const url = new URL(`${base}/search`);
@@ -120,7 +253,14 @@ async function search(query: string, category: SearchCategory, deps: WebSearchDe
     });
     const reply = searchReply.safeParse(body);
     if (!reply.success) throw new Error(`${SEARCH_SERVICE} ${category} search answered without a results list`);
-    return reply.data.results;
+    const { results, unresponsive_engines } = reply.data;
+    if (results.length === 0 && unresponsive_engines.length > 0) {
+      const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
+      throw new Error(
+        `${SEARCH_SERVICE} ${category} search found nothing, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}`,
+      );
+    }
+    return results;
   } catch (err) {
     // The abort arrives as a DOMException nobody can act on; say what happened.
     if (isAbort(err)) {
@@ -134,15 +274,12 @@ function isAbort(err: unknown): boolean {
   return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
 }
 
-/** The first `limit` items that have the schema's shape; a malformed result is skipped, not fatal. */
-function parsedItems<T>(items: unknown[], schema: z.ZodType<T, z.ZodTypeDef, unknown>, limit: number): T[] {
-  const parsed: T[] = [];
-  for (const item of items) {
-    if (parsed.length >= limit) break;
+/** The items that have the schema's shape; a malformed result is skipped, not fatal. */
+function parsedItems<T>(items: unknown[], schema: z.ZodType<T, z.ZodTypeDef, unknown>): T[] {
+  return items.flatMap((item) => {
     const result = schema.safeParse(item);
-    if (result.success) parsed.push(result.data);
-  }
-  return parsed;
+    return result.success ? [result.data] : [];
+  });
 }
 
 /** An absolute http(s) URL, with a scheme-relative one read as https; anything else is no image to download. */

@@ -7,11 +7,11 @@
 // The SEO reviewer and editor read the published corpus. noDatabase points
 // them at no database at all, so this test never reads a real one - and an
 // unreachable database only means no corpus (content/corpus.test.ts).
+import '../lib/testOffline.js';
 import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-delete process.env.SEARXNG_URL;
 // The image stage stands down without somewhere to upload to; nothing is ever
 // uploaded here, because the model stub answers before any image exists.
 process.env.SUPABASE_URL = 'https://platform-prompts.supabase.co';

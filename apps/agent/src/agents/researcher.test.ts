@@ -14,6 +14,7 @@ import {
 } from './researcher.js';
 import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
+import { captureConsole } from '../lib/captureConsole.js';
 import { editionMarket } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { ArticleRow, ResearchDossier } from '../pipeline/types.js';
@@ -407,6 +408,35 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
   // A page that failed to load keeps its snippet only.
   assert.deepEqual(searches[1].results[1], { title: 'https://broken.example', url: 'https://broken.example', content: 'snippet of https://broken.example' });
   assert.equal(pageText(1, 2), undefined);
+});
+
+test('a sweep says once how many of its pages could not be read, and why', async () => {
+  const urls = ['https://refused.example', 'https://fine.example', 'https://gone.example'];
+  const output = captureConsole(['warn']);
+  try {
+    await researchSweep(['a', 'b', 'c'], {
+      search: async (queries) => queries.map((query, i) => serp(query, [urls[i]])),
+      readPage: async (url) => {
+        if (url === urls[1]) return { text: 'Fine.' };
+        throw new Error(`the site refused ${url}`);
+      },
+    });
+  } finally {
+    output.restore();
+  }
+
+  assert.equal(output.lines.length, 1);
+  const { message, unread_pages, pages, error } = JSON.parse(output.lines[0]);
+  assert.deepEqual([message, unread_pages, pages, error], ['pages could not be read', 2, 3, 'the site refused https://refused.example']);
+});
+
+test('an excerpt spends none of its characters on link addresses', async () => {
+  const [search] = await researchSweep(['specs'], {
+    search: async ([query]) => [serp(query, ['https://maker.example/spec'])],
+    readPage: async () => ({ text: '[Best headphones](https://maker.example/a/very/long/address) last [30 hours](https://maker.example/battery).' }),
+  });
+
+  assert.equal(search.results[0].pageText, 'Best headphones last 30 hours.');
 });
 
 test('a sweep reads at most four pages at a time', async () => {

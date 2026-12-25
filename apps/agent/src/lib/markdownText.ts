@@ -54,6 +54,14 @@ export function proseLines(markdown: string): string[] {
   return out;
 }
 
+const LINK_TEXT = String.raw`\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]`;
+const LINK_ADDRESS = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const LINK = new RegExp(LINK_TEXT + LINK_ADDRESS, 'g');
+
+export function withoutLinkAddresses(markdown: string): string {
+  return markdown.replace(LINK, '$1').replace(LINK, '$1');
+}
+
 /** Words in the prose of these lines, ignoring markdown punctuation. */
 export function countWords(lines: readonly string[]): number {
   return lines

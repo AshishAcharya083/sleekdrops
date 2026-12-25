@@ -9,7 +9,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 
 | # | Agent | Stage | What it does |
 | - | ----- | ----- | ------------ |
-| 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own SearXNG) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
+| 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own search, see [Web access](#web-access-search-and-page-reading)) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
 | 2 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang articles and previews use official fixtures, original reporting, published odds and competing coverage. |
 | 3 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
 | 4 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
@@ -18,7 +18,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
-| 10 | `image_agent` | image | Hero image: SearXNG image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 10 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`, with `assemble → edit` when assembly sends a draft back.
@@ -372,11 +372,11 @@ right rather than to be readable:
 | `seo_reviewer` | the three or four claims in the draft that would do the most damage if wrong — a contradiction is a high-severity issue with the right figure in the fix |
 
 On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
-`web_search` over the pipeline's own SearXNG index, and `read_page` to read a
+`web_search` over the same search the sweeps use, and `read_page` to read a
 source rather than a snippet. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
 and lean on `extractJson`, which already handles a fenced reply. On Codex it is
-the CLI's own web search: the SearXNG tools are in-process, and the Codex CLI
+the CLI's own web search: these tools are in-process, and the Codex CLI
 cannot be handed them.
 
 **The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
@@ -390,6 +390,43 @@ never get named, quoted, linked or paraphrased in the body.
 `searchPolicy.test.ts` asserts that split against the agent sources, in both
 directions — no prose stage searches, and no verifying stage has quietly
 stopped.
+
+## Web access: search and page reading
+
+Two services can answer a search, asked in this order (`src/tools/webSearch.ts`):
+
+1. **Web access**, when `WEB_ACCESS_URL` is set: a self-hosted
+   agent-web-access service, called with the bearer token in `WEB_ACCESS_TOKEN`
+   (`src/tools/webAccess.ts`). It also reads pages, with a real browser where a
+   page needs one.
+2. **SearXNG** at `SEARXNG_URL`, the private service in `apps/searxng`, for
+   every search web access cannot answer. Without `WEB_ACCESS_URL` it answers
+   them all.
+
+- At most three searches run at once in one process, and one a model asked for
+  goes ahead of the sweeps in the queue.
+- Web access keeps a pace so that search engines do not block it. A search that
+  meets the limit waits for the time the service names: up to 90 seconds in a
+  sweep, 10 seconds when a model asked, because one Claude run has 10 minutes in
+  all. After that SearXNG answers it.
+- Searches ask for the live web only (`scope: web`). The service's own index
+  holds the pages this agent has read, and would hand them back as new results.
+- A page that is gone, empty or refused by its site stays unread. When the
+  service itself has trouble, the page is read directly, as it is without web
+  access.
+- After two failures in a row the service is left alone for five minutes, unless
+  there is no SearXNG to ask instead.
+
+What the log says:
+
+| Line | Meaning |
+| --- | --- |
+| `web searches answered` | how many searches each service answered, and how many of them without results; one line per sweep, model search or image search |
+| `web access pace reached` | the pace limit was met, and when it ends |
+| `web access search failed; asking SearXNG instead` | one search web access could not answer, and why |
+| `web access set aside after repeated failures` | nobody asks web access for five minutes |
+| `web_search_failed` | how many searches no service answered, and why; an empty SearXNG answer counts when its engines did not respond |
+| `pages could not be read` | how many pages of a research sweep stayed unread, and the first reason |
 
 ## Autonomy: what runs by itself
 
@@ -867,7 +904,8 @@ Session pooler URI), `GITHUB_REPO`, `SITE_URL` and `GITHUB_TOKEN` (repo
 dispatch); see [Publish targets](#publish-targets-one-per-platform). For hero
 images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optional:
 `ADMIN_TOKEN` to protect the API — required in practice once the API is
-reachable from anywhere but your own machine.
+reachable from anywhere but your own machine — and `WEB_ACCESS_URL` with
+`WEB_ACCESS_TOKEN` (see [Web access](#web-access-search-and-page-reading)).
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
@@ -1009,7 +1047,8 @@ fails.
 | `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
 | `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
-| `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search fails closed |
+| `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search web access does not answer fails closed |
+| `WEB_ACCESS_URL`, `WEB_ACCESS_TOKEN` | optional: the https address and the bearer token of an agent-web-access service, asked before SearXNG and used to read pages; without them SearXNG answers every search and pages are read directly |
 | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CODEX_AUTH_JSON`, `OPENAI_API_KEY`, `CODEX_MODEL`, `GEMINI_API_KEY` | optional: engine credentials and default models; a credential saved in admin Settings wins over them, and admin Settings picks the engine and its sign-in |
 | `CLAUDE_USAGE_HOLD_AT`, `CLAUDE_USAGE_FRESH_MINUTES` | optional: when the Claude subscription token's usage pauses Claude work (default 0.95 of a window) and how old a usage reading may be before it is checked again (default 5 minutes) |
 
