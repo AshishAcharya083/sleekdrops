@@ -167,8 +167,9 @@ function singular(word: string): string {
 }
 
 /**
- * The first block of prose: not a heading, a table, an image or a comment, and
- * not the Key takeaways list a shape opens with, which is a summary of the
+ * The first block of prose: not a heading, a table, an image, a comment or a
+ * fenced block (the Key takeaways graphic a shape opens with is one), and not
+ * the Key takeaways list an older draft opens with, which is a summary of the
  * piece rather than its opening.
  */
 function firstParagraph(body: string): string {
@@ -180,7 +181,7 @@ function firstParagraph(body: string): string {
       underTakeaways = isTakeawaysHeading(heading[1]);
       continue;
     }
-    if (block === '' || /^(?:\||!\[|<!--)/.test(block)) continue;
+    if (block === '' || /^(?:\||!\[|<!--|```)/.test(block)) continue;
     if (underTakeaways && LIST_BLOCK.test(block)) continue;
     return block;
   }
