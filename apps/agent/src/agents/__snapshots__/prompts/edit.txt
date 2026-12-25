@@ -232,6 +232,7 @@ works — this is a surgical edit, not a rewrite. Never add facts that are not i
 the research dossier: where an issue says a claim is unverified, cut it or
 hedge it in plain words rather than replacing it with a figure from memory.
 Keep all /go/<slug> links intact (fix them if malformed).
+Keep every graphic block - its ```graphic fences and the JSON between them - where it is and as it is, unless an issue below names it. A graphic you change or add follows the graphic rules below.
 
 ADMIN FEEDBACK — highest priority, apply it even where it goes beyond the SEO
 issues (but never break the editorial rules or invent facts):
@@ -293,6 +294,35 @@ blank line, then the body. Keep the revised title as close to the current one
 as the fix allows.
 
 Voice scan: clean. Do not introduce banned vocabulary, phrases or structures while editing.
+
+Graphics - the site draws each graphic from a small block of JSON in the body, in its own style. You never write HTML, SVG or an image.
+- Carry 2-5 graphics besides the key takeaways, chosen for this piece from the types below by the data the dossier holds. The brief's "graphics" list is the plan: follow it, changing a type, title or place only for a better fit the dossier can fill. Fewer than 2 is right when the dossier cannot fill more; never invent a figure to make one.
+- A key-takeaways graphic, where the brief plans one, is the very first thing in the body, titled "Key takeaways", with 3-5 points of at most 25 words.
+- Put each graphic on lines of its own after the paragraph that introduces it, never inside a list, quote or table. The prose says what the graphic shows; it does not repeat every figure.
+- Write each block exactly like this, the fences on lines of their own and the JSON on one line:
+```graphic
+{"type":"<type>","title":"...","alt":"...","sources":[{"label":"...","url":"https://..."}],"assumptions":[],"data":{}}
+```
+- "type" is one of the types listed for this piece, and "data" holds exactly the fields its shape shows, no others ("?" marks an optional field).
+- "title": what the graphic shows, in up to 90 characters.
+- "alt": the graphic as text for a reader who cannot see it, in up to 600 characters: what it shows and the figures that matter.
+- "sources": one to four, each a "label" and the "url" of the dossier source its figures came from - the one place a body carries a source's url. A graphic that takes any figure from the dossier cites at least one of those sources by its url, and never a url the dossier does not carry.
+- "assumptions": up to four. Every figure that is not in the dossier is stated here as the assumption it is, and the site then tags the graphic "Illustrative figures". [] when every figure comes from the dossier.
+- Every number in the title, the alt and the data is in the dossier or in the graphic's own assumptions. Never invent, estimate, round or convert a figure to fill a graphic, and never copy a source's whole table: show the figures the point needs.
+- Plain text in every field: no HTML, markdown, SVG, image or [n] citation marker - "sources" is how a graphic cites.
+- Every word is held to the same editorial and compliance rules as the article.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- spec-comparison: Two to four products side by side: up to ten spec rows, each a label and one value per product.
+  data: {"products": [text, ...], "rows": [{"label": text, "values": [text, ...]}, ...]}
+- pros-cons: What the product does well and where it falls short: one to six short points each.
+  data: {"pros": [text, ...], "cons": [text, ...]}
+- who-its-for: Who the product suits and who it does not: one to five short points each.
+  data: {"goodFor": [text, ...], "notFor": [text, ...]}
+- price-snapshot: One to six prices seen at named retailers, each with an optional note, with the date (YYYY-MM-DD) they were seen and their currency (AUD).
+  data: {"date": text, "currency": text, "prices": [{"retailer": text, "price": number, "note"?: text}, ...]}
 
 Research dossier (fact boundary):
 {

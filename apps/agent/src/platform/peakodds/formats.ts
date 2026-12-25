@@ -232,11 +232,11 @@ const KEY_TAKEAWAYS_SECTION: ShapeSection = {
   label: KEY_TAKEAWAYS.heading,
   required: true,
   slot: 'open',
-  purpose: `A "## ${KEY_TAKEAWAYS.heading}" heading, then a bulleted list of ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words each: the facts and the judgement the piece goes on to support, nothing it does not.`,
+  purpose: `The key-takeaways graphic titled "${KEY_TAKEAWAYS.heading}", with ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words each: the facts and the judgement the piece goes on to support, nothing it does not.`,
   carriesAnswer: false,
 };
 
-const TAKEAWAYS_OPENING = `Open with the "## ${KEY_TAKEAWAYS.heading}" heading and its bulleted list of
+const TAKEAWAYS_OPENING = `Open with the "${KEY_TAKEAWAYS.heading}" box, the key-takeaways graphic of
 ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} short points, before any paragraph. Then go straight into the first
 section: no scene-setting, no history of the sport and no hype.`;
 

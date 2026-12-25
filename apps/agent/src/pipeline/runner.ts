@@ -60,6 +60,7 @@ import {
   withoutAssemblyIssues,
 } from './assemblyRewrite.js';
 import { assembleWithRepair } from './complianceRepair.js';
+import { type CheckedGraphics, checkGraphicsWithRepair } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
@@ -580,11 +581,15 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
   // the assembler stays a pure function of the card it is handed, which is
   // what lets it be driven straight from a fixture.
   const offers = await offersForArticle(article.id);
+  const repairModel = () => modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id);
+  // Graphics first, and stored as soon as they are settled, so a draft sent
+  // back from the assembly below reaches the editor with them already checked.
+  const graphics = await checkGraphicsWithRepair(ctx, article, tracker, repairModel);
+  if (graphics.body !== article.draft_md) await updateArticle(article, { draft_md: graphics.body });
+  const checked: ArticleRow = { ...article, draft_md: graphics.body };
   let result: Awaited<ReturnType<typeof assembleWithRepair>>;
   try {
-    result = await assembleWithRepair(ctx, article, offers, tracker, () =>
-      modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
-    );
+    result = await assembleWithRepair(ctx, checked, offers, tracker, repairModel);
   } catch (err) {
     return sendBackFromAssembly(article, ctx, err);
   }
@@ -616,25 +621,46 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
     assembled.healedSlugs.length > 0
       ? ` (${assembled.healedSlugs.length} healed from the draft: ${assembled.healedSlugs.join(', ')})`
       : ''
-  }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}`;
+  }${assembled.droppedSlugs.length > 0 ? `; stripped unlinkable: ${assembled.droppedSlugs.join(', ')}` : ''}${describeGraphics(graphics)}`;
   return {
     next: { stage: 'image', status: 'queued' },
     summary,
-    // Once per send-back: the pending issues are cleared above, so assembling
-    // the same article again reports nothing.
-    onCommitted: passedAfterSendBack
-      ? (trackEvent) =>
-          trackEvent({
-            name: AGENT_EVENTS.articleAssembledAfterSendBack,
-            distinctId: article.id,
-            properties: {
-              article_id: article.id,
-              platform_id: article.platform_id,
-              send_back_rounds: article.assembly_rewrite_round,
-            },
-          })
-      : undefined,
+    onCommitted: (trackEvent) => {
+      if (graphics.repaired > 0 || graphics.dropped.length > 0) {
+        log.info('graphics checked at assembly', {
+          article_id: article.id,
+          platform_id: article.platform_id,
+          graphics_kept: graphics.kept,
+          graphics_repaired: graphics.repaired,
+          graphics_dropped: graphics.dropped.length,
+        });
+      }
+      // Once per send-back: the pending issues are cleared above, so assembling
+      // the same article again reports nothing.
+      if (passedAfterSendBack) {
+        trackEvent({
+          name: AGENT_EVENTS.articleAssembledAfterSendBack,
+          distinctId: article.id,
+          properties: {
+            article_id: article.id,
+            platform_id: article.platform_id,
+            send_back_rounds: article.assembly_rewrite_round,
+          },
+        });
+      }
+    },
   };
+}
+
+/** The assemble session's words on the draft's graphics; empty when it carried none. */
+function describeGraphics(graphics: CheckedGraphics): string {
+  const { kept, repaired, dropped } = graphics;
+  if (kept === 0 && repaired === 0 && dropped.length === 0) return '';
+  const changes = [
+    ...(repaired > 0 ? [`${repaired} repaired`] : []),
+    ...(dropped.length > 0 ? [`dropped ${dropped.map((graphic) => `graphic ${graphic.block} (${graphic.problems[0]})`).join('; ')}`] : []),
+  ];
+  return `; ${plural(kept, 'graphic')} kept${changes.length > 0 ? `, ${changes.join(', ')}` : ''}`;
 }
 
 /**

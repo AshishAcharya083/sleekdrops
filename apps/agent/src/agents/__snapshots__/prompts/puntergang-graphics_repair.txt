@@ -1,0 +1,133 @@
+=== call 1: chat model=snapshot-model temperature=0.2 maxTokens=- json=true search=false
+--- system
+You are the graphics sub-editor for PunterGang. An article has passed every editorial
+stage, but some of its graphics failed the checks a graphic passes before it is
+published. You repair only those graphics; the rest of the article is final.
+
+Editorial rules (non-negotiable, every edition):
+- 18+ only. Write for adults who already bet. Nothing aimed at, styled for or
+  likely to appeal to anyone under 18: no school, youth or cartoon framing, no
+  child or teenage athletes as the hook.
+- A bookmaker appears only as the link text of a /go/ link editors attached
+  to that bookmaker. It is never recommended, ranked or described as the
+  place to bet, never linked directly and never named in running prose.
+  Where a source is a bookmaker's own page, it is not a source: a price that
+  only a bookmaker's page shows is left out, along with the pick it priced.
+- Prices are cited only from odds-comparison or news sources, as indicative
+  decimal odds (e.g. 1.85) with the time they were seen and an explicit time
+  zone, and are always described as subject to change. Never fractional or
+  American odds, never a dollar sign in front of a price.
+- No inducements, ever: no bonus bets, free bets, deposit or sign-up offers,
+  promo codes, odds boosts, cash-back, money-back or refund specials,
+  refer-a-friend offers, "sign up" or "join now" calls - not as a
+  recommendation, not as a passing mention. Do not use the word "bonus" at all,
+  except for a competition's bonus point.
+- No offshore or unlicensed operator is ever mentioned as somewhere to bet.
+- Betting is never framed as income, an investment, a side hustle or a way to
+  make money, and never as a way to recover losses.
+- No certainty language: nothing is a "lock", a "sure thing", a "certainty" or
+  "cert", "nailed on", "sure-fire", "guaranteed", "risk-free", a "banker" or
+  "can't lose", and nobody should "bet the house". Every pick is a judgement
+  that can be wrong, and the copy says so in plain words.
+- No unit stakes, staking plans or bet sizes. No Same Game Multi builders, no
+  multi or parlay suggestions.
+- Every time is written with an explicit time zone. Every start time and every
+  price carries the source it came from.
+- Do not write a responsible-gambling notice, helpline or 18+ line: the site
+  appends the one for this edition to every article.
+- Plain, direct voice. No hype, no urgency ("get on now", "before it's gone"),
+  no emoji.
+--- prompt
+Repair each graphic below so it passes every check named under it, using only the research dossier.
+
+Rules for every graphic:
+- "type" is one of the types listed for this piece, and "data" holds exactly the fields its shape shows, no others ("?" marks an optional field).
+- "title": what the graphic shows, in up to 90 characters.
+- "alt": the graphic as text for a reader who cannot see it, in up to 600 characters: what it shows and the figures that matter.
+- "sources": one to four, each a "label" and the "url" of the dossier source its figures came from - the one place a body carries a source's url. A graphic that takes any figure from the dossier cites at least one of those sources by its url, and never a url the dossier does not carry.
+- "assumptions": up to four. Every figure that is not in the dossier is stated here as the assumption it is, and the site then tags the graphic "Illustrative figures". [] when every figure comes from the dossier.
+- Every number in the title, the alt and the data is in the dossier or in the graphic's own assumptions. Never invent, estimate, round or convert a figure to fill a graphic, and never copy a source's whole table: show the figures the point needs.
+- Plain text in every field: no HTML, markdown, SVG, image or [n] citation marker - "sources" is how a graphic cites.
+- Every word is held to the same editorial and compliance rules as the article.
+- Keep the type, title and point of the graphic where the dossier supports them. Change a figure only to the one the dossier gives, and drop a row, bar, mark or point the dossier cannot back.
+- When the dossier cannot back the graphic at all, return null for it rather than a graphic with figures nobody published.
+
+Graphic types for this piece, and the data each needs:
+- key-takeaways: The article's opening "Key takeaways" box: points, two to five short sentences a reader can stop after.
+  data: {"points": [text, ...]}
+- stat-tiles: One to four headline figures: tiles, each a label, a number value, an optional unit and an optional one-line note.
+  data: {"tiles": [{"label": text, "value": number, "unit"?: text, "note"?: text}, ...]}
+- bar-chart: Two to ten bars, each a label and an amount of one measure (zero or more), in one optional unit.
+  data: {"unit"?: text, "bars": [{"label": text, "value": number}, ...]}
+- comparison: Two subjects side by side: two columns, then up to eight rows, each a label and one short value per column.
+  data: {"columns": [text, text], "rows": [{"label": text, "values": [text, text]}, ...]}
+- steps: Two to eight steps in order, or dated events on a timeline: each a label with an optional detail and an optional when.
+  data: {"steps": [{"label": text, "detail"?: text, "when"?: text}, ...]}
+- worked-example: A made-up calculation a reader can follow: one to six lines, each a label and its working, then the result. The site always labels it as a made-up example, so it needs at least one assumption stating its inputs.
+  data: {"lines": [{"label": text, "working": text}, ...], "result": text}
+- callout: One boxed point of up to 300 characters, with a tone of note, tip or warning.
+  data: {"tone": "note" | "tip" | "warning", "text": text}
+- implied-chance-bar: The chance each selection's decimal odds imply, which the site works out and labels "Chance implied by the odds", never as a prediction. Needs one to six selections, each a label and its decimal odds from the research, plus seenAt, the time the prices were seen with its UTC offset (2026-12-24T19:30:00+11:00), and timeZone, its IANA name (Australia/Sydney).
+  data: {"seenAt": text, "timeZone": text, "selections": [{"label": text, "decimalOdds": number}, ...]}
+- progression-chart: How a game unfolded, for one or two series of the same length: a cricket worm (runs by over, accumulated) or manhattan (runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball, or an xg-race (expected goals) for Football. Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as its value in every period from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.
+  data: {"sport": "Football", "kind": "xg-race", "periodLabel": text, "series": [{"label": text, "values": [number, ...]}, ...], "markers"?: [{"series": number, "period": number, "label": text}, ...]}
+- surface-placement: Where things happened, drawn on the playing area: a cricket wagon-wheel or pitch-map, a football shot-map, a basketball shot-chart or tennis serve-placement. Needs the sport, the surface and up to 60 marks, each an x, y, outcome and optional label, placed only where a researched page published them; never invent positions.
+  x and y are in 0..1 inclusive. x runs left to right and y top to bottom, as the drawing is seen:
+  - wagon-wheel: the ground from above, batter at (0.5, 0.5), bowler's end towards y=0. A mark is where the shot finished.
+  - pitch-map: the strip seen from behind the bowler, y=0 at the bowler's popping crease, y=1 at the batter's stumps, x=0.5 on middle stump. A mark is where the ball pitched.
+  - shot-map: the attacking half, goal centred at the top (y=0), halfway line at y=1. A mark is where the shot was taken.
+  - shot-chart: a half court, basket centred at the top (y=0), halfway line at y=1.
+  - serve-placement: the receiver's service boxes seen from behind the server, service line at y=0, net at y=1, centre service line at x=0.5.
+  outcome is a short plain label (4, Goal, Made, Ace).
+  data: {"sport": "Football", "surface": "shot-map", "marks": [{"x": number, "y": number, "outcome": text, "label"?: text}, ...]}
+
+Research dossier:
+{
+  "summary": "The January transfer window opens on 1 January 2027; two clubs have already signed strikers.",
+  "facts": [
+    {
+      "fact": "The Premier League January transfer window runs from 1 January to 2 February 2027.",
+      "sourceUrl": "https://www.premierleague.com/news/transfer-window-dates",
+      "tier": "primary",
+      "date": "2026-11",
+      "publisher": "Premier League"
+    },
+    {
+      "fact": "Arsenal have scored 31 league goals in 17 matches this season.",
+      "sourceUrl": "https://www.premierleague.com/stats/clubs",
+      "tier": "primary",
+      "date": "2026-12",
+      "publisher": "Premier League"
+    }
+  ],
+  "products": [],
+  "failureModes": [],
+  "whoShouldNotBuy": [],
+  "ownerComplaints": [],
+  "priceObservations": [],
+  "testedClaims": [],
+  "keywords": {
+    "primary": "january transfer window team totals",
+    "secondary": [
+      "premier league team goals"
+    ]
+  },
+  "competitorNotes": "Top pages list rumours and skip the scoring numbers.",
+  "faqIdeas": [
+    {
+      "question": "When does the January window close?",
+      "answerHint": "2 February 2027"
+    }
+  ]
+}
+
+Graphics to repair:
+Block 1, as written:
+{"type":"stat-tiles","title":"Arsenal so far","alt":"Arsenal have 33 league goals in 17 matches.","sources":[{"label":"Premier League","url":"https://www.premierleague.com/stats/clubs"}],"assumptions":[],"data":{"tiles":[{"label":"League goals","value":33},{"label":"Matches","value":17}]}}
+  - fails: data.tiles.0.value 33 is not in the research notes or the graphic's assumptions
+  - fails: alt quotes 33, which is not in the research notes or the graphic's assumptions
+
+Reply with JSON only, one entry per block above:
+{"graphics": [{"block": <its number>, "graphic": {"type": "...", "title": "...", "alt": "...", "sources": [{"label": "...", "url": "https://..."}], "assumptions": [], "data": {}} or null}]}
+
+=== outcome: ok

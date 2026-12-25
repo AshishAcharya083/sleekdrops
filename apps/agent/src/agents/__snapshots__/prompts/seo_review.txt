@@ -652,7 +652,21 @@ Brief:
       }
     ],
     "selectedBy": "angle"
-  }
+  },
+  "graphics": [
+    {
+      "type": "spec-comparison",
+      "section": "Hard floors",
+      "title": "Dyson V15 and Shark Detect Pro",
+      "data": "Suction and eco run time from the facts."
+    },
+    {
+      "type": "pros-cons",
+      "section": "Hard floors",
+      "title": "Shark Detect Pro",
+      "data": "Run time against the battery replacement cost."
+    }
+  ]
 }
 
 Draft (markdown body):
