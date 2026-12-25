@@ -210,6 +210,7 @@ test('a worm names the winner, reading the first side as batting first', () => {
   assert.equal(wormWinner(oversWorm(2, [['Team A', [80, 81]], ['Team B', [80, 80]]]).data), 'Team A won by 1 run');
   assert.equal(wormWinner(oversWorm(2, [['Team A', [80, 80]], ['Team B', [80, 80]]]).data), 'Match tied');
   assert.equal(wormWinner(manhattan.data), null, 'a Manhattan keeps its totals line');
+  assert.equal(wormWinner(oversWorm(2, [['Team A', [80, 80.5]], ['Team B', [80, 80]]]).data), 'Team A won by 0.5 runs');
 });
 
 test('a side’s name and total at the end of its line stay inside the drawing, even an all-out one-day score', () => {
@@ -566,6 +567,32 @@ test('an expected-goals race shows xG to two places, half-time and its marked mo
   assert.deepEqual(moments.rows, [{ head: 'Home', cells: ['15-30′', '23′'] }]);
   const wide = texts(view.plots[0].scene);
   assert.ok(wide.includes('Half-time') && wide.includes('23′') && wide.includes('90′'));
+});
+
+test('a chart whose figures run past the largest number JavaScript holds still draws, every coordinate finite', () => {
+  const huge = Number.MAX_VALUE;
+  const blocks = [
+    chart({ sport: 'AFL', kind: 'scoring-worm', periodLabel: 'Quarter', series: [{ label: 'Team A', values: [huge, huge] }, { label: 'Team B', values: [0, 0] }] }),
+    chart({
+      sport: 'Cricket',
+      kind: 'worm',
+      periodLabel: 'Over',
+      series: [{ label: 'Team A', values: [huge, huge] }, { label: 'Team B', values: [1, huge] }],
+      markers: [{ series: 0, period: 1, label: 'W' }],
+    }),
+    chart({ sport: 'Cricket', kind: 'manhattan', periodLabel: 'Over', series: [{ label: 'Team A', values: [huge, 1] }] }),
+    chart({ sport: 'Football', kind: 'xg-race', periodLabel: '15 minutes', series: [{ label: 'Home', values: [huge, huge] }] }),
+  ];
+  for (const graphic of blocks) {
+    const view = progressionView(graphic);
+    for (const shape of view.plots.flatMap((plot) => flatten(plot.scene.shapes))) {
+      for (const [key, value] of Object.entries(shape)) {
+        if (typeof value === 'number') assert.ok(Number.isFinite(value), `${graphic.data.kind}: ${shape.kind} ${key} is ${value}`);
+        if (key === 'points' || key === 'd') assert.doesNotMatch(String(value), /NaN|Infinity|undefined/, `${graphic.data.kind}: ${shape.kind} ${key}`);
+      }
+    }
+    assert.ok(view.tables[0].rows.length > 0);
+  }
 });
 
 test('every chart is painted only with design tokens', () => {

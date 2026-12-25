@@ -76,10 +76,14 @@ export function progressionView(graphic: ProgressionChart, elementId: ElementId 
 
 // ------------------------------------------------------------------ figures
 
-/** The running total after each period, starting from 0: [0, v1, v1 + v2, ...]. */
+/**
+ * The running total after each period, starting from 0: [0, v1, v1 + v2, ...].
+ * A total past the largest number JavaScript holds stays at it, so every
+ * figure and coordinate drawn from it is finite.
+ */
 export function runningTotals(values: readonly number[]): number[] {
   const totals = [0];
-  for (const value of values) totals.push(Number((totals[totals.length - 1] + value).toFixed(10)));
+  for (const value of values) totals.push(Math.min(Number((totals[totals.length - 1] + value).toFixed(10)), Number.MAX_VALUE));
   return totals;
 }
 
@@ -91,14 +95,20 @@ export function margins(data: Pick<ProgressionData, 'series'>): number[] {
 
 /**
  * Axis ticks from 0 to a round number at or above max, about `count` steps
- * apart, stepping by 1, 2 or 5 times a power of ten.
+ * apart, stepping by 1, 2 or 5 times a power of ten. There are always at
+ * least two, every one finite: a scale that would pass the largest number
+ * JavaScript holds ends at it.
  */
 export function niceTicks(max: number, count: number): number[] {
-  const step = niceStep(max, count);
-  const top = Math.max(step, Math.ceil(Number((max / step).toFixed(10))) * step);
-  const ticks: number[] = [];
-  for (let tick = 0; tick <= top + step / 2; tick += step) ticks.push(Number(tick.toFixed(10)));
-  return ticks;
+  const reach = max > 0 ? Math.min(max, Number.MAX_VALUE) : 0;
+  const step = niceStep(reach, count);
+  const steps = Math.max(1, Math.ceil(Number((reach / step).toFixed(10))));
+  return Array.from({ length: steps + 1 }, (_, index) => Math.min(Number((index * step).toPrecision(12)), Number.MAX_VALUE));
+}
+
+/** A scale's last tick, where its axis ends. */
+function scaleTop(ticks: readonly number[]): number {
+  return ticks[ticks.length - 1];
 }
 
 function niceStep(max: number, count: number): number {
@@ -264,7 +274,7 @@ export function wormWinner(data: ProgressionData): string | null {
   if (data.kind !== 'worm' || data.series.length !== 2) return null;
   const [first, second] = data.series;
   const runs = total(first) - total(second);
-  if (runs > 0) return `${first.label} won by ${plural(runs, 'run')}`;
+  if (runs > 0) return `${first.label} won by ${formatFigure(runs)} ${runs === 1 ? 'run' : 'runs'}`;
   if (runs === 0) return 'Match tied';
   const left = WICKETS_IN_AN_INNINGS - sideMarkers(data, 1).length;
   if (!hasMarkers(data) || left < 1) return `${second.label} won`;
@@ -534,7 +544,8 @@ const END_LABEL_GAP = 10;
 function lineFrame(data: ProgressionData, size: ChartSize): Frame {
   const frame = LINE_FRAMES[size];
   const widest = Math.max(...data.series.map((_, series) => labelWidth(endLabelText(data, series))));
-  return { ...frame, right: Math.min(frame.right, Math.floor(frame.width - END_LABEL_GAP - widest - 2)) };
+  const roomForLabels = Math.floor(frame.width - END_LABEL_GAP - widest - 2);
+  return { ...frame, right: Math.min(frame.right, Math.max(roomForLabels, (frame.left + frame.right) / 2)) };
 }
 
 /** Worms and races: one running total per side, with its markers on its own line. */
@@ -543,9 +554,9 @@ function lineScene(data: ProgressionData, size: ChartSize): Scene {
   const totals = data.series.map((series) => runningTotals(series.values));
   const periods = data.series[0].values.length;
   const ticks = niceTicks(Math.max(...totals.flat()), data.kind === 'xg-race' ? VALUE_TICKS[size] + 1 : VALUE_TICKS[size]);
-  const top = ticks[ticks.length - 1];
+  const top = scaleTop(ticks);
   const xOf = (index: number): number => frame.left + ((frame.right - frame.left) * index) / periods;
-  const yOf = (value: number): number => frame.bottom - ((frame.bottom - frame.top) * value) / top;
+  const yOf = (value: number): number => frame.bottom - (frame.bottom - frame.top) * (value / top);
   const stepped = data.kind === 'xg-race';
   const lines = totals.map((side) => sidePoints(side, xOf, yOf, stepped));
   const minutes = periodMinutes(data.periodLabel);
@@ -889,8 +900,8 @@ function manhattanScene(data: ProgressionData, size: ChartSize): Scene {
   const frame = BAR_FRAMES[size];
   const periods = data.series[0].values.length;
   const ticks = niceTicks(Math.max(...data.series.flatMap((series) => series.values)), 3);
-  const top = ticks[ticks.length - 1];
-  const yOf = (value: number): number => frame.bottom - ((frame.bottom - frame.top) * value) / top;
+  const top = scaleTop(ticks);
+  const yOf = (value: number): number => frame.bottom - (frame.bottom - frame.top) * (value / top);
   const group = (frame.right - frame.left) / periods;
   const sides = data.series.length;
   const barWidth = sides === 2 ? group * 0.36 : group * 0.6;
@@ -1048,8 +1059,8 @@ function marginWormScene(data: ProgressionData, size: ChartSize, elementId: Elem
   const [first, second] = data.series;
   const edges = edgeLabels(first.label, second.label, size, frame, hatch);
   const { ticks, worm, flags } = marginLayout(gaps, size, frame, xOf, edges.boxes);
-  const top = ticks[ticks.length - 1];
-  const yOf = (margin: number): number => zero - (half * margin) / top;
+  const top = scaleTop(ticks);
+  const yOf = (margin: number): number => zero - half * (margin / top);
   const area = `M${worm.map(([x, y]) => `${x},${y}`).join(' L')} L${frame.right},${round1(zero)} L${frame.left},${round1(zero)} Z`;
 
   const shapes: Shape[] = [
@@ -1139,11 +1150,14 @@ function marginLayout(
   edgeBoxes: readonly Box[],
 ): MarginLayout {
   const reach = Math.max(...gaps.map(Math.abs));
+  const largestTop = Math.max(reach, 1) * MAX_SCALE_GROWTH;
   let layout = marginLayoutAt(niceTicks(reach, 3), gaps, size, frame, xOf, edgeBoxes);
   while (!isClear(layout, edgeBoxes)) {
-    const top = layout.ticks[layout.ticks.length - 1];
-    if (top >= Math.max(reach, 1) * MAX_SCALE_GROWTH) break;
-    layout = marginLayoutAt(niceTicks(top * 1.2, 3), gaps, size, frame, xOf, edgeBoxes);
+    const top = scaleTop(layout.ticks);
+    const wider = niceTicks(top * 1.2, 3);
+    // A scale already at the largest number JavaScript holds cannot grow.
+    if (top >= largestTop || !(scaleTop(wider) > top)) break;
+    layout = marginLayoutAt(wider, gaps, size, frame, xOf, edgeBoxes);
   }
   return layout;
 }
@@ -1160,10 +1174,10 @@ function marginLayoutAt(
   xOf: (index: number) => number,
   edgeBoxes: readonly Box[],
 ): MarginLayout {
-  const top = ticks[ticks.length - 1];
+  const top = scaleTop(ticks);
   const zero = (frame.top + frame.bottom) / 2;
   const half = zero - frame.top;
-  const worm: Point[] = gaps.map((margin, index) => [round1(xOf(index)), round1(zero - (half * margin) / top)]);
+  const worm: Point[] = gaps.map((margin, index) => [round1(xOf(index)), round1(zero - half * (margin / top))]);
   const plot: Box = { x: frame.left, y: frame.top, width: frame.right - frame.left, height: frame.bottom - frame.top };
   const dots = worm.map(([x, y]) => ({ x: x - FLAG_DOT_RADIUS, y: y - FLAG_DOT_RADIUS, width: 2 * FLAG_DOT_RADIUS, height: 2 * FLAG_DOT_RADIUS }));
   const placed: Box[] = [...edgeBoxes];
