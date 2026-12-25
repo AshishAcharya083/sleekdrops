@@ -44,7 +44,7 @@ export function statTilesView(graphic: GraphicOf<'stat-tiles'>): StatTileView[] 
 
 export interface BarChartView {
   readonly rows: readonly { readonly label: string; readonly value: string; readonly width: string }[];
-  /** The axis under the bars: zero, the midpoint and the end of the scale. */
+  /** The axis under the bars: zero, the midpoint and the end of the scale; a word unit only on the end, so narrow tracks still fit them. */
   readonly ticks: readonly [string, string, string];
 }
 
@@ -55,9 +55,10 @@ export interface BarChartView {
  */
 export function barChartView({ unit, bars }: GraphicOf<'bar-chart'>['data']): BarChartView {
   const end = roundScaleEnd(Math.max(...bars.map((bar) => bar.value)));
+  const tickUnit = unit === '%' ? unit : undefined;
   return {
     rows: bars.map((bar) => ({ label: bar.label, value: formatFigure(bar.value, unit), width: shareOf(bar.value, end) })),
-    ticks: [formatFigure(0, unit), formatFigure(end / 2, unit), formatFigure(end, unit)],
+    ticks: [formatFigure(0, tickUnit), formatFigure(end / 2, tickUnit), formatFigure(end, unit)],
   };
 }
 

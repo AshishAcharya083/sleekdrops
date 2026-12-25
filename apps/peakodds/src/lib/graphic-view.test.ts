@@ -43,6 +43,7 @@ test('bars sit on a fixed scale up to a round number, never stretched so the lon
   assert.deepEqual(view.ticks, ['0%', '5%', '10%']);
   assert.deepEqual(barChartView({ bars: [{ label: 'a', value: 0.3 }, { label: 'b', value: 0.1 }] }).ticks, ['0', '0.25', '0.5']);
   assert.deepEqual(barChartView({ bars: [{ label: 'a', value: 0 }, { label: 'b', value: 0 }] }).ticks, ['0', '0.5', '1']);
+  assert.deepEqual(barChartView({ unit: 'goals', bars: [{ label: 'a', value: 21 }] }).ticks, ['0', '12.5', '25 goals']);
 });
 
 test('a comparison row gets mirrored bars scaled to its larger value only when both values are plain numbers', () => {
