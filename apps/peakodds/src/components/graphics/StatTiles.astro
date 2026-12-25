@@ -1,10 +1,12 @@
 ---
 // One to four headline figures as tiles: a Fact or Assumption tag, the big
-// value, its label and an optional working note. Below 1020px the tiles stack
+// value, its label and an optional working note. Below 900px the tiles stack
 // and each becomes a row, value beside label.
+import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { statTilesView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 import GraphicTag from './GraphicTag.astro';
 
@@ -15,6 +17,7 @@ interface Props {
 
 const { graphic, postSources = [] } = Astro.props;
 const tiles = statTilesView(graphic);
+const sourceCount = postSources.length;
 // Three across at most: four tiles sit two by two.
 const columns = tiles.length === 4 ? 2 : tiles.length;
 const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft)', 'var(--color-paper)'];
@@ -36,8 +39,14 @@ const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft
             <GraphicTag tone={tile.tone} />
           </span>
           <p class="value">{tile.value}</p>
-          <p class="label">{tile.label}</p>
-          {tile.note && <p class="note">{tile.note}</p>}
+          <p class="label">
+            <Cited html={citedTextHtml(tile.label, sourceCount)} />
+          </p>
+          {tile.note && (
+            <p class="note">
+              <Cited html={citedTextHtml(tile.note, sourceCount)} />
+            </p>
+          )}
         </li>
       ))
     }
@@ -94,7 +103,7 @@ const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft
     font: 600 var(--text-label) / 1.4 var(--font-mono);
   }
 
-  @media (max-width: 1020px) {
+  @media (max-width: 900px) {
     .tiles {
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-3-5);

@@ -17,6 +17,7 @@ interface Props {
 
 const { graphic, postSources = [] } = Astro.props;
 const { lines, result } = graphic.data;
+const sourceCount = postSources.length;
 ---
 
 <GraphicFrame
@@ -35,7 +36,7 @@ const { lines, result } = graphic.data;
         graphic.assumptions.map((assumption) => (
           <li class="input">
             <span class="input-text">
-              <Cited html={citedTextHtml(assumption, postSources.length)} />
+              <Cited html={citedTextHtml(assumption, sourceCount)} />
             </span>
             <GraphicTag tone="assumption" />
           </li>
@@ -47,13 +48,18 @@ const { lines, result } = graphic.data;
         {
           lines.map((line) => (
             <div class="line">
-              <dt>{line.label}</dt>
-              <dd>{line.working}</dd>
+              {/* No whitespace before the colon dt::after adds. */}
+              <dt><Cited html={citedTextHtml(line.label, sourceCount)} /></dt>
+              <dd>
+                <Cited html={citedTextHtml(line.working, sourceCount)} />
+              </dd>
             </div>
           ))
         }
       </dl>
-      <p class="result">{result}</p>
+      <p class="result">
+        <Cited html={citedTextHtml(result, sourceCount)} />
+      </p>
     </div>
   </div>
 </GraphicFrame>

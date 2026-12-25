@@ -2,6 +2,8 @@
 // A graphic's text as citedTextHtml or graphicSourcesHtml in lib/markdown.ts
 // built it: escaped, its [n] markers raised in grape mono and linked to the
 // post's sources list exactly as they are in the prose around the graphic.
+// The styles come first so no whitespace follows the text, which would show
+// before punctuation such as the colon after a worked example's label.
 interface Props {
   /** Escaped HTML from lib/markdown.ts. */
   html: string;
@@ -9,8 +11,6 @@ interface Props {
 
 const { html } = Astro.props;
 ---
-
-<span class="cited" set:html={html} />
 
 <style>
   .cited :global(sup.citation) {
@@ -57,3 +57,5 @@ const { html } = Astro.props;
     text-underline-offset: 2px;
   }
 </style>
+
+<span class="cited" set:html={html} />

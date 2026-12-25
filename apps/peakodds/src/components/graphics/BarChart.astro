@@ -2,9 +2,11 @@
 // Labelled horizontal bars on one fixed scale from zero, each value written
 // beside its bar, with the scale's ticks under them. The bars and ticks are
 // decoration: every value is text in its row.
+import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { barChartView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
@@ -28,7 +30,9 @@ const chart = barChartView(graphic.data);
       {
         chart.rows.map((row) => (
           <li class="row">
-            <span class="name">{row.label}</span>
+            <span class="name">
+              <Cited html={citedTextHtml(row.label, postSources.length)} />
+            </span>
             <span class="track" aria-hidden="true">
               <span class="fill" style={`--bar-width: ${row.width}`} />
             </span>
@@ -49,7 +53,7 @@ const chart = barChartView(graphic.data);
   /* One grid for the rows and the axis, so every track and value lines up. */
   .chart {
     display: grid;
-    grid-template-columns: var(--width-graphic-label) minmax(0, 1fr) minmax(60px, max-content);
+    grid-template-columns: var(--width-graphic-label) minmax(0, 1fr) minmax(var(--width-graphic-value), max-content);
     column-gap: var(--space-3);
     padding: var(--space-5) var(--space-5-5) var(--space-3-5);
   }
@@ -136,7 +140,7 @@ const chart = barChartView(graphic.data);
 
   @media (max-width: 640px) {
     .chart {
-      grid-template-columns: var(--width-graphic-label-sm) minmax(0, 1fr) minmax(var(--space-12), max-content);
+      grid-template-columns: var(--width-graphic-label-sm) minmax(0, 1fr) minmax(var(--width-graphic-value-sm), max-content);
       column-gap: var(--space-2);
       padding-inline: var(--space-4);
     }

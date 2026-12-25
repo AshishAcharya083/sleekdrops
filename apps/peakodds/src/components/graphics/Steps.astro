@@ -2,6 +2,7 @@
 // Two to eight steps in order, or dated events on a timeline: each an ink
 // number square joined to the next by a dashed line, its title and its line
 // of text.
+import Eyebrow from '@components/listing/Eyebrow.astro';
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
 import type { PostSource } from '@lib/posts';
@@ -15,6 +16,7 @@ interface Props {
 
 const { graphic, postSources = [] } = Astro.props;
 const { steps } = graphic.data;
+const sourceCount = postSources.length;
 const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps';
 ---
 
@@ -31,11 +33,19 @@ const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps
       steps.map((step) => (
         <li class="step">
           <div class="text">
-            {step.when && <p class="when">{step.when}</p>}
-            <p class="title">{step.label}</p>
+            {step.when && (
+              <p class="when">
+                <Eyebrow parts={[]}>
+                  <Cited html={citedTextHtml(step.when, sourceCount)} />
+                </Eyebrow>
+              </p>
+            )}
+            <p class="title">
+              <Cited html={citedTextHtml(step.label, sourceCount)} />
+            </p>
             {step.detail && (
               <p class="detail">
-                <Cited html={citedTextHtml(step.detail, postSources.length)} />
+                <Cited html={citedTextHtml(step.detail, sourceCount)} />
               </p>
             )}
           </div>
@@ -100,10 +110,6 @@ const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps
 
   .when {
     margin: 0 0 var(--space-0-5);
-    color: var(--color-muted);
-    font: 700 var(--text-label) / 1.3 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
   }
 
   .title {

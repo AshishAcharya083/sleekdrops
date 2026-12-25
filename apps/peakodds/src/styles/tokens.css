@@ -283,6 +283,12 @@
   --size-graphic-pair: 22px; /* a head to head track */
   --width-graphic-label: 120px; /* a bar chart's label column */
   --width-graphic-label-sm: 86px;
+  --width-graphic-value: 60px; /* a bar chart's value column */
+  --width-graphic-value-sm: 48px;
+  --size-graphic-side: 30px; /* a head to head side chip */
+  --size-graphic-tag-dot: 8px; /* a Fact tag's dot */
+  --size-graphic-tag-disc: 14px; /* an Assumption tag's ? disc */
+  --size-graphic-tag-diamond: 10px; /* a Made-up tag's diamond */
 
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */

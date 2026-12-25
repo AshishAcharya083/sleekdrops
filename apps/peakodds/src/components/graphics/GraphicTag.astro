@@ -41,8 +41,8 @@ const { tone, label = TONE_LABELS[tone] } = Astro.props;
   }
 
   .tag[data-tone='fact']::before {
-    width: 8px;
-    height: 8px;
+    width: var(--size-graphic-tag-dot);
+    height: var(--size-graphic-tag-dot);
     border-radius: 50%;
     background: var(--color-ink);
   }
@@ -57,8 +57,8 @@ const { tone, label = TONE_LABELS[tone] } = Astro.props;
     content: '?' / '';
     display: grid;
     place-items: center;
-    width: 14px;
-    height: 14px;
+    width: var(--size-graphic-tag-disc);
+    height: var(--size-graphic-tag-disc);
     border-radius: 50%;
     background: var(--color-ink);
     color: var(--color-yolk-2);
@@ -71,8 +71,8 @@ const { tone, label = TONE_LABELS[tone] } = Astro.props;
   }
 
   .tag[data-tone='made-up']::before {
-    width: 10px;
-    height: 10px;
+    width: var(--size-graphic-tag-diamond);
+    height: var(--size-graphic-tag-diamond);
     border: var(--border-tag) solid var(--color-ink);
     background: var(--color-paper);
     transform: rotate(45deg);
