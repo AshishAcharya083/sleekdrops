@@ -54,7 +54,7 @@ export interface DutchView {
   readonly rowStakes: readonly (string | null)[];
   /** What to enter next while there are no figures, else null. */
   readonly message: string | null;
-  /** Plain notes on the figures: returns that rounding moved apart, and a combined chance of 100% or more. */
+  /** Plain notes on the figures: a combined chance of 100% or more, stakes that rounding made add up to other than the total typed, and returns that rounding moved apart. */
   readonly notes: readonly string[];
   /** Each working line's text by its key; lines not named stay hidden. */
   readonly working: Readonly<Record<string, WorkingLineText>>;
@@ -126,14 +126,18 @@ function figures(result: DutchResult, edition: EditionId): Record<DutchFigure, R
 
 function notes(result: DutchResult, edition: EditionId): string[] {
   const money = (amount: number): string => formatMoney(amount, edition);
+  const roundedSumDiffers = result.staked !== result.total;
   const shown: string[] = [];
   if (result.noProfit) {
     const chance = formatPercent(result.combinedChance);
     const below = result.selections.some((selection) => selection.return < result.staked);
+    const comparison = below ? 'less than' : 'no more than';
+    const staked = roundedSumDiffers ? `the ${money(result.staked)} staked` : `your total stake of ${money(result.staked)}`;
+    shown.push(`At ${chance} combined chance, a winning selection returns ${comparison} ${staked}.`);
+  }
+  if (roundedSumDiffers) {
     shown.push(
-      below
-        ? `At ${chance} combined chance, a winning selection returns less than your total stake of ${money(result.staked)}.`
-        : `At ${chance} combined chance, a winning selection returns no more than your total stake of ${money(result.staked)}.`,
+      `Rounding each stake to the cent makes your stakes add up to ${money(result.staked)}, not the ${money(result.total)} total stake, so Lost if none win is the ${money(result.staked)} actually staked.`,
     );
   }
   if (result.returnsDiffer) {

@@ -46,6 +46,52 @@ test('a combined chance over 100% says plainly that a winner returns less than t
   assert.equal(even.figures.profit, '$0.00');
 });
 
+const ROUNDED_SUM_NOTE_AU_UNDER =
+  'Rounding each stake to the cent makes your stakes add up to $9.99, not the $10.00 total stake, so Lost if none win is the $9.99 actually staked.';
+
+test('stakes that round to less than the total typed say so on AU, and Lost if none win keeps the sum staked', () => {
+  const view = dutchView({ stake: '10', odds: ['2.2', '3.7', '6.1'] }, 'au', 'dutching-calculator');
+  assert.equal(view.figures.lost, '$9.99');
+  assert.ok(view.notes.includes(ROUNDED_SUM_NOTE_AU_UNDER), view.notes.join(' | '));
+});
+
+test('stakes that round to less than the total typed say so on Global in pounds', () => {
+  const view = dutchView({ stake: '10', odds: ['11/5', '37/10', '61/10'] }, 'global', 'dutching-calculator');
+  assert.equal(view.figures.lost, '£9.99');
+  assert.ok(
+    view.notes.includes(
+      'Rounding each stake to the cent makes your stakes add up to £9.99, not the £10.00 total stake, so Lost if none win is the £9.99 actually staked.',
+    ),
+    view.notes.join(' | '),
+  );
+});
+
+test('stakes that round to more than the total typed say so too', () => {
+  const view = dutchView({ stake: '10', odds: ['2.5', '3.5', '4.5'] }, 'au', 'dutching-calculator');
+  assert.equal(view.figures.lost, '$10.01');
+  assert.ok(
+    view.notes.includes(
+      'Rounding each stake to the cent makes your stakes add up to $10.01, not the $10.00 total stake, so Lost if none win is the $10.01 actually staked.',
+    ),
+    view.notes.join(' | '),
+  );
+});
+
+test('stakes that add up exactly to the total typed, or no figures at all, carry no rounding-sum note', () => {
+  const exact = dutchView({ stake: '100', odds: ['2.5', '4', '5'] }, 'au', 'dutching-calculator');
+  assert.equal(exact.figures.lost, '$100.00');
+  assert.ok(!exact.notes.some((note) => note.includes('add up to')), exact.notes.join(' | '));
+  assert.deepEqual(dutchView({ stake: '', odds: ['', ''] }, 'au', 'dutching-calculator').notes, []);
+});
+
+test('the no-profit note refers to the amount staked, not the total stake, when rounding moved the sum', () => {
+  const view = dutchView({ stake: '10', odds: ['2', '3', '4'] }, 'au', 'dutching-calculator');
+  assert.deepEqual(view.notes.slice(0, 2), [
+    'At 108.33% combined chance, a winning selection returns less than the $10.01 staked.',
+    'Rounding each stake to the cent makes your stakes add up to $10.01, not the $10.00 total stake, so Lost if none win is the $10.01 actually staked.',
+  ]);
+});
+
 test('a bet that cannot be worked out shows dashes, asks for what is missing and reports nothing', () => {
   const empty = dutchView({ stake: '', odds: ['', ''] }, 'au', 'dutching-calculator');
   assert.deepEqual(empty.figures, { return: DASH, profit: DASH, lost: DASH, chance: DASH });
