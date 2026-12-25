@@ -17,6 +17,13 @@ export function formatFigure(value: number, unit?: string): string {
   return unit === undefined ? figure : `${figure} ${unit}`;
 }
 
+const EXPECTED_GOALS_FORMATTER = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Expected goals, always to two places as football writes them: '0.40', '2.25'. */
+export function formatExpectedGoals(value: number): string {
+  return EXPECTED_GOALS_FORMATTER.format(value);
+}
+
 /**
  * Each count's share of their total as a whole percent, each rounded from its
  * own count, so equal counts always show equal shares; together they may

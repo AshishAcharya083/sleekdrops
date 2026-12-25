@@ -92,7 +92,6 @@ test('implied chances come from the odds, and the total adds up the rounded chan
   assert.equal(impliedChanceView({ ...data, selections: [data.selections[0]] }).total, null);
 });
 
-
 test('a share is its own count rounded to a whole percent, so equal counts show equal shares', () => {
   assert.deepEqual(shareTexts([1, 1, 1]), ['33%', '33%', '33%']);
   assert.deepEqual(shareTexts([19, 21]), ['48%', '53%']);

@@ -38,8 +38,9 @@ import {
   type TextShape,
 } from './chart-shapes.ts';
 import { graphicElementId } from './drawn-graphics.ts';
-import { formatCount, plural } from './format.ts';
+import { plural } from './format.ts';
 import type { GraphicOf, ProgressionKind } from './graphic-spec.ts';
+import { formatExpectedGoals, formatFigure } from './graphic-view.ts';
 
 export type ProgressionChart = GraphicOf<'progression-chart'>;
 type ProgressionData = ProgressionChart['data'];
@@ -163,10 +164,9 @@ export function flagSideName(label: string): string {
   return label.length <= 8 ? label : shortSideName(label);
 }
 
-/** A figure as the chart writes it: xG to two places, runs and points whole. */
-export function formatFigure(kind: ProgressionKind, value: number): string {
-  if (kind === 'xg-race') return value.toFixed(2);
-  return Number.isInteger(value) ? formatCount(value) : String(Number(value.toFixed(2)));
+/** A figure as the chart writes it: xG to two places, runs and points as every graphic writes a figure. */
+function chartFigure(kind: ProgressionKind, value: number): string {
+  return kind === 'xg-race' ? formatExpectedGoals(value) : formatFigure(value);
 }
 
 /** Cricket markers are wickets; a bare 'W' or 'Wicket' names no batter. */
@@ -196,7 +196,7 @@ export function wickets(data: ProgressionData): Wicket[] {
       series: seriesIndex,
       period: marker.period,
       number: index + 1,
-      score: `${formatFigure(data.kind, totals[marker.period + 1])}/${index + 1}`,
+      score: `${chartFigure(data.kind, totals[marker.period + 1])}/${index + 1}`,
       batter: named ? marker.label : null,
     }));
   });
@@ -222,7 +222,7 @@ function hasMarkers(data: ProgressionData): boolean {
 
 /** A side's total as the result line writes it: '176/7' with wickets, '2.25' for xG. */
 function sideTotal(data: ProgressionData, series: number): string {
-  const figure = formatFigure(data.kind, total(data.series[series]));
+  const figure = chartFigure(data.kind, total(data.series[series]));
   return isCricket(data.kind) && hasMarkers(data) ? `${figure}/${sideMarkers(data, series).length}` : figure;
 }
 
@@ -230,7 +230,7 @@ function sideTotal(data: ProgressionData, series: number): string {
 export function marginWords(data: Pick<ProgressionData, 'series' | 'kind'>, margin: number): string {
   if (margin === 0) return 'Level';
   const leader = data.series[margin > 0 ? 0 : 1];
-  return `${leader?.label ?? ''} by ${formatFigure(data.kind, Math.abs(margin))}`;
+  return `${leader?.label ?? ''} by ${chartFigure(data.kind, Math.abs(margin))}`;
 }
 
 function isMarginWorm(data: ProgressionData): boolean {
@@ -299,7 +299,7 @@ export function progressionSummary(data: ProgressionData): string {
   const sides = data.series.map((series, index) => {
     const lost = sideMarkers(data, index).length;
     const wicketWords = isCricket(data.kind) && hasMarkers(data) ? `, ${lost} ${lost === 1 ? 'wicket' : 'wickets'} lost` : '';
-    return `${series.label} ${formatFigure(data.kind, total(series))}${wicketWords}`;
+    return `${series.label} ${chartFigure(data.kind, total(series))}${wicketWords}`;
   });
   const what = {
     worm: `Worm of cumulative runs by ${period}`,
@@ -325,7 +325,7 @@ function periodTable(data: ProgressionData): DataTable {
   const rowHead = (index: number): string =>
     data.kind === 'scoring-worm' || data.kind === 'xg-race' ? periodName(data.periodLabel, index) : String(index + 1);
   const totals = data.series.map((series) => runningTotals(series.values));
-  const figure = (value: number): string => formatFigure(data.kind, value);
+  const figure = (value: number): string => chartFigure(data.kind, value);
   const periods = data.series[0].values.map((_, index) => index);
   const withWickets = isCricket(data.kind) && hasMarkers(data);
 
@@ -558,7 +558,7 @@ function lineScene(data: ProgressionData, size: ChartSize): Scene {
       { kind: 'text', x: frame.left + 6, y: frame.top + 16, text: 'Powerplay', tone: 'axis' },
     );
   }
-  shapes.push(...valueAxis(frame, ticks, yOf, (tick) => formatFigure(data.kind === 'xg-race' ? 'worm' : data.kind, tick)));
+  shapes.push(...valueAxis(frame, ticks, yOf, formatFigure));
   const halfTime: HalfTime | null = data.kind === 'xg-race' && periods % 2 === 0 ? halfTimeMark(round1(xOf(periods / 2)), frame) : null;
   if (halfTime) shapes.push(...halfTime.shapes);
   shapes.push(
@@ -899,7 +899,7 @@ function manhattanScene(data: ProgressionData, size: ChartSize): Scene {
   const dotRadius = size === 'wide' ? 4.5 : 3;
   const labelStep = periods <= 10 ? 1 : Math.max(1, Math.round(niceStep(periods, 4)));
 
-  const shapes: Shape[] = [...valueAxis(frame, ticks, yOf, (tick) => formatFigure('manhattan', tick))];
+  const shapes: Shape[] = [...valueAxis(frame, ticks, yOf, formatFigure)];
   for (let period = 0; period < periods; period++) {
     const groupLeft = frame.left + group * period + offset;
     data.series.forEach((series, index) => {
@@ -1063,7 +1063,7 @@ function marginWormScene(data: ProgressionData, size: ChartSize, elementId: Elem
       kind: 'text',
       x: frame.left - 7,
       y: round1(yOf(tick) + 4),
-      text: formatFigure(data.kind, Math.abs(tick)),
+      text: chartFigure(data.kind, Math.abs(tick)),
       anchor: 'end',
       tone: 'axis',
     })),
@@ -1088,7 +1088,7 @@ function marginWormScene(data: ProgressionData, size: ChartSize, elementId: Elem
     const flag = flags[index - 1];
     if (flag) {
       const stemEnd = flag.side.startsWith('above') ? flag.box.y + flag.box.height : flag.box.y;
-      const lines = margin === 0 ? ['Level'] : [flagSideName((margin > 0 ? first : second).label), `by ${formatFigure(data.kind, Math.abs(margin))}`];
+      const lines = margin === 0 ? ['Level'] : [flagSideName((margin > 0 ? first : second).label), `by ${chartFigure(data.kind, Math.abs(margin))}`];
       const middle = flag.box.x + flag.box.width / 2;
       const firstBaseline = flag.box.y + (lines.length === 1 ? flag.box.height / 2 + 4 : flag.box.height / 2 - 3);
       shapes.push(
