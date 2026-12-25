@@ -69,6 +69,37 @@ export interface Scene {
  */
 export const NARROW_SURFACE_TEXT = { text: 18, big: 23, zone: 16 } as const;
 
+export type TextShape = Extract<Shape, { kind: 'text' }>;
+
+/** The size, in SVG units, chart text draws at unless its frame grows it (ChartShapes.astro's default). */
+export const CHART_TEXT = 12;
+
+/** How wide a character is in ems: mono text, the spaced zone names and the display figures. */
+const CHAR_EMS: Readonly<Record<TextTone, number>> = { axis: 0.62, strong: 0.62, glyph: 0.62, zone: 0.68, big: 0.74 };
+/** How far text reaches above and below its baseline, in ems. */
+export const ASCENT_EMS = 0.8;
+export const DESCENT_EMS = 0.25;
+
+/** The room a run of text takes across, at a size, so labels can be kept apart before they are drawn. */
+export function textWidth(text: string, size: number, tone: TextTone = 'strong'): number {
+  return [...text].length * CHAR_EMS[tone] * size;
+}
+
+/** How tall a line of text is at a size, from above its capitals to below its baseline. */
+export function textHeight(size: number): number {
+  return (ASCENT_EMS + DESCENT_EMS) * size;
+}
+
+/** The box a text shape fills when drawn at `size` (its own fixed size wins), from its anchor, baseline and shift. */
+export function textBox(shape: TextShape, size: number): Box {
+  const tone = shape.tone ?? 'axis';
+  const em = shape.size ?? size;
+  const width = textWidth(shape.text, em, tone);
+  const baseline = shape.y + (shape.shift ?? 0) * em;
+  const x = shape.anchor === 'middle' ? shape.x - width / 2 : shape.anchor === 'end' ? shape.x - width : shape.x;
+  return { x, y: baseline - ASCENT_EMS * em, width, height: textHeight(em) };
+}
+
 /** A number cut to one decimal place, so SVG coordinates stay short and stable. */
 export function round1(value: number): number {
   return Math.round(value * 10) / 10;

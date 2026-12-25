@@ -10,6 +10,8 @@
 // line or bar, the second a dashed flare line or an ink-edged flare bar, and
 // the key names both.
 import {
+  ASCENT_EMS,
+  CHART_TEXT,
   FLARE,
   INK,
   PAPER,
@@ -22,6 +24,9 @@ import {
   overlaps,
   pointsOf,
   round1,
+  textBox,
+  textHeight,
+  textWidth,
   type Box,
   type DataRow,
   type DataTable,
@@ -30,6 +35,7 @@ import {
   type Scene,
   type Shape,
   type SportChartView,
+  type TextShape,
 } from './chart-shapes.ts';
 import { graphicElementId } from './drawn-graphics.ts';
 import { formatCount, plural } from './format.ts';
@@ -527,7 +533,7 @@ const END_LABEL_GAP = 10;
  */
 function lineFrame(data: ProgressionData, size: ChartSize): Frame {
   const frame = LINE_FRAMES[size];
-  const widest = Math.max(...data.series.map((_, series) => textWidth(endLabelText(data, series))));
+  const widest = Math.max(...data.series.map((_, series) => labelWidth(endLabelText(data, series))));
   return { ...frame, right: Math.min(frame.right, Math.floor(frame.width - END_LABEL_GAP - widest - 2)) };
 }
 
@@ -590,17 +596,14 @@ interface HalfTime {
 }
 
 function halfTimeMark(x: number, frame: Frame): HalfTime {
-  const text = 'Half-time';
+  const label: TextShape = { kind: 'text', x: x + 6, y: frame.top + 12, text: 'Half-time', tone: 'axis' };
   return {
-    shapes: [
-      { kind: 'line', x1: x, y1: frame.top, x2: x, y2: frame.bottom, ...DIVIDER },
-      { kind: 'text', x: x + 6, y: frame.top + 12, text, tone: 'axis' },
-    ],
+    shapes: [{ kind: 'line', x1: x, y1: frame.top, x2: x, y2: frame.bottom, ...DIVIDER }, label],
     rule: [
       [x, frame.top],
       [x, frame.bottom],
     ],
-    label: { x: x + 6, y: frame.top + 2, width: textWidth(text), height: 13 },
+    label: textBox(label, CHART_TEXT),
   };
 }
 
@@ -808,10 +811,15 @@ function lineMarkers(
 const MOMENT_LABEL_SIDES = ['above', 'below', 'left', 'right'] as const;
 type MomentLabelSide = (typeof MOMENT_LABEL_SIDES)[number];
 
-/** How tall a strong label is, from just above its capitals to just below its baseline. */
-const LABEL_HEIGHT = 13;
+/** How tall a label is, from just above its capitals to just below its baseline. */
+const LABEL_HEIGHT = textHeight(CHART_TEXT);
 /** How far a label's baseline sits below the top of its box. */
-const LABEL_ASCENT = 10;
+const LABEL_ASCENT = ASCENT_EMS * CHART_TEXT;
+
+/** How wide a label is at the size chart text draws at. */
+function labelWidth(text: string): number {
+  return textWidth(text, CHART_TEXT);
+}
 
 /**
  * A moment's label on an expected-goals race, on the first side of its dot
@@ -827,9 +835,9 @@ export function placeMomentLabel(
   frame: Pick<Frame, 'left' | 'bottom' | 'width'>,
   lines: readonly (readonly Point[])[],
   taken: readonly Box[],
-): { text: Extract<Shape, { kind: 'text' }>; box: Box; side: MomentLabelSide } {
+): { text: TextShape; box: Box; side: MomentLabelSide } {
   const [cx, cy] = dot;
-  const width = textWidth(text);
+  const width = labelWidth(text);
   const order: readonly MomentLabelSide[] = series === 0 ? MOMENT_LABEL_SIDES : ['below', 'above', 'right', 'left'];
   const boxOf = (side: MomentLabelSide): Box => {
     if (side === 'above') return { x: cx - width / 2, y: cy - r - 4 - LABEL_HEIGHT, width, height: LABEL_HEIGHT };
@@ -871,11 +879,8 @@ function endLabels(data: ProgressionData, lines: readonly Point[][], frame: Fram
   return labels.map(({ series, y }) => {
     const x = frame.right + END_LABEL_GAP;
     const baseline = round1(Math.max(frame.top + 4, y));
-    const text = endLabelText(data, series);
-    return {
-      text: { kind: 'text', x, y: baseline, text, tone: 'strong' },
-      box: { x, y: baseline - LABEL_ASCENT, width: textWidth(text), height: LABEL_HEIGHT },
-    };
+    const text: TextShape = { kind: 'text', x, y: baseline, text: endLabelText(data, series), tone: 'strong' };
+    return { text, box: textBox(text, CHART_TEXT) };
   });
 }
 
@@ -1027,11 +1032,6 @@ export function segmentMeetsBox(from: Point, to: Point, box: Box): boolean {
 function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
   const turn = (p: Point, q: Point, r: Point): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
   return turn(a, b, c) !== turn(a, b, d) && turn(c, d, a) !== turn(c, d, b);
-}
-
-/** A rough width for mono label text, enough to keep flags off it. */
-function textWidth(text: string): number {
-  return text.length * 7.4;
 }
 
 /** The scoring worm: the margin after each break, the first side above zero and the second below. */
@@ -1194,7 +1194,7 @@ function edgeLabels(firstLabel: string, secondLabel: string, size: ChartSize, fr
       { kind: 'rect', x, y: side.swatchY, width: 12, height: 12, fill: side.fill, stroke: INK, strokeWidth: 2 },
       ...side.lines.map((text, line): Shape => ({ kind: 'text', x: textX, y: side.swatchY + 10.5 + line * 13, text, tone: 'strong', halo: true })),
     );
-    boxes.push({ x, y: side.swatchY, width: textX - x + Math.max(...side.lines.map(textWidth)), height: 12 + (side.lines.length - 1) * 13 });
+    boxes.push({ x, y: side.swatchY, width: textX - x + Math.max(...side.lines.map(labelWidth)), height: 12 + (side.lines.length - 1) * 13 });
   }
   return { shapes, boxes };
 }

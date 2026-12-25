@@ -14,7 +14,9 @@
 // Outcomes are told apart by the shape of their mark and the key's words,
 // never by colour alone, and every mark is counted in the tables.
 import {
+  ASCENT_EMS,
   CREAM_2,
+  DESCENT_EMS,
   FLARE,
   INK,
   INK_2,
@@ -26,12 +28,16 @@ import {
   markSwatch,
   overlaps,
   round1,
+  textBox,
+  textHeight,
+  textWidth,
   type Box,
   type DataTable,
   type Paint,
   type Scene,
   type Shape,
   type SportChartView,
+  type TextShape,
   type TextTone,
 } from './chart-shapes.ts';
 import { plural } from './format.ts';
@@ -484,18 +490,11 @@ function markLabels(data: PlacementData, rankOf: (mark: Mark) => number): MarkLa
   }));
 }
 
-/** How wide a character is in ems: mono text, the spaced zone names and the display figures. */
-const CHAR_EMS: Readonly<Record<TextTone, number>> = { axis: 0.62, strong: 0.62, glyph: 0.62, zone: 0.68, big: 0.74 };
-/** How far text reaches above and below its baseline, in ems. */
-const ASCENT_EMS = 0.8;
-const DESCENT_EMS = 0.25;
 /** The paper halo around a label, and the gap it keeps from its mark. */
 const HALO = 2;
 const LABEL_GAP = 5;
 /** How much further than its first place a label may move from its mark, a step at a time. */
 const LABEL_STEPS = [0, 10, 20, 32, 46, 62];
-
-type TextShape = Extract<Shape, { kind: 'text' }>;
 
 function narrowSize(tone: TextTone): number {
   if (tone === 'big') return NARROW_SURFACE_TEXT.big;
@@ -504,13 +503,8 @@ function narrowSize(tone: TextTone): number {
 }
 
 /** The room a text takes at its largest, in a narrow frame. */
-export function textBox(shape: TextShape): Box {
-  const tone = shape.tone ?? 'axis';
-  const size = shape.size ?? narrowSize(tone);
-  const width = [...shape.text].length * CHAR_EMS[tone] * size;
-  const baseline = shape.y + (shape.shift ?? 0) * size;
-  const x = shape.anchor === 'middle' ? shape.x - width / 2 : shape.anchor === 'end' ? shape.x - width : shape.x;
-  return { x, y: baseline - ASCENT_EMS * size, width, height: (ASCENT_EMS + DESCENT_EMS) * size };
+export function narrowTextBox(shape: TextShape): Box {
+  return textBox(shape, narrowSize(shape.tone ?? 'axis'));
 }
 
 /** Right or left of the mark, above or below it, then the corners: x and y of 1 or -1 lead away from it. */
@@ -534,8 +528,8 @@ interface LabelPlace {
 
 function labelPlace(label: MarkLabel, [dx, dy]: readonly [number, number], extra: number): LabelPlace {
   const size = NARROW_SURFACE_TEXT.text;
-  const width = [...label.text].length * CHAR_EMS.strong * size;
-  const height = (ASCENT_EMS + DESCENT_EMS) * size;
+  const width = textWidth(label.text, size);
+  const height = textHeight(size);
   const reach = (label.reach + LABEL_GAP + extra) * (dx !== 0 && dy !== 0 ? 0.85 : 1);
   const { x: px, y: py } = label.point;
   const left = dx > 0 ? px + reach : dx < 0 ? px - reach - width : px - width / 2;
@@ -570,7 +564,7 @@ function overlapArea(a: Box, b: Box): number {
 function placeMarkLabels(data: PlacementData, labels: readonly MarkLabel[], drawn: readonly Shape[], rankOf: (mark: Mark) => number): Shape[] {
   const surfacing = SURFACINGS[data.surface];
   const obstacles: Box[] = [
-    ...drawn.filter((shape): shape is TextShape => shape.kind === 'text').map(textBox),
+    ...drawn.filter((shape): shape is TextShape => shape.kind === 'text').map(narrowTextBox),
     ...data.marks.map((mark) => {
       const point = markPoint(data.surface, mark);
       const reach = markReach(data.surface, mark, rankOf(mark));
@@ -686,7 +680,7 @@ function placeShareFigure(x: number, baseline: number, share: string, count: num
       { kind: 'text', x, y: round1(y), shift: -0.9, text: share, anchor: 'middle', tone: 'big', halo: true },
       { kind: 'text', x, y: round1(y), text: `(${count})`, anchor: 'middle', tone: 'axis', halo: true },
     ];
-    const [top, bottom] = shapes.map(textBox);
+    const [top, bottom] = shapes.map(narrowTextBox);
     const x0 = Math.min(top.x, bottom.x);
     const box = { x: x0, y: top.y, width: Math.max(top.x + top.width, bottom.x + bottom.width) - x0, height: bottom.y + bottom.height - top.y };
     return { shapes, box };

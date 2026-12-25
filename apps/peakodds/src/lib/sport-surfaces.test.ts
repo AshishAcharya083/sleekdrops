@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { overlaps, type Shape } from './chart-shapes.ts';
 import { parseGraphicBlock, type GraphicOf, type Surface } from './graphic-spec.ts';
 import { renderBody } from './markdown.ts';
-import { markPoint, outcomeWords, placementView, rankedOutcomes, surfaceScene, textBox, zoneOf } from './sport-surfaces.ts';
+import { markPoint, outcomeWords, placementView, rankedOutcomes, surfaceScene, narrowTextBox, zoneOf } from './sport-surfaces.ts';
 
 type Mark = GraphicOf<'surface-placement'>['data']['marks'][number];
 
@@ -201,10 +201,10 @@ test('mark labels keep clear of each other and of every other word on the surfac
     const labels = markLabelTexts(scene.shapes);
     assert.equal(labels.length, graphic.data.marks.filter((mark) => mark.label !== undefined).length);
     for (const label of labels) {
-      const box = textBox(label);
+      const box = narrowTextBox(label);
       assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= scene.width && box.y + box.height <= scene.height, `${label.text} stays on the drawing`);
       for (const other of words.filter((word) => word !== label)) {
-        assert.ok(!overlaps(box, textBox(other)), `${label.text} keeps clear of ${other.text}`);
+        assert.ok(!overlaps(box, narrowTextBox(other)), `${label.text} keeps clear of ${other.text}`);
       }
     }
   }
@@ -234,10 +234,10 @@ test('serve zone shares keep off the serves and off each other at phone text siz
     ['50%', '21%', '29%', '38%', '38%', '25%'],
   );
   for (const figure of figures) {
-    const box = textBox(figure);
+    const box = narrowTextBox(figure);
     for (const mark of marks) assert.ok(!overlaps(box, mark), `${figure.text} keeps off the serve at ${mark.x},${mark.y}`);
     for (const other of figures.filter((word) => word !== figure && word.x !== figure.x)) {
-      assert.ok(!overlaps(box, textBox(other)), `${figure.text} keeps clear of the next zone's ${other.text}`);
+      assert.ok(!overlaps(box, narrowTextBox(other)), `${figure.text} keeps clear of the next zone's ${other.text}`);
     }
   }
 });
