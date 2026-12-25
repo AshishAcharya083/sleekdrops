@@ -4,7 +4,8 @@
 // isIndexable decides (lib/robots.ts), the hreflang links and Sections nav
 // state lib/calculator-pages.ts gives it, and a link to every calculator its
 // hub table and related links name. For the post pages: an og:image on the
-// site's origin whose file is in the build. scripts/check-built-site.mjs reads
+// site's origin whose file is in the build. For every page: no graphic block
+// printed as raw JSON text instead of drawn. scripts/check-built-site.mjs reads
 // the build into a BuiltSite and fails the build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
 import { EDITIONS } from '../data/editions.ts';
@@ -17,6 +18,7 @@ import {
   relatedCalculators,
   type CalculatorRoute,
 } from './calculator-pages.ts';
+import { isGraphicType } from './graphic-spec.ts';
 import { robotsMeta } from './robots.ts';
 
 export interface BuiltSite {
@@ -26,6 +28,8 @@ export interface BuiltSite {
   readonly sitemapUrls: ReadonlySet<string>;
   /** Whether the build holds a file at a site path such as '/share/au/a-post.png'. */
   readonly hasFile: (path: string) => boolean;
+  /** The site path of every built HTML page, such as '/au' or '/au/a-post'. */
+  readonly pagePaths: readonly string[];
 }
 
 const LOC = /<loc>([^<]+)<\/loc>/g;
@@ -33,6 +37,13 @@ const ROBOTS_META = /<meta\s+name="robots"\s+content="([^"]*)"/;
 const LINK_TAG = /<link\b[^>]*>/g;
 const ANCHOR_TAG = /<a\b[^>]*>/g;
 const META_TAG = /<meta\b[^>]*>/g;
+/** Markup whose content a reader never sees as text: scripts (ld+json included), styles, templates and comments. */
+const UNSEEN_MARKUP = /<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
+const TAG = /<[^>]*>/g;
+const CHARACTER_REFERENCE = /&(?:#(\d+)|#x([0-9a-f]+)|(quot|amp|lt|gt|apos|nbsp));/gi;
+const NAMED_CHARACTERS: Readonly<Record<string, string>> = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: '\u00a0' };
+/** The start of a JSON object up to its "type" value, with no nested object before it. */
+const JSON_TYPE = /\{[^{}]*?"type"\s*:\s*"([^"]+)"/g;
 
 /** Every <loc> in a sitemap or sitemap index, as written. */
 export function sitemapLocs(xml: string): string[] {
@@ -60,6 +71,22 @@ export function shareImageProblems(site: BuiltSite, postPaths: readonly string[]
     const url = URL.parse(content);
     if (url === null || url.origin !== origin.origin) return [`${path} has og:image '${content}', which is not on ${origin.origin}`];
     return site.hasFile(url.pathname) ? [] : [`${path} has og:image ${url.pathname}, which the build does not hold`];
+  });
+}
+
+/**
+ * Each built page whose visible text holds a graphic block as raw JSON (an
+ * object whose "type" is one of GRAPHIC_TYPES), as an article does when the
+ * site has no renderer for the block or the fence lost its graphic tag.
+ */
+export function rawGraphicProblems(site: BuiltSite): string[] {
+  return site.pagePaths.flatMap((path) => {
+    const html = site.page(path);
+    if (html === null) return [`${path} was not built`];
+    const types = new Set(
+      [...visibleText(html).matchAll(JSON_TYPE)].map((match) => match[1]).filter((type) => isGraphicType(type)),
+    );
+    return [...types].map((type) => `${path} shows a raw ${type} graphic block instead of drawing it`);
   });
 }
 
@@ -115,6 +142,18 @@ function hreflangLinks(html: string): string[] {
     .map((match) => match[0])
     .filter((tag) => attribute(tag, 'rel') === 'alternate' && attribute(tag, 'hreflang') !== undefined)
     .map((tag) => `${attribute(tag, 'hreflang')} ${attribute(tag, 'href')}`);
+}
+
+/** The page's text as a reader sees it: tags and unseen markup dropped, character references decoded. */
+function visibleText(html: string): string {
+  return html
+    .replace(UNSEEN_MARKUP, '')
+    .replace(TAG, '')
+    .replace(CHARACTER_REFERENCE, (reference, decimal?: string, hex?: string, name?: string) => {
+      if (name !== undefined) return NAMED_CHARACTERS[name.toLowerCase()] ?? reference;
+      const codePoint = decimal !== undefined ? Number(decimal) : Number.parseInt(hex ?? '', 16);
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : reference;
+    });
 }
 
 function anchors(html: string): string[] {

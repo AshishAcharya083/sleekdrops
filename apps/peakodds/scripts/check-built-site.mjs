@@ -1,18 +1,19 @@
 // Fails the build when the calculator pages in dist/ and the sitemap are not
 // the ones data/calculators.ts lists per edition, or carry the wrong robots
-// tag, hreflang links, Sections nav state or calculator links, and when a post
-// page names no og:image or one the build does not hold. The checks live in
+// tag, hreflang links, Sections nav state or calculator links, when a post
+// page names no og:image or one the build does not hold, and when any page
+// prints a graphic block as raw JSON instead of drawing it. The checks live in
 // src/lib/built-site-check.ts; this script reads the finished build for them.
 // Run by the build script after astro build and render-share-images.mjs.
 //
 // Env vars (apps/peakodds/.env locally, the deploy workflow in CI), as the
 // build read them: PEAKODDS_SITE_URL and PUBLIC_SITE_ENV.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { editionHref } from '../src/data/editions.ts';
-import { calculatorBuildProblems, shareImageProblems, sitemapLocs } from '../src/lib/built-site-check.ts';
+import { calculatorBuildProblems, rawGraphicProblems, shareImageProblems, sitemapLocs } from '../src/lib/built-site-check.ts';
 import { plural } from '../src/lib/format.ts';
 import { CONTENT_CACHE_FILE, loadPosts } from '../src/lib/posts.ts';
 import { isIndexable } from '../src/lib/site-env.ts';
@@ -36,7 +37,10 @@ try {
     return existsSync(file) ? readFileSync(file, 'utf8') : null;
   };
   const hasFile = (path) => existsSync(resolve(DIST, `.${path}`));
-  const site = { page, sitemapUrls, hasFile };
+  const pagePaths = readdirSync(DIST, { recursive: true })
+    .filter((file) => file.endsWith('.html'))
+    .map((file) => `/${file.split(sep).join('/').slice(0, -'.html'.length)}`);
+  const site = { page, sitemapUrls, hasFile, pagePaths };
 
   const problems = calculatorBuildProblems(site, origin, isIndexable(process.env));
   if (problems.length > 0) throw new Error(`The calculator pages do not match data/calculators.ts:\n  - ${problems.join('\n  - ')}`);
@@ -47,6 +51,10 @@ try {
   const shareProblems = shareImageProblems(site, postPaths, origin);
   if (shareProblems.length > 0) throw new Error(`Some post pages do not name a share image the build holds:\n  - ${shareProblems.join('\n  - ')}`);
   console.log(`[check-built-site] ${plural(postPaths.length, 'post page')} checked: each names an og:image the build holds`);
+
+  const graphicProblems = rawGraphicProblems(site);
+  if (graphicProblems.length > 0) throw new Error(`Some pages print a graphic block as raw text:\n  - ${graphicProblems.join('\n  - ')}`);
+  console.log(`[check-built-site] ${plural(pagePaths.length, 'page')} checked: none prints a raw graphic block`);
 } catch (error) {
   console.error(`\n[check-built-site] ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);
