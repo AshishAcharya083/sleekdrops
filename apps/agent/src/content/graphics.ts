@@ -28,7 +28,7 @@ import {
   researchSawOddsAt,
   type ComplianceContext,
 } from './compliance.js';
-import { parseOffsetTimestamp } from './contract.js';
+import { parseOffsetTimestamp, RAW_MERCHANT } from './contract.js';
 import { KEY_TAKEAWAYS } from './readability.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import type { ResearchDossier } from '../pipeline/types.js';
@@ -1171,9 +1171,12 @@ function figureProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
 function sourceProblems(graphic: Graphic, evidence: GraphicEvidence, fromResearch: boolean): string[] {
   const known = researchUrls(evidence);
   const cited = graphic.sources.flatMap((source) => (source.url ? [source.url] : []));
-  const problems = cited
-    .filter((url) => !known.has(url))
-    .map((url) => `cites ${url}, which is not one of the research's sources`);
+  const problems = [
+    ...cited.filter((url) => !known.has(url)).map((url) => `cites ${url}, which is not one of the research's sources`),
+    ...cited
+      .filter((url) => RAW_MERCHANT.test(url))
+      .map((url) => `cites ${url}, a raw merchant link a published body may not carry`),
+  ];
   if (fromResearch && !cited.some((url) => known.has(url))) {
     problems.push("takes figures from the research but cites none of the research's sources by URL");
   }

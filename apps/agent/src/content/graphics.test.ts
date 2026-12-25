@@ -619,6 +619,21 @@ test('a shop price passes only when the research saw it that day in that currenc
   ]);
 });
 
+test('a graphic may not cite a raw merchant link, even one the research took a price from', () => {
+  const amazonUrl = 'https://www.amazon.com.au/dp/B0C1234567';
+  const seenOnAmazon: GraphicCheckContext = {
+    ...sleekdrops(),
+    evidence: {
+      ...EVIDENCE,
+      priceObservations: [{ product: 'Wavecast Go 2', value: 139, currency: 'AUD', retailer: 'Amazon', dateChecked: '2026-12-24', sourceUrl: amazonUrl }],
+    },
+  };
+  const fromAmazon = { ...snapshot, sources: [{ label: 'Amazon', url: amazonUrl }] };
+  assert.deepEqual(graphicProblems(fenced(fromAmazon), seenOnAmazon), [
+    `graphic 1 (line 1): cites ${amazonUrl}, a raw merchant link a published body may not carry`,
+  ]);
+});
+
 test('a SleekDrops graphic may not quote a price in its text, other than its own dated prices', () => {
   const pros = { ...SLEEKDROPS_BLOCKS['pros-cons'], data: { pros: ['Loud for its size'], cons: ['Costs A$40 more than the Splash'] } };
   assert.deepEqual(graphicProblems(fenced(pros), sleekdrops()), [
