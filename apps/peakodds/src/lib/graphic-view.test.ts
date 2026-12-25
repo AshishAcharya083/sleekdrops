@@ -28,6 +28,16 @@ test('a stat tile is an assumption only when one of the graphic’s assumptions 
     ],
   );
   assert.equal(statTilesView({ ...graphic, assumptions: [] })[0].tone, 'fact');
+
+  const signed: GraphicOf<'stat-tiles'> = {
+    ...graphic,
+    assumptions: ['A side 3 goals down in a T20-style shootout.'],
+    data: { tiles: [{ label: 'goal difference', value: -3 }, { label: 'overs', value: 20 }] },
+  };
+  assert.deepEqual(
+    statTilesView(signed).map((tile) => tile.tone),
+    ['assumption', 'fact'],
+  );
 });
 
 test('bars sit on a fixed scale up to a round number, never stretched so the longest fills the track', () => {

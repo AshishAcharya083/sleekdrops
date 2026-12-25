@@ -2,7 +2,7 @@
 // parsed graphic block at build time: figures as text, bar widths on a fixed
 // scale, and implied chances from the odds. Nothing here reads the clock.
 import { formatPercent } from './format.ts';
-import type { GraphicOf } from './graphic-spec.ts';
+import { numbersIn, type GraphicOf } from './graphic-spec.ts';
 import { formatDecimalOdds, impliedChance } from './odds.ts';
 
 /** How a figure is labelled: researched, or one of the graphic's own assumptions. */
@@ -17,13 +17,13 @@ export function formatFigure(value: number, unit?: string): string {
   return unit === undefined ? figure : `${figure} ${unit}`;
 }
 
-const NUMBER_IN_TEXT = /-?\d[\d,]*(?:\.\d+)?/g;
-
-/** True when one of the graphic's assumptions states this number, so it is an assumption, not a researched fact. */
+/**
+ * True when one of the graphic's assumptions states this number, by the rule
+ * the agent's publish check grounds it with: an assumption wins over the
+ * research, and a figure of -3 is stated by "3 goals down".
+ */
 export function isAssumedFigure(value: number, assumptions: readonly string[]): boolean {
-  return assumptions.some((assumption) =>
-    [...assumption.matchAll(NUMBER_IN_TEXT)].some((match) => Number(match[0].replaceAll(',', '')) === value),
-  );
+  return assumptions.flatMap(numbersIn).includes(Math.abs(value));
 }
 
 export interface StatTileView {
