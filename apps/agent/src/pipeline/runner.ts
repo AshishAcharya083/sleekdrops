@@ -59,8 +59,8 @@ import {
   withAssemblyIssues,
   withoutAssemblyIssues,
 } from './assemblyRewrite.js';
-import { assembleWithRepair } from './complianceRepair.js';
-import { type CheckedGraphics, checkGraphicsWithRepair } from './graphicRepair.js';
+import { assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
+import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
@@ -582,18 +582,18 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
   // what lets it be driven straight from a fixture.
   const offers = await offersForArticle(article.id);
   const repairModel = () => modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id);
-  // Graphics first, and stored as soon as they are settled, so a draft sent
-  // back from the assembly below reaches the editor with them already checked.
-  const graphics = await checkGraphicsWithRepair(ctx, article, tracker, repairModel);
-  if (graphics.body !== article.draft_md) await updateArticle(article, { draft_md: graphics.body });
-  const checked: ArticleRow = { ...article, draft_md: graphics.body };
-  let result: Awaited<ReturnType<typeof assembleWithRepair>>;
+  // Graphics are stored as soon as they are settled, so a draft sent back from
+  // the assembly reaches the editor with them already checked.
+  const storeGraphics = async ({ body }: CheckedGraphics): Promise<void> => {
+    if (body !== article.draft_md) await updateArticle(article, { draft_md: body });
+  };
+  let result: CheckedAssembly;
   try {
-    result = await assembleWithRepair(ctx, checked, offers, tracker, repairModel);
+    result = await assembleWithCheckedGraphics(ctx, article, offers, tracker, repairModel, storeGraphics);
   } catch (err) {
     return sendBackFromAssembly(article, ctx, err);
   }
-  const { assembled, article: repaired, rounds } = result;
+  const { assembled, article: repaired, rounds, graphics } = result;
   const passedAfterSendBack = pendingAssemblyIssues(article).length > 0;
   await updateArticle(article, {
     draft_md: assembled.body,
