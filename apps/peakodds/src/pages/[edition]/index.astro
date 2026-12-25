@@ -2,8 +2,10 @@
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import EditionHome from '@components/listing/EditionHome.astro';
+import EditionHomeHead from '@components/listing/EditionHomeHead.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
+import { editionHomeMeta } from '@lib/page-meta';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 
 export const getStaticPaths = (async () =>
@@ -20,13 +22,10 @@ interface Props {
 }
 
 const { edition, posts } = Astro.props;
+const meta = editionHomeMeta(edition);
 ---
 
-<SiteLayout
-  title={`PunterGang ${edition.name}`}
-  description={`Match previews, guides and articles from the PunterGang ${edition.name} edition.`}
-  canonicalPath={editionHref(edition.id)}
-  edition={edition}
->
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id)} edition={edition}>
+  <EditionHomeHead slot="head" edition={edition} meta={meta} />
   <EditionHome edition={edition} posts={posts} now={buildNow()} />
 </SiteLayout>

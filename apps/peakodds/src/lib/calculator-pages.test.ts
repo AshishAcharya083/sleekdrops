@@ -4,6 +4,7 @@ import { CALCULATOR_PAGES, calculatorPage } from '../data/calculators.ts';
 import {
   assertNoCalculatorSlugClash,
   calculatorAlternates,
+  calculatorCrumbs,
   calculatorName,
   calculatorReference,
   calculatorRoutes,
@@ -112,11 +113,12 @@ test('a related calculator the edition does not have fails the build, naming bot
   assert.throws(() => relatedCalculators('global', { slug: 'lay-calculator', related: ['bet-calculator'] }), /'bet-calculator'/);
 });
 
-test('a page on both editions names both copies for hreflang, and a page on one edition names none', () => {
+test('a page on both editions names both copies and the Global one as x-default for hreflang, and a page on one edition names none', () => {
   for (const slug of ['bet-calculator', 'each-way-calculator', 'odds-calculator', 'lay-calculator']) {
     assert.deepEqual(calculatorAlternates(slug), [
       { hreflang: 'en-AU', href: `/au/${slug}` },
       { hreflang: 'en-GB', href: `/global/${slug}` },
+      { hreflang: 'x-default', href: `/global/${slug}` },
     ]);
   }
   for (const slug of ['lucky-15-calculator', 'multi-calculator', 'same-game-multi-calculator', 'flexi-calculator', ...GLOBAL_ONLY_BET_PAGES]) {
@@ -134,10 +136,10 @@ test('the edition switch keeps to the same calculator where the other edition ha
   assert.equal(calculatorSwitchHref('au', 'global', '/au/privacy'), null);
 });
 
-test('the structured data is a WebApplication and a FAQPage of the page\'s own questions', () => {
+test('the structured data is a WebApplication and a FAQPage of the page\'s own questions, and its trail under the hub', () => {
   const page = calculatorPage('global', 'lucky-15-calculator');
-  const data = calculatorStructuredData(page, 'global', 'https://site.test/global/lucky-15-calculator');
-  const [app, faq] = data['@graph'] as Record<string, unknown>[];
+  const data = calculatorStructuredData(page, 'global', new URL('https://site.test'));
+  const [app, faq, crumbs] = data['@graph'] as Record<string, unknown>[];
   assert.equal(data['@context'], 'https://schema.org');
   assert.deepEqual(
     { type: app['@type'], name: app.name, description: app.description, url: app.url, inLanguage: app.inLanguage, free: app.isAccessibleForFree },
@@ -156,6 +158,22 @@ test('the structured data is a WebApplication and a FAQPage of the page\'s own q
     faq.mainEntity,
     page.faq.map(({ question, answer }) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })),
   );
+  assert.deepEqual(crumbs, {
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'PunterGang Global', item: 'https://site.test/global' },
+      { '@type': 'ListItem', position: 2, name: 'Bet Calculator', item: 'https://site.test/global/bet-calculator' },
+      { '@type': 'ListItem', position: 3, name: 'Lucky 15 Calculator', item: 'https://site.test/global/lucky-15-calculator' },
+    ],
+  });
+});
+
+test('the hub\'s trail is its edition home, then the hub itself', () => {
+  const hub = calculatorPage('au', 'bet-calculator');
+  assert.deepEqual(calculatorCrumbs({ id: 'au', name: 'Australia' }, hub), [
+    { name: 'PunterGang Australia', path: '/au' },
+    { name: 'Bet Calculator', path: '/au/bet-calculator' },
+  ]);
 });
 
 test('a post whose slug is any calculator page\'s, on either edition, fails the build, naming it', () => {

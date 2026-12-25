@@ -1,26 +1,28 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
+import ListingHead from '@components/listing/ListingHead.astro';
 import SportHub from '@components/listing/SportHub.astro';
-import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { EDITIONS, editionHref, type Edition, type EditionId } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { assertNoSportSlugClash, editionListing, type EditionListing, type SportListing } from '@lib/listing';
-import { pageMeta } from '@lib/page-meta';
+import { listingEditions } from '@lib/page-head';
+import { sportMeta } from '@lib/page-meta';
 import { getEditionPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
   const now = buildNow();
-  const paths = await Promise.all(
-    EDITIONS.map(async (edition) => {
-      const listing = editionListing(await getEditionPosts(edition.id), now);
-      assertNoSportSlugClash(edition.id, listing);
-      return listing.sports.map((sport) => ({
-        params: { edition: edition.id, sport: sport.slug },
-        props: { edition, listing, sport, now },
-      }));
-    }),
+  const listed = await Promise.all(
+    EDITIONS.map(async (edition) => ({ edition, listing: editionListing(await getEditionPosts(edition.id), now) })),
   );
-  return paths.flat();
+  const listings = new Map(listed.map(({ edition, listing }) => [edition.id, listing]));
+  return listed.flatMap(({ edition, listing }) => {
+    assertNoSportSlugClash(edition.id, listing);
+    return listing.sports.map((sport) => ({
+      params: { edition: edition.id, sport: sport.slug },
+      props: { edition, listing, sport, now, editions: listingEditions(listings, sport.slug) },
+    }));
+  });
 }) satisfies GetStaticPaths;
 
 interface Props {
@@ -28,17 +30,15 @@ interface Props {
   listing: EditionListing;
   sport: SportListing;
   now: Date;
+  /** The editions that list this sport. */
+  editions: EditionId[];
 }
 
-const { edition, listing, sport, now } = Astro.props;
-const meta = pageMeta(edition, { heading: sport.name, summary: `${sport.name} previews, guides and articles` });
+const { edition, listing, sport, now, editions } = Astro.props;
+const meta = sportMeta(edition, sport);
 ---
 
-<SiteLayout
-  title={meta.title}
-  description={meta.description}
-  canonicalPath={editionHref(edition.id, sport.slug)}
-  edition={edition}
->
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, sport.slug)} edition={edition}>
+  <ListingHead slot="head" edition={edition} meta={meta} sport={sport} editions={editions} />
   <SportHub edition={edition} listing={listing} sport={sport} now={now} />
 </SiteLayout>

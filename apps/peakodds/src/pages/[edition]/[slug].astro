@@ -1,9 +1,10 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
-import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { EDITIONS, editionHref, type Edition, type EditionId } from '@data/editions';
 import { editionLabel } from '@data/edition-labels';
 import { BYLINE_NAME } from '@data/site';
+import { postEditions } from '@lib/page-head';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 import { sportMastheadArtwork } from '@lib/artwork';
 import { formatPubDate } from '@lib/format';
@@ -21,37 +22,32 @@ import SourceList from '@components/article/SourceList.astro';
 import OfferBoard from '@components/offers/OfferBoard.astro';
 
 export const getStaticPaths = (async () => {
-  const paths = await Promise.all(
-    EDITIONS.map(async (edition) =>
-      (await getEditionPosts(edition.id)).map((post) => ({
-        params: { edition: edition.id, slug: post.slug },
-        props: { edition, post },
-      })),
-    ),
+  const editions = await Promise.all(EDITIONS.map(async (edition) => ({ edition, posts: await getEditionPosts(edition.id) })));
+  const allPosts = editions.flatMap(({ posts }) => posts);
+  return editions.flatMap(({ edition, posts }) =>
+    posts.map((post) => ({
+      params: { edition: edition.id, slug: post.slug },
+      props: { edition, post, editions: postEditions(allPosts, post.slug) },
+    })),
   );
-  return paths.flat();
 }) satisfies GetStaticPaths;
 
 interface Props {
   edition: Edition;
   post: PeakOddsPost;
+  /** The editions with a post at this slug. */
+  editions: EditionId[];
 }
 
-const { edition, post } = Astro.props;
+const { edition, post, editions } = Astro.props;
 const isPreview = post.postType === 'preview';
 const typeLabel = post.postType === 'guide' ? 'Guide' : 'Article';
 const meta = postMeta(edition, post);
-if (!Astro.site) throw new Error('PEAKODDS_SITE_URL is not set');
 const canonicalUrl = postCanonicalUrl(post, Astro.site);
 ---
 
-<SiteLayout
-  title={meta.title}
-  description={meta.description}
-  canonicalPath={editionHref(edition.id, post.slug)}
-  edition={edition}
->
-  <ArticleHead slot="head" edition={edition} post={post} />
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, post.slug)} edition={edition}>
+  <ArticleHead slot="head" edition={edition} post={post} editions={editions} />
   {
     isPreview ? (
       <MatchPreview edition={edition} post={post} now={new Date()} canonicalUrl={canonicalUrl} />
