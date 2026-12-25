@@ -419,10 +419,15 @@ export const GRAPHIC_TYPES = [
   {
     type: 'progression-chart',
     description:
-      'How a game unfolded, for one or two series of the same length: a cricket worm (runs by over, accumulated) or manhattan ' +
-      '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball, or an xg-race (expected goals) for Football. ' +
-      'Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), each series as its value in every period ' +
-      'from published figures, and optional markers such as wickets, each naming its series and period by 0-based position.',
+      'How a game unfolded, for one or two series of the same length: a cricket worm (the running total of runs) or manhattan ' +
+      '(runs in each over), a scoring-worm for AFL, NRL, Rugby Union or Basketball (the running margin), or an xg-race ' +
+      '(running expected goals) for Football. Needs the sport, the kind, a periodLabel (Over, Quarter, Half, 15 minutes), ' +
+      'each series as what it scored in each period from published figures, and optional markers such as wickets, each ' +
+      'naming its series and period by 0-based position.\n' +
+      'Every kind takes the amount scored in each period, never a running total: the site adds them up itself, so for ' +
+      'overs 1-3 scored 8, 7 and 12 write [8, 7, 12], not [8, 15, 27]. Series start at the first period of the match or ' +
+      "innings, and the site prints each series' sum as its score. A worm with two series is read as both teams' completed " +
+      'innings and the site names the winner from them, so two series only for two whole innings; part of an innings is one series.',
     platforms: PUNTERGANG,
     sports: sportsOf(PROGRESSION_KIND_SPORTS),
     data: progressionChartData,
