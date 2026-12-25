@@ -826,9 +826,12 @@ function blockType(block: GraphicFenceBlock): GraphicType | null {
   }
 }
 
+/** The graphic type a piece's Key takeaways are drawn as; the per-article count leaves it out. */
+export const TAKEAWAYS_GRAPHIC_TYPE = 'key-takeaways' satisfies GraphicType;
+
 /** Whether a block is a key-takeaways graphic, which the per-article count leaves out. */
 export function isTakeawaysBlock(block: GraphicFenceBlock): boolean {
-  return blockType(block) === 'key-takeaways';
+  return blockType(block) === TAKEAWAYS_GRAPHIC_TYPE;
 }
 
 /**
@@ -841,7 +844,7 @@ export function openingTakeawayPoints(body: string): string[] | null {
   const opening = graphicFenceSpans(lines)[0];
   if (opening === undefined || opening.start !== first) return null;
   const graphic = publishableGraphic(opening.json);
-  return graphic?.type === 'key-takeaways' ? [...graphic.data.points] : null;
+  return graphic?.type === TAKEAWAYS_GRAPHIC_TYPE ? [...graphic.data.points] : null;
 }
 
 /** The URLs a body's graphics cite, in the order they cite them. */

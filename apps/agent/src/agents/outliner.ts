@@ -21,6 +21,7 @@ import {
   graphicMenuText,
   graphicTypesOffered,
   type GraphicMenu,
+  TAKEAWAYS_GRAPHIC_TYPE,
 } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
 import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
@@ -182,7 +183,7 @@ function outlineReplySchema(graphics: GraphicMenu | null) {
   return reply.extend({
     graphics: z
       .array(planned)
-      .refine((list) => list.filter((graphic) => graphic.type !== 'key-takeaways').length <= GRAPHICS_PER_ARTICLE.max, {
+      .refine((list) => list.filter((graphic) => graphic.type !== TAKEAWAYS_GRAPHIC_TYPE).length <= GRAPHICS_PER_ARTICLE.max, {
         message: `must plan at most ${GRAPHICS_PER_ARTICLE.max} graphics besides the key takeaways`,
       }),
   });
