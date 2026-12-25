@@ -17,6 +17,23 @@ export function formatFigure(value: number, unit?: string): string {
   return unit === undefined ? figure : `${figure} ${unit}`;
 }
 
+const EXPECTED_GOALS_FORMATTER = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Expected goals, always to two places as football writes them: '0.40', '2.25'. */
+export function formatExpectedGoals(value: number): string {
+  return EXPECTED_GOALS_FORMATTER.format(value);
+}
+
+/**
+ * Each count's share of their total as a whole percent, each rounded from its
+ * own count, so equal counts always show equal shares; together they may
+ * read 99% or 101%.
+ */
+export function shareTexts(counts: readonly number[]): string[] {
+  const whole = counts.reduce((sum, count) => sum + count, 0);
+  return counts.map((count) => formatPercent(whole === 0 ? 0 : Math.round((count / whole) * 100)));
+}
+
 /**
  * True when one of the graphic's assumptions states this number, by the rule
  * the agent's publish check grounds it with: an assumption wins over the

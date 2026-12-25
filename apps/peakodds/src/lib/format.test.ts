@@ -151,6 +151,9 @@ test('a count names its noun in the singular only for one', () => {
   assert.equal(plural(0, 'guide'), '0 guides');
   assert.equal(plural(2, 'match', 'matches'), '2 matches');
   assert.equal(plural(1680, 'combination'), '1,680 combinations', 'thousands are grouped');
+  assert.equal(plural(0.5, 'run', 'runs', '0.5'), '0.5 runs', 'a figure that is not whole is shown as given');
+  assert.equal(plural(1, 'run', 'runs', '1'), '1 run');
+  assert.throws(() => plural(0.5, 'run'), RangeError, 'a count must be whole unless its figure is given');
 });
 
 test('money is shown to the cent in dollars on AU and pounds on Global', () => {

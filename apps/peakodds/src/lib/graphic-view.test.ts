@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GraphicOf } from './graphic-spec.ts';
-import { barChartView, comparisonView, formatFigure, impliedChanceView, statTilesView } from './graphic-view.ts';
+import { barChartView, comparisonView, formatFigure, impliedChanceView, shareTexts, statTilesView } from './graphic-view.ts';
 
 const frame = { title: 'T', alt: 'A', sources: [{ label: 'S' }] } as const;
 
@@ -92,3 +92,9 @@ test('implied chances come from the odds, and the total adds up the rounded chan
   assert.equal(impliedChanceView({ ...data, selections: [data.selections[0]] }).total, null);
 });
 
+test('a share is its own count rounded to a whole percent, so equal counts show equal shares', () => {
+  assert.deepEqual(shareTexts([1, 1, 1]), ['33%', '33%', '33%']);
+  assert.deepEqual(shareTexts([19, 21]), ['48%', '53%']);
+  assert.deepEqual(shareTexts([1, 2]), ['33%', '67%']);
+  assert.deepEqual(shareTexts([0, 0]), ['0%', '0%']);
+});

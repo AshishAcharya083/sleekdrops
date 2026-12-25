@@ -10,8 +10,10 @@ import Callout from './Callout.astro';
 import Comparison from './Comparison.astro';
 import ImpliedChanceBar from './ImpliedChanceBar.astro';
 import KeyTakeaways from './KeyTakeaways.astro';
+import ProgressionChart from './ProgressionChart.astro';
 import StatTiles from './StatTiles.astro';
 import Steps from './Steps.astro';
+import SurfacePlacement from './SurfacePlacement.astro';
 import WorkedExample from './WorkedExample.astro';
 
 interface Props {
@@ -32,3 +34,5 @@ const { graphic, edition, postSources = [] } = Astro.props;
 {graphic.type === 'worked-example' && <WorkedExample graphic={graphic} postSources={postSources} />}
 {graphic.type === 'callout' && <Callout graphic={graphic} postSources={postSources} />}
 {graphic.type === 'implied-chance-bar' && <ImpliedChanceBar graphic={graphic} edition={edition} postSources={postSources} />}
+{graphic.type === 'progression-chart' && <ProgressionChart graphic={graphic} postSources={postSources} />}
+{graphic.type === 'surface-placement' && <SurfacePlacement graphic={graphic} postSources={postSources} />}

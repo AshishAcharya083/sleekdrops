@@ -28,9 +28,26 @@ export function cssRule(css: string, selector: string): string {
   return match[1];
 }
 
+interface AtRuleBlock {
+  readonly query: string;
+  readonly body: string;
+}
+
 /** Every `@media` block in `css` as its query and body, in source order. */
-export function mediaBlocks(css: string): { readonly query: string; readonly body: string }[] {
-  return [...css.matchAll(/@media\s*([^{]+)\{/g)].map((open) => {
+export function mediaBlocks(css: string): AtRuleBlock[] {
+  return atRuleBlocks(css, 'media');
+}
+
+/** The body of the first `@container (max-width: <maxWidth>px)` block in `css`. */
+export function containerBlock(css: string, maxWidth: number): string {
+  const block = atRuleBlocks(css, 'container').find((candidate) => new RegExp(`^\\(max-width:\\s*${maxWidth}px\\)$`).test(candidate.query));
+  assert.ok(block, `no @container (max-width: ${maxWidth}px) block`);
+  return block.body;
+}
+
+/** Every block of one at-rule in `css`, nested braces and all, in source order. */
+function atRuleBlocks(css: string, rule: 'media' | 'container'): AtRuleBlock[] {
+  return [...css.matchAll(new RegExp(`@${rule}\\s*([^{]+)\\{`, 'g'))].map((open) => {
     let depth = 1;
     let end = open.index + open[0].length;
     for (; end < css.length && depth > 0; end++) {

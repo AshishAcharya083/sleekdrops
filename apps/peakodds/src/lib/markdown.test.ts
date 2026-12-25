@@ -123,7 +123,7 @@ test('a valid block of every drawn type becomes a graphic segment where it sat i
   }
 });
 
-test('a block with bad JSON, a schema failure, an unknown type or a type not drawn yet is left out with one warning each', async () => {
+test('a block with bad JSON, a schema failure or an unknown type is left out with one warning each', async () => {
   const progression = {
     ...frame,
     type: 'progression-chart',
@@ -140,12 +140,14 @@ test('a block with bad JSON, a schema failure, an unknown type or a type not dra
   ].join('\n\n');
   const { segments, warnings } = await renderWithWarnings(markdown);
 
-  assert.deepEqual(segments, [{ kind: 'html', html: '<p>Intro.</p>\n<p>Middle.</p>\n<p>End.</p>' }]);
+  assert.deepEqual(
+    segments.map((segment) => (segment.kind === 'html' ? segment.html : segment.graphic.type)),
+    ['<p>Intro.</p>\n<p>Middle.</p>', 'progression-chart', '<p>End.</p>'],
+  );
   assert.deepEqual(warnings, [
     '[graphics] january-window: left out graphic block 1, which is not valid JSON',
     '[graphics] january-window: left out graphic block 2, which does not fit the comparison schema at data.rows.0.values: Array must contain at least 2 element(s)',
     '[graphics] january-window: left out graphic block 3, which names an unknown type "pie-chart"',
-    '[graphics] january-window: left out graphic block 4, which is a progression-chart, which PunterGang does not draw yet',
   ]);
 });
 

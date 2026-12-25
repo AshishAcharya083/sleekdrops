@@ -290,6 +290,8 @@
   --size-graphic-tag-dot: 8px; /* a Fact tag's dot */
   --size-graphic-tag-disc: 14px; /* an Assumption tag's ? disc */
   --size-graphic-tag-diamond: 10px; /* a Made-up tag's diamond */
+  /* Sport charts (components/graphics/SportChart.astro and the frame's Show the data disclosure) */
+  --size-graphic-toggle: 22px; /* the +/- disc beside Show the data */
 
   /* Motion: values only. Every animation and transition that reads them sits
      inside @media (prefers-reduced-motion: no-preference). */
