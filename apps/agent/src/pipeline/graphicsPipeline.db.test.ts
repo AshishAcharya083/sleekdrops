@@ -304,12 +304,27 @@ const homeResearch = {
   failureModes: [],
   whoShouldNotBuy: [],
   ownerComplaints: [],
-  priceObservations: [{ product: 'Shark Detect Pro', value: 699, currency: 'AUD', dateChecked: '2026-12-20', sourceUrl: SHOP_URL, retailer: 'JB Hi-Fi' }],
+  priceObservations: [{ product: 'Shark Detect Pro', value: 699, currency: 'AUD', dateChecked: '2026-11-20', sourceUrl: SHOP_URL, retailer: 'JB Hi-Fi' }],
   testedClaims: [],
   keywords: { primary: 'stick vacuum battery life', secondary: [] },
   competitorNotes: 'Top pages compare suction.',
   faqIdeas: [],
 } as unknown as ResearchDossier;
+
+const homeTakeaways = {
+  type: 'key-takeaways',
+  title: 'Key takeaways',
+  alt: 'Choice measured 61 minutes of eco run time on the Shark Detect Pro and 54 minutes on the Dyson V15 Detect.',
+  sources: [{ label: 'Choice', url: CHOICE_URL }],
+  assumptions: [],
+  data: {
+    points: [
+      'The Shark Detect Pro ran 61 minutes in eco mode in Choice testing.',
+      'The Dyson V15 Detect ran 54 minutes in the same test.',
+      'Battery life, not suction, is what splits these two.',
+    ],
+  },
+};
 
 const runTimes = {
   type: 'spec-comparison',
@@ -338,7 +353,13 @@ const staleSnapshot = {
   data: { date: '2026-12-01', currency: 'AUD', prices: [{ retailer: 'JB Hi-Fi', price: 649 }] },
 };
 
+const currentSnapshot = {
+  ...staleSnapshot,
+  data: { date: '2026-11-20', currency: 'AUD', prices: [{ retailer: 'JB Hi-Fi', price: 699 }] },
+};
+
 const homeDraft = [
+  graphicBlockMarkdown(homeTakeaways),
   'Stick vacuum battery life decides which of these two lasts the week. Choice timed both in eco mode.[1]',
   graphicBlockMarkdown(runTimes),
   '## Stick vacuum battery life: who should buy the Shark',
@@ -346,6 +367,7 @@ const homeDraft = [
   graphicBlockMarkdown(whoFor),
   '## What it costs',
   'Prices move, so check before you buy.',
+  graphicBlockMarkdown(currentSnapshot),
   graphicBlockMarkdown(staleSnapshot),
 ].join('\n\n');
 
@@ -359,9 +381,13 @@ const homeBrief = {
   secondaryKeywords: [],
   tags: ['vacuums', 'battery', 'home', 'cleaning'],
   wordCountTarget: 600,
-  sections: [{ heading: 'Who should buy the Shark', kind: '', extractable: true, points: ['Run time'] }],
+  sections: [
+    { heading: 'Key takeaways', kind: 'key-takeaways', extractable: false, points: ['Run times'] },
+    { heading: 'Who should buy the Shark', kind: '', extractable: true, points: ['Run time'] },
+  ],
   faq: [],
   graphics: [
+    { type: 'key-takeaways', section: 'opening', title: 'Key takeaways', data: 'The Choice run times.' },
     { type: 'spec-comparison', section: 'opening', title: 'Run time in eco mode', data: 'The Choice run times.' },
     { type: 'who-its-for', section: 'Who should buy the Shark', title: 'Who the Shark suits', data: 'Run time against floor type.' },
   ],
@@ -401,16 +427,26 @@ test('a SleekDrops article is written with graphics, drops the one its research 
   const outline = await runNext('sleekdrops', () => JSON.stringify(homeBrief));
   assert.match(outline[0].prompt, /- spec-comparison:/);
   assert.doesNotMatch(outline[0].prompt, /- score-bars:|- value-chart:/, 'no score graphic for an article with no scores of its own');
-  await runNext('sleekdrops', () => homeDraft);
+  assert.match(outline[0].prompt, /The shape's Key takeaways section is drawn as a key-takeaways graphic/);
+  const write = await runNext('sleekdrops', () => homeDraft);
+  assert.match(write[0].prompt, /- The piece opens with its Key takeaways as a key-takeaways graphic titled "Key takeaways"/);
   await runNext('sleekdrops', passingReview);
   const homeReviewed = await reload(article.id);
   assert.equal(homeReviewed.stage, 'assemble', JSON.stringify(homeReviewed.seo_review?.issues));
 
-  const assemble = await runNext('sleekdrops', () => JSON.stringify({ graphics: [{ block: 3, graphic: null }] }));
-  assert.match(assemble[0].prompt, /Block 3, as written:\n.*\n {2}- fails: data\.prices\.0\.price AUD 649 has no price seen on 2026-12-01 in the research/);
+  const assemble = await runNext('sleekdrops', () => JSON.stringify({ graphics: [{ block: 5, graphic: null }] }));
+  assert.match(assemble[0].prompt, /Block 5, as written:\n.*\n {2}- fails: data\.prices\.0\.price AUD 649 has no price seen on 2026-12-01 in the research/);
   const assembled = await reload(article.id);
-  assert.deepEqual(graphicBlocks(assembled.draft_md ?? '').map((block) => JSON.parse(block.json ?? '').type), ['spec-comparison', 'who-its-for']);
-  assert.match(await latestSummary(article.id, 'assembler'), /; 2 graphics kept, dropped graphic 3 \(data\.prices\.0\.price AUD 649 has no price seen on 2026-12-01 in the research\)$/);
+  const homeGraphics = ['key-takeaways', 'spec-comparison', 'who-its-for', 'price-snapshot'];
+  assert.deepEqual(graphicBlocks(assembled.draft_md ?? '').map((block) => JSON.parse(block.json ?? '').type), homeGraphics);
+  const listedSources = assembled.frontmatter?.sources;
+  assert.ok(Array.isArray(listedSources));
+  assert.deepEqual(
+    listedSources.map((source: { url: string }) => source.url),
+    [CHOICE_URL, SHOP_URL],
+    'the shop only the price graphic cites is listed, so its source line links to it',
+  );
+  assert.match(await latestSummary(article.id, 'assembler'), /; 3 graphics kept, dropped graphic 5 \(data\.prices\.0\.price AUD 649 has no price seen on 2026-12-01 in the research\)$/);
   const menu = articleGraphicMenu('sleekdrops', 'Home');
   assert.ok(menu);
   assert.deepEqual(
@@ -430,7 +466,7 @@ test('a SleekDrops article is written with graphics, drops the one its research 
   assert.equal(published.stage, 'done');
   const [post] = await q<{ body_md: string }>("SELECT body_md FROM posts WHERE platform_id = 'sleekdrops' AND slug = $1", [homeBrief.slug]);
   const stored = graphicBlocks(post.body_md).map((block) => JSON.parse(block.json ?? '') as { type: string; alt: string; sources: unknown[] });
-  assert.deepEqual(stored.map((graphic) => graphic.type), ['spec-comparison', 'who-its-for']);
+  assert.deepEqual(stored.map((graphic) => graphic.type), homeGraphics);
   assert.ok(stored.every((graphic) => graphic.alt.length > 0 && graphic.sources.length > 0), 'every stored graphic carries its alt text and sources');
   assert.equal(github.calls.length, 1, 'the site rebuilds with the new post');
 });

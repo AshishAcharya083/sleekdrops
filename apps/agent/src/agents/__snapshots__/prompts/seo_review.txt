@@ -522,6 +522,8 @@ one.
 One section per kind of buyer. The pick changes per segment and the piece says who each one is wrong for.
 
 OPENING - do not use any other opening formula:
+Open with the "Key takeaways" box, the key-takeaways graphic of
+3-5 short points, before any paragraph. Then open the prose like this:
 Open with the branch, not the winner. Two or three sentences that let a
 reader place themselves in one of the segments below, and an explicit statement
 that the pick changes per segment. Do not crown an overall winner in the
@@ -530,6 +532,9 @@ opening - this shape argues that there isn't one.
 RUNNING ORDER - the sections, in this order. "repeats" means one section per
 contender / segment / question, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:
+
+  - [open] Key takeaways (required)
+      The key-takeaways graphic titled "Key takeaways", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.
 
   - [open] Which of these you are (required, extractable answer)
       The segments, named as situations a reader recognises, and the pick each one lands on.
@@ -589,7 +594,7 @@ Brief:
   "structureShape": {
     "id": "segmented-buyers",
     "name": "Decision tree by use case",
-    "openingStyle": "Open with the branch, not the winner. Two or three sentences that let a\nreader place themselves in one of the segments below, and an explicit statement\nthat the pick changes per segment. Do not crown an overall winner in the\nopening - this shape argues that there isn't one.",
+    "openingStyle": "Open with the \"Key takeaways\" box, the key-takeaways graphic of\n3-5 short points, before any paragraph. Then open the prose like this:\nOpen with the branch, not the winner. Two or three sentences that let a\nreader place themselves in one of the segments below, and an explicit statement\nthat the pick changes per segment. Do not crown an overall winner in the\nopening - this shape argues that there isn't one.",
     "passageBudget": {
       "passages": 4,
       "words": {
@@ -609,6 +614,14 @@ Brief:
       "best for"
     ],
     "sections": [
+      {
+        "kind": "key-takeaways",
+        "label": "Key takeaways",
+        "required": true,
+        "slot": "open",
+        "purpose": "The key-takeaways graphic titled \"Key takeaways\", with 3-5 points of at most 25 words each: the facts and the judgement the piece goes on to support, nothing it does not.",
+        "carriesAnswer": false
+      },
       {
         "kind": "branches",
         "label": "Which of these you are",

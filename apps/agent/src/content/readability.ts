@@ -21,6 +21,7 @@ import {
   proseLines,
   SENTENCE_BOUNDARY,
 } from '../lib/markdownText.js';
+import type { ArticleShape, ShapeSection } from './shapes.js';
 
 /** Every threshold the check gates on. The writer and editor prompts quote the same numbers. */
 export const READABILITY_LIMITS = {
@@ -39,6 +40,30 @@ export const KEY_TAKEAWAYS = {
   maxPoints: 5,
   pointWords: 25,
 } as const;
+
+/** The section a shape opens with to ask for Key takeaways. */
+export const KEY_TAKEAWAYS_SECTION: ShapeSection = {
+  kind: KEY_TAKEAWAYS.kind,
+  label: KEY_TAKEAWAYS.heading,
+  required: true,
+  slot: 'open',
+  purpose: `The key-takeaways graphic titled "${KEY_TAKEAWAYS.heading}", with ${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} points of at most ${KEY_TAKEAWAYS.pointWords} words each: the facts and the judgement the piece goes on to support, nothing it does not.`,
+  carriesAnswer: false,
+};
+
+/** How a shape that opens with Key takeaways tells the writer to start. */
+export const KEY_TAKEAWAYS_OPENING = `Open with the "${KEY_TAKEAWAYS.heading}" box, the key-takeaways graphic of
+${KEY_TAKEAWAYS.minPoints}-${KEY_TAKEAWAYS.maxPoints} short points, before any paragraph.`;
+
+/** A shape that keeps its own opening for the prose but starts with Key takeaways first. */
+export function withTakeawaysOpening(shape: ArticleShape): ArticleShape {
+  if (opensWithTakeaways(shape)) return shape;
+  return {
+    ...shape,
+    openingStyle: `${KEY_TAKEAWAYS_OPENING} Then open the prose like this:\n${shape.openingStyle}`,
+    sections: [KEY_TAKEAWAYS_SECTION, ...shape.sections],
+  };
+}
 
 export type ReadabilityProblemKind =
   | 'long-paragraph'

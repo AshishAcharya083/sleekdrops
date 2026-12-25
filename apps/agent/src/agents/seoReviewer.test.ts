@@ -602,10 +602,11 @@ test('the review sends a PunterGang guide without Key takeaways back, and passes
   assert.equal(review.pass, false);
 });
 
-test('the review sends a wall of paragraphs back on SleekDrops, which owes no Key takeaways', async () => {
+test('the review sends a SleekDrops wall of paragraphs with no Key takeaways back', async () => {
   const wall = Array.from({ length: 6 }, (_, i) => shortParagraph(i)).join('\n\n');
   const review = await reviewDraft(sleekdropsSeed, 'question-led', wall);
   assert.deepEqual(readabilityIssues(review), [
+    `${ISSUE_PREFIX.readability}the draft does not open with the Key takeaways graphic.`,
     `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 1 with no list, table or graphic between them.`,
   ]);
   assert.equal(review.pass, false);

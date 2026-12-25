@@ -9,6 +9,9 @@ import {
   shapeById,
 } from './catalogue.js';
 import { promptContextFromSeed } from '../agents/context.js';
+import { LIBRARY_SHAPES } from './shapeLibrary.js';
+import { opensWithTakeaways } from './readability.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { Platform } from '../platform/types.js';
 
@@ -41,6 +44,23 @@ test('a platform gets its subset, in its own order', () => {
   };
   assert.deepEqual(getPostTypes(narrow).map((type) => type.id), ['guide', 'article']);
   assert.deepEqual(getArticleShapes(narrow).map((shape) => shape.id), ['question-led', 'head-to-head']);
+});
+
+test('every SleekDrops shape opens with Key takeaways, then its own sections and opening', () => {
+  for (const shape of getArticleShapes(sleekdrops)) {
+    const library = LIBRARY_SHAPES.find((entry) => entry.id === shape.id);
+    assert.ok(library, shape.id);
+    assert.equal(opensWithTakeaways(shape), true, shape.id);
+    assert.deepEqual(shape.sections.slice(1), library.sections, shape.id);
+    assert.ok(shape.openingStyle.endsWith(library.openingStyle), shape.id);
+  }
+});
+
+test('PunterGang shapes open as written, so the myth-buster still leads with its answer', () => {
+  const { platform: peakodds } = promptContextFromSeed(peakoddsSeed, 'au');
+  const shapes = getArticleShapes(peakodds);
+  assert.deepEqual(shapes, shapes.map((shape) => shapeById(shape.id)));
+  assert.equal(opensWithTakeaways(shapes.find((shape) => shape.id === 'myth-buster')), false);
 });
 
 test('an id missing from the catalogue throws, naming the platform and the id', () => {

@@ -297,7 +297,7 @@ Voice scan: clean. Do not introduce banned vocabulary, phrases or structures whi
 
 Graphics - the site draws each graphic from a small block of JSON in the body, in its own style. You never write HTML, SVG or an image.
 - Carry 2-5 graphics besides the key takeaways, chosen for this piece from the types below by the data the dossier holds. The brief's "graphics" list is the plan: follow it, changing a type, title or place only for a better fit the dossier can fill. Fewer than 2 is right when the dossier cannot fill more; never invent a figure to make one.
-- A key-takeaways graphic, where the brief plans one, is the very first thing in the body, titled "Key takeaways", with 3-5 points of at most 25 words.
+- The piece opens with its Key takeaways as a key-takeaways graphic titled "Key takeaways": the very first thing in the body, in place of a heading and a list, with 3-5 points of at most 25 words, each a fact or judgement the piece goes on to support.
 - Put each graphic on lines of its own after the paragraph that introduces it, never inside a list, quote or table. The prose says what the graphic shows; it does not repeat every figure.
 - Write each block exactly like this, the fences on lines of their own and the JSON on one line:
 ```graphic
