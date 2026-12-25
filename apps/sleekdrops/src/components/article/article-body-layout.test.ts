@@ -1,7 +1,6 @@
 /**
- * The article body paints its prose, tables and graphics only with colour
- * tokens the theme defines, guarded as declarations because a .astro file
- * cannot be rendered from node's test runner.
+ * The article body paints its prose, tables and graphics only with tokens the
+ * theme defines, so the dark theme reaches every part of it.
  *
  * The measured defect: GFM table headers and inline code were painted with
  * var(--paper-2, #f6f5f1), a token tokens.css never defined, so the fallback
@@ -10,20 +9,20 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
-const component = readFileSync(fileURLToPath(new URL('./ArticleBody.astro', import.meta.url)), 'utf8');
-const tokens = readFileSync(fileURLToPath(new URL('../../styles/tokens.css', import.meta.url)), 'utf8');
+import { cssRule, declaredProperties, readProperties, readSource } from '../../lib/source-test.ts';
 
-const COLOUR_PROPERTY = /^\s*(?:background|color|border(?:-[a-z]+)*|fill|stroke|box-shadow|outline|text-decoration-color)\s*:\s*([^;]+);/gm;
+const component = readSource('../components/article/ArticleBody.astro');
+const tokens = readSource('../styles/tokens.css');
 
-test('every colour the article body paints is a token the theme defines, so the dark theme recolours it', () => {
-  const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]));
-  const used = [...component.matchAll(COLOUR_PROPERTY)].flatMap((match) =>
-    [...match[1].matchAll(/var\((--[\w-]+)/g)].map((token) => token[1]),
-  );
+test('table headers and inline code take the theme’s second surface, so they darken with it', () => {
+  assert.match(cssRule(component, '.article-body :global(thead)'), /background:\s*var\(--surface-2\);/);
+  assert.match(cssRule(component, '.article-body :global(code)'), /background:\s*var\(--surface-2\);/);
+});
 
-  assert.ok(used.length > 0, 'found no colour declarations to check');
-  assert.deepEqual([...new Set(used.filter((name) => !defined.has(name)))], []);
+test('every token the article body reads is one tokens.css defines', () => {
+  const undeclared = readProperties(component).filter((name) => !declaredProperties(tokens).has(name));
+
+  // A score bar sets its own fill width as --w on the element.
+  assert.deepEqual(undeclared, ['--w']);
 });
