@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdownBlocks, proseLines } from './markdownText.js';
+import { markdownBlocks, proseLines, withoutLinkAddresses } from './markdownText.js';
 
 test('proseLines preserves line numbering across stripped regions', () => {
   const lines = proseLines('one\n```\nrobust\n```\nfour');
@@ -49,4 +49,18 @@ test('markdownBlocks splits a draft into the blocks a reader sees', () => {
       { kind: 'fence', line: 15, text: '', level: 0, items: [] },
     ],
   );
+});
+
+test('withoutLinkAddresses keeps what a link says and drops where it goes', () => {
+  for (const [markdown, text] of [
+    ['[WH-1000XM6](https://sony.com/xm6 "Sony") lasts 30 hours.', 'WH-1000XM6 lasts 30 hours.'],
+    ['See [Automation](https://en.wikipedia.org/wiki/Automation_(disambiguation)).', 'See Automation.'],
+    ['Sale![Sony WH-1000XM6 $549](https://shop.example/1)', 'Sale!Sony WH-1000XM6 $549'],
+    ['[![Front view](https://cdn.example/a.jpg)](https://shop.example/a) In stock', '!Front view In stock'],
+    ['30 hours.[\\[1\\]](https://en.wikipedia.org/wiki/XM6#cite_note-1)', '30 hours.\\[1\\]'],
+    ['[Sony XM5 [Renewed]](https://shop.example/2) in stock', 'Sony XM5 [Renewed] in stock'],
+    ['Scores [1] and [2] (with an aside) stay.', 'Scores [1] and [2] (with an aside) stay.'],
+  ]) {
+    assert.equal(withoutLinkAddresses(markdown), text);
+  }
 });

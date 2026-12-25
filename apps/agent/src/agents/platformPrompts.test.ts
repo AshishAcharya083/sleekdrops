@@ -11,7 +11,8 @@ import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-delete process.env.SEARXNG_URL;
+process.env.SEARXNG_URL = '';
+process.env.WEB_ACCESS_URL = '';
 // The image stage stands down without somewhere to upload to; nothing is ever
 // uploaded here, because the model stub answers before any image exists.
 process.env.SUPABASE_URL = 'https://platform-prompts.supabase.co';

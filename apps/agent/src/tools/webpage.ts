@@ -3,17 +3,30 @@
 // where the number actually lives, so an agent that can search but not read
 // can confirm that a claim exists and never that it is true.
 //
-// Deliberately small: no headless browser, no JavaScript, no cookies. Markup
-// is stripped and the text is capped, because this lands in a model prompt and
-// an uncapped page would eat the context window the evidence needs.
+// The direct read is deliberately small: no headless browser, no JavaScript, no
+// cookies. Markup is stripped and the text is capped, because this lands in a
+// model prompt and an uncapped page would eat the context window the evidence
+// needs.
+import { errorText } from '../lib/errorText.js';
+import { createLogger } from '../lib/log.js';
+import { type WebAccess, webAccess } from './webAccess.js';
+
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_HTML_BYTES = 2_000_000;
 const MAX_TEXT_CHARS = 12_000;
+const TRUNCATED_NOTE = `\n\n[truncated at ${MAX_TEXT_CHARS} characters]`;
+
+const log = createLogger('webpage');
 
 export interface PageRead {
   url: string;
   title: string;
   text: string;
+}
+
+export interface PageReadDeps {
+  webAccess?: WebAccess;
+  fetch?: typeof fetch;
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -80,7 +93,7 @@ function decodeTitle(raw: string): string {
  * the model can act on — a tool that fails silently teaches an agent that the
  * claim checked out.
  */
-export async function fetchPageText(url: string): Promise<PageRead> {
+export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promise<PageRead> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -91,10 +104,28 @@ export async function fetchPageText(url: string): Promise<PageRead> {
     throw new Error(`only http(s) URLs can be read, got ${parsed.protocol}`);
   }
 
+  const client = deps.webAccess ?? webAccess;
+  const page = client.ready() ? await readThroughWebAccess(client, parsed) : null;
+  return page ?? readDirectly(parsed, deps.fetch ?? fetch);
+}
+
+async function readThroughWebAccess(client: WebAccess, url: URL): Promise<PageRead | null> {
+  const answer = await client.readPage(url.toString(), MAX_TEXT_CHARS).catch((err: unknown) => {
+    log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
+    return null;
+  });
+  if (!answer) return null;
+  if ('unreadable' in answer) throw new Error(answer.unreadable);
+  const { url: finalUrl, title, content, truncated, warnings } = answer.page;
+  const notes = warnings.map((warning) => `\n\n[${warning}]`).join('');
+  return { url: finalUrl, title, text: content + notes + (truncated ? TRUNCATED_NOTE : '') };
+}
+
+async function readDirectly(parsed: URL, request: typeof fetch): Promise<PageRead> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(parsed.toString(), {
+    const res = await request(parsed.toString(), {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
@@ -116,10 +147,7 @@ export async function fetchPageText(url: string): Promise<PageRead> {
     return {
       url: res.url || parsed.toString(),
       title,
-      text:
-        text.length > MAX_TEXT_CHARS
-          ? `${text.slice(0, MAX_TEXT_CHARS)}\n\n[truncated at ${MAX_TEXT_CHARS} characters]`
-          : text,
+      text: text.length > MAX_TEXT_CHARS ? text.slice(0, MAX_TEXT_CHARS) + TRUNCATED_NOTE : text,
     };
   } finally {
     clearTimeout(timer);

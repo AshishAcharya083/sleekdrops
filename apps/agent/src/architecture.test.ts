@@ -1233,30 +1233,70 @@ test('a final stage with no USER, a named user or root is caught, and a USER inh
 // [agent.web-search] ----------------------------------------------------------
 
 const WEB_SEARCH_MODULE = 'tools/webSearch.ts';
+const WEB_ACCESS_MODULE = 'tools/webAccess.ts';
+const WEB_SERVICES = [
+  {
+    module: WEB_SEARCH_MODULE,
+    setting: /\bSEARXNG_URL\b|\bconfig\s*\.\s*searxngUrl\b|\bsearxngUrl\b[^}]*\}\s*=\s*config\b/,
+    problem: `reads the search service's address - search only through ${WEB_SEARCH_MODULE}`,
+  },
+  {
+    module: WEB_ACCESS_MODULE,
+    setting: /\bWEB_ACCESS_(?:URL|TOKEN)\b|\bconfig\s*\.\s*webAccess\b|\bwebAccess\b[^}]*\}\s*=\s*config\b/,
+    problem: `reads the web access address or token - reach the service only through ${WEB_ACCESS_MODULE}`,
+  },
+];
 /**
- * The search service's address appears in two more places, neither a search:
+ * Each service's settings appear in two more places, neither a search:
  * config.ts, where every variable is read ([agent.config]), and the offline
- * test guard that clears it.
+ * test guard that clears them.
  */
-const SEARCH_ADDRESS_FILES = new Set([WEB_SEARCH_MODULE, 'config.ts', 'lib/testOffline.ts']);
-const SEARCH_ADDRESS = /\bSEARXNG_URL\b|\bconfig\s*\.\s*searxngUrl\b/;
+const SETTINGS_FILES = new Set(['config.ts', 'lib/testOffline.ts']);
 
-function searchAddressLines({ path, source }: RepoFile): string[] {
-  if (SEARCH_ADDRESS_FILES.has(path)) return [];
+function webServiceSettingLines({ path, source }: RepoFile): string[] {
+  if (SETTINGS_FILES.has(path)) return [];
+  const others = WEB_SERVICES.filter(({ module }) => module !== path);
   return source
     .split('\n')
     .flatMap((line, index) =>
-      SEARCH_ADDRESS.test(line)
-        ? [`[agent.web-search] ${path}:${index + 1} reads the search service's address - search only through ${WEB_SEARCH_MODULE}`]
-        : [],
+      others.filter(({ setting }) => setting.test(line)).map(({ problem }) => `[agent.web-search] ${path}:${index + 1} ${problem}`),
     );
 }
 
-test('only the web search module reads the search service address', async () => {
-  const sources = await productionSources();
-  assert.ok(sources.some(({ path }) => path === WEB_SEARCH_MODULE), `[agent.web-search] found no ${WEB_SEARCH_MODULE} to check`);
+const WEB_ACCESS_CALLERS = new Set([WEB_SEARCH_MODULE, 'tools/webpage.ts']);
+const WEB_ACCESS_IMPORT = /\bfrom\s*['"][^'"]*\/webAccess\.js['"]|\bimport\(\s*['"][^'"]*\/webAccess\.js['"]/;
 
-  assert.deepEqual(sources.flatMap(searchAddressLines), []);
+function webAccessImports({ path, source }: RepoFile): string[] {
+  return !WEB_ACCESS_CALLERS.has(path) && WEB_ACCESS_IMPORT.test(source)
+    ? [`[agent.web-search] ${path} imports the web access client - search through ${WEB_SEARCH_MODULE} and read pages through tools/webpage.ts`]
+    : [];
+}
+
+test('only search and page reading use the web access client', async () => {
+  assert.deepEqual((await productionSources()).flatMap(webAccessImports), []);
+});
+
+test('a module that goes to the web access client directly is caught', () => {
+  assert.deepEqual(
+    [
+      { path: 'agents/researcher.ts', source: "import { webAccess } from '../tools/webAccess.js';" },
+      { path: 'llm/searchTools.ts', source: "const { webAccess } = await import('../tools/webAccess.js');" },
+      { path: 'tools/webpage.ts', source: "import { webAccess } from './webAccess.js';" },
+    ].flatMap(webAccessImports),
+    ['agents/researcher.ts', 'llm/searchTools.ts'].map(
+      (path) =>
+        `[agent.web-search] ${path} imports the web access client - search through tools/webSearch.ts and read pages through tools/webpage.ts`,
+    ),
+  );
+});
+
+test("only each web service's own module reads its address", async () => {
+  const sources = await productionSources();
+  for (const { module } of WEB_SERVICES) {
+    assert.ok(sources.some(({ path }) => path === module), `[agent.web-search] found no ${module} to check`);
+  }
+
+  assert.deepEqual(sources.flatMap(webServiceSettingLines), []);
 });
 
 test('the search service address is caught however another module reaches it', () => {
@@ -1267,11 +1307,32 @@ test('the search service address is caught however another module reaches it', (
       { path: 'llm/searchTools.ts', source: 'const base = config .searxngUrl;' },
       { path: WEB_SEARCH_MODULE, source: "const base = config.searxngUrl;\nthrow new MissingConfigError('SEARXNG_URL', '');" },
       { path: 'config.ts', source: "searxngUrl: baseUrl(env('SEARXNG_URL'))," },
-    ].flatMap(searchAddressLines),
+    ].flatMap(webServiceSettingLines),
     [
       "[agent.web-search] agents/researcher.ts:1 reads the search service's address - search only through tools/webSearch.ts",
       "[agent.web-search] tools/searx.ts:2 reads the search service's address - search only through tools/webSearch.ts",
       "[agent.web-search] llm/searchTools.ts:1 reads the search service's address - search only through tools/webSearch.ts",
+    ],
+  );
+});
+
+test('the web access address and token are caught however another module reaches them', () => {
+  const problem = 'reads the web access address or token - reach the service only through tools/webAccess.ts';
+  assert.deepEqual(
+    [
+      { path: 'agents/researcher.ts', source: 'const res = await fetch(`${config.webAccess.url}/v1/search`);' },
+      { path: 'llm/searchTools.ts', source: "import 'x';\nconst token = process.env.WEB_ACCESS_TOKEN ?? '';" },
+      { path: 'agents/topicScout.ts', source: 'const { webAccess } = config;' },
+      { path: WEB_SEARCH_MODULE, source: 'const base = config .webAccess.url;' },
+      { path: 'tools/webpage.ts', source: 'const client = deps.webAccess ?? webAccess;' },
+      { path: WEB_ACCESS_MODULE, source: 'const url = deps.url ?? config.webAccess.url;' },
+      { path: 'config.ts', source: "url: baseUrl(env('WEB_ACCESS_URL'))," },
+    ].flatMap(webServiceSettingLines),
+    [
+      `[agent.web-search] agents/researcher.ts:1 ${problem}`,
+      `[agent.web-search] llm/searchTools.ts:2 ${problem}`,
+      `[agent.web-search] agents/topicScout.ts:1 ${problem}`,
+      `[agent.web-search] tools/webSearch.ts:1 ${problem}`,
     ],
   );
 });

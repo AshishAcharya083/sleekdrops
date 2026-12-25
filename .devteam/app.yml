@@ -44,6 +44,8 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY
       - SUPABASE_IMAGES_BUCKET
       - SEARXNG_URL
+      - WEB_ACCESS_URL
+      - WEB_ACCESS_TOKEN
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL
@@ -71,11 +73,13 @@ services:
       SEARXNG_URL: http://searxng:8080
     # It starts and serves without these: a stage with no engine credential
     # fails naming it, the image stage skips itself without the Supabase key,
-    # and every web and image search fails closed without SEARXNG_URL. Engine
-    # credentials can also be saved in admin Settings instead. The admin
-    # panel's feedback widget stays hidden without the flags host and the
-    # identity secret. Without a development site address the Overview shows
-    # that site's Development link as not configured.
+    # and every web and image search fails closed without SEARXNG_URL. With
+    # WEB_ACCESS_URL and WEB_ACCESS_TOKEN set, searches and page reads go to
+    # that service first; SEARXNG_URL is the fallback for searches, and a direct
+    # read for pages. Engine credentials can also be saved in admin Settings
+    # instead. The admin panel's feedback widget stays hidden without the flags
+    # host and the identity secret. Without a development site address the
+    # Overview shows that site's Development link as not configured.
     # DATABASE_POOL_MAX overrides databaseConnections' 4 clients per copy; keep
     # it x 2 copies well under the Session pooler's pool_size of 15.
     # Without the Meta app's id and secret, Continue with Facebook says which is
@@ -86,6 +90,8 @@ services:
       - DEVTEAM_FEEDBACK_IDENTITY_SECRET
       - SUPABASE_SERVICE_ROLE_KEY
       - SEARXNG_URL
+      - WEB_ACCESS_URL
+      - WEB_ACCESS_TOKEN
       - CLAUDE_CODE_OAUTH_TOKEN
       - ANTHROPIC_API_KEY
       - CLAUDE_MODEL

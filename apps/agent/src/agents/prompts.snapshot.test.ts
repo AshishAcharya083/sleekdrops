@@ -22,7 +22,8 @@ import { fileURLToPath } from 'node:url';
 // Otherwise the scout's published posts would be whatever other suites running
 // beside this one had just written. The table reads that remain, the scout's
 // topics and the review stages' published corpus, are answered by stubs below.
-delete process.env.SEARXNG_URL;
+process.env.SEARXNG_URL = '';
+process.env.WEB_ACCESS_URL = '';
 process.env.DATABASE_URL = '';
 process.env.SUPABASE_URL = 'https://prompt-snapshot.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'prompt-snapshot-key';

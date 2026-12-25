@@ -5,7 +5,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poolSkip } from '../db/testProbe.js';
 
-delete process.env.SEARXNG_URL;
+process.env.SEARXNG_URL = '';
+process.env.WEB_ACCESS_URL = '';
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
