@@ -89,7 +89,10 @@ const STEP_FACTORS = [1, 2, 2.5, 5];
  * 1, 2, 2.5 or 5 times a power of ten, kept within floor and ceiling.
  */
 export function niceTicks(min: number, max: number, maxTicks: number, floor = 0, ceiling = Infinity): number[] {
-  const [low, high] = min === max ? [min - (Math.abs(min) * 0.1 || 1), max + (Math.abs(max) * 0.1 || 1)] : [min, max];
+  // An axis whose values are all equal is widened around them, but never past the scale's limits.
+  const spread = min === max ? Math.abs(min) * 0.1 || 1 : 0;
+  const low = Math.max(Math.min(floor, min), min - spread);
+  const high = Math.min(Math.max(ceiling, max), max + spread);
   const firstMagnitude = 10 ** Math.floor(Math.log10((high - low) / Math.max(1, maxTicks - 1)));
   // Each power of ten up from the first guess; a wide span on a short axis can need a larger step.
   for (let magnitude = firstMagnitude; magnitude <= firstMagnitude * 1e6; magnitude *= 10) {

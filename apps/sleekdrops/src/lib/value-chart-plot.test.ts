@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { niceTicks } from './value-chart-plot.ts';
+import { niceTicks, valueChartPlots } from './value-chart-plot.ts';
 
 test('price ticks are round steps that cover every price', () => {
   const ticks = niceTicks(78, 240, 5);
@@ -24,4 +24,20 @@ test('an axis whose values are all equal still has at least three ticks around t
 
   assert.ok(ticks.length >= 3, `got ${ticks.join(', ')}`);
   assert.ok(ticks[0] < 120 && ticks[ticks.length - 1] > 120);
+});
+
+test('equal scores at the top or bottom of the scale still get ticks inside 0 to 5', () => {
+  for (const score of [5, 4.6, 0]) {
+    const ticks = niceTicks(score, score, 5, 0, 5);
+
+    assert.ok(ticks.length >= 3, `${score}: got ${ticks.join(', ')}`);
+    assert.ok(ticks[0] >= 0 && ticks[ticks.length - 1] <= 5, `${score}: got ${ticks.join(', ')}`);
+    assert.ok(ticks[0] <= score && score <= ticks[ticks.length - 1], `${score}: got ${ticks.join(', ')}`);
+  }
+});
+
+test('a value chart whose products all share a top score is still drawn', () => {
+  const points = [129, 179, 249].map((price, i) => ({ label: `Speaker ${i + 1}`, price, score: 4.6, isPick: i === 0 }));
+
+  assert.equal(valueChartPlots(points, 'AUD').length, 2);
 });
