@@ -4,7 +4,6 @@ import type { HastNode } from './rehype-citations.mjs';
 
 export const GRAPHIC_FENCE_LANGUAGE_ALIAS: Record<string, string>;
 export function graphicFenceBody(node: unknown): string | null;
-export function parseFailure(body: string): string;
 export function withoutGraphicHeadings<T extends { slug: string }>(headings: readonly T[]): T[];
 
 export interface RehypeGraphicsOptions {

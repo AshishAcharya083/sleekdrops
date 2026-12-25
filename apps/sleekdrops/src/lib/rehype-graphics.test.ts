@@ -178,7 +178,7 @@ test('a broken, unknown or schema-breaking block leaves nothing on the page, and
   assert.deepEqual(root.children!.map(textOf), ['One.', 'Two.']);
   assert.deepEqual(warnings, [
     '[rehype-graphics] src/content/blog/speakers.md: graphic block 1 left out because it is not valid JSON',
-    '[rehype-graphics] src/content/blog/speakers.md: graphic block 2 left out because SleekDrops does not draw a graphic of type "pie-chart"',
+    '[rehype-graphics] src/content/blog/speakers.md: graphic block 2 left out because this site does not draw a graphic of type "pie-chart"',
     '[rehype-graphics] src/content/blog/speakers.md: graphic block 3 left out because it does not match the spec-comparison schema',
   ]);
 });

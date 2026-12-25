@@ -18,7 +18,7 @@
  * switched off) is still found by its `language-` class.
  */
 
-import { GRAPHIC_FENCE, isGraphicType, parseGraphicBlock } from './graphic-spec.ts';
+import { GRAPHIC_FENCE, graphicBlockProblem, parseGraphicBlock } from './graphic-spec.ts';
 import { drawGraphic, isGraphicHeadingId } from './graphic-drawing.ts';
 import { CURRENT_METHOD_VERSION } from './trust.ts';
 
@@ -36,19 +36,6 @@ export function graphicFenceBody(node) {
   if (code?.type !== 'element' || code.tagName !== 'code') return null;
   const classes = [code.properties?.className ?? []].flat();
   return classes.includes(`language-${GRAPHIC_FENCE}`) ? textOf(code) : null;
-}
-
-/** Why a fence body did not parse, in words the pipeline can act on. */
-export function parseFailure(body) {
-  let value;
-  try {
-    value = JSON.parse(body);
-  } catch {
-    return 'it is not valid JSON';
-  }
-  const type = value && typeof value === 'object' ? value.type : undefined;
-  if (!isGraphicType(type)) return `SleekDrops does not draw a graphic of type ${JSON.stringify(type ?? null)}`;
-  return `it does not match the ${type} schema`;
 }
 
 /** The page's headings without the ones graphics drew, which are never contents entries. */
@@ -77,7 +64,7 @@ export default function rehypeGraphics(options = {}) {
         }
         index += 1;
         const graphic = parseGraphicBlock(body);
-        const result = graphic ? drawGraphic(graphic, { ...context, index }) : { ok: false, reason: parseFailure(body) };
+        const result = graphic ? drawGraphic(graphic, { ...context, index }) : { ok: false, reason: graphicBlockProblem(body) };
         if (result.ok) return [result.node];
         warn(`[rehype-graphics] ${where}: graphic block ${index} left out because ${result.reason}`);
         return [];

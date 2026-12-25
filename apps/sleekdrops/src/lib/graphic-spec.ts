@@ -153,6 +153,19 @@ export function parseGraphicBlock(fenceBody: string): GraphicBlock | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** Why parseGraphicBlock turns a fence body down, in words the pipeline can act on, or null when it accepts it. */
+export function graphicBlockProblem(fenceBody: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(fenceBody);
+  } catch {
+    return 'it is not valid JSON';
+  }
+  const type = typeof value === 'object' && value !== null && 'type' in value ? value.type : undefined;
+  if (!isGraphicType(type)) return `this site does not draw a graphic of type ${JSON.stringify(type ?? null)}`;
+  return graphicBlockSchema.safeParse(value).success ? null : `it does not match the ${type} schema`;
+}
+
 /** A graphic is tagged ILLUSTRATIVE_LABEL when any of its figures is assumed. */
 export function isIllustrative(graphic: Pick<GraphicBlock, 'assumptions'>): boolean {
   return graphic.assumptions.length > 0;
