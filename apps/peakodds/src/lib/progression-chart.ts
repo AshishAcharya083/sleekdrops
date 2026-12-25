@@ -575,9 +575,10 @@ function lineScene(data: ProgressionData, size: ChartSize): Scene {
       tone: 'axis',
     },
   );
+  const ends = endLabels(data, lines, frame);
   lines.forEach((points, index) => shapes.push(...sideLine(points, index)));
-  shapes.push(...lineMarkers(data, size, lines, totals, xOf, yOf, frame, halfTime));
-  shapes.push(...endLabels(data, lines, frame));
+  shapes.push(...lineMarkers(data, size, lines, totals, xOf, yOf, frame, halfTime, ends.map((end) => end.box)));
+  shapes.push(...ends.map((end) => end.text));
   return { width: frame.width, height: frame.height, defs: [], shapes };
 }
 
@@ -667,50 +668,76 @@ const LEADER_OFFSETS: readonly (readonly [number, number])[] = [
   [-1.9, 2.2],
   [1.9, -2.2],
 ];
+/** How much further out each later round of leader spots reaches. */
+const LEADER_REACHES = [1, 1.5, 2] as const;
+/** Half a disc's ink ring, which sits outside its radius. */
+const DISC_RING = 1.25;
 
 /**
  * Wicket discs on each side's line in the over they fell. Where two discs
  * would overlap (closer than two radii), the wide chart moves them a radius
  * and a bit apart along their own lines, and the compact chart keeps the
- * earlier disc on its line and moves the later side's below-right of it on a
- * leader, or above-left where below-right would crowd the axis.
+ * earlier disc on its line and moves the later side's off it on a leader:
+ * below-right, then above-left, below-left and above-right, then the same
+ * further out. A moved disc stays inside the plot and off every obstacle,
+ * such as the sides' end labels; where the wide chart's move along the line
+ * cannot, the later disc takes a leader too.
  */
 export function placeWicketDiscs(
   points: readonly (readonly Point[])[],
   fell: readonly Pick<Wicket, 'series' | 'period'>[],
   size: ChartSize,
   bounds: Pick<Frame, 'left' | 'right' | 'top' | 'bottom'>,
+  obstacles: readonly Box[] = [],
 ): DiscPlacement[] {
   const r = WICKET_RADIUS[size];
+  const reach = r + DISC_RING;
   const placed: { series: number; cx: number; cy: number; leaderFrom: Point | null; moved: boolean }[] = [];
-  const along = (series: number, x: number): [number, number] => {
-    const clamped = Math.min(bounds.right, Math.max(bounds.left, x));
-    return [clamped, yOnLine(points[series], clamped)];
+  const along = (series: number, x: number): Point | null =>
+    x < bounds.left || x > bounds.right ? null : [x, yOnLine(points[series], x)];
+  const clashing = ([cx, cy]: Point): number => placed.findIndex((other) => Math.hypot(other.cx - cx, other.cy - cy) < 2 * r);
+  const offObstacles = ([cx, cy]: Point): boolean =>
+    !obstacles.some((box) => overlaps({ x: cx - reach, y: cy - reach, width: 2 * reach, height: 2 * reach }, box));
+  const offLine = ([x, y]: Point): Point | null => {
+    for (const distance of LEADER_REACHES) {
+      for (const [dx, dy] of LEADER_OFFSETS) {
+        const spot: Point = [x + dx * distance * r, y + dy * distance * r];
+        const inPlot = spot[0] - r >= bounds.left && spot[0] <= bounds.right && spot[1] - r >= bounds.top && spot[1] + 2 * r <= bounds.bottom;
+        if (inPlot && clashing(spot) < 0 && offObstacles(spot)) return spot;
+      }
+    }
+    return null;
   };
-  const clash = (cx: number, cy: number, skip: number): number =>
-    placed.findIndex((other, index) => index !== skip && Math.hypot(other.cx - cx, other.cy - cy) < 2 * r);
-  const offLine = (x: number, y: number): [number, number] => {
-    const spots = LEADER_OFFSETS.map(([dx, dy]): [number, number] => [x + dx * r, y + dy * r]);
-    const clear = spots.find(([cx, cy]) => cy + 2 * r <= bounds.bottom && cy - r >= bounds.top && cx - r >= bounds.left && clash(cx, cy, -1) < 0);
-    return clear ?? spots[0];
+  /** The earlier disc moved back along its line and the later one on along its own, when both still fit. */
+  const nudgedApart = (earlierIndex: number, series: number, x: number): { earlier: Point; later: Point } | null => {
+    const earlier = placed[earlierIndex];
+    if (earlier.moved || earlier.leaderFrom !== null) return null;
+    const nudge = r + 1;
+    const earlierSpot = along(earlier.series, earlier.cx - nudge);
+    const laterSpot = along(series, x + nudge);
+    if (!earlierSpot || !laterSpot) return null;
+    const others = placed.filter((_, index) => index !== earlierIndex);
+    const clear = (spot: Point): boolean => offObstacles(spot) && !others.some((other) => Math.hypot(other.cx - spot[0], other.cy - spot[1]) < 2 * r);
+    const apart = Math.hypot(earlierSpot[0] - laterSpot[0], earlierSpot[1] - laterSpot[1]) >= 2 * r;
+    return apart && clear(earlierSpot) && clear(laterSpot) ? { earlier: earlierSpot, later: laterSpot } : null;
   };
 
   for (const wicket of fell) {
-    const [x, y] = points[wicket.series][wicket.period + 1];
-    const disc = { series: wicket.series, cx: x, cy: y, leaderFrom: null as Point | null, moved: false };
-    const other = clash(x, y, -1);
-    if (other >= 0) {
-      const nudge = r + 1;
-      const earlier = placed[other];
-      if (size === 'wide' && !earlier.moved && earlier.leaderFrom === null) {
-        [earlier.cx, earlier.cy] = along(earlier.series, earlier.cx - nudge);
+    const fellAt = points[wicket.series][wicket.period + 1];
+    const disc = { series: wicket.series, cx: fellAt[0], cy: fellAt[1], leaderFrom: null as Point | null, moved: false };
+    const earlierIndex = clashing(fellAt);
+    if (earlierIndex >= 0) {
+      const apart = size === 'wide' ? nudgedApart(earlierIndex, wicket.series, fellAt[0]) : null;
+      const leaderSpot = apart ? null : offLine(fellAt);
+      if (apart) {
+        const earlier = placed[earlierIndex];
+        [earlier.cx, earlier.cy] = apart.earlier;
         earlier.moved = true;
-        [disc.cx, disc.cy] = along(wicket.series, x + nudge);
+        [disc.cx, disc.cy] = apart.later;
         disc.moved = true;
-      }
-      if (size === 'compact' || clash(disc.cx, disc.cy, -1) >= 0) {
-        [disc.cx, disc.cy] = offLine(x, y);
-        disc.leaderFrom = [x, y];
+      } else if (leaderSpot) {
+        [disc.cx, disc.cy] = leaderSpot;
+        disc.leaderFrom = fellAt;
       }
     }
     placed.push(disc);
@@ -727,13 +754,14 @@ function lineMarkers(
   yOf: (v: number) => number,
   frame: Frame,
   halfTime: HalfTime | null,
+  endLabelBoxes: readonly Box[],
 ): Shape[] {
   if (!hasMarkers(data)) return [];
 
   if (data.kind === 'worm') {
     const fell = wickets(data);
     const r = WICKET_RADIUS[size];
-    const discs = placeWicketDiscs(lines, fell, size, frame);
+    const discs = placeWicketDiscs(lines, fell, size, frame, endLabelBoxes);
     return fell.map((wicket, index): Shape => {
       const disc = discs[index];
       const batter = wicket.batter === null ? '' : `, ${wicket.batter} out`;
@@ -754,6 +782,7 @@ function lineMarkers(
   const rules = halfTime ? [halfTime.rule] : [];
   const taken: Box[] = [
     ...(halfTime ? [halfTime.label] : []),
+    ...endLabelBoxes,
     ...markers.map((marker) => {
       const [cx, cy] = at(marker);
       return { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r };
@@ -828,8 +857,8 @@ function endLabelText(data: ProgressionData, series: number): string {
   return `${shortSideName(data.series[series].label)} ${sideTotal(data, series)}`;
 }
 
-/** Each side's name and total at the end of its line, kept at least a line apart. */
-function endLabels(data: ProgressionData, lines: readonly Point[][], frame: Frame): Shape[] {
+/** Each side's name and total at the end of its line, kept at least a line apart, with the box each covers. */
+function endLabels(data: ProgressionData, lines: readonly Point[][], frame: Frame): { text: Shape; box: Box }[] {
   const gap = 17;
   const labels = lines
     .map((points, series) => ({ series, y: points[points.length - 1][1] + 4 }))
@@ -839,13 +868,15 @@ function endLabels(data: ProgressionData, lines: readonly Point[][], frame: Fram
     labels[0].y = middle - gap / 2;
     labels[1].y = middle + gap / 2;
   }
-  return labels.map(({ series, y }) => ({
-    kind: 'text',
-    x: frame.right + END_LABEL_GAP,
-    y: round1(Math.max(frame.top + 4, y)),
-    text: endLabelText(data, series),
-    tone: 'strong',
-  }));
+  return labels.map(({ series, y }) => {
+    const x = frame.right + END_LABEL_GAP;
+    const baseline = round1(Math.max(frame.top + 4, y));
+    const text = endLabelText(data, series);
+    return {
+      text: { kind: 'text', x, y: baseline, text, tone: 'strong' },
+      box: { x, y: baseline - LABEL_ASCENT, width: textWidth(text), height: LABEL_HEIGHT },
+    };
+  });
 }
 
 /** A Manhattan: each side's bar for every period, a dot over the bar for each wicket in it. */

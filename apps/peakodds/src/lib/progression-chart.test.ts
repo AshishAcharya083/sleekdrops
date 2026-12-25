@@ -315,7 +315,7 @@ test('on the compact chart the later side’s disc moves below-right of the line
       [10, 90],
     ],
   ] as const;
-  const [first, second] = placeWicketDiscs(lines, [{ series: 0, period: 0 }, { series: 1, period: 0 }], 'compact', { left: 0, right: 10, top: 0, bottom: 200 });
+  const [first, second] = placeWicketDiscs(lines, [{ series: 0, period: 0 }, { series: 1, period: 0 }], 'compact', { left: 0, right: 100, top: 0, bottom: 200 });
   assert.deepEqual([first.cx, first.cy, first.leaderFrom], [10, 90, null]);
   assert.deepEqual([second.cx, second.cy], [21.4, 103.2]);
   assert.deepEqual(second.leaderFrom, [10, 90]);
@@ -334,6 +334,80 @@ test('on the compact chart a moved disc that would crowd the axis goes above-lef
   ] as const;
   const [, second] = placeWicketDiscs(early, [{ series: 0, period: 0 }, { series: 1, period: 0 }], 'compact', { left: 0, right: 100, top: 18, bottom: 232 });
   assert.deepEqual([second.cx, second.cy, second.leaderFrom], [18.6, 207.8, [30, 221]]);
+});
+
+/** A 20-over worm with the over-by-over runs given, and its wickets as [series, period] pairs. */
+function twentyOverWorm(first: number[], second: number[], fell: [number, number][]): GraphicOf<'progression-chart'> {
+  return chart({
+    sport: 'Cricket',
+    kind: 'worm',
+    periodLabel: 'Over',
+    series: [
+      { label: 'Team A', values: first },
+      { label: 'Team B', values: second },
+    ],
+    markers: fell.map(([series, period]) => ({ series, period, label: 'Wicket' })),
+  });
+}
+
+/** Each wicket disc's circle in a scene, by its hover title. */
+function wicketCircles(scene: Scene): { title: string; cx: number; cy: number; r: number }[] {
+  return scene.shapes.flatMap((shape) => {
+    if (shape.kind !== 'group' || !shape.title) return [];
+    const circle = flatten(shape.shapes).find((inner) => inner.kind === 'circle');
+    return circle?.kind === 'circle' ? [{ title: shape.title, cx: circle.cx, cy: circle.cy, r: circle.r }] : [];
+  });
+}
+
+test('wickets in the last over never cover a side’s end label, on the wide or the compact chart', () => {
+  const lastOver = twentyOverWorm([...Array(19).fill(8), 11], [...Array(19).fill(8), 18], [
+    [0, 19],
+    [1, 19],
+  ]);
+  for (const plot of progressionView(lastOver).plots) {
+    const labels = flatten(plot.scene.shapes).flatMap((shape) =>
+      shape.kind === 'text' && /^[AB] \d+\/\d+$/.test(shape.text) ? [{ text: shape.text, x: shape.x, top: shape.y - 10, bottom: shape.y + 3 }] : [],
+    );
+    assert.deepEqual(labels.map((label) => label.text).sort(), ['A 163/1', 'B 170/1']);
+    const discs = wicketCircles(plot.scene);
+    assert.equal(discs.length, 2);
+    for (const disc of discs) {
+      const reach = disc.r + 1.25;
+      for (const label of labels) {
+        const apart = disc.cx + reach < label.x || disc.cy + reach < label.top || disc.cy - reach > label.bottom;
+        assert.ok(apart, `${plot.fit}: ${disc.title} covers ${label.text}`);
+      }
+    }
+    const [first, second] = discs;
+    assert.ok(Math.hypot(first.cx - second.cx, first.cy - second.cy) >= 2 * first.r, `${plot.fit}: the two discs overlap`);
+  }
+});
+
+test('two wickets in over 19 sit a disc and a bit either side of where they fell on the wide chart', () => {
+  const mockup = twentyOverWorm(
+    [8, 6, 8, 9, 8, 9, 7, 8, 9, 9, 7, 10, 8, 11, 10, 6, 9, 10, 12, 12],
+    [4, 7, 5, 9, 6, 10, 10, 9, 8, 10, 12, 11, 11, 9, 10, 10, 8, 9, 6, 8],
+    [
+      [0, 1],
+      [0, 6],
+      [0, 11],
+      [0, 15],
+      [0, 17],
+      [0, 18],
+      [0, 19],
+      [1, 2],
+      [1, 7],
+      [1, 13],
+      [1, 16],
+      [1, 18],
+    ],
+  );
+  const wide = progressionView(mockup).plots.find((plot) => plot.fit === 'wide');
+  assert.ok(wide);
+  const byTitle = new Map(wicketCircles(wide.scene).map((disc) => [disc.title.split(':')[0], disc.cx]));
+  assert.equal(byTitle.get('Team A wicket 6'), 555.8);
+  assert.equal(byTitle.get('Team B wicket 5'), 573.8);
+  assert.equal(byTitle.get('Team A wicket 7'), 592);
 });
 
 test('discs far enough apart stay on their lines where the wicket fell', () => {
