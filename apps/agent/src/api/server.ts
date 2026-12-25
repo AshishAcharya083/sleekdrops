@@ -1941,6 +1941,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
     if (llm) await saveLlmSettings(platformId, llm);
     clearSettingsCaches();
+    log.info('settings saved', { platform_id: platformId });
     if (!dailyWasOn && (await dailyPublishingOn(platformId))) {
       trackEvent(await dailyAutoTopicEnabledEvent(platformId));
     }
