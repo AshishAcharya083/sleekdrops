@@ -6,8 +6,9 @@
 // decides each column's
 // [data-day-marker] again (Today or Tomorrow in the board's
 // [data-time-zone]), and once every column is gone hides the
-// [data-games-board] and shows the [data-games-empty] panel beside it, both
-// inside one [data-games]. Safe to run again.
+// [data-games-board] and the whole [data-games] section around it, heading
+// included, as the home leaves the section out when it has no previews to
+// build. Safe to run again.
 import { plural } from '../lib/format.ts';
 import { dayMarker } from '../lib/listing.ts';
 
@@ -25,9 +26,7 @@ function settleGames(games: HTMLElement, now: Date): void {
   for (const column of columns) settleColumn(column, now, timeZone);
   board.hidden = columns.every((column) => column.hidden);
   settleCount(games, [...board.querySelectorAll<HTMLElement>('[data-games-ticket]')].filter((ticket) => !ticket.hidden).length);
-
-  const empty = games.querySelector<HTMLElement>('[data-games-empty]');
-  if (empty) empty.hidden = !board.hidden;
+  games.hidden = board.hidden;
 }
 
 function settleColumn(column: HTMLElement, now: Date, timeZone: string): void {

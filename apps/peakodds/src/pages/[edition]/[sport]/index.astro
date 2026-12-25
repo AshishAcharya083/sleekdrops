@@ -8,13 +8,12 @@ import { buildNow } from '@lib/build-clock';
 import { assertNoSportSlugClash, editionListing, type EditionListing, type SportListing } from '@lib/listing';
 import { listingEditions } from '@lib/page-head';
 import { sportMeta } from '@lib/page-meta';
-import { getEditionPosts } from '@lib/posts';
+import { loadPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
   const now = buildNow();
-  const listed = await Promise.all(
-    EDITIONS.map(async (edition) => ({ edition, listing: editionListing(await getEditionPosts(edition.id), now) })),
-  );
+  const posts = await loadPosts();
+  const listed = EDITIONS.map((edition) => ({ edition, listing: editionListing(posts, now, edition.id) }));
   const listings = new Map(listed.map(({ edition, listing }) => [edition.id, listing]));
   return listed.flatMap(({ edition, listing }) => {
     assertNoSportSlugClash(edition.id, listing);

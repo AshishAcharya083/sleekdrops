@@ -27,6 +27,11 @@ test('the home runs masthead, games board, Offers, Guides and articles, then Spo
   );
 });
 
+test('the home leaves out the Upcoming previews section, heading and all, when it has no upcoming previews', () => {
+  assert.match(home, /\{listing\.upcoming\.length > 0 && <GamesBoard /);
+  assert.doesNotMatch(home + boardSource, /EmptyPanel|No upcoming previews|slot name="empty"/);
+});
+
 test('the masthead band never widens the page, even while its highlight slaps in', () => {
   assert.match(withoutMotionBlocks(masthead), /overflow-x:\s*clip/);
 });
@@ -47,6 +52,10 @@ test('a day heading is one row tall enough for its marker, so every first ticket
   assert.match(marker, /white-space:\s*nowrap/);
   assert.match(marker, /font:\s*800 var\(--text-label-sm\) \/ 1\.2/, 'an 11px label at 1.2 with 3px padding and a 2px border is under 24px');
   assert.match(marker, /padding:\s*3px 7px/);
+});
+
+test("a card's edition tag follows its eyebrow at the row's start, whether it fits beside it or wraps under it", () => {
+  assert.doesNotMatch(postCard, /justify-content:\s*(?:space-between|flex-end|end)|margin-(?:left|inline-start):\s*auto/);
 });
 
 test('names and headings on the home never break inside a word', () => {

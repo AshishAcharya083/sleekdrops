@@ -8,8 +8,9 @@
 // description and canonical URL, Open Graph and X card tags with a share image
 // the build holds, valid JSON-LD with its breadcrumbs (or, on an edition home,
 // its WebSite and Organization), and hreflang links to its copy on every
-// edition that has one. scripts/check-built-site.mjs reads the build into a
-// BuiltSite and fails the build on any problem these return.
+// edition that has one. For every built page: no graphic block printed as raw
+// JSON text instead of drawn. scripts/check-built-site.mjs reads the build
+// into a BuiltSite and fails the build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
 import { EDITIONS, editionHref, getEdition, isEditionId, type Edition } from '../data/editions.ts';
 import {
@@ -21,6 +22,7 @@ import {
   relatedCalculators,
   type CalculatorRoute,
 } from './calculator-pages.ts';
+import { isGraphicType } from './graphic-spec.ts';
 import { editionAlternates, openGraphLocale } from './page-head.ts';
 import { isRecord } from './posts.ts';
 import { robotsMeta } from './robots.ts';
@@ -32,6 +34,8 @@ export interface BuiltSite {
   readonly sitemap: ReadonlyMap<string, string | null>;
   /** Whether the build holds a file at a site path such as '/share/au/a-post.png'. */
   readonly hasFile: (path: string) => boolean;
+  /** The site path of every built HTML page, such as '/au' or '/au/a-post'. */
+  readonly pagePaths: readonly string[];
 }
 
 const LOC = /<loc>([^<]+)<\/loc>/g;
@@ -46,6 +50,26 @@ const ROBOTS_META = /<meta\s+name="robots"\s+content="([^"]*)"/;
 const LINK_TAG = /<link\b[^>]*>/g;
 const ANCHOR_TAG = /<a\b[^>]*>/g;
 const META_TAG = /<meta\b[^>]*>/g;
+/** Markup whose content a reader never sees as text: scripts (ld+json included), styles, templates and comments. */
+const UNSEEN_MARKUP = /<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
+const TAG = /<[^>]*>/g;
+const CHARACTER_REFERENCE = /&(?:#(\d+)|#x([0-9a-f]+)|(quot|amp|lt|gt|apos|nbsp|ldquo|rdquo));/gi;
+const NAMED_CHARACTERS: Readonly<Record<string, string>> = {
+  quot: '"',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  apos: "'",
+  nbsp: '\u00a0',
+  ldquo: '\u201c',
+  rdquo: '\u201d',
+};
+/**
+ * The start of a JSON object up to its "type" value, with no nested object
+ * before it. Quotes may be curly, as smartypants prints a block left in a
+ * paragraph.
+ */
+const JSON_TYPE = /\{[^{}]*?["\u201c\u201d]type["\u201c\u201d]\s*:\s*["\u201c\u201d]([^"\u201c\u201d]+)["\u201c\u201d]/g;
 
 /** Every <loc> in a sitemap or sitemap index, as written. */
 export function sitemapLocs(xml: string): string[] {
@@ -84,6 +108,22 @@ export function searchPageProblems(site: BuiltSite, origin: URL): string[] {
       ...(lastmod !== null && W3C_DATE.test(lastmod) ? [] : [`${path} is in the sitemap with lastmod '${lastmod ?? 'none'}'`]),
       ...(html === null ? [`${path} is in the sitemap but was not built`] : builtSearchProblems(site, origin, path, edition, html)),
     ];
+  });
+}
+
+/**
+ * Each built page whose visible text holds a graphic block as raw JSON (an
+ * object whose "type" is one of GRAPHIC_TYPES), as an article does when the
+ * site has no renderer for the block or the fence lost its graphic tag.
+ */
+export function rawGraphicProblems(site: BuiltSite): string[] {
+  return site.pagePaths.flatMap((path) => {
+    const html = site.page(path);
+    if (html === null) return [`${path} was not built`];
+    const types = new Set(
+      [...visibleText(html).matchAll(JSON_TYPE)].map((match) => match[1]).filter((type) => isGraphicType(type)),
+    );
+    return [...types].map((type) => `${path} shows a raw ${type} graphic block instead of drawing it`);
   });
 }
 
@@ -221,6 +261,18 @@ function hreflangLinks(html: string): string[] {
   return links(html)
     .filter((tag) => attribute(tag, 'rel') === 'alternate' && attribute(tag, 'hreflang') !== undefined)
     .map((tag) => `${attribute(tag, 'hreflang')} ${attribute(tag, 'href')}`);
+}
+
+/** The page's text as a reader sees it: tags and unseen markup dropped, character references decoded. */
+function visibleText(html: string): string {
+  return html
+    .replace(UNSEEN_MARKUP, '')
+    .replace(TAG, '')
+    .replace(CHARACTER_REFERENCE, (reference, decimal?: string, hex?: string, name?: string) => {
+      if (name !== undefined) return NAMED_CHARACTERS[name.toLowerCase()] ?? reference;
+      const codePoint = decimal !== undefined ? Number(decimal) : Number.parseInt(hex ?? '', 16);
+      return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : reference;
+    });
 }
 
 function anchors(html: string): string[] {

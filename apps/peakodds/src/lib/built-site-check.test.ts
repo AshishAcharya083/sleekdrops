@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { editionHref } from '../data/editions.ts';
-import { calculatorBuildProblems, searchPageProblems, sitemapEntries, sitemapLocs, type BuiltSite } from './built-site-check.ts';
+import {
+  calculatorBuildProblems,
+  rawGraphicProblems,
+  searchPageProblems,
+  sitemapEntries,
+  sitemapLocs,
+  type BuiltSite,
+} from './built-site-check.ts';
 import {
   calculatorAlternates,
   calculatorHref,
@@ -68,6 +75,7 @@ function builtSite({ robots = null, odd, missing, unlisted, stray }: Changes = {
       [...PATHS.filter((path) => path !== unlisted), ...(stray ? [stray] : [])].map((path) => [new URL(path, ORIGIN).href, '2026-12-01']),
     ),
     hasFile: () => false,
+    pagePaths: PATHS,
   };
 }
 
@@ -226,6 +234,7 @@ function searchSite({ faults = {}, lastmods = {}, unbuilt = [], listed = [], fil
     page: (path) => (paths.includes(path) && !unbuilt.includes(path) ? searchHtml(path, faults[path] ?? {}) : null),
     sitemap: new Map(paths.map((path) => [new URL(path, ORIGIN).href, Object.hasOwn(lastmods, path) ? lastmods[path] : '2026-12-20'])),
     hasFile: (path) => files.includes(path),
+    pagePaths: paths.filter((path) => !unbuilt.includes(path)),
   };
 }
 
@@ -325,4 +334,43 @@ test('sitemap entries are read with their lastmod, or null where a URL has none'
       { loc: 'https://site.test/au/cookies', lastmod: null },
     ],
   );
+});
+
+/** Built pages with the given bodies, each in a page shell with an ld+json script. */
+function bodySite(bodies: Readonly<Record<string, string>>): BuiltSite {
+  return {
+    page: (path) =>
+      Object.hasOwn(bodies, path)
+        ? `<html><head><script type="application/ld+json">{"@type":"Article","type":"steps"}</script></head><body>${bodies[path]}</body></html>`
+        : null,
+    sitemap: new Map(),
+    hasFile: () => false,
+    pagePaths: Object.keys(bodies),
+  };
+}
+
+test('pages whose graphics are drawn, or whose markup only names a graphic type, pass', () => {
+  const site = bodySite({
+    '/au/drawn': '<figure class="graphic" data-graphic="key-takeaways"><figcaption>Key takeaways</figcaption></figure>',
+    '/au/prose': '<p>Read the "type" of bet first: {a, b} are your legs.</p>',
+    '/au/unknown-type': '<pre><code>{"type":"pie-chart","title":"x"}</code></pre>',
+  });
+  assert.deepEqual(rawGraphicProblems(site), []);
+});
+
+test('a page printing a known graphic block as raw text is named, however its markup splits or escapes the JSON', () => {
+  const site = bodySite({
+    '/global/code-block': '<pre><code class="language-graphic">{"type":"key-takeaways","title":"Key takeaways","alt":"Five points"}</code></pre>',
+    '/au/escaped': '<p>{&quot;type&quot;: &#34;stat-tiles&#x22;, "title": "Form"}</p>',
+    '/au/highlighted': '<pre><span>{</span><span>"type"</span><span>:</span> <span>"steps"</span>}<span>{"title":"x","type":"steps"}</span></pre>',
+    '/global/paragraph': '<p>{\u201ctype\u201d:\u201cstat-tiles\u201d,\u201ctitle\u201d:\u201cForm\u201d}</p>',
+    '/au/paragraph-entities': '<p>{&ldquo;type&rdquo;: &#8220;key-takeaways&#8221;}</p>',
+  });
+  assert.deepEqual(rawGraphicProblems(site), [
+    '/global/code-block shows a raw key-takeaways graphic block instead of drawing it',
+    '/au/escaped shows a raw stat-tiles graphic block instead of drawing it',
+    '/au/highlighted shows a raw steps graphic block instead of drawing it',
+    '/global/paragraph shows a raw stat-tiles graphic block instead of drawing it',
+    '/au/paragraph-entities shows a raw key-takeaways graphic block instead of drawing it',
+  ]);
 });

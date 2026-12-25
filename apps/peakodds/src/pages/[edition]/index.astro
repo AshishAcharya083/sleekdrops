@@ -6,15 +6,12 @@ import EditionHomeHead from '@components/listing/EditionHomeHead.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { editionHomeMeta } from '@lib/page-meta';
-import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
+import { loadPosts, type PeakOddsPost } from '@lib/posts';
 
-export const getStaticPaths = (async () =>
-  Promise.all(
-    EDITIONS.map(async (edition) => ({
-      params: { edition: edition.id },
-      props: { edition, posts: await getEditionPosts(edition.id) },
-    })),
-  )) satisfies GetStaticPaths;
+export const getStaticPaths = (async () => {
+  const posts = await loadPosts();
+  return EDITIONS.map((edition) => ({ params: { edition: edition.id }, props: { edition, posts } }));
+}) satisfies GetStaticPaths;
 
 interface Props {
   edition: Edition;

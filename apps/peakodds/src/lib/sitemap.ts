@@ -1,7 +1,7 @@
 // The lastmod the sitemap gives each page, by site path, so crawlers can tell
 // which pages changed since they last read them. A post's is its updated or
 // published day; a listing's (edition home, sport, round) the newest of the
-// posts it lists. Pages built from code alone take FIXED_PAGES_UPDATED, and a
+// posts it lists, which are both editions' posts. Pages built from code alone take FIXED_PAGES_UPDATED, and a
 // best-betting-apps page the day its countries were last checked. A path with
 // no entry gets no lastmod, which the built-site check refuses.
 import { BETTING_COUNTRIES, type BettingCountry } from '../data/betting-apps.ts';
@@ -22,10 +22,11 @@ export function sitemapLastmods(
 ): ReadonlyMap<string, string> {
   const lastmods = new Map<string, string>();
   for (const edition of EDITIONS) {
-    const editionPosts = posts.filter((post) => post.editionId === edition.id);
-    for (const post of editionPosts) lastmods.set(editionHref(edition.id, post.slug), postLastmod(post));
-    lastmods.set(editionHref(edition.id), listingLastmod(editionPosts));
-    for (const sport of editionListing(editionPosts, now).sports) {
+    for (const post of posts.filter((candidate) => candidate.editionId === edition.id)) {
+      lastmods.set(editionHref(edition.id, post.slug), postLastmod(post));
+    }
+    lastmods.set(editionHref(edition.id), listingLastmod(posts));
+    for (const sport of editionListing(posts, now, edition.id).sports) {
       lastmods.set(editionHref(edition.id, sport.slug), listingLastmod([...sport.upcoming, ...sport.expired, ...sport.reading]));
       for (const round of sport.rounds) {
         lastmods.set(editionHref(edition.id, sport.slug, round.slug), listingLastmod([...round.previews, ...round.reading]));

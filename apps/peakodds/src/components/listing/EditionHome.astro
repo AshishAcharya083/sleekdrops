@@ -1,8 +1,8 @@
 ---
 // An edition's home page: the slim masthead, then the games board of upcoming
-// previews by day (or the empty upcoming panel), the Offers board, the newest
-// guides and articles, and the sports.
-import EmptyPanel from '@components/listing/EmptyPanel.astro';
+// previews by day (left out when there are none), the Offers board, the newest
+// guides and articles, and the sports. Every list holds both editions' posts,
+// the edition's own first.
 import Fact from '@components/listing/Fact.astro';
 import GamesBoard from '@components/listing/GamesBoard.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
@@ -29,16 +29,10 @@ interface Props {
 const RECENT_READING_COUNT = 6;
 
 const { edition, posts, now } = Astro.props;
-const listing = editionListing(posts, now);
+const listing = editionListing(posts, now, edition.id);
 const published = listing.sports.filter(hasPosts);
 const unpublished = listing.sports.filter((sport) => !hasPosts(sport));
 const reading = listing.reading.slice(0, RECENT_READING_COUNT);
-const emptyActions = [
-  ...(listing.sports.length > 0 ? [{ label: 'Browse sports', href: '#sports' }] : []),
-  ...(reading.length > 0 ? [{ label: 'Read the guides', href: '#guides' }] : []),
-];
-// The board's games can all start after the build, so its previews count as earlier ones too.
-const hadPreviews = listing.upcoming.length > 0 || listing.expiredSlugs.size > 0;
 ---
 
 <ListingPage>
@@ -51,15 +45,7 @@ const hadPreviews = listing.upcoming.length > 0 || listing.expiredSlugs.size > 0
     <Fact slot="facts" term="Times">{formatZoneDetail(now, edition)}</Fact>
   </Masthead>
   <div class="wrap">
-    <GamesBoard listing={listing} edition={edition} now={now}>
-      <EmptyPanel slot="empty" title="No upcoming previews right now" actions={emptyActions} headingLevel={3} compact>
-        {
-          hadPreviews
-            ? "Earlier previews, with their picks and reasoning, stay on each sport's page."
-            : "New previews will be listed here once they're published."
-        }
-      </EmptyPanel>
-    </GamesBoard>
+    {listing.upcoming.length > 0 && <GamesBoard listing={listing} edition={edition} now={now} />}
     <OfferBoard layout="home" placement="home" edition={edition} />
     {
       reading.length > 0 && (
