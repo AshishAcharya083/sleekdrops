@@ -1,12 +1,10 @@
 // The scout's hard racing block, against the real topics table: whatever the
 // model returns, PeakOdds files no horse, greyhound or harness racing topic,
 // and SleekDrops - which blocks no topic class - is not filtered at all.
+import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poolSkip } from '../db/testProbe.js';
-
-process.env.SEARXNG_URL = '';
-process.env.WEB_ACCESS_URL = '';
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
