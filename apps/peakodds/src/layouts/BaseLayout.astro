@@ -4,26 +4,23 @@
 // header, footer and consent notice fill. It loads no analytics and sets no cookies.
 import { robotsMeta } from '@lib/robots';
 import { isIndexable } from '@lib/site-env';
+import { siteUrl } from '@lib/site-url';
 
 interface Props {
   title: string;
   description: string;
   /** Site-relative, such as '/au/afl'. */
   canonicalPath: string;
-  /** The page's language, for <html lang>. */
-  locale?: string;
+  /** The page's language, for <html lang>: its edition's locale. */
+  locale: string;
   /** Keeps this page out of search results even on production, such as the 404 page. */
   noindex?: boolean;
   /** 'halftone' runs the halftone texture over cream down the whole window and page, and keeps <main> at least as tall as the space the bands leave. */
   backdrop?: 'plain' | 'halftone';
 }
 
-const { title, description, canonicalPath, locale = 'en-GB', noindex = false, backdrop = 'plain' } = Astro.props;
-
-if (!Astro.site) {
-  throw new Error('PEAKODDS_SITE_URL is not set, so the page has no canonical URL. Set it in apps/peakodds/.env.');
-}
-const canonicalUrl = new URL(canonicalPath, Astro.site).href;
+const { title, description, canonicalPath, locale, noindex = false, backdrop = 'plain' } = Astro.props;
+const canonicalUrl = siteUrl(canonicalPath, Astro.site);
 const robots = robotsMeta(isIndexable(import.meta.env), { noindex });
 ---
 

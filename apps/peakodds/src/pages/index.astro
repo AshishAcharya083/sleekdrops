@@ -14,7 +14,7 @@ const now = buildNow();
 const cards = EDITIONS.map((edition) => ({ edition, ...editionCardFacts(edition, now) }));
 ---
 
-<BaseLayout title={SITE_NAME} description={description} canonicalPath="/" backdrop="halftone">
+<BaseLayout title={SITE_NAME} description={description} canonicalPath="/" locale={getEdition('global').locale} backdrop="halftone">
   <meta slot="head" name="color-scheme" content="light" />
   <link slot="head" rel="icon" href="/brand/puntergang-favicon.svg" type="image/svg+xml" />
   <HelpStrip slot="header" edition={getEdition('global')} />

@@ -1,0 +1,36 @@
+---
+// A sport or round page's head tags: the site's share image, hreflang links
+// to the same sport or round on each edition that lists it, and its
+// BreadcrumbList: Edition > Sport, or Edition > Sport > Round.
+import HeadTags from '@components/layout/HeadTags.astro';
+import type { Edition, EditionId } from '@data/editions';
+import { editionAlternates } from '@lib/page-head';
+import type { PageMeta } from '@lib/page-meta';
+import { SITE_SHARE_IMAGE } from '@lib/share-image';
+import { breadcrumbStructuredData, listingCrumbs } from '@lib/structured-data';
+
+interface Props {
+  edition: Edition;
+  meta: PageMeta;
+  sport: { name: string; slug: string };
+  /** On a round page only. */
+  round?: { name: string; slug: string };
+  /** The editions that list this sport, or this round of it, this one included. */
+  editions: readonly EditionId[];
+}
+
+const { edition, meta, sport, round, editions } = Astro.props;
+const crumbs = listingCrumbs(edition, sport, round);
+const segments = round === undefined ? [sport.slug] : [sport.slug, round.slug];
+---
+
+<HeadTags
+  type="website"
+  title={meta.title}
+  description={meta.description}
+  path={crumbs[crumbs.length - 1].path}
+  edition={edition}
+  image={SITE_SHARE_IMAGE}
+  alternates={editionAlternates(editions, ...segments)}
+  structuredData={[breadcrumbStructuredData(crumbs, Astro.site)]}
+/>

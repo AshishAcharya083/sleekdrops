@@ -1,0 +1,36 @@
+---
+// The head tags of a page every edition has under the same segment, such as
+// a trust page or Advertise: the site's share image, hreflang links to each
+// edition's copy with the Global one as x-default, and its BreadcrumbList:
+// Edition > the page.
+import HeadTags from '@components/layout/HeadTags.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { ALL_EDITIONS, editionAlternates } from '@lib/page-head';
+import type { PageMeta } from '@lib/page-meta';
+import { SITE_SHARE_IMAGE } from '@lib/share-image';
+import { breadcrumbStructuredData, editionCrumb } from '@lib/structured-data';
+
+interface Props {
+  edition: Edition;
+  meta: PageMeta;
+  /** The page's path segment under each edition, such as 'privacy'. */
+  segment: string;
+  /** The page's name in its breadcrumb, such as 'Privacy'. */
+  name: string;
+}
+
+const { edition, meta, segment, name } = Astro.props;
+const path = editionHref(edition.id, segment);
+const crumbs = [editionCrumb(edition), { name, path }];
+---
+
+<HeadTags
+  type="website"
+  title={meta.title}
+  description={meta.description}
+  path={path}
+  edition={edition}
+  image={SITE_SHARE_IMAGE}
+  alternates={editionAlternates(ALL_EDITIONS, segment)}
+  structuredData={[breadcrumbStructuredData(crumbs, Astro.site)]}
+/>

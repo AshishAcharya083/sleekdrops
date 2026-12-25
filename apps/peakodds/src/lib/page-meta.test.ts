@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bettingCountry } from '../data/betting-apps.ts';
 import { bettingAppsPages } from './betting-app-pages.ts';
-import { bettingAppsMeta, pageMeta, postMeta } from './page-meta.ts';
+import { calculatorPage } from '../data/calculators.ts';
+import { getEdition } from '../data/editions.ts';
+import { bettingAppsMeta, calculatorMeta, editionHomeMeta, pageMeta, postMeta, roundMeta, sportMeta } from './page-meta.ts';
 
 test('a page title and description name the page first, then the site and edition', () => {
   assert.deepEqual(
@@ -13,6 +15,42 @@ test('a page title and description name the page first, then the site and editio
     },
   );
   assert.equal(pageMeta({ name: 'Global' }, { heading: 'Tennis', summary: 'x' }).title, 'Tennis | PunterGang Global');
+});
+
+test("an edition home's title and description name the edition's lead sports, previews and tips", () => {
+  assert.deepEqual(editionHomeMeta(getEdition('au')), {
+    title: 'AFL, NRL and Cricket betting previews and tips | PunterGang Australia',
+    description:
+      'AFL, NRL and cricket previews and tips with the chance every price implies, plus betting guides and calculators, from the PunterGang Australia edition.',
+  });
+  assert.equal(editionHomeMeta(getEdition('global')).title, 'Football and Tennis betting previews and tips | PunterGang Global');
+});
+
+test('a sport and a round page name the sport, the round and what the page offers', () => {
+  const au = getEdition('au');
+  assert.deepEqual(sportMeta(au, { name: 'Rugby Union' }), {
+    title: 'Rugby Union betting previews and tips | PunterGang Australia',
+    description:
+      'Rugby Union previews and tips with the chance every price implies, plus rugby union betting guides, from the PunterGang Australia edition.',
+  });
+  assert.deepEqual(roundMeta(au, { name: 'AFL' }, { name: 'Round 5' }), {
+    title: 'AFL Round 5 previews and tips | PunterGang Australia',
+    description: 'AFL Round 5 previews and tips, with the chance every price implies, from the PunterGang Australia edition.',
+  });
+});
+
+test('the search-facing descriptions fit a search result without truncation', () => {
+  const sports = ['AFL', 'NRL', 'Cricket', 'Football', 'Rugby Union', 'Basketball', 'Tennis', 'Golf', 'NFL', 'Combat Sports'];
+  const descriptions = [
+    ...['au', 'global'].map((id) => editionHomeMeta(getEdition(id as 'au' | 'global')).description),
+    ...sports.map((name) => sportMeta(getEdition('global'), { name }).description),
+  ];
+  for (const description of descriptions) assert.ok(description.length <= 160, `${description.length}: ${description}`);
+});
+
+test("a calculator page is titled by the page title builder and described by its own copy", () => {
+  const page = calculatorPage('au', 'lay-calculator');
+  assert.deepEqual(calculatorMeta(getEdition('au'), page), { title: `${page.title} | PunterGang Australia`, description: page.description });
 });
 
 test('a post is titled by the page title builder and described by its own dek, or the builder when it has none', () => {

@@ -1,45 +1,38 @@
 ---
-// A post's Open Graph and X card tags, with its share image from
-// scripts/render-share-images.mjs, and its Article and BreadcrumbList JSON-LD,
-// for the layout's head slot. Expired previews get exactly the same head:
-// they stay indexed.
-import type { Edition } from '@data/editions';
-import { SITE_NAME } from '@data/site';
+// A post's head tags: its own share image from scripts/render-share-images.mjs,
+// hreflang links when another edition has a post at the same slug, and its
+// Article and BreadcrumbList JSON-LD. Expired previews get exactly the same
+// head: they stay indexed.
+import HeadTags from '@components/layout/HeadTags.astro';
+import { editionHref, type Edition, type EditionId } from '@data/editions';
+import { editionAlternates } from '@lib/page-head';
 import { postMeta } from '@lib/page-meta';
 import type { PeakOddsPost } from '@lib/posts';
-import { articleStructuredData, jsonLdText, postBreadcrumbStructuredData, postCanonicalUrl } from '@lib/preview';
-import { SHARE_IMAGE_SIZE, shareImageAlt, shareImageHref } from '@lib/share-image';
+import { articleStructuredData, postBreadcrumbStructuredData, postCanonicalUrl } from '@lib/preview';
+import { postShareImage } from '@lib/share-image';
 
 interface Props {
   edition: Edition;
   post: PeakOddsPost;
+  /** The editions with a post at this slug, this one included. */
+  editions: readonly EditionId[];
 }
 
-const { edition, post } = Astro.props;
-// BaseLayout has already failed the page, naming the setting, when there is no site.
-if (!Astro.site) throw new Error('PEAKODDS_SITE_URL is not set');
-const canonicalUrl = postCanonicalUrl(post, Astro.site);
+const { edition, post, editions } = Astro.props;
 const { description } = postMeta(edition, post);
-const imageUrl = new URL(shareImageHref(post), Astro.site).href;
-const imageAlt = shareImageAlt(post);
-const articleData = jsonLdText(articleStructuredData(post, edition, canonicalUrl));
-const breadcrumbData = jsonLdText(postBreadcrumbStructuredData(post, edition, Astro.site));
+const structuredData = [
+  articleStructuredData(post, edition, postCanonicalUrl(post, Astro.site)),
+  postBreadcrumbStructuredData(post, edition, Astro.site),
+];
 ---
 
-<meta property="og:type" content="article" />
-<meta property="og:title" content={post.title} />
-<meta property="og:description" content={description} />
-<meta property="og:url" content={canonicalUrl} />
-<meta property="og:site_name" content={SITE_NAME} />
-<meta property="og:image" content={imageUrl} />
-<meta property="og:image:type" content="image/png" />
-<meta property="og:image:width" content={String(SHARE_IMAGE_SIZE.width)} />
-<meta property="og:image:height" content={String(SHARE_IMAGE_SIZE.height)} />
-<meta property="og:image:alt" content={imageAlt} />
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content={post.title} />
-<meta name="twitter:description" content={description} />
-<meta name="twitter:image" content={imageUrl} />
-<meta name="twitter:image:alt" content={imageAlt} />
-<script is:inline type="application/ld+json" set:html={articleData} />
-<script is:inline type="application/ld+json" set:html={breadcrumbData} />
+<HeadTags
+  type="article"
+  title={post.title}
+  description={description}
+  path={editionHref(post.editionId, post.slug)}
+  edition={edition}
+  image={postShareImage(post)}
+  alternates={editionAlternates(editions, post.slug)}
+  structuredData={structuredData}
+/>
