@@ -97,7 +97,13 @@ const railLabel = 'The range and offer';
           )
         }
         <div class="pv-main">
-          <PreviewBody segments={preview.segments} oddsAsAt={post.oddsAsAt} edition={edition} expired={preview.expired} />
+          <PreviewBody
+            segments={preview.segments}
+            oddsAsAt={post.oddsAsAt}
+            edition={edition}
+            expired={preview.expired}
+            slug={post.slug}
+          />
         </div>
       </div>
     </div>

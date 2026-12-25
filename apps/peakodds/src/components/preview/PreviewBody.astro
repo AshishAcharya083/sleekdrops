@@ -1,9 +1,12 @@
 ---
 // The writer's article: markdown as written, the recognised picks as pick
-// cards with their reasoning, and the verdict set apart.
+// cards with their reasoning, and the verdict set apart. Each graphic block
+// is drawn by components/graphics/ where it sits, in its own .graphic slot,
+// which the prose rules below leave alone.
+import Graphic from '@components/graphics/Graphic.astro';
 import PickCard from '@components/ui/PickCard.astro';
 import type { Edition } from '@data/editions';
-import { renderMarkdown } from '@lib/markdown';
+import { renderBody, renderMarkdown, type BodySegment } from '@lib/markdown';
 import type { PreviewSegment, RecognisedPick } from '@lib/picks';
 
 interface Props {
@@ -12,12 +15,14 @@ interface Props {
   oddsAsAt: Date | null;
   edition: Edition;
   expired: boolean;
+  /** Names the post in the build warning for a graphic block left out. */
+  slug: string;
 }
 
-const { segments, oddsAsAt, edition, expired } = Astro.props;
+const { segments, oddsAsAt, edition, expired, slug } = Astro.props;
 
 type Block =
-  | { readonly kind: 'markdown' | 'verdict'; readonly html: string }
+  | { readonly kind: 'markdown' | 'verdict'; readonly body: readonly BodySegment[] }
   | {
       readonly kind: 'picks';
       readonly asAt: Date;
@@ -29,7 +34,7 @@ const blocks = await Promise.all(
     switch (segment.kind) {
       case 'markdown':
       case 'verdict':
-        return { kind: segment.kind, html: await renderMarkdown(segment.markdown) };
+        return { kind: segment.kind, body: await renderBody(segment.markdown, { slug }) };
       case 'picks': {
         if (!oddsAsAt) throw new Error('Recognised picks need the post odds_as_at time');
         const picks = await Promise.all(
@@ -53,7 +58,16 @@ const blocks = await Promise.all(
   {
     blocks.map((block) => {
       if (block.kind !== 'picks') {
-        return block.kind === 'verdict' ? <div class="verdict" set:html={block.html} /> : <Fragment set:html={block.html} />;
+        const body = block.body.map((part) =>
+          part.kind === 'html' ? (
+            <Fragment set:html={part.html} />
+          ) : (
+            <div class="graphic">
+              <Graphic graphic={part.graphic} edition={edition} />
+            </div>
+          ),
+        );
+        return block.kind === 'verdict' ? <div class="verdict">{body}</div> : <Fragment>{body}</Fragment>;
       }
       return (
         <ol class="picks">
@@ -127,7 +141,7 @@ const blocks = await Promise.all(
     padding-left: var(--space-1);
   }
 
-  .pv-body :global(time) {
+  .pv-body :global(time:not(.graphic *)) {
     font-family: var(--font-mono);
     font-size: 0.84em;
     white-space: nowrap;
@@ -137,7 +151,7 @@ const blocks = await Promise.all(
     color: var(--color-accent);
   }
 
-  .pv-body :global(a) {
+  .pv-body :global(a:not(.graphic *)) {
     text-decoration-color: var(--color-accent);
     text-underline-offset: 3px;
   }
@@ -178,6 +192,16 @@ const blocks = await Promise.all(
     border-bottom: 0;
   }
 
+  /* A graphic sits apart from the prose around it, in the prose column. */
+  .graphic {
+    max-width: 72ch;
+    margin: var(--space-8) 0 var(--space-10);
+  }
+
+  .graphic:last-child {
+    margin-bottom: 0;
+  }
+
   .picks {
     display: grid;
     gap: var(--space-4);
@@ -201,21 +225,22 @@ const blocks = await Promise.all(
     background: var(--color-surface);
   }
 
-  .verdict > :global(*) {
+  .verdict > :global(:not(.graphic)) {
     margin: 0;
     font-size: var(--text-lg);
     line-height: 1.65;
     color: var(--color-text);
   }
 
-  .verdict > :global(* + *) {
+  .verdict > :global(* + :not(.graphic)) {
     margin-top: var(--space-3);
   }
 
   /* Above the body on tablets, the rail, the prose, the picks and the verdict share one right edge. */
   @media (max-width: 1020px) {
     .pv-body > :global(:is(p, ul, ol:not(.picks))),
-    .verdict {
+    .verdict,
+    .graphic {
       max-width: none;
     }
   }
@@ -238,7 +263,7 @@ const blocks = await Promise.all(
     }
 
     .pv-body > :global(:is(p, ul, ol:not(.picks))),
-    .verdict > :global(*) {
+    .verdict > :global(:not(.graphic)) {
       font-size: var(--text-base);
     }
   }
