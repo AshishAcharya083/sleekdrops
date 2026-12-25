@@ -292,7 +292,7 @@ export function wormWinner(data: ProgressionData): string | null {
   if (data.kind !== 'worm' || data.series.length !== 2) return null;
   const [first, second] = data.series;
   const runs = total(first) - total(second);
-  if (runs > 0) return `${first.label} won by ${formatFigure(runs)} ${runs === 1 ? 'run' : 'runs'}`;
+  if (runs > 0) return `${first.label} won by ${plural(runs, 'run', 'runs', formatFigure(runs))}`;
   if (runs === 0) return 'Match tied';
   const left = WICKETS_IN_AN_INNINGS - sideMarkers(data, 1).length;
   if (!hasMarkers(data) || left < 1) return `${second.label} won`;
@@ -326,7 +326,7 @@ export function progressionSummary(data: ProgressionData): string {
   }
   const sides = data.series.map((series, index) => {
     const lost = sideMarkers(data, index).length;
-    const wicketWords = isCricket(data.kind) && hasMarkers(data) ? `, ${lost} ${lost === 1 ? 'wicket' : 'wickets'} lost` : '';
+    const wicketWords = isCricket(data.kind) && hasMarkers(data) ? `, ${plural(lost, 'wicket')} lost` : '';
     return `${series.label} ${chartFigure(data.kind, total(series))}${wicketWords}`;
   });
   const what = {
