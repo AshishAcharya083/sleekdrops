@@ -206,6 +206,15 @@ Perplexity and AI Overviews — not only a Google ranking):
   mode that destroys citability permanently. If the dossier does not have it,
   write around it.
 
+Readability - checked automatically after every draft, and a draft that breaks
+it goes back for a rewrite:
+- A paragraph is one to three sentences, and never more than 4 sentences or
+  90 words.
+- Never more than 4 paragraphs in a row: break them up with a bulleted or
+  numbered list or a table. A heading is not a break.
+- Steps, options, figures and comparisons go in a list or a table, not strung
+  through a paragraph.
+
 BYLINE VOICE - this piece publishes as SleekDrops Editorial Team - Home (beat id: home).
 Write it in that beat's voice, not the site's generic one.
 Beat: Kitchen, cleaning, furniture and everything that has to survive daily use
@@ -215,7 +224,7 @@ What this beat always checks: What the thing is like to live with after six mont
 
 A paragraph in this voice. Match its texture - sentence lengths, where it
 breaks, how it states a figure. Never reuse its facts: they are illustrative
-and belong to another product.
+and belong to another piece.
 "Air fryers are mostly the same box with a different fan, and the part that decides whether you keep using one is the basket coating. Owners report it flaking on the cheaper Kmart units inside a year, on 61 of 890 ProductReview entries. The Ninja costs more and its basket is heavier to lift out one-handed, which matters if you are draining hot oil over a sink. That trade is the whole decision."
 --- prompt
 Revise this draft to resolve every issue below. Keep everything that already

@@ -13,20 +13,46 @@
 // running order of an article is a decision on the row, reproducible and
 // visible in the admin panel, instead of whatever the outliner improvised.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor, slugify } from '../content/contract.js';
+import { slugify, voiceFor } from '../content/contract.js';
 import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
 import type { ShapeRecord } from '../content/shapes.js';
 import {
   editorialAngleBrief,
-  GEO_RULES,
   keywordPlanBrief,
   type PromptContext,
-  SEO_RULES,
+  searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
+import type { MonetisationMode, Platform } from '../platform/types.js';
+
+/** The outline prompt's examples, in the language of what the platform publishes. */
+interface OutlineWording {
+  /** What a repeating section gets one heading for. */
+  repeatedItems: string;
+  /** Example badge labels for the brief's "kind". */
+  kindExamples: string;
+  /** What a section's points draw from the dossier. */
+  dossierItems: string;
+}
+
+const SHOPPING_OUTLINE_WORDING: OutlineWording = {
+  repeatedItems: 'contender, segment, cost line or question',
+  kindExamples: '"Buying guide", "Comparison", "Trend watch"',
+  dossierItems: 'which products/facts from the\n               dossier to use',
+};
+
+const OUTLINE_WORDING_BY_MODE: Readonly<Record<MonetisationMode, OutlineWording>> = {
+  amazon: SHOPPING_OUTLINE_WORDING,
+  none: SHOPPING_OUTLINE_WORDING,
+  betting: {
+    repeatedItems: 'fixture, pick, team, angle or question',
+    kindExamples: '"Explainer", "Season guide", "Form guide"',
+    dossierItems: 'which facts, figures and prices\n               from the dossier to use',
+  },
+};
 
 export async function runOutliner(
   ctx: PromptContext,
@@ -47,6 +73,7 @@ export async function runOutliner(
     seed: article.id,
   });
   const budget = shape.passageBudget;
+  const wording = OUTLINE_WORDING_BY_MODE[ctx.platform.monetisation];
 
   const brief = await chatJson<ContentBrief>(
     {
@@ -55,7 +82,7 @@ export async function runOutliner(
       system: withAgentGoal(
         ctx,
         'outline',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}\n\n${SEO_RULES}\n\n${GEO_RULES}`,
+        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}\n\n${searchOptimisationRules(ctx.platform)}`,
       ),
       temperature: 0.5,
       maxTokens: 8000,
@@ -72,7 +99,7 @@ ${JSON.stringify(article.research, null, 2)}
 Build the outline to execute the shape, the angle and the keyword plan:
 - The sections ARE the shape's running order above. Every required section kind
   gets at least one heading; a section marked "repeats" gets one heading per
-  contender, segment, cost line or question the dossier supports.
+  ${wording.repeatedItems} the dossier supports.
 - Write the headings for this piece. The shape's labels say what a section is
   for, not what to call it — a heading copied from the label is a template.
 ${angle ? `- The sections must argue the thesis. Every claim under "what this piece says
@@ -98,7 +125,7 @@ Return JSON:
 {"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
  "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
  "slug": string (kebab-case, short, keyword-bearing),
- "kind": string (human badge label, e.g. "Buying guide", "Comparison", "Trend watch"),
+ "kind": string (human badge label, e.g. ${wording.kindExamples}),
  "searchIntent": string,
  "primaryKeyword": string,
  "secondaryKeywords": string[],
@@ -107,8 +134,7 @@ Return JSON:
  "sections": [{"heading": string (H2 text, written for this piece),
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly ${budget.passages} of the sections),
-               "points": string[] (what it must cover, which products/facts from the
-               dossier to use, and for an extractable section the answer block verbatim)}],
+               "points": string[] (what it must cover, ${wording.dossierItems}, and for an extractable section the answer block verbatim)}],
  "faq": ${faqInstruction(shape, plan)}}`,
     },
     tracker,
@@ -117,7 +143,7 @@ Return JSON:
     requireKeys<ContentBrief>('seoTitle', 'slug', 'sections'),
   );
 
-  return finaliseBrief(brief, { article, plan, shape });
+  return finaliseBrief(brief, { platform: ctx.platform, article, plan, shape });
 }
 
 /** What to ask the model for under "faq", given the shape's rule. */
@@ -144,16 +170,15 @@ function faqInstruction(shape: ShapeRecord, plan: KeywordPlan | null): string {
  */
 export function finaliseBrief(
   brief: ContentBrief,
-  opts: { article: ArticleRow; plan: KeywordPlan | null; shape: ShapeRecord },
+  opts: { platform: Pick<Platform, 'id'>; article: ArticleRow; plan: KeywordPlan | null; shape: ShapeRecord },
 ): ContentBrief {
-  const { article, plan, shape } = opts;
+  const { platform, article, plan, shape } = opts;
 
   brief.slug = slugify(brief.slug || brief.seoTitle || article.title);
   // The byline belongs to the angle stage, which picked it against the thesis
   // and the beat; the outliner is not asked for one. An article that predates
   // the angle stage falls back to the beat that owns its category.
-  brief.author = (authorById(article.editorial_angle?.byline) ?? defaultAuthorFor(article.category))
-    .id;
+  brief.author = voiceFor(platform, article.editorial_angle?.byline, article.category).id;
   // The plan's keyword is the decision of record: the outliner may reword the
   // title, but it does not get to re-target the piece.
   if (plan?.primaryKeyword) brief.primaryKeyword = plan.primaryKeyword;

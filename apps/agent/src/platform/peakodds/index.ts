@@ -11,7 +11,7 @@
 // moment the price moves; racing needs form data and late scratchings change
 // the field; Same Game Multi builders push a high-risk bookmaker product.
 import { AU_FOOTER, GLOBAL_FOOTER } from './footers.js';
-import { PEAKODDS_SHAPES } from './formats.js';
+import { PEAKODDS_SHAPES, PUNTERGANG_GUIDE_SHAPES } from './formats.js';
 import type { PlatformSeed } from '../types.js';
 
 // Mirrors apps/peakodds/src/lib/content-source.ts, which filters the site
@@ -168,6 +168,9 @@ export const peakoddsSeed: PlatformSeed = {
   platform: {
     id: PEAKODDS_PLATFORM_ID,
     name: 'PunterGang',
+    // Mirrors apps/peakodds/src/data/site.ts (BYLINE_NAME): the site shows the
+    // same byline on every article; this file's tests and the site's site.test.ts
+    // assert the same literal.
     bylineName: 'PunterGang Editorial Team',
     brandText: `PunterGang is an independent editorial sports-betting site: match previews, round
 roundups, player and award markets, and plain-English explainers, built on the
@@ -178,7 +181,7 @@ them.`,
       'Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.',
     categories: [...PEAKODDS_SPORTS],
     postTypes: ['article', 'guide', 'preview'],
-    articleShapes: [...PEAKODDS_SHAPES.map((shape) => shape.id), 'question-led'],
+    articleShapes: [...PEAKODDS_SHAPES, ...PUNTERGANG_GUIDE_SHAPES].map((shape) => shape.id),
     editorialRules: EDITORIAL_RULES,
     monetisation: 'betting',
     blockedLinkDomains: [...LICENSED_BOOKMAKER_DOMAINS, ...OFFSHORE_BOOKMAKER_DOMAINS],

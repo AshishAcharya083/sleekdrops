@@ -5,7 +5,13 @@
 // and platform.articleShapes are ids into these lists, in the order that
 // platform wants them offered.
 import { LIBRARY_SHAPES } from './shapeLibrary.js';
-import { PEAKODDS_POST_TYPES, PEAKODDS_SHAPES } from '../platform/peakodds/formats.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
+import {
+  PEAKODDS_POST_TYPE_WORDING,
+  PEAKODDS_POST_TYPES,
+  PEAKODDS_SHAPES,
+  PUNTERGANG_GUIDE_SHAPES,
+} from '../platform/peakodds/formats.js';
 import type { ArticleShape } from './shapes.js';
 import type { Platform } from '../platform/types.js';
 
@@ -28,7 +34,20 @@ export const POST_TYPE_CATALOGUE: readonly PostTypeDef[] = [
   ...PEAKODDS_POST_TYPES,
 ];
 
-export const SHAPE_CATALOGUE: readonly ArticleShape[] = [...LIBRARY_SHAPES, ...PEAKODDS_SHAPES];
+export const SHAPE_CATALOGUE: readonly ArticleShape[] = [
+  ...LIBRARY_SHAPES,
+  ...PEAKODDS_SHAPES,
+  ...PUNTERGANG_GUIDE_SHAPES,
+];
+
+/**
+ * A platform's own wording for a shared post type, keyed by platform id. The
+ * id and the contract stay the catalogue's; only what a prompt tells the
+ * writer the type means changes.
+ */
+const POST_TYPE_WORDING: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map([
+  [PEAKODDS_PLATFORM_ID, PEAKODDS_POST_TYPE_WORDING],
+]);
 
 /** The catalogue entry for every id, looked up in the order the platform lists them. */
 function select<T extends { id: string }>(
@@ -48,7 +67,10 @@ function select<T extends { id: string }>(
 
 /** The post types this platform publishes, in platform order. */
 export function getPostTypes(platform: Platform): PostTypeDef[] {
-  return select(POST_TYPE_CATALOGUE, platform.postTypes, 'post type', platform);
+  const wording = POST_TYPE_WORDING.get(platform.id) ?? {};
+  return select(POST_TYPE_CATALOGUE, platform.postTypes, 'post type', platform).map((type) =>
+    Object.hasOwn(wording, type.id) ? { ...type, description: wording[type.id] } : type,
+  );
 }
 
 /** The article shapes this platform publishes, in platform order. */

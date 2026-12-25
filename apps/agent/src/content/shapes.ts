@@ -22,7 +22,7 @@
 // is chosen and how it reads as an instruction.
 import { getArticleShapes, shapeById } from './catalogue.js';
 import type { EditorialAngle } from '../pipeline/types.js';
-import type { Platform } from '../platform/types.js';
+import type { MonetisationMode, Platform } from '../platform/types.js';
 
 /** Where a section sits in the running order. Order within a slot is array order. */
 export type SectionSlot = 'open' | 'body' | 'close';
@@ -226,6 +226,13 @@ markup is built by parsing exactly that.`,
 the body of the piece, and repeating them underneath would say everything twice.`,
 };
 
+/** What a repeating section is written once for, in the language of what the platform publishes. */
+const REPEATED_SECTION_UNITS: Readonly<Record<MonetisationMode, string>> = {
+  amazon: 'contender / segment / question',
+  none: 'contender / segment / question',
+  betting: 'fixture / pick / team or angle / question',
+};
+
 /**
  * The shape as an instruction block for a prompt. The outliner builds sections
  * from it and the writer writes to it, so both read the same record - a shape
@@ -245,7 +252,7 @@ one.`,
     shapeById(shape.id)?.description ?? '',
     `OPENING - do not use any other opening formula:\n${shape.openingStyle}`,
     `RUNNING ORDER - the sections, in this order. "repeats" means one section per
-contender / segment / question, not one section. Headings are written for this
+${REPEATED_SECTION_UNITS[platform.monetisation]}, not one section. Headings are written for this
 piece in this shape's naming, not copied from the labels below:`,
     ...order.map((section) => {
       const flags = [

@@ -26,7 +26,7 @@
 // works, what a term means), under backgroundKnowledgeRules; the review's
 // claim audit fails any unsourced specific that background lets slip in.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor } from '../content/contract.js';
+import { voiceFor } from '../content/contract.js';
 import { structureBrief } from '../content/shapes.js';
 import { dossierSources, numberedSourceList } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
@@ -39,6 +39,7 @@ import {
   operatorBrief,
   priceAndLinkRules,
   type PromptContext,
+  READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
   SOURCE_DISCIPLINE_BY_MODE,
@@ -82,7 +83,7 @@ export async function runWriter(
   // Only the byline that is actually publishing this piece. Handing the writer
   // the whole roster produces the average of four voices, which is the one
   // house voice every article on the site already has.
-  const author = authorById(brief.author) ?? defaultAuthorFor(article.category);
+  const author = voiceFor(ctx.platform, brief.author, article.category);
   // On Amazon platforms each product is linkable. Verified ASINs get a product page, the
   // rest resolve to an Amazon search for the product — so no /go/ slug can 404.
   const amazon = buildsAmazonLinks(ctx.platform.monetisation);
@@ -113,15 +114,16 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
         backgroundKnowledgeRules(ctx.platform.monetisation),
-        antiSlopRules(ctx.edition),
+        antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
+        READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
     temperature: 0.7,
     prompt: `Write the complete article in Markdown. Body only — NO frontmatter,
-NO title H1 (the site renders the title separately). Start with the opening paragraph.
+NO title H1 (the site renders the title separately). Start with ${shape ? 'the opening the STRUCTURE below sets' : 'the opening paragraph'}.
 ${operator ? `\n${operator}\n` : ''}${angleBrief ? `\n${angleBrief}\n` : ''}${planBrief ? `\n${planBrief}\n` : ''}
 ${shape ? `${structureBrief(shape, ctx.platform)}\n` : ''}
 Brief:

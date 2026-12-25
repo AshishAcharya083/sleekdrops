@@ -17,7 +17,6 @@ function post(editionId: EditionId, slug: string, fields: Partial<PeakOddsPost> 
     sport: 'AFL',
     postType: 'preview',
     editionId,
-    author: 'Editorial Team',
     tags: [],
     pubDate: '2026-11-10',
     updatedDate: null,

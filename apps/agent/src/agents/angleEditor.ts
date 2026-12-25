@@ -17,8 +17,8 @@
 // the writer than a manufactured contrarian claim it would then have to
 // defend with invented reasons.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
-import { AUTHORS, authorById, defaultAuthorFor } from '../content/contract.js';
-import { getArticleShapes } from '../content/catalogue.js';
+import { voiceFor, voicesFor } from '../content/contract.js';
+import { shapesForPostType } from '../content/shapes.js';
 import {
   editionMarket,
   keywordPlanBrief,
@@ -26,10 +26,11 @@ import {
   operatorBrief,
   type PromptContext,
   siteContext,
-  SOURCE_DISCIPLINE,
+  SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, EditorialAngle, TopicRow } from '../pipeline/types.js';
+import type { Edition, MonetisationMode, Platform } from '../platform/types.js';
 
 /**
  * The shape a post type falls back to when the model names one the platform
@@ -45,6 +46,62 @@ const SHAPE_BY_POST_TYPE: Record<string, string> = {
 /** The fallback for a post type with no preference of its own, where the platform offers it. */
 const DEFAULT_SHAPE = 'question-led';
 
+/** The angle prompt's worked examples, in the language of what the platform publishes. */
+interface AngleExamples {
+  /** A thesis and a non-thesis, and where the evidence for one comes from. */
+  thesis: string;
+  /** A reader as a situation, beating one as a demographic. */
+  reader: string;
+  /** Where a non-obvious take usually lives, ending on an example of one. */
+  take: string;
+  /** The reflex the shape choice must not fall back on. */
+  shapeDefault: string;
+}
+
+function shoppingAngleExamples(edition: Edition): AngleExamples {
+  const thresholdPrice = moneyExample(edition, 300);
+  const market = editionMarket(edition);
+  return {
+    thesis: `"The Ninja is the only one
+of these worth buying ${thresholdPrice ? `above ${thresholdPrice}` : 'at full price'}, and the Dyson is not" is a thesis. "There
+are several good options depending on your needs" is not - it is the absence
+of one. The thesis must be provable from the dossier: point at the facts,
+complaints, failure modes or prices that carry it.`,
+    reader: `"Someone replacing a corded vacuum in
+a two-bedroom flat with no carpet" beats "${market ? `${market.adjective} ` : ''}shoppers aged 25-45".`,
+    take: `Owner complaints and
+failure modes are where these usually live - a product everyone recommends
+that owners say dies in year two is a take.`,
+    shapeDefault: `do not default to the list format because the topic is a product
+roundup`,
+  };
+}
+
+function bettingAngleExamples(edition: Edition): AngleExamples {
+  const market = editionMarket(edition);
+  return {
+    thesis: `"Home advantage is worth
+less in this competition than its prices assume" is a thesis. "There are
+several ways this could go" is not - it is the absence of one. The thesis must
+be provable from the dossier: point at the facts, form, team news or prices
+that carry it.`,
+    reader: `"Someone who bets most rounds and has
+never used a line market" beats "${market ? `${market.adjective} ` : ''}sports fans aged 25-45".`,
+    take: `Team news, schedule
+quirks and how a market is priced are where these usually live - a favourite
+everyone tips that has lost four of its last five on a short turnaround is a
+take.`,
+    shapeDefault: `do not default to the shape the last piece on this
+sport took`,
+  };
+}
+
+const ANGLE_EXAMPLES_BY_MODE: Readonly<Record<MonetisationMode, (edition: Edition) => AngleExamples>> = {
+  amazon: shoppingAngleExamples,
+  none: shoppingAngleExamples,
+  betting: bettingAngleExamples,
+};
+
 export async function runAngleEditor(
   ctx: PromptContext,
   article: ArticleRow,
@@ -55,15 +112,15 @@ export async function runAngleEditor(
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
   const brief = operatorBrief(topic);
-  const shapes = getArticleShapes(ctx.platform);
-  const thresholdPrice = moneyExample(ctx.edition, 300);
-  const market = editionMarket(ctx.edition);
+  const shapes = shapesForPostType(ctx.platform, article.post_type);
+  const voices = voicesFor(ctx.platform);
+  const examples = ANGLE_EXAMPLES_BY_MODE[ctx.platform.monetisation](ctx.edition);
 
   const angle = await chatJson<EditorialAngle>(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'angle', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE}`),
+      system: withAgentGoal(ctx, 'angle', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
       temperature: 0.6,
       maxTokens: 4000,
       prompt: `You are the commissioning editor. Before this piece is outlined, decide what it
@@ -77,19 +134,12 @@ ${JSON.stringify(article.research, null, 2)}
 
 What to decide:
 
-THESIS. One sentence someone could disagree with. "The Ninja is the only one
-of these worth buying ${thresholdPrice ? `above ${thresholdPrice}` : 'at full price'}, and the Dyson is not" is a thesis. "There
-are several good options depending on your needs" is not - it is the absence
-of one. The thesis must be provable from the dossier: point at the facts,
-complaints, failure modes or prices that carry it.
+THESIS. One sentence someone could disagree with. ${examples.thesis}
 
-READER. A situation, not a demographic. "Someone replacing a corded vacuum in
-a two-bedroom flat with no carpet" beats "${market ? `${market.adjective} ` : ''}shoppers aged 25-45".
+READER. A situation, not a demographic. ${examples.reader}
 
 CONTRARIAN OR NON-OBVIOUS TAKE. The thing the evidence supports that a reader
-skimming the top three results would not come away with. Owner complaints and
-failure modes are where these usually live - a product everyone recommends
-that owners say dies in year two is a take. Do NOT invent one. If the dossier
+skimming the top three results would not come away with. ${examples.take} Do NOT invent one. If the dossier
 does not support a position beyond what the competition already says, set
 defensible=false, leave contrarianTake empty, and say in "weakness" exactly
 what evidence was missing. That is a legitimate outcome and it will be
@@ -102,15 +152,19 @@ us say it. If the keyword plan has no competitors, return an empty list rather
 than guessing at what they cover.
 
 SHAPE. The structural silhouette the piece takes. Pick the one that fits this
-thesis; do not default to the list format because the topic is a product
-roundup. Every article on this site currently opens the same way, and that
+thesis; ${examples.shapeDefault}. Every article on this site currently opens the same way, and that
 sameness is the defect this stage exists to fix.
 ${shapes.map((shape) => `  - ${shape.id}: ${shape.description}`).join('\n')}
 
-BYLINE. The piece publishes as ${ctx.platform.bylineName} whatever you choose; what you
+${
+  voices.length === 1
+    ? `BYLINE. The piece publishes as ${ctx.platform.bylineName} in its one house voice, so
+the byline is always "${voices[0].id}".`
+    : `BYLINE. The piece publishes as ${ctx.platform.bylineName} whatever you choose; what you
 are picking is which beat's voice writes it, judged on the thesis and the
 subject. The beat becomes a tag on the byline, never a byline of its own.
-${AUTHORS.map((a) => `  - ${a.id}: ${a.label || 'house voice'} - ${a.beat}. Cares about: ${a.voice.cares}`).join('\n')}
+${voices.map((a) => `  - ${a.id}: ${a.label || 'house voice'} - ${a.beat}. Cares about: ${a.voice.cares}`).join('\n')}`
+}
 
 Return JSON:
 {"thesis": string (one sentence, arguable, provable from the dossier),
@@ -121,7 +175,7 @@ Return JSON:
  "informationGain": [{"claim": string, "absentFrom": string (a competitor URL from the plan), "evidence": string (what in the dossier proves it)}],
  "shape": one of ${shapes.map((shape) => `"${shape.id}"`).join(' | ')},
  "shapeRationale": string (1-2 sentences: why this shape beats the others here),
- "byline": one of ${AUTHORS.map((a) => `"${a.id}"`).join(' | ')} (the beat voice),
+ "byline": one of ${voices.map((a) => `"${a.id}"`).join(' | ')} (the beat voice),
  "bylineRationale": string (one sentence)}`,
     },
     tracker,
@@ -135,6 +189,7 @@ Return JSON:
     category: article.category,
     competitorUrls: (plan?.competitors ?? []).map((c) => c.url),
     shapes: shapes.map((shape) => shape.id),
+    platform: ctx.platform,
   });
 }
 
@@ -164,8 +219,10 @@ export function normaliseAngle(
     postType: string;
     category: string;
     competitorUrls: string[];
-    /** The shape ids the platform publishes - the only ones an angle may record. */
+    /** The shape ids the platform offers for the post type - the only ones an angle may record. */
     shapes: readonly string[];
+    /** The platform whose voices are the only ones an angle may commission. */
+    platform: Pick<Platform, 'id'>;
   },
 ): EditorialAngle {
   const record = (value: unknown): Record<string, unknown> =>
@@ -197,7 +254,7 @@ export function normaliseAngle(
     .filter((g) => g.claim !== '');
 
   const shape = text(a.shape);
-  const byline = authorById(text(a.byline)) ?? defaultAuthorFor(opts.category);
+  const byline = voiceFor(opts.platform, text(a.byline), opts.category);
 
   return {
     thesis,

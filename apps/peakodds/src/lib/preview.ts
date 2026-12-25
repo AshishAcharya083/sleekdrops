@@ -3,7 +3,7 @@
 // clock and tests with a fixed one; the browser re-checks pages built before
 // kick-off through the expiry markup SiteLayout's script reads.
 import type { Edition } from '../data/editions.ts';
-import { SITE_NAME } from '../data/site.ts';
+import { BYLINE_NAME, SITE_NAME } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
 import { sportInSentence, sportSlug, startWords, type StartWords } from './listing.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
@@ -38,7 +38,7 @@ export function buildPreview(post: PeakOddsPost, now: Date): PreviewModel {
 
 /** Article structured data for any post, from its own fields. */
 export function articleStructuredData(
-  post: Pick<PeakOddsPost, 'title' | 'description' | 'author' | 'pubDate' | 'updatedDate'>,
+  post: Pick<PeakOddsPost, 'title' | 'description' | 'pubDate' | 'updatedDate'>,
   edition: Pick<Edition, 'locale'>,
   canonicalUrl: string,
 ): Record<string, unknown> {
@@ -47,7 +47,7 @@ export function articleStructuredData(
     '@type': 'Article',
     headline: post.title,
     description: post.description || post.title,
-    author: { '@type': 'Organization', name: post.author },
+    author: { '@type': 'Organization', name: BYLINE_NAME },
     datePublished: post.pubDate,
     dateModified: post.updatedDate ?? post.pubDate,
     inLanguage: edition.locale,

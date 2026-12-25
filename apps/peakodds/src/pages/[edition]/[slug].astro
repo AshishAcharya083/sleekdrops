@@ -3,6 +3,7 @@ import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { editionLabel } from '@data/edition-labels';
+import { BYLINE_NAME } from '@data/site';
 import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 import { sportMastheadArtwork } from '@lib/artwork';
 import { formatPubDate } from '@lib/format';
@@ -65,7 +66,7 @@ const meta = pageMeta(edition, { heading: post.title, summary: post.title });
             parent={{ label: post.sport, href: editionHref(edition.id, sportSlug(post.sport)) }}
             current={typeLabel}
           />
-          <Fact slot="facts" term="By">{post.author}</Fact>
+          <Fact slot="facts" term="By">{BYLINE_NAME}</Fact>
           <Fact slot="facts" term="Published">
             <time datetime={post.pubDate}>{formatPubDate(post.pubDate, edition)}</time>
           </Fact>

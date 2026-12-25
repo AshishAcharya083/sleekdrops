@@ -31,7 +31,6 @@ export interface PeakOddsPost {
   readonly sport: string;
   readonly postType: PeakOddsPostType;
   readonly editionId: EditionId;
-  readonly author: string;
   /** Frontmatter tags, or [] when the post has none. */
   readonly tags: readonly string[];
   /** Frontmatter sources in citation order, or [] when the post has none. */
@@ -50,7 +49,7 @@ export interface PeakOddsPost {
 
 /** The `posts` columns a PeakOddsPost is built from, in Supabase Data API `select` form. */
 export const POST_ROW_COLUMNS =
-  'slug,title,category,post_type,author,pub_date,updated_date,edition_id,event_starts_at,odds_as_at,frontmatter_json,body_md';
+  'slug,title,category,post_type,pub_date,updated_date,edition_id,event_starts_at,odds_as_at,frontmatter_json,body_md';
 
 /** Where fetch-content.mjs leaves the rows, relative to the app root (the build's working directory). */
 export const CONTENT_CACHE_FILE = '.content-cache/posts.json';
@@ -126,7 +125,6 @@ function parsePostRow(row: unknown, index: number): PeakOddsPost {
     sport: field.string('category'),
     postType,
     editionId,
-    author: field.string('author'),
     tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((tag): tag is string => typeof tag === 'string') : [],
     sources: parseSources(slug, frontmatter.sources),
     pubDate: field.calendarDay('pub_date'),

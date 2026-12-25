@@ -15,6 +15,7 @@ const opts = {
   category: 'Home',
   competitorUrls: ['https://choice.com.au/vacuums', 'https://canstarblue.com.au/vacuums'],
   shapes: sleekdropsSeed.platform.articleShapes,
+  platform: sleekdropsSeed.platform,
 };
 
 /** A well-formed angle, for the fields a test isn't exercising. */

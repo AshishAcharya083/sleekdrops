@@ -18,7 +18,7 @@
 // unverified", the fix is to cut or hedge it — not to go and find a number
 // nobody reviewed and slide it into a draft on its way out.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
-import { authorById, defaultAuthorFor } from '../content/contract.js';
+import { voiceFor } from '../content/contract.js';
 import { detectSlop, formatSlopReport } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { ISSUE_PREFIX, SCAN_ISSUE_PATTERN } from './seoReviewer.js';
@@ -29,6 +29,7 @@ import {
   keywordPlanBrief,
   priceAndLinkRules,
   type PromptContext,
+  READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
   SOURCE_DISCIPLINE_BY_MODE,
@@ -73,6 +74,11 @@ const ISSUE_CLASS_GUIDE: Record<EditorIssuePrefix, string> = {
   this, and it runs again after your edit. Fix exactly what it names, at its
   source: rebuild a table row, replace a price that is not a decimal, take out a
   currency amount, reword a phrase it quotes. Change nothing else to do it.`,
+  [ISSUE_PREFIX.readability]: `- "${ISSUE_PREFIX.readability}" - the readability check measured a wall of
+  text, and it runs again after your edit. Split the paragraph it names, or
+  break the run with a bulleted or numbered list or a table built from what
+  those paragraphs already say. Keep every fact, figure and citation marker;
+  restructure, never pad and never cut substance to get under a limit.`,
 };
 
 /** The first line an edit reply carries when it revises the SEO title. */
@@ -128,8 +134,7 @@ export async function runEditor(
   // The edit pass gets the same single voice the writer had. Without it a
   // revision rounds the byline's rhythm off and every draft converges on the
   // house voice by the second pass, which undoes the point of having bylines.
-  const author =
-    authorById(article.outline?.author) ?? defaultAuthorFor(article.category);
+  const author = voiceFor(ctx.platform, article.outline?.author, article.category);
 
   const issues = issuesForEditor(article.seo_review);
   // Same corpus the reviewer scanned against, and the article's own published
@@ -156,9 +161,10 @@ export async function runEditor(
         siteContext(ctx),
         ctx.platform.editorialRules,
         SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        antiSlopRules(ctx.edition),
+        antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
+        READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
       ].join('\n\n'),
     ),
