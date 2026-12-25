@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GraphicOf } from './graphic-spec.ts';
-import { barChartView, comparisonView, formatFigure, graphicId, impliedChanceView, statTilesView } from './graphic-view.ts';
+import { barChartView, comparisonView, formatFigure, impliedChanceView, statTilesView } from './graphic-view.ts';
 
 const frame = { title: 'T', alt: 'A', sources: [{ label: 'S' }] } as const;
 
@@ -82,8 +82,3 @@ test('implied chances come from the odds, and the total adds up the rounded chan
   assert.equal(impliedChanceView({ ...data, selections: [data.selections[0]] }).total, null);
 });
 
-test('a graphic’s title id is the same on every build and differs between graphics', () => {
-  assert.equal(graphicId('Four checks', 'Steps'), graphicId('Four checks', 'Steps'));
-  assert.notEqual(graphicId('Four checks', 'Steps'), graphicId('Five checks', 'Steps'));
-  assert.match(graphicId('Four checks', 'Steps'), /^graphic-[0-9a-z]+$/);
-});

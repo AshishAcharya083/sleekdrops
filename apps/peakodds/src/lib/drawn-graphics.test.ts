@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DRAWN_GRAPHIC_TYPES, isDrawnGraphic } from './drawn-graphics.ts';
+import { DRAWN_GRAPHIC_TYPES, graphicElementId, isDrawnGraphic } from './drawn-graphics.ts';
 import { GRAPHIC_TYPES, parseGraphicBlock } from './graphic-spec.ts';
 
 test('PunterGang draws the seven general graphics and the implied-chance bar, all of them site types', () => {
@@ -26,4 +26,11 @@ test('a block that parses but has no component yet is not drawn', () => {
   assert.ok(callout && worm);
   assert.equal(isDrawnGraphic(callout), true);
   assert.equal(isDrawnGraphic(worm), false);
+});
+
+test('every graphic element id is new, so two graphics with the same title never share one', () => {
+  const first = graphicElementId('title');
+  const second = graphicElementId('title');
+  assert.notEqual(first, second);
+  assert.match(first, /^graphic-\d+-title$/);
 });

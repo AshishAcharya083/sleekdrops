@@ -12,8 +12,8 @@
 // (tag) and the callout's mark (mark). A wrapper may set --gfx-fill, the
 // card's fill, which is paper unless set.
 import { citedTextHtml, graphicSourcesHtml } from '@lib/markdown';
+import { graphicElementId } from '@lib/drawn-graphics';
 import type { GraphicSource } from '@lib/graphic-spec';
-import { graphicId } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 
@@ -36,8 +36,8 @@ const { title, alt, sources, assumptions, postSources = [], look = 'card', kind,
 
 const Element = look === 'takeaways' || look === 'example' ? 'section' : look === 'callout' ? 'aside' : 'figure';
 const Credits = Element === 'figure' && look !== 'tiles' ? 'figcaption' : 'p';
-const titleId = graphicId(title, alt);
-const altId = `${titleId}-alt`;
+const titleId = graphicElementId('title');
+const altId = graphicElementId('alt');
 const sourceCount = postSources.length;
 const hasTag = Astro.slots.has('tag');
 ---

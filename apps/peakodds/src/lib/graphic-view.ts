@@ -117,14 +117,3 @@ export function impliedChanceView({ selections }: GraphicOf<'implied-chance-bar'
   const total = rows.reduce((sum, row) => sum + row.chance, 0);
   return { rows, total: rows.length > 1 ? formatPercent(total) : null };
 }
-
-/** A stable element id for a graphic's title, the same on every build of the same block. */
-export function graphicId(title: string, alt: string): string {
-  // FNV-1a, 32-bit.
-  let hash = 0x811c9dc5;
-  for (const character of `${title}\n${alt}`) {
-    hash ^= character.codePointAt(0) ?? 0;
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `graphic-${hash.toString(36)}`;
-}
