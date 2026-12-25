@@ -86,6 +86,11 @@ import {
   maxAssemblyRewriteRoundsSchema,
 } from '../pipeline/assemblyRewrite.js';
 import { MAX_STAGE_TIMEOUT_SECONDS, stageBudgetSeconds } from '../pipeline/budgets.js';
+import {
+  EXPLAINER_ROTATION_SETTING,
+  explainerRotationOn,
+  explainerRotationSchema,
+} from '../pipeline/explainerRotation.js';
 import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
 import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
@@ -294,20 +299,23 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds] = await Promise.all([
-    platformSettings(platformId),
-    llmSettingsForPanel(platformId),
-    engineStatus(platformId),
-    claudeUsageForPanel(platformId),
-    maxRevisionRounds(platformId),
-    maxAssemblyRewriteRounds(platformId),
-  ]);
+  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds, explainerRotation] =
+    await Promise.all([
+      platformSettings(platformId),
+      llmSettingsForPanel(platformId),
+      engineStatus(platformId),
+      claudeUsageForPanel(platformId),
+      maxRevisionRounds(platformId),
+      maxAssemblyRewriteRounds(platformId),
+      explainerRotationOn(platformId),
+    ]);
   return {
     ...settingsPayload(rows),
-    // The rewrite limits the pipeline runs with, default included, for a
-    // platform that has never saved its own.
+    // The values the pipeline runs with, default included, for a platform
+    // that has never saved its own.
     [MAX_REVISION_ROUNDS_SETTING]: revisionRounds,
     [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: assemblyRewriteRounds,
+    [EXPLAINER_ROTATION_SETTING]: explainerRotation,
     [LLM_SETTING]: panel.llm,
     llm_credentials: panel.llm_credentials,
     engines,
@@ -1900,6 +1908,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
       return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
     }
+    if (EXPLAINER_ROTATION_SETTING in body) {
+      const parsed = explainerRotationSchema.safeParse(body[EXPLAINER_ROTATION_SETTING]);
+      if (!parsed.success) {
+        return c.json({ error: describeIssue(EXPLAINER_ROTATION_SETTING, parsed.error.issues[0]) }, 400);
+      }
+    }
     if (MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body) {
       const parsed = maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]);
       if (!parsed.success) {
@@ -1911,6 +1925,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
     const allowed = [
       'daily_auto_topic',
+      EXPLAINER_ROTATION_SETTING,
       'models',
       'publish_mode',
       MAX_REVISION_ROUNDS_SETTING,

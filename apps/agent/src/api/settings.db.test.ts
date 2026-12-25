@@ -40,6 +40,7 @@ import type { AgentEvent } from '../lib/productEvents.js';
 interface SettingsReply {
   publish_mode?: unknown;
   daily_auto_topic?: unknown;
+  explainer_rotation?: unknown;
   llm: LlmSettings;
   llm_credentials: Record<CredentialKey, CredentialStatus>;
   engines: EngineStatus;
@@ -381,4 +382,24 @@ test('daily_auto_topic_enabled is sent only by the save that switches daily publ
   assert.equal(refused.status, 400);
   assert.deepEqual(events, [], 'a refused save writes and reports nothing');
   assert.equal((await readSettings('peakodds')).body.daily_auto_topic, false);
+});
+
+test('the explainer rotation starts on for PunterGang and off elsewhere, and only a boolean saves', { skip }, async () => {
+  assert.equal((await readSettings('peakodds')).body.explainer_rotation, true);
+  assert.equal((await readSettings('sleekdrops')).body.explainer_rotation, false);
+
+  const refused = await call<{ error: string }>(app, 'peakodds', '/api/settings', {
+    method: 'PUT',
+    body: { explainer_rotation: 'every other day', publish_mode: 'draft' },
+  });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /^explainer_rotation: /);
+  assert.notEqual((await readSettings('peakodds')).body.publish_mode, 'draft', 'a refused save writes nothing');
+
+  const off = await saveSettings('peakodds', { explainer_rotation: false });
+  assert.equal(off.status, 200);
+  assert.equal(off.body.explainer_rotation, false);
+  const on = await saveSettings('sleekdrops', { explainer_rotation: true });
+  assert.equal(on.body.explainer_rotation, true);
+  assert.equal((await readSettings('peakodds')).body.explainer_rotation, false, "each site's own");
 });

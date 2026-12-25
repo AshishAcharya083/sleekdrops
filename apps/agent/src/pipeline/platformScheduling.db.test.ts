@@ -19,6 +19,7 @@ const { claimNext } = await import('./worker.js');
 const { activePlatforms } = await import('./platforms.js');
 const { claimNextScoutRun, enqueueScoutRun, scoutQueueStatus } = await import('./scout.js');
 const { scheduleScout, scheduleArticle, schedulerTick } = await import('./scheduler.js');
+const { EXPLAINER_ROTATION_SETTING } = await import('./explainerRotation.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
 const {
@@ -506,7 +507,7 @@ async function suggestTopic(
   platformId: string,
   runId: string,
   title: string,
-  postType: 'preview' | 'guide',
+  postType: 'preview' | 'guide' | 'article',
   leadHours: number | null,
 ): Promise<string> {
   const [topic] = await q<{ id: string }>(
@@ -546,6 +547,63 @@ test('the daily pick commissions nothing when the only preview lacks runway', { 
   assert.equal(await scheduleArticle(platform, silentDeps), null);
   const [topic] = await q<{ status: string }>('SELECT status FROM topics WHERE id = $1', [tooClose]);
   assert.equal(topic.status, 'suggested', 'left for the operator, not spent');
+});
+
+/** A day goes by: the platform's daily articles finish and move a day further back. */
+async function dayPasses(platformId: string): Promise<void> {
+  await q(
+    `UPDATE articles SET status = 'done', created_at = created_at - interval '25 hours'
+     WHERE platform_id = $1`,
+    [platformId],
+  );
+}
+
+/** Schedule today's daily article and let the day pass, returning the topic it took. */
+async function dailyPick(platform: Platform): Promise<string | null> {
+  const topic = await scheduledTopic(await scheduleArticle(platform, silentDeps));
+  await dayPasses(platform.id);
+  return topic;
+}
+
+test('with the explainer rotation on, an explainer follows each preview', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await setSetting(platform.id, EXPLAINER_ROTATION_SETTING, true);
+  const soonest = await suggestTopic(platform.id, runId, 'soonest preview', 'preview', 20);
+  const later = await suggestTopic(platform.id, runId, 'later preview', 'preview', 30);
+  const guide = await suggestTopic(platform.id, runId, 'guide', 'guide', null);
+  const article = await suggestTopic(platform.id, runId, 'explainer article', 'article', null);
+
+  assert.equal(await dailyPick(platform), soonest, 'no daily article yet: soonest event first');
+  assert.equal(await dailyPick(platform), article, 'after a preview: the newest waiting explainer');
+  assert.equal(await dailyPick(platform), later, 'after an explainer: soonest event first again');
+  assert.equal(await dailyPick(platform), guide);
+});
+
+test('the rotation runs a preview when no explainer is waiting', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await setSetting(platform.id, EXPLAINER_ROTATION_SETTING, true);
+  await suggestTopic(platform.id, runId, 'first preview', 'preview', 20);
+  assert.ok(await dailyPick(platform));
+  const next = await suggestTopic(platform.id, runId, 'second preview', 'preview', 30);
+  assert.equal(await dailyPick(platform), next, 'no day is skipped for want of an explainer');
+});
+
+test('the rotation runs an explainer when no preview is waiting', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await setSetting(platform.id, EXPLAINER_ROTATION_SETTING, true);
+  await suggestTopic(platform.id, runId, 'first guide', 'guide', null);
+  assert.ok(await dailyPick(platform));
+  const next = await suggestTopic(platform.id, runId, 'second guide', 'guide', null);
+  assert.equal(await dailyPick(platform), next, 'no day is skipped for want of a preview');
+});
+
+test('a site with the rotation off keeps soonest-event-first after a preview', { skip }, async () => {
+  const { platform, runId } = await dailyPlatform();
+  await suggestTopic(platform.id, runId, 'first preview', 'preview', 20);
+  assert.ok(await dailyPick(platform));
+  await suggestTopic(platform.id, runId, 'guide', 'guide', null);
+  const preview = await suggestTopic(platform.id, runId, 'second preview', 'preview', 30);
+  assert.equal(await dailyPick(platform), preview);
 });
 
 test("one platform's failed scout is one error line with its stack, and the tick goes on", { skip }, async () => {

@@ -562,6 +562,19 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
               </select>
             )}
           </Field>
+          <Field id="explainer-rotation" label="Evergreen explainers">
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.explainer_rotation === true)}
+                onChange={(e) => edit({ ...settings, explainer_rotation: e.target.value === 'true' })}
+              >
+                <option value="false">off - the soonest game goes first</option>
+                <option value="true">every other day - an explainer after each preview</option>
+              </select>
+            )}
+          </Field>
           <Field id="settings-max-revision-rounds" label="Max revision rounds">
             {(control) => (
               <input
