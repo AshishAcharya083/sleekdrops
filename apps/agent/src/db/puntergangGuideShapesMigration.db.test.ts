@@ -64,6 +64,8 @@ test('PunterGang offers its own guide shapes in place of the shopping question c
     'punter-explainer',
     'punter-guide',
     'punter-questions',
+    // Appended by 034, which runs after this one.
+    'myth-buster',
   ]);
   assert.deepEqual(shapes.peakodds, peakoddsSeed.platform.articleShapes, 'the live row matches what a fresh seed writes');
 });
