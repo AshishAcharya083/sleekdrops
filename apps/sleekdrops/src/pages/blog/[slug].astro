@@ -78,7 +78,7 @@ const meta = buildMeta({
   description: post.data.dek,
   pathname: `/blog/${post.slug}`,
   image: post.data.heroImage,
-  type: 'article',
+  article: post,
 });
 // One linked @graph per post: publisher, site, page, byline and article, plus
 // the ItemList of picks on a guide or roundup and the Product/Review pair on a

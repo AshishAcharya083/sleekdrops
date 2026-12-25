@@ -13,6 +13,7 @@ import {
   OG_LOCALE,
   buildArticleSchema,
   buildHomeSchema,
+  buildMeta,
   jsonLdScript,
 } from './seo.ts';
 import type { BlogPost } from './posts.ts';
@@ -148,4 +149,35 @@ test('every page declares Australian English, in the markup and to Open Graph', 
     readSource('../components/seo/SEOHead.astro'),
     /<meta property="og:locale" content=\{OG_LOCALE\} \/>/,
   );
+});
+
+test("an article page's share times are the JSON-LD's published and modified dates", () => {
+  const meta = buildMeta({ title: 't', description: 'd', pathname: '/blog/x', article: post });
+  const article = node(buildArticleSchema(post, author), 'Article');
+
+  assert.equal(meta.type, 'article');
+  assert.deepEqual(meta.article, {
+    publishedTime: article.datePublished,
+    modifiedTime: article.dateModified,
+  });
+  assert.equal(meta.article?.publishedTime, '2026-05-30T00:00:00.000Z');
+});
+
+test('a never-revised article has a published time and no modified time', () => {
+  const fresh = { ...post, data: { ...post.data, updatedDate: undefined } } as unknown as BlogPost;
+  const meta = buildMeta({ title: 't', description: 'd', pathname: '/blog/x', article: fresh });
+  assert.deepEqual(meta.article, { publishedTime: '2026-05-30T00:00:00.000Z' });
+});
+
+test('a page that is not an article is a website with no article times', () => {
+  const meta = buildMeta({ title: 't', description: 'd', pathname: '/deals' });
+  assert.equal(meta.type, 'website');
+  assert.equal(meta.article, undefined);
+});
+
+test('SEOHead emits both article time tags, and the post page hands it the post', () => {
+  const head = readSource('../components/seo/SEOHead.astro');
+  assert.match(head, /property="article:published_time" content=\{article\.publishedTime\}/);
+  assert.match(head, /property="article:modified_time" content=\{article\.modifiedTime\}/);
+  assert.match(readSource('../pages/blog/[slug].astro'), /^  article: post,$/m);
 });

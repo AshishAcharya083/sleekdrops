@@ -209,12 +209,20 @@ export interface BreadcrumbItem {
   href: string;
 }
 
+/** Open Graph's `article:published_time` and `article:modified_time`. */
+export interface ArticleTimes {
+  publishedTime: string;
+  /** Only on a post that has been revised since it was published. */
+  modifiedTime?: string;
+}
+
 export interface MetaPayload {
   title: string;
   description: string;
   canonicalUrl: string;
   image: string;
   type: 'website' | 'article';
+  article?: ArticleTimes;
   noindex?: boolean;
   prevUrl?: string;
   nextUrl?: string;
@@ -236,7 +244,8 @@ export function buildMeta(input: {
   description: string;
   pathname: string;
   image?: string;
-  type?: 'website' | 'article';
+  /** The post an article page shows: makes the page an Open Graph article with its times. */
+  article?: BlogPost;
   noindex?: boolean;
   prevUrl?: string;
   nextUrl?: string;
@@ -246,7 +255,8 @@ export function buildMeta(input: {
     description: clampDescription(input.description),
     canonicalUrl: absoluteUrl(input.pathname),
     image: input.image ? absoluteUrl(input.image) : defaultImage,
-    type: input.type ?? 'website',
+    type: input.article ? 'article' : 'website',
+    article: input.article ? articleTimes(input.article) : undefined,
     noindex: input.noindex,
     prevUrl: input.prevUrl,
     nextUrl: input.nextUrl,
@@ -287,6 +297,13 @@ function postDates(post: BlogPost): { datePublished: string; dateModified: strin
     datePublished: post.data.pubDate.toISOString(),
     dateModified: (post.data.updatedDate ?? post.data.pubDate).toISOString(),
   };
+}
+
+/** The article's share-tag times, read from the same dates as its JSON-LD. */
+function articleTimes(post: BlogPost): ArticleTimes {
+  const { datePublished, dateModified } = postDates(post);
+  if (dateModified === datePublished) return { publishedTime: datePublished };
+  return { publishedTime: datePublished, modifiedTime: dateModified };
 }
 
 /**
