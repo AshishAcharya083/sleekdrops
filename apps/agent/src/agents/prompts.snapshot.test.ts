@@ -677,3 +677,50 @@ test('puntergang edit', async () => {
     ),
   );
 });
+
+test('puntergang scout', async () => {
+  const query = mock.method(pool, 'query', async () => ({ rows: [] }));
+  try {
+    await capture('puntergang-scout', () => runTopicScout(puntergang, MODEL, tracker()));
+  } finally {
+    query.mock.restore();
+  }
+});
+
+const pgExplainerTopic: TopicRow = {
+  ...topic,
+  title: 'Why backing the favourite every time still loses',
+  category: 'Football',
+  post_type: 'article',
+  angle: 'The bookmaker margin, worked on a real price',
+  keywords: ['backing favourites', 'bookmaker margin'],
+  why_trending: 'Punters keep asking whether favourites are a safe long-run bet.',
+  sources: ['https://www.oddschecker.com/football/english/premier-league'],
+  instructions: null,
+  research_notes: [],
+} as TopicRow;
+
+test('puntergang keyword', async () => {
+  await capture('puntergang-keyword', () =>
+    runKeywordStrategist(puntergang, pgArticle({ title: pgExplainerTopic.title, post_type: 'article' }), pgExplainerTopic, MODEL, tracker()),
+  );
+});
+
+test('puntergang outline myth-buster', async () => {
+  const mythAngle: EditorialAngle = {
+    ...pgAngle,
+    thesis: 'Backing the favourite every time loses because every price carries the margin.',
+    reader: 'Someone who backs the favourite in most games and wonders why the season ends behind.',
+    contrarianTake: 'A favourite winning more often than not still pays less than its fair price.',
+    shape: 'myth-buster',
+    shapeRationale: 'The belief is answered first, then shown with the maths.',
+  };
+  await capture('puntergang-outline-myth-buster', () =>
+    runOutliner(
+      puntergang,
+      pgArticle({ title: pgExplainerTopic.title, post_type: 'article', editorial_angle: mythAngle }),
+      MODEL,
+      tracker(),
+    ),
+  );
+});

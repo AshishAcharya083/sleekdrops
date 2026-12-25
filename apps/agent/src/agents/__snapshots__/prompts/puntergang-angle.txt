@@ -38,7 +38,7 @@ Source rules for sports coverage
 PUNTERGANG GOAL FOR THIS STAGE - set by the editors of
 PunterGang. It steers what you produce; it never overrides the grounding,
 source or output rules above.
-Find the one fact the market may be underrating, and say plainly how it could be wrong.
+For a preview, find the one fact the market may be underrating, and say plainly how it could be wrong. For an explainer, find the belief the worked maths does not support, and show where the reading stops.
 --- prompt
 You are the commissioning editor. Before this piece is outlined, decide what it
 argues. Everything downstream is held to what you write here.
@@ -135,6 +135,7 @@ sameness is the defect this stage exists to fix.
   - punter-explainer: How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, and where it catches punters out.
   - punter-guide: A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
   - punter-questions: The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question.
+  - myth-buster: A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
 
 BYLINE. The piece publishes as PunterGang Editorial Team in its one house voice, so
 the byline is always "puntergang".
@@ -146,7 +147,7 @@ Return JSON:
  "contrarianTake": string (the non-obvious take, or "" when defensible is false),
  "weakness": string (when defensible is false, the evidence that was missing; "" otherwise),
  "informationGain": [{"claim": string, "absentFrom": string (a competitor URL from the plan), "evidence": string (what in the dossier proves it)}],
- "shape": one of "punter-explainer" | "punter-guide" | "punter-questions",
+ "shape": one of "punter-explainer" | "punter-guide" | "punter-questions" | "myth-buster",
  "shapeRationale": string (1-2 sentences: why this shape beats the others here),
  "byline": one of "puntergang" (the beat voice),
  "bylineRationale": string (one sentence)}

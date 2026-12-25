@@ -403,3 +403,65 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
     ],
   },
 ];
+
+/**
+ * The myth-busting explainer: a belief punters hold, answered first and then
+ * shown with the maths. It opens on the answer rather than Key takeaways,
+ * because the answer is the passage search and answer engines quote.
+ */
+export const PUNTERGANG_MYTH_BUSTER_SHAPE: ArticleShape = {
+  id: 'myth-buster',
+  description:
+    'A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.',
+  name: 'Myth-busting explainer',
+  openingStyle: `Open with the short answer: the headline question or belief answered outright in
+the first sentence, then the one reason it holds. No scene-setting, no history of
+the sport and no hype.
+Every figure in the piece is either arithmetic worked on the page or comes from a
+dated source in the dossier, named with its date; a number that is neither is
+left out. The headline and every heading explain - why, what, how it works - and
+never promise a way to win, profit or beat the bookmaker.
+${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
+  passageBudget: { passages: 1, words: { min: 40, max: 60 } },
+  faq: 'required',
+  postTypes: ['article', 'guide'],
+  serpFormats: ['myth', 'myth-busting', 'misconception', 'debunk', 'truth about', 'does it work'],
+  sections: [
+    {
+      kind: 'short-answer',
+      label: 'The short answer',
+      required: true,
+      slot: 'open',
+      purpose:
+        'The headline question or belief answered outright in the first sentence, then the one reason it holds, in two or three plain sentences.',
+      carriesAnswer: true,
+    },
+    {
+      kind: 'worked-example',
+      label: 'The worked example',
+      required: true,
+      slot: 'body',
+      purpose:
+        'The maths as numbered steps or a table, built on one real example: an indicative decimal price from an odds-comparison or news source in the dossier, with the time it was seen and an explicit time zone. Every other figure is worked from it on the page. No bookmaker named, no stake sizes, no staking advice.',
+      carriesAnswer: false,
+    },
+    {
+      kind: 'what-it-means',
+      label: 'What this means for you',
+      required: true,
+      slot: 'body',
+      purpose:
+        'What the maths changes about how a punter reads a price, a tip or a run of results, and what it does not show. Never framed as a way to win, profit, beat the bookmaker or make money.',
+      carriesAnswer: false,
+    },
+    {
+      kind: 'faq',
+      label: 'Questions punters ask',
+      required: true,
+      slot: 'close',
+      purpose:
+        'The real questions punters ask about this belief, from the plan\'s People Also Ask list where it has them. Each one a real question ending in "?", answered in the passage word range.',
+      carriesAnswer: false,
+    },
+  ],
+};

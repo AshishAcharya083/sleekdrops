@@ -11,6 +11,7 @@ import {
   PEAKODDS_POST_TYPES,
   PEAKODDS_SHAPES,
   PUNTERGANG_GUIDE_SHAPES,
+  PUNTERGANG_MYTH_BUSTER_SHAPE,
 } from '../platform/peakodds/formats.js';
 import type { ArticleShape } from './shapes.js';
 import type { Platform } from '../platform/types.js';
@@ -38,6 +39,7 @@ export const SHAPE_CATALOGUE: readonly ArticleShape[] = [
   ...LIBRARY_SHAPES,
   ...PEAKODDS_SHAPES,
   ...PUNTERGANG_GUIDE_SHAPES,
+  PUNTERGANG_MYTH_BUSTER_SHAPE,
 ];
 
 /**

@@ -713,6 +713,8 @@ export interface Settings {
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
   daily_auto_topic?: boolean;
+  /** Whether the daily article runs an evergreen explainer after each preview. Absent from an older agent. */
+  explainer_rotation?: boolean;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;
   /** Derived server-side, read-only — the API ignores it on save. */

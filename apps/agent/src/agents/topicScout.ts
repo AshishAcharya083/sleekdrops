@@ -39,7 +39,11 @@ const SPORTS_SCOUT_RULES = `- Suggest a "preview" only when an odds-comparison o
   fixture covered. Include both the fixture and price URLs in sources.
 - Without verified odds or a confirmed start, suggest an "article" only if the
   reporting supports a useful story without picks. Otherwise skip the topic.
-  Return fewer topics, even none, when the evidence is thin.`;
+  Return fewer topics, even none, when the evidence is thin.
+- An evergreen explainer ("article" or "guide") needs no fixture: suggest one
+  when the evidence shows punters asking how a price, a market or a betting
+  belief works. Omit eventStartsAt, and file it under the sport its worked
+  example will come from.`;
 
 function shoppingScoutRules({ edition }: PromptContext): string {
   const market = editionMarket(edition);

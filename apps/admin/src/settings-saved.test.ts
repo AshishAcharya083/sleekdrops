@@ -20,6 +20,7 @@ const SAVED: Settings = {
   },
   scout_interval_hours: 24,
   daily_auto_topic: true,
+  explainer_rotation: true,
 };
 
 test('a save reports its settings as enums, counts and set flags, every one surviving the scrub', () => {
@@ -29,6 +30,7 @@ test('a save reports its settings as enums, counts and set flags, every one surv
     worker_enabled: true,
     scout_interval_hours: 24,
     daily_auto_topic: true,
+    explainer_rotation: true,
     max_revision_rounds: 2,
     max_assembly_rewrite_rounds: 1,
     prose_engine: 'claude',
@@ -49,4 +51,9 @@ test('a site that never set daily publishing reports it off', () => {
   const { daily_auto_topic: _never, ...saved } = SAVED;
   assert.equal(settingsSavedProps(saved).daily_auto_topic, false);
   assert.equal(settingsSavedProps({ ...SAVED, daily_auto_topic: false }).daily_auto_topic, false);
+});
+
+test('a site that never set the explainer rotation reports it off', () => {
+  const { explainer_rotation: _never, ...saved } = SAVED;
+  assert.equal(settingsSavedProps(saved).explainer_rotation, false);
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   advertisingProblem,
   advertisingReportLine,
@@ -111,6 +111,7 @@ export function SettingsPage({ onSaved }: { onSaved?: () => void } = {}) {
 /** `onSaved` lets the shell re-read what it shows per platform, e.g. Channels. */
 function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   const platform = usePlatform();
+  const explainerRotationId = useId();
   const [settings, setSettings] = useState<Settings | null>(null);
   // What the agent last answered with, so each panel can say it holds edits.
   const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
@@ -559,6 +560,23 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
               >
                 <option value="false">off - editors pick topics</option>
                 <option value="true">on - pick one fresh topic every 24 hours</option>
+              </select>
+            )}
+          </Field>
+          <Field
+            id={explainerRotationId}
+            label="Evergreen explainers"
+            hint="Applies to the daily website article."
+          >
+            {(control) => (
+              <select
+                {...control}
+                className="select"
+                value={String(settings.explainer_rotation === true)}
+                onChange={(e) => edit({ ...settings, explainer_rotation: e.target.value === 'true' })}
+              >
+                <option value="false">off - the soonest event goes first</option>
+                <option value="true">every other day - an explainer after each preview</option>
               </select>
             )}
           </Field>

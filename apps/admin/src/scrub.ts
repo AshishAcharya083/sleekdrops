@@ -79,6 +79,7 @@ const ALLOWED_PROPS = new Set<string>([
   'worker_enabled',
   'scout_interval_hours',
   'daily_auto_topic',
+  'explainer_rotation',
   'max_revision_rounds',
   'max_assembly_rewrite_rounds',
   'models_configured',
