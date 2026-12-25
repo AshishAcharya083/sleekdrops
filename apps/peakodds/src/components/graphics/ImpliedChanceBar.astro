@@ -7,11 +7,10 @@
 import ChanceBar from '@components/ui/ChanceBar.astro';
 import type { Edition } from '@data/editions';
 import { formatAsAt } from '@lib/format';
-import { IMPLIED_CHANCE_LABEL, isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import { IMPLIED_CHANCE_LABEL, type GraphicOf } from '@lib/graphic-spec';
 import { impliedChanceView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
 import GraphicFrame from './GraphicFrame.astro';
-import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'implied-chance-bar'>;
@@ -33,7 +32,6 @@ const seenAt = new Date(graphic.data.seenAt);
   postSources={postSources}
   notes={['Chances worked out by PunterGang from the odds.']}
 >
-  {isIllustrative(graphic) && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
   <ul class="rows">
     {
       view.rows.map((row) => (

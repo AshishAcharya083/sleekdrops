@@ -2,11 +2,10 @@
 // Labelled horizontal bars on one fixed scale from zero, each value written
 // beside its bar, with the scale's ticks under them. The bars and ticks are
 // decoration: every value is text in its row.
-import { isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import type { GraphicOf } from '@lib/graphic-spec';
 import { barChartView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
 import GraphicFrame from './GraphicFrame.astro';
-import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'bar-chart'>;
@@ -24,7 +23,6 @@ const chart = barChartView(graphic.data);
   assumptions={graphic.assumptions}
   postSources={postSources}
 >
-  {isIllustrative(graphic) && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
   <div class="chart">
     <ul class="bars">
       {

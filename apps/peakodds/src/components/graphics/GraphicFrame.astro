@@ -8,20 +8,22 @@
 // Key takeaways box opening the body (takeaways); the yolk-headed worked
 // example (example); unframed tiles with a hidden title (tiles); and a tinted
 // callout beside its mark (callout). Slots: the drawing (default), the figures
-// as text (data, read only by screen readers), a tag beside the kind label
-// (tag) and the callout's mark (mark). A wrapper may set --gfx-fill, the
+// as text (data, read only by screen readers) and the callout's mark (mark).
+// The frame alone tags the whole graphic: Made-up figures on the example, and
+// Illustrative on a card with assumptions. A wrapper may set --gfx-fill, the
 // card's fill, which is paper unless set.
 import { citedTextHtml, graphicSourcesHtml } from '@lib/markdown';
 import { graphicElementId } from '@lib/drawn-graphics';
-import type { GraphicSource } from '@lib/graphic-spec';
+import { ILLUSTRATIVE_LABEL, type GraphicSource } from '@lib/graphic-spec';
 import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
+import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   title: string;
   alt: string;
   sources: readonly GraphicSource[];
-  /** Shown in the source strip as assumed; a graphic that lists them itself passes none. */
+  /** Shown in the source strip as assumed, and tag a card Illustrative; a graphic that lists them itself passes none. */
   assumptions: readonly string[];
   /** The post's sources in citation order, so [n] markers link to them. */
   postSources?: readonly PostSource[];
@@ -39,7 +41,7 @@ const Credits = Element === 'figure' && look !== 'tiles' ? 'figcaption' : 'p';
 const titleId = graphicElementId('title');
 const altId = graphicElementId('alt');
 const sourceCount = postSources.length;
-const hasTag = Astro.slots.has('tag');
+const showsIllustrativeTag = look === 'card' && assumptions.length > 0;
 ---
 
 <Element class="gfx" data-look={look} aria-labelledby={titleId} aria-describedby={altId}>
@@ -63,17 +65,17 @@ const hasTag = Astro.slots.has('tag');
     look === 'example' && (
       <div class="banner">
         <p class="banner-word">{kind}</p>
-        <slot name="tag" />
+        <GraphicTag tone="made-up" />
       </div>
     )
   }
   {
     (look === 'card' || look === 'example') && (
       <div class="head">
-        {look === 'card' && (kind || hasTag) && (
+        {look === 'card' && (kind || showsIllustrativeTag) && (
           <div class="kind-row">
             {kind && <span class="kind">{kind}</span>}
-            <slot name="tag" />
+            {showsIllustrativeTag && <GraphicTag tone="assumption" label={ILLUSTRATIVE_LABEL} />}
           </div>
         )}
         <h3 class="title" id={titleId}>

@@ -3,11 +3,10 @@
 // number square joined to the next by a dashed line, its title and its line
 // of text.
 import { citedTextHtml } from '@lib/markdown';
-import { isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import type { GraphicOf } from '@lib/graphic-spec';
 import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
-import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'steps'>;
@@ -27,7 +26,6 @@ const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps
   assumptions={graphic.assumptions}
   postSources={postSources}
 >
-  {isIllustrative(graphic) && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
   <ol class="steps">
     {
       steps.map((step) => (

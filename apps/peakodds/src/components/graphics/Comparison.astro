@@ -7,7 +7,6 @@ import { isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic
 import { comparisonView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
 import GraphicFrame from './GraphicFrame.astro';
-import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'comparison'>;
@@ -28,7 +27,6 @@ const illustrative = isIllustrative(graphic);
   assumptions={graphic.assumptions}
   postSources={postSources}
 >
-  {illustrative && <GraphicTag slot="tag" tone="assumption" label={ILLUSTRATIVE_LABEL} />}
   {/* The rows are laid out with grid, which drops table semantics in some browsers; the roles keep them. */}
   <table class="table" role="table">
     <caption class="visually-hidden">{`${left} against ${right}${illustrative ? `, ${ILLUSTRATIVE_LABEL.toLowerCase()}` : ''}`}</caption>
