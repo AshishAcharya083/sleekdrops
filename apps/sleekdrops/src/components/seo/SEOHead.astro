@@ -1,7 +1,7 @@
 ---
 import JsonLd from './JsonLd.astro';
 import type { Thing, WithContext } from 'schema-dts';
-import type { MetaPayload } from '@lib/seo';
+import { OG_LOCALE, type MetaPayload } from '@lib/seo';
 import { adsEnv } from '@lib/ads-env';
 import { siteEnv } from '@lib/site-env';
 
@@ -107,6 +107,7 @@ const schemas = (Array.isArray(schema) ? schema : [schema]).filter(
 <meta property="og:title" content={`${title} | SleekDrops`} />
 <meta property="og:description" content={description} />
 <meta property="og:image" content={image} />
+<meta property="og:locale" content={OG_LOCALE} />
 
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={`${title} | SleekDrops`} />

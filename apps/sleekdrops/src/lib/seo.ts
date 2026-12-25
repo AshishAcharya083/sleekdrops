@@ -45,8 +45,11 @@ const siteUrl = (
 
 const defaultImage = `${siteUrl}/og-default.png`;
 
-/** Every page is written for Australian readers; the schema says so. */
-const LANGUAGE = 'en-AU';
+/** Every page is written for Australian readers; the markup and the schema say so. */
+export const LANGUAGE = 'en-AU';
+
+/** The same language in the form Open Graph's `og:locale` takes. */
+export const OG_LOCALE = LANGUAGE.replace('-', '_');
 
 /** The audience, and every price on the site, is Australian. */
 const DEFAULT_CURRENCY = 'AUD';

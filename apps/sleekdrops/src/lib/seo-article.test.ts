@@ -8,8 +8,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildArticleSchema, buildHomeSchema, jsonLdScript } from './seo.ts';
+import {
+  LANGUAGE,
+  OG_LOCALE,
+  buildArticleSchema,
+  buildHomeSchema,
+  jsonLdScript,
+} from './seo.ts';
 import type { BlogPost } from './posts.ts';
+import { readSource } from './source-test.ts';
 import { getAuthor } from '../data/authors.ts';
 
 const author = getAuthor('desk');
@@ -127,4 +134,18 @@ test('the publisher claims the Facebook Page as an official profile', () => {
     'https://sleekdrops.com/#organization',
   );
   assert.deepEqual(rendered.sameAs, ['https://www.facebook.com/sleekdrops']);
+});
+
+// ── The page's language and share tags ──────────────────────────────────────
+
+test('every page declares Australian English, in the markup and to Open Graph', () => {
+  assert.equal(LANGUAGE, 'en-AU');
+  assert.equal(OG_LOCALE, 'en_AU');
+
+  const layout = readSource('../layouts/BaseLayout.astro');
+  assert.match(layout, /<html lang=\{LANGUAGE\}>/);
+  assert.match(
+    readSource('../components/seo/SEOHead.astro'),
+    /<meta property="og:locale" content=\{OG_LOCALE\} \/>/,
+  );
 });
