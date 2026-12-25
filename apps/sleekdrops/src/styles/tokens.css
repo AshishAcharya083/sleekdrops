@@ -117,12 +117,42 @@
   --lh-base:  1.55;
   --lh-prose: 1.7;
 
+  /* ----- Graphic blocks -----
+     The steps between the scales above that the approved designs for
+     article-body graphics use (lib/rehype-graphics.mjs, styled in
+     ArticleBody.astro). Spacing is named as half steps of the 4px grid. */
+  --g-s-0-5: 2px;
+  --g-s-1-5: 6px;
+  --g-s-2-5: 10px;
+  --g-s-3-5: 14px;
+  --g-s-4-5: 18px;   /* the phone inset                  */
+  --g-s-5-5: 22px;
+  --g-s-6-5: 26px;
+  --g-s-7:   28px;   /* the key takeaways panel's inset  */
+  --g-s-chip-y: 3px; /* chip and band padding            */
+  --g-s-chip-x: 9px;
+  --g-t-label:  11px;  /* chips, pick labels, chart ticks  */
+  --g-t-body:   15px;  /* graphic text and table cells     */
+  --g-t-point:  17px;  /* a key takeaway                   */
+  --g-t-title:  24px;  /* a graphic's heading              */
+  --g-t-figure: 26px;  /* takeaway numerals and prices     */
+  --g-r-panel:  14px;  /* pros and cons panels, as ProsConsList */
+
   /* ----- Easing & motion ----- */
   --ease-out: cubic-bezier(0.2, 0.6, 0.2, 1);
   --ease-in-out: cubic-bezier(0.5, 0, 0.2, 1);
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-slow: 320ms;
+}
+
+/* A reader who asks for reduced motion gets it wherever a duration token is used. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
 }
 
 /* ============================================================
