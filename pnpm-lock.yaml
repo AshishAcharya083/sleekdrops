@@ -182,6 +182,9 @@ importers:
       astro:
         specifier: 'catalog:'
         version: 4.16.19(@types/node@25.9.5)(rollup@4.62.2)(typescript@5.9.3)
+      sharp:
+        specifier: 'catalog:'
+        version: 0.34.5
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
