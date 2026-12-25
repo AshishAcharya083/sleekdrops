@@ -247,7 +247,40 @@ export function parseGraphicBlock(fenceBody: string): GraphicBlock | null {
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * Why parseGraphicBlock turns a fence body down, in words for the build log:
+ * bad JSON, an unknown type or the first field outside its schema. Null when
+ * the block parses.
+ */
+export function graphicBlockProblem(fenceBody: string): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(fenceBody);
+  } catch {
+    return 'is not valid JSON';
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'is not a JSON object';
+  const type = 'type' in value ? value.type : undefined;
+  if (!isGraphicType(type)) return `names an unknown type ${JSON.stringify(type ?? null)}`;
+  const parsed = graphicBlockSchema.safeParse(value);
+  if (parsed.success) return null;
+  const [issue] = parsed.error.issues;
+  const at = issue && issue.path.length > 0 ? ` at ${issue.path.join('.')}` : '';
+  return `does not fit the ${type} schema${at}: ${issue?.message ?? 'invalid'}`;
+}
+
 /** A graphic is tagged ILLUSTRATIVE_LABEL when any of its figures is assumed. */
 export function isIllustrative(graphic: Pick<GraphicBlock, 'type' | 'assumptions'>): boolean {
   return graphic.type === 'worked-example' || graphic.assumptions.length > 0;
+}
+
+/**
+ * The numbers written in a text, as the agent's publish check reads them. A
+ * digit run glued to a letter before it ("T20", "IP67") is a name, not a
+ * figure. Signs are dropped: "+0.08" and "0.08" are one figure.
+ */
+const NUMBER_IN_TEXT = /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|(?<![\p{L}\d.,])\d+(?:\.\d+)?/gu;
+
+export function numbersIn(textValue: string): number[] {
+  return [...textValue.matchAll(NUMBER_IN_TEXT)].map((match) => Number(match[0].replaceAll(',', '')));
 }

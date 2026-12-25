@@ -24,6 +24,7 @@ The root `pnpm build` builds every app, PeakOdds included, so it needs these Sup
 - `src/layouts/` - `BaseLayout.astro`, the document shell with `head`, `header`, `footer` and `consent` slots, and `SiteLayout.astro`, which every edition page uses: it adds the header, footer, styles and fonts.
 - `src/styles/` - `tokens.css` is the only home for colours, type, spacing, radii and motion; `tokens.test.ts` fails on a colour written anywhere else.
 - `src/components/ui/` - the brand pieces. A price is shown only through `OddsChip` or `PickCard`; artwork comes from `PostArtwork`.
+- `src/components/graphics/` - the graphics drawn from a post body's graphic blocks. `src/lib/markdown.ts` `renderBody` finds and checks them at build time, leaves out any it cannot draw with a build warning, and `Graphic.astro` draws the rest through the shared `GraphicFrame.astro`.
 - `src/components/layout/` - `SiteHeader` and `SiteFooter`.
 - `src/components/betting-apps/` - the best betting apps pages: the country picker, country cards, ranked app list, the rules rail with the country's notices, how the lists are made and the FAQ. Routes, page copy, the slug guard and structured data come from `src/lib/betting-app-pages.ts`.
 - `src/components/trust/` and `src/components/consent/` - the trust pages' frame and help panels, the consent banner and the cookie preferences.

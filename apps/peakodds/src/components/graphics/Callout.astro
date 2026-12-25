@@ -1,0 +1,95 @@
+---
+// One boxed point: a warning on flare-soft with a tilted yolk '!' sticker, a
+// note on sky-soft with a round paper 'i', or a tip on yolk-2 with a lime
+// '+'. The tone is always written above the title; the mark only repeats it.
+import { citedTextHtml } from '@lib/markdown';
+import type { CalloutTone, GraphicOf } from '@lib/graphic-spec';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicFrame from './GraphicFrame.astro';
+
+interface Props {
+  graphic: GraphicOf<'callout'>;
+  postSources?: readonly PostSource[];
+}
+
+const TONES: Readonly<Record<CalloutTone, { readonly word: string; readonly mark: string }>> = {
+  warning: { word: 'Warning', mark: '!' },
+  note: { word: 'Note', mark: 'i' },
+  tip: { word: 'Tip', mark: '+' },
+};
+
+const { graphic, postSources = [] } = Astro.props;
+const { tone, text } = graphic.data;
+---
+
+<div class="tone" data-tone={tone}>
+  <GraphicFrame
+    look="callout"
+    kind={TONES[tone].word}
+    title={graphic.title}
+    alt={graphic.alt}
+    sources={graphic.sources}
+    assumptions={graphic.assumptions}
+    postSources={postSources}
+  >
+    <span slot="mark" class="mark" aria-hidden="true">{TONES[tone].mark}</span>
+    <p class="text">
+      <Cited html={citedTextHtml(text, postSources.length)} />
+    </p>
+  </GraphicFrame>
+</div>
+
+<style>
+  .tone[data-tone='warning'] {
+    --gfx-fill: var(--color-flare-soft);
+    --mark-fill: var(--color-yolk);
+  }
+
+  .tone[data-tone='note'] {
+    --gfx-fill: var(--color-sky-soft);
+    --mark-fill: var(--color-paper);
+  }
+
+  .tone[data-tone='tip'] {
+    --gfx-fill: var(--color-yolk-2);
+    --mark-fill: var(--color-lime);
+  }
+
+  .mark {
+    display: grid;
+    place-items: center;
+    width: var(--size-graphic-mark);
+    height: var(--size-graphic-mark);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-sm);
+    background: var(--mark-fill);
+    color: var(--color-ink);
+    font: 900 var(--text-xl) / 1 var(--font-display);
+    transform: rotate(var(--tilt-sticker-sm));
+  }
+
+  [data-tone='note'] .mark {
+    border-radius: 50%;
+    font-family: var(--font-mono);
+  }
+
+  .text {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: var(--text-prose);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 640px) {
+    .mark {
+      width: var(--size-graphic-mark-sm);
+      height: var(--size-graphic-mark-sm);
+      font-size: var(--text-lg);
+    }
+
+    .text {
+      font-size: var(--text-body);
+    }
+  }
+</style>

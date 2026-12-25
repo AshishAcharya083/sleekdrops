@@ -1,0 +1,133 @@
+---
+// Two to eight steps in order, or dated events on a timeline: each an ink
+// number square joined to the next by a dashed line, its title and its line
+// of text.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { citedTextHtml } from '@lib/markdown';
+import type { GraphicOf } from '@lib/graphic-spec';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicFrame from './GraphicFrame.astro';
+
+interface Props {
+  graphic: GraphicOf<'steps'>;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, postSources = [] } = Astro.props;
+const { steps } = graphic.data;
+const sourceCount = postSources.length;
+const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps';
+---
+
+<GraphicFrame
+  kind={kind}
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+>
+  <ol class="steps">
+    {
+      steps.map((step) => (
+        <li class="step">
+          <div class="text">
+            {step.when && (
+              <p class="when">
+                <Eyebrow parts={[]}>
+                  <Cited html={citedTextHtml(step.when, sourceCount)} />
+                </Eyebrow>
+              </p>
+            )}
+            <p class="title">
+              <Cited html={citedTextHtml(step.label, sourceCount)} />
+            </p>
+            {step.detail && (
+              <p class="detail">
+                <Cited html={citedTextHtml(step.detail, sourceCount)} />
+              </p>
+            )}
+          </div>
+        </li>
+      ))
+    }
+  </ol>
+</GraphicFrame>
+
+<style>
+  .steps {
+    display: grid;
+    margin: 0;
+    padding: var(--space-4-5) var(--space-5-5) var(--space-5);
+    list-style: none;
+    counter-reset: step;
+  }
+
+  .step {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--size-graphic-step) minmax(0, 1fr);
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0 0 var(--space-4-5);
+    counter-increment: step;
+  }
+
+  .step:last-child {
+    padding-bottom: 0;
+  }
+
+  /* The list already numbers each step for screen readers. */
+  .step::before {
+    content: counter(step);
+    content: counter(step) / '';
+    display: grid;
+    place-items: center;
+    width: var(--size-graphic-step);
+    height: var(--size-graphic-step);
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-tile);
+    background: var(--color-ink);
+    color: var(--color-cream);
+    font: 900 var(--text-xl) / 1 var(--font-display);
+    transform: rotate(var(--tilt-sticker-xs));
+  }
+
+  .step:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    top: calc(var(--size-graphic-step) + var(--space-1-5));
+    bottom: var(--space-1-5);
+    left: calc(var(--size-graphic-step) / 2 - 1px);
+    border-left: var(--border-tag) dashed var(--color-ink-faint);
+  }
+
+  .text {
+    min-width: 0;
+    padding-top: var(--space-1);
+  }
+
+  .when {
+    margin: 0 0 var(--space-0-5);
+  }
+
+  .title {
+    margin: 0;
+    color: var(--color-ink);
+    font: 800 var(--text-lg) / 1.3 var(--font-body);
+  }
+
+  .detail {
+    margin: var(--space-1) 0 0;
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 640px) {
+    .steps {
+      padding-inline: var(--space-4);
+    }
+  }
+</style>

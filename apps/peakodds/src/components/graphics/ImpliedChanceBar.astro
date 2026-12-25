@@ -1,0 +1,104 @@
+---
+// The chance each selection's decimal odds imply, worked out from the odds,
+// never taken from the block: each price as an OddsChip row with the shared
+// ChanceBar, the rounded chances added up, and OddsChip's line that they are
+// implied by the odds and not our prediction, with when the prices were seen
+// in the edition's zone.
+import OddsChip from '@components/ui/OddsChip.astro';
+import type { Edition } from '@data/editions';
+import { citedTextHtml } from '@lib/markdown';
+import { IMPLIED_CHANCE_LABEL, type GraphicOf } from '@lib/graphic-spec';
+import { impliedChanceView } from '@lib/graphic-view';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicFrame from './GraphicFrame.astro';
+
+interface Props {
+  graphic: GraphicOf<'implied-chance-bar'>;
+  edition: Edition;
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, edition, postSources = [] } = Astro.props;
+const view = impliedChanceView(graphic.data);
+---
+
+<GraphicFrame
+  kind={IMPLIED_CHANCE_LABEL}
+  title={graphic.title}
+  alt={graphic.alt}
+  sources={graphic.sources}
+  assumptions={graphic.assumptions}
+  postSources={postSources}
+  notes={['Chances worked out by PunterGang from the odds.']}
+>
+  <ul class="rows">
+    {
+      view.rows.map((row) => (
+        <li class="row">
+          <OddsChip look="row" odds={row.odds}>
+            <Cited html={citedTextHtml(row.label, postSources.length)} />
+          </OddsChip>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    view.total && (
+      <p class="total">
+        <span>{view.rows.length === 2 ? 'Both sides together' : 'All sides together'}</span>
+        <b>{view.total}</b>
+      </p>
+    )
+  }
+  <div class="stamp">
+    <OddsChip look="as-at" asAt={new Date(graphic.data.seenAt)} edition={edition} />
+  </div>
+</GraphicFrame>
+
+<style>
+  .rows {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4-5) var(--space-5-5) var(--space-2);
+    list-style: none;
+  }
+
+  .row {
+    margin: 0;
+    padding: 0;
+  }
+
+  .total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: var(--space-1) calc(var(--space-5-5) + var(--space-3-5)) 0;
+    color: var(--color-ink-2);
+    font: 700 var(--text-label) / 1.4 var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+
+  .total b {
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+
+  .stamp {
+    padding: 0 var(--space-5-5) var(--space-3-5);
+  }
+
+  @media (max-width: 640px) {
+    .rows,
+    .stamp {
+      padding-inline: var(--space-4);
+    }
+
+    .total {
+      padding-inline: calc(var(--space-4) + var(--space-3-5));
+    }
+  }
+</style>

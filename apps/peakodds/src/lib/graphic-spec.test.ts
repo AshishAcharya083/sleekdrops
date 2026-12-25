@@ -8,6 +8,7 @@ import {
   IMPLIED_CHANCE_LABEL,
   isGraphicType,
   isIllustrative,
+  numbersIn,
   parseGraphicBlock,
   PROGRESSION_KIND_SPORTS,
   PROGRESSION_KINDS,
@@ -67,6 +68,11 @@ test('a worked example, or any graphic with an assumption, is illustrative', () 
   assert.equal(isIllustrative({ type: 'worked-example', assumptions: [] }), true);
   assert.equal(isIllustrative({ type: 'bar-chart', assumptions: ['A 70-minute player is assumed.'] }), true);
   assert.equal(isIllustrative({ type: 'bar-chart', assumptions: [] }), false);
+});
+
+test('the numbers in a text are read as the agent reads them', () => {
+  assert.deepEqual(numbersIn('IP67, T20 and the Galaxy S24'), []);
+  assert.deepEqual(numbersIn('A$1,299 for 20h, +0.08 goals and 47%'), [1299, 20, 0.08, 47]);
 });
 
 // ------------------------------------------------------------------ the pinned blocks

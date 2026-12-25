@@ -1,0 +1,34 @@
+---
+// The site's one graphic dispatcher ([repo.post-graphics]): one branch per
+// drawn type in lib/drawn-graphics.ts. lib/markdown.ts renderBody hands over
+// only blocks that parse and that PunterGang draws.
+import type { Edition } from '@data/editions';
+import type { GraphicBlock } from '@lib/graphic-spec';
+import type { PostSource } from '@lib/posts';
+import BarChart from './BarChart.astro';
+import Callout from './Callout.astro';
+import Comparison from './Comparison.astro';
+import ImpliedChanceBar from './ImpliedChanceBar.astro';
+import KeyTakeaways from './KeyTakeaways.astro';
+import StatTiles from './StatTiles.astro';
+import Steps from './Steps.astro';
+import WorkedExample from './WorkedExample.astro';
+
+interface Props {
+  graphic: GraphicBlock;
+  edition: Edition;
+  /** The post's sources in citation order, which the graphic's [n] markers link to. */
+  postSources?: readonly PostSource[];
+}
+
+const { graphic, edition, postSources = [] } = Astro.props;
+---
+
+{graphic.type === 'key-takeaways' && <KeyTakeaways graphic={graphic} postSources={postSources} />}
+{graphic.type === 'stat-tiles' && <StatTiles graphic={graphic} postSources={postSources} />}
+{graphic.type === 'bar-chart' && <BarChart graphic={graphic} postSources={postSources} />}
+{graphic.type === 'comparison' && <Comparison graphic={graphic} postSources={postSources} />}
+{graphic.type === 'steps' && <Steps graphic={graphic} postSources={postSources} />}
+{graphic.type === 'worked-example' && <WorkedExample graphic={graphic} postSources={postSources} />}
+{graphic.type === 'callout' && <Callout graphic={graphic} postSources={postSources} />}
+{graphic.type === 'implied-chance-bar' && <ImpliedChanceBar graphic={graphic} edition={edition} postSources={postSources} />}

@@ -1,0 +1,260 @@
+---
+// The one frame every graphic is drawn in ([repo.post-graphics]): its title,
+// the block's alt text for screen readers, the drawing, an optional text
+// alternative listing the figures, and the cream source strip naming its
+// sources with the post's [n] markers and its assumptions in words.
+//
+// Looks: a paper card with a mono kind label over its title (card); the lime
+// Key takeaways box opening the body (takeaways); the yolk-headed worked
+// example (example); unframed tiles with a hidden title (tiles); and a tinted
+// callout beside its mark (callout). Slots: the drawing (default), the figures
+// as text (data, read only by screen readers) and the callout's mark (mark).
+// The frame alone tags the whole graphic: Made-up figures on the example, and
+// Illustrative on a card with assumptions. A wrapper may set --gfx-fill, the
+// card's fill, which is paper unless set.
+import Eyebrow from '@components/listing/Eyebrow.astro';
+import { citedTextHtml, graphicSourcesHtml } from '@lib/markdown';
+import { graphicElementId } from '@lib/drawn-graphics';
+import { ILLUSTRATIVE_LABEL, type GraphicSource } from '@lib/graphic-spec';
+import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
+import GraphicTag from './GraphicTag.astro';
+
+interface Props {
+  title: string;
+  alt: string;
+  sources: readonly GraphicSource[];
+  /** Shown in the source strip as assumed, and tag a card Illustrative; a graphic that lists them itself passes none. */
+  assumptions: readonly string[];
+  /** The post's sources in citation order, so [n] markers link to them. */
+  postSources?: readonly PostSource[];
+  look?: 'card' | 'takeaways' | 'example' | 'tiles' | 'callout';
+  /** The mono label over the title; on the example look, the word in its header. */
+  kind?: string;
+  /** Sentences the source strip adds, such as how PunterGang worked a figure out. */
+  notes?: readonly string[];
+}
+
+const { title, alt, sources, assumptions, postSources = [], look = 'card', kind, notes = [] } = Astro.props;
+
+const Element = look === 'takeaways' || look === 'example' ? 'section' : look === 'callout' ? 'aside' : 'figure';
+const Credits = Element === 'figure' && look !== 'tiles' ? 'figcaption' : 'p';
+const titleId = graphicElementId('title');
+const altId = graphicElementId('alt');
+const sourceCount = postSources.length;
+const showsIllustrativeTag = look === 'card' && assumptions.length > 0;
+---
+
+<Element class="gfx" data-look={look} aria-labelledby={titleId} aria-describedby={altId}>
+  {
+    look === 'tiles' && (
+      <figcaption class="visually-hidden" id={titleId}>
+        {title}
+      </figcaption>
+    )
+  }
+  {
+    look === 'takeaways' && (
+      <div class="banner">
+        <h2 class="banner-title" id={titleId}>
+          {title}
+        </h2>
+      </div>
+    )
+  }
+  {
+    look === 'example' && (
+      <div class="banner">
+        <p class="banner-word">{kind}</p>
+        <GraphicTag tone="made-up" />
+      </div>
+    )
+  }
+  {
+    (look === 'card' || look === 'example') && (
+      <div class="head">
+        {look === 'card' && (kind || showsIllustrativeTag) && (
+          <div class="kind-row">
+            {kind && <Eyebrow parts={[kind]} />}
+            {showsIllustrativeTag && <GraphicTag tone="assumption" label={ILLUSTRATIVE_LABEL} />}
+          </div>
+        )}
+        <h3 class="title" id={titleId}>
+          {title}
+        </h3>
+      </div>
+    )
+  }
+  {
+    look === 'callout' ? (
+      <div class="callout">
+        <slot name="mark" />
+        <div class="callout-head">
+          {kind && <Eyebrow parts={[kind]} />}
+          <h3 class="title" id={titleId}>
+            {title}
+          </h3>
+        </div>
+        <div class="callout-body">
+          <slot />
+        </div>
+      </div>
+    ) : (
+      <slot />
+    )
+  }
+  <p class="visually-hidden" id={altId}>{alt}</p>
+  {
+    Astro.slots.has('data') && (
+      <div class="visually-hidden">
+        <slot name="data" />
+      </div>
+    )
+  }
+  <Credits class="credits">
+    <span>
+      <b>{sources.length === 1 ? 'Source:' : 'Sources:'}</b>
+      <Cited html={graphicSourcesHtml(sources, postSources)} />
+    </span>
+    {
+      assumptions.length > 0 && (
+        <span>
+          <b>Assumed by PunterGang:</b>
+          <Cited html={citedTextHtml(assumptions.join(' '), sourceCount)} />
+        </span>
+      )
+    }
+    {notes.map((note) => <span>{note}</span>)}
+  </Credits>
+</Element>
+
+<style>
+  .gfx {
+    min-width: 0;
+    margin: 0;
+    color: var(--color-ink);
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+
+  .gfx:not([data-look='tiles']) {
+    overflow: hidden;
+    border: var(--rule-thin) solid var(--color-ink);
+    border-radius: var(--radius-card);
+    background: var(--gfx-fill, var(--color-paper));
+    box-shadow: var(--shadow-hard-md);
+  }
+
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-5-5);
+    border-bottom: var(--rule-thin) solid var(--color-ink);
+  }
+
+  [data-look='takeaways'] .banner {
+    background: var(--color-lime);
+  }
+
+  [data-look='example'] .banner {
+    background: var(--color-yolk);
+  }
+
+  .banner-title,
+  .banner-word {
+    margin: 0;
+    color: var(--color-ink);
+    font: 900 var(--text-md) / 1.2 var(--font-display);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-wrap: balance;
+  }
+
+  .head {
+    display: grid;
+    gap: var(--space-1-5);
+    padding: var(--space-4-5) var(--space-5-5) 0;
+  }
+
+  .kind-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .title {
+    margin: 0;
+    color: var(--color-ink);
+    font: 900 var(--text-xl) / 1.15 var(--font-display);
+    letter-spacing: -0.02em;
+    text-transform: none;
+    text-wrap: balance;
+  }
+
+  .callout {
+    display: grid;
+    grid-template-columns: var(--size-graphic-mark) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3-5);
+    padding: var(--space-4-5) var(--space-5-5) var(--space-5);
+  }
+
+  /* On a tinted callout the kind label is ink, never muted on a fill. */
+  .callout-head {
+    --eyebrow-color: var(--color-ink);
+    display: grid;
+    gap: var(--space-1);
+    align-self: center;
+  }
+
+  .callout-body {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .credits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3-5);
+    margin: 0;
+    padding: var(--space-3) var(--space-5-5) var(--space-3-5);
+    border-top: var(--border-tag) dashed var(--color-rule);
+    background: var(--color-cream-2);
+    color: var(--color-ink-2);
+    font: 600 var(--text-label) / 1.5 var(--font-mono);
+    overflow-wrap: anywhere;
+  }
+
+  .credits b {
+    margin-right: var(--space-1);
+    color: var(--color-ink);
+    font-weight: 800;
+  }
+
+  [data-look='tiles'] .credits {
+    margin-top: var(--space-4);
+    border: var(--border-tag) dashed var(--color-rule);
+    border-radius: var(--radius-sm);
+  }
+
+  @media (max-width: 640px) {
+    .banner,
+    .head,
+    .credits {
+      padding-inline: var(--space-4);
+    }
+
+    .callout {
+      grid-template-columns: var(--size-graphic-mark-sm) minmax(0, 1fr);
+      padding-inline: var(--space-4);
+    }
+
+    .callout-body {
+      grid-column: 1 / -1;
+    }
+  }
+</style>
