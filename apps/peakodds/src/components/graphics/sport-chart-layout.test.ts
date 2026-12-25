@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { parseGraphicBlock, type GraphicBlock } from '../../lib/graphic-spec.ts';
 import { progressionView } from '../../lib/progression-chart.ts';
 import { placementView } from '../../lib/sport-surfaces.ts';
-import { componentStyles, cssRule, mediaBlock, readSource } from '../../lib/source-test.ts';
+import { componentStyles, containerBlock, cssRule, mediaBlock, readSource } from '../../lib/source-test.ts';
 
 const svgSource = readSource('../components/graphics/ChartSvg.astro');
 const svg = componentStyles(svgSource);
@@ -18,19 +18,6 @@ const chartSource = readSource('../components/graphics/SportChart.astro');
 const chart = componentStyles(chartSource);
 const frameSource = readSource('../components/graphics/GraphicFrame.astro');
 const frame = componentStyles(frameSource);
-
-/** The body of the first `@container (max-width: <px>px)` block in `css`. */
-function containerBlock(css: string, maxWidth: number): string {
-  const open = new RegExp(`@container\\s*\\(max-width:\\s*${maxWidth}px\\)\\s*\\{`).exec(css);
-  assert.ok(open, `no @container (max-width: ${maxWidth}px) block`);
-  let depth = 1;
-  let end = open.index + open[0].length;
-  for (; end < css.length && depth > 0; end++) {
-    if (css[end] === '{') depth++;
-    else if (css[end] === '}') depth--;
-  }
-  return css.slice(open.index + open[0].length, end - 1);
-}
 
 test('the chart body is the size container its drawings swap by', () => {
   assert.match(cssRule(chart, '.sport-chart'), /container-type:\s*inline-size/);
