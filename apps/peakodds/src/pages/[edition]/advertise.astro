@@ -2,9 +2,10 @@
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import AdvertisePage from '@components/advertise/AdvertisePage.astro';
+import TrustHead from '@components/trust/TrustHead.astro';
 import { EDITIONS, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
-import { advertiseContactEmail, advertiseHref, assertNoAdvertiseSlugClash } from '@lib/advertise';
+import { ADVERTISE_SEGMENT, advertiseContactEmail, advertiseHref, assertNoAdvertiseSlugClash } from '@lib/advertise';
 import { loadOfferData } from '@lib/offers';
 import { pageMeta } from '@lib/page-meta';
 import { getEditionPosts } from '@lib/posts';
@@ -34,5 +35,6 @@ const meta = pageMeta(edition, {
 ---
 
 <SiteLayout {...meta} canonicalPath={advertiseHref(edition.id)} edition={edition}>
+  <TrustHead slot="head" edition={edition} meta={meta} segment={ADVERTISE_SEGMENT} name="Advertise" />
   <AdvertisePage edition={edition} email={email} />
 </SiteLayout>

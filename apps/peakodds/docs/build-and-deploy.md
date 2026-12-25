@@ -45,11 +45,14 @@ The build runs in these steps:
 2. `astro check` type-checks the site.
 3. `astro build` writes the static site to `dist/`.
    Every page reads posts through `src/lib/posts.ts`.
+   The sitemap gives every page a `lastmod` from `src/lib/sitemap.ts`: a post's updated or published day, a listing's newest post, a best-betting-apps page's last-checked day, and `FIXED_PAGES_UPDATED` in `src/data/site.ts` for pages built from code alone.
+   Move that date on whenever the calculator, trust or Advertise copy changes.
 4. `scripts/render-share-images.mjs` writes each post's share image to `dist/share/<edition>/<slug>.png`: its wide sport artwork at 1200 x 630, with no text, logo or photo.
-   The image is drawn by `src/lib/share-image.ts` in the `tokens.css` colours and rendered to PNG with `sharp`.
-   The post's `og:image` and `twitter:image` tags name it.
+   It also writes the site's share image, the logo mark on cream, to `dist/share/puntergang.png` for every other page.
+   The images are drawn by `src/lib/share-image.ts` in the `tokens.css` colours and rendered to PNG with `sharp`.
+   Each page's `og:image` and `twitter:image` tags name its image.
 5. `scripts/check-built-site.mjs` reads `dist/` and checks that every calculator page in `src/data/calculators.ts` was built on each of its editions, is listed in the sitemap, and carries the robots tag `isIndexable` decides.
-   It also checks that every post page names an `og:image` on the site's origin whose file is in `dist/`.
+   It also checks every page in the sitemap: a `lastmod`, its edition's `<html lang>`, a title, meta description and canonical URL, its Open Graph and X card tags with an `og:image` on the site's origin whose file is in `dist/`, valid JSON-LD with a `BreadcrumbList` (`WebSite` and `Organization` on an edition home), and hreflang links with an `x-default` wherever the other edition has a page at the same path.
    The rule is `src/lib/built-site-check.ts`.
 
 The build stops with a message naming the problem when:
@@ -63,7 +66,7 @@ The build stops with a message naming the problem when:
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
 - a post's slug is a calculator page's on its edition, so both would have one address (the message names the slug);
 - a calculator page is missing from `dist/` or the sitemap, or has the wrong robots tag (the message names each page and what is wrong).
-- a post page names no `og:image`, one on another origin, or one whose file is not in `dist/` (the message names each page and its image).
+- a page in the sitemap has no `lastmod`, or is missing any of the tags above (the message names each page and what is wrong).
 
 `pnpm --filter @hulaki/peakodds dev` fetches the content and generates the Functions' analytics settings the same way, then starts the dev server.
 Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content without restarting.
@@ -82,7 +85,8 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - `public/_headers` sets the Content-Security-Policy and the other security headers on every page.
   Scripts may come from the site's own origin only, which is why `astro.config.mjs` never inlines a script.
   Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
-- `sitemap-index.xml` lists every page but `/`, and `robots.txt` points crawlers to it.
+- `sitemap-index.xml` lists every page but `/` and the 404 page, each with its `lastmod`, and `robots.txt` points crawlers to it.
+- Every page that both editions have names both copies in hreflang links, with the Global copy as `x-default`, so crawlers that `/` sends to Global still find the AU edition.
 - A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` disallows crawling and names no sitemap.
   The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
 - `404.html` is served, with a 404 status, for any address the build has no page for.

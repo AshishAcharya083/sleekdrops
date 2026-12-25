@@ -1,22 +1,25 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
+import ListingHead from '@components/listing/ListingHead.astro';
 import RoundPage from '@components/listing/RoundPage.astro';
-import { EDITIONS, editionHref, type Edition } from '@data/editions';
+import { EDITIONS, editionHref, type Edition, type EditionId } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { editionListing, type EditionListing, type RoundListing, type SportListing } from '@lib/listing';
-import { pageMeta } from '@lib/page-meta';
+import { listingEditions } from '@lib/page-head';
+import { roundMeta } from '@lib/page-meta';
 import { loadPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
   const now = buildNow();
   const posts = await loadPosts();
-  return EDITIONS.flatMap((edition) => {
-    const listing = editionListing(posts, now, edition.id);
+  const listed = EDITIONS.map((edition) => ({ edition, listing: editionListing(posts, now, edition.id) }));
+  const listings = new Map(listed.map(({ edition, listing }) => [edition.id, listing]));
+  return listed.flatMap(({ edition, listing }) => {
     return listing.sports.flatMap((sport) =>
       sport.rounds.map((round) => ({
         params: { edition: edition.id, sport: sport.slug, round: round.slug },
-        props: { edition, listing, sport, round, now },
+        props: { edition, listing, sport, round, now, editions: listingEditions(listings, sport.slug, round.slug) },
       })),
     );
   });
@@ -28,20 +31,15 @@ interface Props {
   sport: SportListing;
   round: RoundListing;
   now: Date;
+  /** The editions that list this round of this sport. */
+  editions: EditionId[];
 }
 
-const { edition, listing, sport, round, now } = Astro.props;
-const meta = pageMeta(edition, {
-  heading: `${sport.name}, ${round.name}`,
-  summary: `${sport.name} ${round.name} previews`,
-});
+const { edition, listing, sport, round, now, editions } = Astro.props;
+const meta = roundMeta(edition, sport, round);
 ---
 
-<SiteLayout
-  title={meta.title}
-  description={meta.description}
-  canonicalPath={editionHref(edition.id, sport.slug, round.slug)}
-  edition={edition}
->
+<SiteLayout {...meta} canonicalPath={editionHref(edition.id, sport.slug, round.slug)} edition={edition}>
+  <ListingHead slot="head" edition={edition} meta={meta} sport={sport} round={round} editions={editions} />
   <RoundPage edition={edition} listing={listing} sport={sport} round={round} now={now} />
 </SiteLayout>

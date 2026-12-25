@@ -4,9 +4,11 @@ import SiteLayout from '@layouts/SiteLayout.astro';
 import NoticeText from '@components/layout/NoticeText.astro';
 import HelpElsewhere from '@components/trust/HelpElsewhere.astro';
 import HelpNow from '@components/trust/HelpNow.astro';
+import TrustHead from '@components/trust/TrustHead.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { RESPONSIBLE_GAMBLING_HELP } from '@data/footers';
+import { trustPage } from '@data/trust-pages';
 import { pageMeta } from '@lib/page-meta';
 
 export const getStaticPaths = (() =>
@@ -17,14 +19,16 @@ interface Props {
 }
 
 const { edition } = Astro.props;
+const trust = trustPage('responsible-gambling');
 const help = RESPONSIBLE_GAMBLING_HELP[edition.id];
 const meta = pageMeta(edition, {
-  heading: 'Responsible gambling',
+  heading: trust.title,
   summary: 'Free, confidential gambling help, self-exclusion and the signs of a problem',
 });
 ---
 
 <SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'responsible-gambling')} edition={edition}>
+  <TrustHead slot="head" edition={edition} meta={meta} segment={trust.id} name={trust.title} />
   <TrustPage
     edition={edition}
     page="responsible-gambling"

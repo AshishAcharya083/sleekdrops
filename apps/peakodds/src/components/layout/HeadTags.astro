@@ -1,0 +1,49 @@
+---
+// What every indexable page's head tells link previews and crawlers beyond
+// its title and canonical URL: its Open Graph and X card tags with a share
+// image, its hreflang links to the page's copy on each edition, and its
+// JSON-LD. Each page kind's <Kind>Head works these out and renders them here.
+import type { Edition } from '@data/editions';
+import { SITE_NAME } from '@data/site';
+import { openGraphLocale, type EditionAlternate } from '@lib/page-head';
+import { jsonLdText } from '@lib/preview';
+import { SHARE_IMAGE_SIZE, type ShareImage } from '@lib/share-image';
+import { siteUrl } from '@lib/site-url';
+
+interface Props {
+  type: 'website' | 'article';
+  title: string;
+  description: string;
+  /** Site-relative, as the page gives its layout as canonicalPath. */
+  path: string;
+  edition: Edition;
+  image: ShareImage;
+  alternates: readonly EditionAlternate[];
+  structuredData: readonly Record<string, unknown>[];
+}
+
+const { type, title, description, path, edition, image, alternates, structuredData } = Astro.props;
+const url = siteUrl(path, Astro.site);
+const imageUrl = siteUrl(image.href, Astro.site);
+const links = alternates.map((alternate) => ({ hreflang: alternate.hreflang, href: siteUrl(alternate.href, Astro.site) }));
+const scripts = structuredData.map(jsonLdText);
+---
+
+{links.map((link) => <link rel="alternate" hreflang={link.hreflang} href={link.href} />)}
+<meta property="og:type" content={type} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={url} />
+<meta property="og:site_name" content={SITE_NAME} />
+<meta property="og:locale" content={openGraphLocale(edition)} />
+<meta property="og:image" content={imageUrl} />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content={String(SHARE_IMAGE_SIZE.width)} />
+<meta property="og:image:height" content={String(SHARE_IMAGE_SIZE.height)} />
+<meta property="og:image:alt" content={image.alt} />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={imageUrl} />
+<meta name="twitter:image:alt" content={image.alt} />
+{scripts.map((script) => <script is:inline type="application/ld+json" set:html={script} />)}

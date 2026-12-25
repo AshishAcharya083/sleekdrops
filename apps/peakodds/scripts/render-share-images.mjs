@@ -1,6 +1,8 @@
 // Writes each post's share image, the PNG its Open Graph and X card tags name,
-// to dist/share/<edition>/<slug>.png. The image itself is drawn by
-// src/lib/share-image.ts from the post's wide artwork; this script renders it.
+// to dist/share/<edition>/<slug>.png, and the site's share image every other
+// page names to SITE_SHARE_IMAGE's path. The images themselves are drawn by
+// src/lib/share-image.ts, from the post's wide artwork and from the logo mark
+// in public/brand; this script renders them.
 // Run by the build script after astro build, before check-built-site.mjs.
 
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -9,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { plural } from '../src/lib/format.ts';
 import { CONTENT_CACHE_FILE, loadPosts } from '../src/lib/posts.ts';
-import { SHARE_IMAGE_DIR, shareImageHref, shareImageSvg } from '../src/lib/share-image.ts';
+import { SITE_LOGO_PATH } from '../src/data/site.ts';
+import { SHARE_IMAGE_DIR, SITE_SHARE_IMAGE, shareImageHref, shareImageSvg, siteShareImageSvg } from '../src/lib/share-image.ts';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = resolve(APP_ROOT, 'dist');
@@ -17,12 +20,17 @@ const SHARE_DIR = resolve(DIST, SHARE_IMAGE_DIR);
 const STYLES = resolve(APP_ROOT, 'src/styles');
 
 try {
-  const [posts, tokensCss, globalCss] = await Promise.all([
+  const [posts, tokensCss, globalCss, logoSvg] = await Promise.all([
     loadPosts(resolve(APP_ROOT, CONTENT_CACHE_FILE)),
     readFile(resolve(STYLES, 'tokens.css'), 'utf8'),
     readFile(resolve(STYLES, 'global.css'), 'utf8'),
+    readFile(resolve(APP_ROOT, `public${SITE_LOGO_PATH}`), 'utf8'),
   ]);
   await rm(SHARE_DIR, { recursive: true, force: true });
+  await mkdir(SHARE_DIR, { recursive: true });
+  await sharp(Buffer.from(siteShareImageSvg({ tokensCss, globalCss }, logoSvg)))
+    .png()
+    .toFile(resolve(DIST, `.${SITE_SHARE_IMAGE.href}`));
   for (const post of posts) {
     const target = resolve(DIST, `.${shareImageHref(post)}`);
     if (!target.startsWith(`${SHARE_DIR}${sep}`)) {
@@ -31,7 +39,7 @@ try {
     await mkdir(dirname(target), { recursive: true });
     await sharp(Buffer.from(shareImageSvg(post, { tokensCss, globalCss }))).png().toFile(target);
   }
-  console.log(`[render-share-images] wrote ${plural(posts.length, 'share image')} to dist/${SHARE_IMAGE_DIR}`);
+  console.log(`[render-share-images] wrote the site's share image and ${plural(posts.length, 'post share image')} to dist/${SHARE_IMAGE_DIR}`);
 } catch (error) {
   console.error(`\n[render-share-images] ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);

@@ -1,9 +1,11 @@
 ---
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
+import TrustHead from '@components/trust/TrustHead.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
+import { trustPage } from '@data/trust-pages';
 import { advertiseHref } from '@lib/advertise';
 import { advertisingContact } from '@lib/offers';
 import { pageMeta } from '@lib/page-meta';
@@ -16,11 +18,13 @@ interface Props {
 }
 
 const { edition } = Astro.props;
-const meta = pageMeta(edition, { heading: 'Privacy', summary: `What ${SITE_NAME} collects about readers, and why` });
+const trust = trustPage('privacy');
+const meta = pageMeta(edition, { heading: trust.title, summary: `What ${SITE_NAME} collects about readers, and why` });
 const hasAdvertisingContact = (await advertisingContact()) !== null;
 ---
 
 <SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'privacy')} edition={edition}>
+  <TrustHead slot="head" edition={edition} meta={meta} segment={trust.id} name={trust.title} />
   <TrustPage
     edition={edition}
     page="privacy"

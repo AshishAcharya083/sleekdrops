@@ -7,8 +7,10 @@
 import type { BettingCountry, BettingCountrySlug, BettingMarket } from '../data/betting-apps.ts';
 import { BETTING_COUNTRIES } from '../data/betting-apps.ts';
 import { editionHref, getEdition, type EditionId } from '../data/editions.ts';
-import { SITE_NAME } from '../data/site.ts';
 import { plural } from './format.ts';
+import { ALL_EDITIONS, editionAlternates, type EditionAlternate } from './page-head.ts';
+import { siteUrl } from './site-url.ts';
+import { SCHEMA_CONTEXT, breadcrumbList, editionCrumb } from './structured-data.ts';
 
 /** The pages' path segment under an edition. */
 export const BETTING_APPS_SEGMENT = 'best-betting-apps';
@@ -61,6 +63,20 @@ export function bettingAppsIndexPage(
     );
   }
   return own.length === 1 ? { kind: 'country', country: own[0] } : null;
+}
+
+/**
+ * A page's hreflang links: each edition's own best-betting-apps page (the All
+ * page on Global, Australia's on AU) names the others; a page under the All
+ * page, such as Canada's, has no copy on another edition and names none.
+ */
+export function bettingAppsAlternates(
+  page: BettingAppsPage,
+  countries: readonly BettingCountry[] = BETTING_COUNTRIES,
+): readonly EditionAlternate[] {
+  if (bettingAppsPageHref(page) !== editionHref(bettingAppsPageEdition(page), BETTING_APPS_SEGMENT)) return [];
+  const editions = ALL_EDITIONS.filter((id) => bettingAppsIndexPage(id, countries) !== null);
+  return editionAlternates(editions, BETTING_APPS_SEGMENT);
 }
 
 /** The countries with a page under /global/best-betting-apps/<slug>. */
@@ -199,8 +215,8 @@ export function lastCheckedSpan(countries: readonly Pick<BettingCountry, 'lastCh
 }
 
 /** A page's ItemList and BreadcrumbList, for jsonLdText. Apps are named only: no address, rating or review. */
-export function bettingAppsStructuredData(page: BettingAppsPage, site: URL): Record<string, unknown> {
-  const url = (path: string): string => new URL(path, site).href;
+export function bettingAppsStructuredData(page: BettingAppsPage, site: URL | undefined): Record<string, unknown> {
+  const url = (path: string): string => siteUrl(path, site);
   const edition = getEdition(bettingAppsPageEdition(page));
   const list =
     page.kind === 'all'
@@ -210,12 +226,12 @@ export function bettingAppsStructuredData(page: BettingAppsPage, site: URL): Rec
         }
       : { name: countryHeading(page.country), items: page.country.apps.map((app) => ({ name: app.name })) };
   const crumbs = [
-    { name: `${SITE_NAME} ${edition.name}`, url: url(editionHref(edition.id)) },
-    { name: BETTING_APPS_TITLE, url: url(BETTING_APPS_HREF) },
-    ...(page.kind === 'country' ? [{ name: page.country.name, url: url(bettingCountryHref(page.country)) }] : []),
+    editionCrumb(edition),
+    { name: BETTING_APPS_TITLE, path: BETTING_APPS_HREF },
+    ...(page.kind === 'country' ? [{ name: page.country.name, path: bettingCountryHref(page.country) }] : []),
   ];
   return {
-    '@context': 'https://schema.org',
+    '@context': SCHEMA_CONTEXT,
     '@graph': [
       {
         '@type': 'ItemList',
@@ -225,10 +241,7 @@ export function bettingAppsStructuredData(page: BettingAppsPage, site: URL): Rec
         itemListOrder: 'https://schema.org/ItemListOrderAscending',
         itemListElement: list.items.map((item, index) => ({ '@type': 'ListItem', position: index + 1, ...item })),
       },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: crumbs.map((crumb, index) => ({ '@type': 'ListItem', position: index + 1, name: crumb.name, item: crumb.url })),
-      },
+      breadcrumbList(crumbs, site),
     ],
   };
 }

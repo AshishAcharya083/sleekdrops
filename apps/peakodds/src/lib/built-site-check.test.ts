@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatorBuildProblems, rawGraphicProblems, shareImageProblems, sitemapLocs, type BuiltSite } from './built-site-check.ts';
+import { editionHref } from '../data/editions.ts';
+import {
+  calculatorBuildProblems,
+  rawGraphicProblems,
+  searchPageProblems,
+  sitemapEntries,
+  sitemapLocs,
+  type BuiltSite,
+} from './built-site-check.ts';
 import {
   calculatorAlternates,
   calculatorHref,
@@ -63,8 +71,8 @@ function builtSite({ robots = null, odd, missing, unlisted, stray }: Changes = {
       if (!route || path === missing) return null;
       return page(route, path === odd?.path ? { robots, ...odd } : { robots });
     },
-    sitemapUrls: new Set(
-      [...PATHS.filter((path) => path !== unlisted), ...(stray ? [stray] : [])].map((path) => new URL(path, ORIGIN).href),
+    sitemap: new Map(
+      [...PATHS.filter((path) => path !== unlisted), ...(stray ? [stray] : [])].map((path) => [new URL(path, ORIGIN).href, '2026-12-01']),
     ),
     hasFile: () => false,
     pagePaths: PATHS,
@@ -108,7 +116,7 @@ test('hreflang links that disagree with the editions a page is on are named', ()
     '/global/yankee-calculator has hreflang [en-AU https://site.test/au/yankee-calculator], expected []',
   ]);
   assert.deepEqual(calculatorBuildProblems(builtSite({ odd: { path: '/au/dutching-calculator', hreflang: [] } }), ORIGIN, true), [
-    '/au/dutching-calculator has hreflang [], expected [en-AU https://site.test/au/dutching-calculator, en-GB https://site.test/global/dutching-calculator]',
+    '/au/dutching-calculator has hreflang [], expected [en-AU https://site.test/au/dutching-calculator, en-GB https://site.test/global/dutching-calculator, x-default https://site.test/global/dutching-calculator]',
   ]);
 });
 
@@ -139,45 +147,170 @@ test('every calculator page on each of its editions is checked', () => {
   assert.ok(!PATHS.includes('/global/flexi-calculator') && !PATHS.includes('/au/trixie-calculator'));
 });
 
-/** Post pages, each built with the og:image given, or none for null, beside the share images the build holds. */
-function postSite(pages: Readonly<Record<string, string | null>>, files: readonly string[]): BuiltSite {
+const SHARE_IMAGE = 'https://site.test/share/puntergang.png';
+
+/** What one page of the search fake is built with, each part replaceable by a fault; null leaves the part out. */
+interface SearchParts {
+  readonly lang: string;
+  readonly title: string | null;
+  readonly description: string | null;
+  readonly canonical: string | null;
+  readonly ogLocale: string;
+  readonly ogImage: string | null;
+  readonly twitterCard: string;
+  readonly jsonLd: readonly string[];
+  readonly hreflang: readonly (readonly [string, string])[];
+}
+
+const BREADCRUMBS = JSON.stringify({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [] });
+const HOME_GRAPH = JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'Organization' }, { '@type': 'WebSite' }] });
+
+/** A page as the build writes it, with every tag the search check reads. */
+function searchHtml(path: string, faults: Partial<SearchParts>): string {
+  const url = new URL(path, ORIGIN).href;
+  const au = path.startsWith('/au');
+  const home = path === '/au' || path === '/global';
+  const segments = path.split('/').slice(2);
+  const dual = SEARCH_PATHS.includes(`/au${segments.map((segment) => `/${segment}`).join('')}`) && SEARCH_PATHS.includes(editionHref('global', ...segments));
+  const parts: SearchParts = {
+    lang: au ? 'en-AU' : 'en-GB',
+    title: 'AFL betting previews and tips | PunterGang Australia',
+    description: 'AFL previews and tips.',
+    canonical: url,
+    ogLocale: au ? 'en_AU' : 'en_GB',
+    ogImage: SHARE_IMAGE,
+    twitterCard: 'summary_large_image',
+    jsonLd: [home ? HOME_GRAPH : BREADCRUMBS],
+    hreflang: dual
+      ? [
+          ['en-AU', new URL(editionHref('au', ...segments), ORIGIN).href],
+          ['en-GB', new URL(editionHref('global', ...segments), ORIGIN).href],
+          ['x-default', new URL(editionHref('global', ...segments), ORIGIN).href],
+        ]
+      : [],
+    ...faults,
+  };
+  const meta = (key: string, value: string, content: string | null): string => (content === null ? '' : `<meta ${key}="${value}" content="${content}">`);
+  return [
+    `<!doctype html><html lang="${parts.lang}" data-backdrop="plain"><head>`,
+    parts.title === null ? '' : `<title>${parts.title}</title>`,
+    meta('name', 'description', parts.description),
+    parts.canonical === null ? '' : `<link rel="canonical" href="${parts.canonical}">`,
+    ...parts.hreflang.map(([lang, href]) => `<link rel="alternate" hreflang="${lang}" href="${href}">`),
+    meta('property', 'og:type', 'website'),
+    meta('property', 'og:title', parts.title),
+    meta('property', 'og:description', parts.description),
+    meta('property', 'og:url', parts.canonical),
+    meta('property', 'og:site_name', 'PunterGang'),
+    meta('property', 'og:locale', parts.ogLocale),
+    meta('property', 'og:image', parts.ogImage),
+    meta('property', 'og:image:width', '1200'),
+    meta('property', 'og:image:height', '630'),
+    meta('property', 'og:image:alt', 'The PunterGang ticket logo'),
+    meta('name', 'twitter:card', parts.twitterCard),
+    ...parts.jsonLd.map((json) => `<script type="application/ld+json">${json}</script>`),
+    '</head><body></body></html>',
+  ].join('');
+}
+
+/** Both edition homes, a sport page on both editions and a post on AU only. */
+const SEARCH_PATHS = ['/au', '/global', '/au/afl', '/global/afl', '/au/a-post'];
+
+interface SearchChanges {
+  /** Pages built with these faults, by path. */
+  readonly faults?: Readonly<Record<string, Partial<SearchParts>>>;
+  /** Sitemap lastmods that differ from a valid day, by path. */
+  readonly lastmods?: Readonly<Record<string, string | null>>;
+  /** Paths listed in the sitemap but never built. */
+  readonly unbuilt?: readonly string[];
+  /** Paths listed in the sitemap beside SEARCH_PATHS. */
+  readonly listed?: readonly string[];
+  readonly files?: readonly string[];
+}
+
+function searchSite({ faults = {}, lastmods = {}, unbuilt = [], listed = [], files = ['/share/puntergang.png'] }: SearchChanges = {}): BuiltSite {
+  const paths = [...SEARCH_PATHS, ...listed];
   return {
-    page: (path) => {
-      if (!Object.hasOwn(pages, path)) return null;
-      const image = pages[path];
-      const tag = image === null ? '' : `<meta property="og:image" content="${image}">`;
-      return `<html><head><meta property="og:title" content="x">${tag}</head><body></body></html>`;
-    },
-    sitemapUrls: new Set(),
+    page: (path) => (paths.includes(path) && !unbuilt.includes(path) ? searchHtml(path, faults[path] ?? {}) : null),
+    sitemap: new Map(paths.map((path) => [new URL(path, ORIGIN).href, Object.hasOwn(lastmods, path) ? lastmods[path] : '2026-12-20'])),
     hasFile: (path) => files.includes(path),
-    pagePaths: Object.keys(pages),
+    pagePaths: paths.filter((path) => !unbuilt.includes(path)),
   };
 }
 
-test('post pages pass when each names an og:image on the site that the build holds', () => {
-  const site = postSite(
-    { '/au/a-post': 'https://site.test/share/au/a-post.png', '/global/b-post': 'https://site.test/share/global/b-post.png' },
-    ['/share/au/a-post.png', '/share/global/b-post.png'],
-  );
-  assert.deepEqual(shareImageProblems(site, ['/au/a-post', '/global/b-post'], ORIGIN), []);
+test('a build passes when every sitemap page carries its lastmod, language, meta, share tags, image, JSON-LD and hreflang', () => {
+  assert.deepEqual(searchPageProblems(searchSite(), ORIGIN), []);
 });
 
-test('a post page with no og:image, an image the build lacks or one on another host is named', () => {
-  const site = postSite(
-    {
-      '/au/no-image': null,
-      '/au/unrendered': 'https://site.test/share/au/unrendered.png',
-      '/au/elsewhere': 'https://cdn.example/share/au/elsewhere.png',
-      '/au/relative': '/share/au/relative.png',
-    },
-    ['/share/au/elsewhere.png', '/share/au/relative.png'],
-  );
-  assert.deepEqual(shareImageProblems(site, ['/au/no-image', '/au/unrendered', '/au/elsewhere', '/au/relative', '/au/unbuilt'], ORIGIN), [
-    '/au/no-image has no og:image',
-    '/au/unrendered has og:image /share/au/unrendered.png, which the build does not hold',
-    "/au/elsewhere has og:image 'https://cdn.example/share/au/elsewhere.png', which is not on https://site.test",
-    "/au/relative has og:image '/share/au/relative.png', which is not on https://site.test",
-    '/au/unbuilt was not built',
+test('a sitemap page with no lastmod, or one that is no date, is named', () => {
+  assert.deepEqual(searchPageProblems(searchSite({ lastmods: { '/au/afl': null, '/au/a-post': 'yesterday' } }), ORIGIN), [
+    "/au/afl is in the sitemap with lastmod 'none'",
+    "/au/a-post is in the sitemap with lastmod 'yesterday'",
+  ]);
+});
+
+test('a sitemap page that was not built, or sits under no edition, is named', () => {
+  assert.deepEqual(searchPageProblems(searchSite({ unbuilt: ['/au/a-post'], listed: ['/about'] }), ORIGIN), [
+    '/au/a-post is in the sitemap but was not built',
+    '/about is in the sitemap but under no edition',
+  ]);
+});
+
+test('a page missing its title, description or canonical URL, or in the wrong language, is named', () => {
+  const faults = {
+    '/au/a-post': { title: null, description: null },
+    '/global/afl': { canonical: 'https://site.test/au/afl', lang: 'en-GB' },
+    '/au': { lang: 'en-GB', ogLocale: 'en_GB' },
+  };
+  assert.deepEqual(searchPageProblems(searchSite({ faults }), ORIGIN), [
+    "/au has <html lang> 'en-GB', expected 'en-AU'",
+    "/au has og:locale 'en_GB', expected 'en_AU'",
+    "/global/afl has canonical URL 'https://site.test/au/afl', expected 'https://site.test/global/afl'",
+    "/global/afl has og:url 'https://site.test/au/afl', expected 'https://site.test/global/afl'",
+    '/au/a-post has no title',
+    '/au/a-post has no meta description',
+    '/au/a-post has no og:title',
+    '/au/a-post has no og:description',
+  ]);
+});
+
+test('a page with no og:image, an image the build lacks or one on another host, or no large X card, is named', () => {
+  const faults = {
+    '/au': { ogImage: null },
+    '/global': { ogImage: 'https://site.test/share/global/missing.png' },
+    '/au/afl': { ogImage: 'https://cdn.example/share/puntergang.png' },
+    '/au/a-post': { twitterCard: 'summary' },
+  };
+  assert.deepEqual(searchPageProblems(searchSite({ faults }), ORIGIN), [
+    '/au has no og:image',
+    '/global has og:image /share/global/missing.png, which the build does not hold',
+    "/au/afl has og:image 'https://cdn.example/share/puntergang.png', which is not on https://site.test",
+    "/au/a-post has twitter:card 'summary', expected 'summary_large_image'",
+  ]);
+});
+
+test('a page with no ld+json, a block that is not JSON, or without its breadcrumbs or site details, is named', () => {
+  const faults = {
+    '/au': { jsonLd: [BREADCRUMBS] },
+    '/global': { jsonLd: [] },
+    '/au/afl': { jsonLd: [BREADCRUMBS, '{"@type": "WebSite",'] },
+    '/au/a-post': { jsonLd: [JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article' })] },
+  };
+  assert.deepEqual(searchPageProblems(searchSite({ faults }), ORIGIN), [
+    '/au has no WebSite ld+json',
+    '/au has no Organization ld+json',
+    '/global has no ld+json',
+    '/au/afl has an ld+json block that is not valid JSON',
+    '/au/a-post has no BreadcrumbList ld+json',
+  ]);
+});
+
+test('a page on both editions without hreflang links to both and x-default, or a one-edition page with some, is named', () => {
+  const toGlobal = [['en-GB', 'https://site.test/global/a-post'] as const];
+  const faults = { '/global/afl': { hreflang: [] }, '/au/a-post': { hreflang: toGlobal } };
+  assert.deepEqual(searchPageProblems(searchSite({ faults }), ORIGIN), [
+    '/global/afl has hreflang [], expected [en-AU https://site.test/au/afl, en-GB https://site.test/global/afl, x-default https://site.test/global/afl]',
+    '/au/a-post has hreflang [en-GB https://site.test/global/a-post], expected []',
   ]);
 });
 
@@ -191,6 +324,18 @@ test('sitemap locations are read from a sitemap index and a sitemap as written',
   assert.deepEqual(sitemapLocs('<urlset><url><loc>https://site.test/au</loc></url></urlset>'), ['https://site.test/au']);
 });
 
+test('sitemap entries are read with their lastmod, or null where a URL has none', () => {
+  assert.deepEqual(
+    sitemapEntries(
+      '<urlset><url><loc>https://site.test/au</loc><lastmod>2026-12-20</lastmod></url><url><loc>https://site.test/au/cookies</loc></url></urlset>',
+    ),
+    [
+      { loc: 'https://site.test/au', lastmod: '2026-12-20' },
+      { loc: 'https://site.test/au/cookies', lastmod: null },
+    ],
+  );
+});
+
 /** Built pages with the given bodies, each in a page shell with an ld+json script. */
 function bodySite(bodies: Readonly<Record<string, string>>): BuiltSite {
   return {
@@ -198,7 +343,7 @@ function bodySite(bodies: Readonly<Record<string, string>>): BuiltSite {
       Object.hasOwn(bodies, path)
         ? `<html><head><script type="application/ld+json">{"@type":"Article","type":"steps"}</script></head><body>${bodies[path]}</body></html>`
         : null,
-    sitemapUrls: new Set(),
+    sitemap: new Map(),
     hasFile: () => false,
     pagePaths: Object.keys(bodies),
   };

@@ -3,12 +3,16 @@
 // in the @astrojs/sitemap output only where it exists, carrying the robots tag
 // isIndexable decides (lib/robots.ts), the hreflang links and Sections nav
 // state lib/calculator-pages.ts gives it, and a link to every calculator its
-// hub table and related links name. For the post pages: an og:image on the
-// site's origin whose file is in the build. For every page: no graphic block
-// printed as raw JSON text instead of drawn. scripts/check-built-site.mjs reads
-// the build into a BuiltSite and fails the build on any problem these return.
+// hub table and related links name. For every page in the sitemap: a lastmod,
+// and what search and link previews read - its edition's language, a title,
+// description and canonical URL, Open Graph and X card tags with a share image
+// the build holds, valid JSON-LD with its breadcrumbs (or, on an edition home,
+// its WebSite and Organization), and hreflang links to its copy on every
+// edition that has one. For every built page: no graphic block printed as raw
+// JSON text instead of drawn. scripts/check-built-site.mjs reads the build
+// into a BuiltSite and fails the build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
-import { EDITIONS } from '../data/editions.ts';
+import { EDITIONS, editionHref, getEdition, isEditionId, type Edition } from '../data/editions.ts';
 import {
   calculatorAlternates,
   calculatorHref,
@@ -19,13 +23,15 @@ import {
   type CalculatorRoute,
 } from './calculator-pages.ts';
 import { isGraphicType } from './graphic-spec.ts';
+import { editionAlternates, openGraphLocale } from './page-head.ts';
+import { isRecord } from './posts.ts';
 import { robotsMeta } from './robots.ts';
 
 export interface BuiltSite {
   /** The built HTML at a site path such as '/au/multi-calculator', or null when nothing was built there. */
   readonly page: (path: string) => string | null;
-  /** Every <loc> in the sitemap index's sitemaps. */
-  readonly sitemapUrls: ReadonlySet<string>;
+  /** Every <loc> in the sitemap index's sitemaps, with its <lastmod> or null for none. */
+  readonly sitemap: ReadonlyMap<string, string | null>;
   /** Whether the build holds a file at a site path such as '/share/au/a-post.png'. */
   readonly hasFile: (path: string) => boolean;
   /** The site path of every built HTML page, such as '/au' or '/au/a-post'. */
@@ -33,6 +39,13 @@ export interface BuiltSite {
 }
 
 const LOC = /<loc>([^<]+)<\/loc>/g;
+const URL_ENTRY = /<url>([\s\S]*?)<\/url>/g;
+const LASTMOD = /<lastmod>([^<]+)<\/lastmod>/;
+const W3C_DATE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2}))?$/;
+const HTML_LANG = /<html\b[^>]*\slang="([^"]*)"/;
+const TITLE = /<title>([^<]*)<\/title>/;
+const JSON_LD = /<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g;
+const SHARE_TAGS = ['og:title', 'og:description', 'og:type', 'og:site_name', 'og:image:width', 'og:image:height', 'og:image:alt'];
 const ROBOTS_META = /<meta\s+name="robots"\s+content="([^"]*)"/;
 const LINK_TAG = /<link\b[^>]*>/g;
 const ANCHOR_TAG = /<a\b[^>]*>/g;
@@ -63,6 +76,14 @@ export function sitemapLocs(xml: string): string[] {
   return [...xml.matchAll(LOC)].map((match) => match[1].trim());
 }
 
+/** Every <url> of a sitemap: its <loc>, and its <lastmod> or null when it has none. */
+export function sitemapEntries(xml: string): { readonly loc: string; readonly lastmod: string | null }[] {
+  return [...xml.matchAll(URL_ENTRY)].flatMap((match) => {
+    const loc = sitemapLocs(match[1])[0];
+    return loc === undefined ? [] : [{ loc, lastmod: LASTMOD.exec(match[1])?.[1].trim() ?? null }];
+  });
+}
+
 /** Each way the built calculator pages fall short, one line per problem; empty when every page is right. */
 export function calculatorBuildProblems(site: BuiltSite, origin: URL, indexable: boolean): string[] {
   return [
@@ -71,19 +92,22 @@ export function calculatorBuildProblems(site: BuiltSite, origin: URL, indexable:
   ];
 }
 
-/** Each post page, by site path, that has no og:image on the origin or names an image the build does not hold. */
-export function shareImageProblems(site: BuiltSite, postPaths: readonly string[], origin: URL): string[] {
-  return postPaths.flatMap((path) => {
+/**
+ * Each way a page in the sitemap falls short of what search and link previews
+ * read, one line per problem; empty when every page is right. A page's
+ * hreflang links are expected wherever another edition's sitemap lists the
+ * same path under it.
+ */
+export function searchPageProblems(site: BuiltSite, origin: URL): string[] {
+  return [...site.sitemap].flatMap(([url, lastmod]) => {
+    const path = URL.parse(url)?.pathname ?? url;
+    const edition = pathEdition(path);
+    if (edition === null) return [`${path} is in the sitemap but under no edition`];
     const html = site.page(path);
-    if (html === null) return [`${path} was not built`];
-    const image = [...html.matchAll(META_TAG)]
-      .map((match) => match[0])
-      .find((tag) => attribute(tag, 'property') === 'og:image');
-    const content = image === undefined ? undefined : attribute(image, 'content');
-    if (content === undefined) return [`${path} has no og:image`];
-    const url = URL.parse(content);
-    if (url === null || url.origin !== origin.origin) return [`${path} has og:image '${content}', which is not on ${origin.origin}`];
-    return site.hasFile(url.pathname) ? [] : [`${path} has og:image ${url.pathname}, which the build does not hold`];
+    return [
+      ...(lastmod !== null && W3C_DATE.test(lastmod) ? [] : [`${path} is in the sitemap with lastmod '${lastmod ?? 'none'}'`]),
+      ...(html === null ? [`${path} is in the sitemap but was not built`] : builtSearchProblems(site, origin, path, edition, html)),
+    ];
   });
 }
 
@@ -101,6 +125,89 @@ export function rawGraphicProblems(site: BuiltSite): string[] {
     );
     return [...types].map((type) => `${path} shows a raw ${type} graphic block instead of drawing it`);
   });
+}
+
+function builtSearchProblems(site: BuiltSite, origin: URL, path: string, edition: Edition, html: string): string[] {
+  const url = new URL(path, origin).href;
+  const lang = HTML_LANG.exec(html)?.[1];
+  const title = TITLE.exec(html)?.[1].trim();
+  const description = metaContent(html, 'name', 'description');
+  const canonical = links(html).find((tag) => attribute(tag, 'rel') === 'canonical');
+  const canonicalHref = canonical === undefined ? undefined : attribute(canonical, 'href');
+  const ogUrl = metaContent(html, 'property', 'og:url');
+  const ogLocale = metaContent(html, 'property', 'og:locale');
+  const twitterCard = metaContent(html, 'name', 'twitter:card');
+  return [
+    ...(lang === edition.locale ? [] : [`${path} has <html lang> '${lang ?? 'none'}', expected '${edition.locale}'`]),
+    ...(title ? [] : [`${path} has no title`]),
+    ...(description ? [] : [`${path} has no meta description`]),
+    ...(canonicalHref === url ? [] : [`${path} has canonical URL '${canonicalHref ?? 'none'}', expected '${url}'`]),
+    ...(ogUrl === url ? [] : [`${path} has og:url '${ogUrl ?? 'none'}', expected '${url}'`]),
+    ...(ogLocale === openGraphLocale(edition) ? [] : [`${path} has og:locale '${ogLocale ?? 'none'}', expected '${openGraphLocale(edition)}'`]),
+    ...SHARE_TAGS.filter((property) => !metaContent(html, 'property', property)).map((property) => `${path} has no ${property}`),
+    ...(twitterCard === 'summary_large_image' ? [] : [`${path} has twitter:card '${twitterCard ?? 'none'}', expected 'summary_large_image'`]),
+    ...shareImageProblems(site, origin, path, metaContent(html, 'property', 'og:image')),
+    ...structuredDataProblems(path, edition, html),
+    ...alternateProblems(site, origin, path, html),
+  ];
+}
+
+/** The og:image must be an image on the site's origin that the build holds. */
+function shareImageProblems(site: BuiltSite, origin: URL, path: string, content: string | undefined): string[] {
+  if (!content) return [`${path} has no og:image`];
+  const url = URL.parse(content);
+  if (url === null || url.origin !== origin.origin) return [`${path} has og:image '${content}', which is not on ${origin.origin}`];
+  return site.hasFile(url.pathname) ? [] : [`${path} has og:image ${url.pathname}, which the build does not hold`];
+}
+
+/** Every ld+json block must parse; an edition home names its WebSite and Organization, and every other page its BreadcrumbList. */
+function structuredDataProblems(path: string, edition: Edition, html: string): string[] {
+  const blocks = [...html.matchAll(JSON_LD)].map((match) => parseJson(match[1]));
+  if (blocks.length === 0) return [`${path} has no ld+json`];
+  if (blocks.some((block) => block === undefined)) return [`${path} has an ld+json block that is not valid JSON`];
+  const types = new Set(blocks.flatMap(schemaTypes));
+  const expected = path === editionHref(edition.id) ? ['WebSite', 'Organization'] : ['BreadcrumbList'];
+  return expected.filter((type) => !types.has(type)).map((type) => `${path} has no ${type} ld+json`);
+}
+
+/** The page's hreflang links must name its copy on every edition the sitemap lists it under, with x-default, when there is more than one. */
+function alternateProblems(site: BuiltSite, origin: URL, path: string, html: string): string[] {
+  const segments = path.split('/').slice(2);
+  const editions = EDITIONS.map((edition) => edition.id).filter((id) => site.sitemap.has(new URL(editionHref(id, ...segments), origin).href));
+  const expected = editionAlternates(editions, ...segments).map(({ hreflang, href }) => `${hreflang} ${new URL(href, origin).href}`);
+  const actual = hreflangLinks(html);
+  return sameMembers(actual, expected) ? [] : [`${path} has hreflang [${actual.join(', ')}], expected [${expected.join(', ')}]`];
+}
+
+/** The edition a site path such as '/au/afl' sits under; null for a path under none. */
+function pathEdition(path: string): Edition | null {
+  const id = path.split('/')[1] ?? '';
+  return isEditionId(id) ? getEdition(id) : null;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The @type of a JSON-LD block and of every node in its @graph. */
+function schemaTypes(block: unknown): string[] {
+  if (!isRecord(block)) return [];
+  const type = block['@type'];
+  const graph = block['@graph'];
+  return [...(typeof type === 'string' ? [type] : []), ...(Array.isArray(graph) ? graph.flatMap(schemaTypes) : [])];
+}
+
+function metaContent(html: string, key: 'name' | 'property', value: string): string | undefined {
+  const tag = [...html.matchAll(META_TAG)].map((match) => match[0]).find((candidate) => attribute(candidate, key) === value);
+  return tag === undefined ? undefined : attribute(tag, 'content');
+}
+
+function links(html: string): string[] {
+  return [...html.matchAll(LINK_TAG)].map((match) => match[0]);
 }
 
 function builtPageProblems(site: BuiltSite, origin: URL, indexable: boolean, { edition, page }: CalculatorRoute): string[] {
@@ -121,7 +228,7 @@ function builtPageProblems(site: BuiltSite, origin: URL, indexable: boolean, { e
   ].map((link) => link.href);
 
   return [
-    ...(site.sitemapUrls.has(new URL(path, origin).href) ? [] : [`${path} is not in the sitemap`]),
+    ...(site.sitemap.has(new URL(path, origin).href) ? [] : [`${path} is not in the sitemap`]),
     ...(robots === expectedRobots ? [] : [`${path} has robots '${robots ?? 'none'}', expected '${expectedRobots ?? 'none'}'`]),
     ...(sameMembers(hreflang, expectedHreflang)
       ? []
@@ -144,15 +251,14 @@ function strayPageProblems(site: BuiltSite, origin: URL): string[] {
       .filter((path) => !listed.has(path))
       .flatMap((path) => [
         ...(site.page(path) === null ? [] : [`${path} was built, but the ${edition.id} edition has no such calculator`]),
-        ...(site.sitemapUrls.has(new URL(path, origin).href) ? [`${path} is in the sitemap, but the ${edition.id} edition has no such calculator`] : []),
+        ...(site.sitemap.has(new URL(path, origin).href) ? [`${path} is in the sitemap, but the ${edition.id} edition has no such calculator`] : []),
       ]),
   );
 }
 
 /** The page's hreflang alternates as 'en-AU https://…' lines. */
 function hreflangLinks(html: string): string[] {
-  return [...html.matchAll(LINK_TAG)]
-    .map((match) => match[0])
+  return links(html)
     .filter((tag) => attribute(tag, 'rel') === 'alternate' && attribute(tag, 'hreflang') !== undefined)
     .map((tag) => `${attribute(tag, 'hreflang')} ${attribute(tag, 'href')}`);
 }

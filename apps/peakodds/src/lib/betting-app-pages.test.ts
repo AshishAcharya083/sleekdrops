@@ -8,6 +8,7 @@ import {
   bettingAppsIndexPage,
   bettingAppsPageHref,
   bettingAppsPages,
+  bettingAppsAlternates,
   bettingAppsStructuredData,
   countryHeading,
   countryInSentence,
@@ -192,4 +193,17 @@ test("a regulator named as a proper noun reads without 'the', every other regula
   assert.equal(regulatorInSentence(bettingCountry('netherlands')), 'Kansspelautoriteit');
   assert.equal(regulatorInSentence(bettingCountry('denmark')), 'Spillemyndigheden');
   assert.equal(regulatorInSentence(bettingCountry('united-kingdom')), 'the Gambling Commission');
+});
+
+test("each edition's own best-betting-apps page names the other's for hreflang, and a page under the All page names none", () => {
+  const editionsOwn = [
+    { hreflang: 'en-AU', href: '/au/best-betting-apps' },
+    { hreflang: 'en-GB', href: '/global/best-betting-apps' },
+    { hreflang: 'x-default', href: '/global/best-betting-apps' },
+  ];
+  assert.deepEqual(bettingAppsAlternates({ kind: 'all' }), editionsOwn);
+  assert.deepEqual(bettingAppsAlternates({ kind: 'country', country: bettingCountry('australia') }), editionsOwn);
+  assert.deepEqual(bettingAppsAlternates({ kind: 'country', country: bettingCountry('canada') }), []);
+  const withoutAustralia = BETTING_COUNTRIES.filter((country) => country.slug !== 'australia');
+  assert.deepEqual(bettingAppsAlternates({ kind: 'all' }, withoutAustralia), [], 'no other edition has a page of its own');
 });
