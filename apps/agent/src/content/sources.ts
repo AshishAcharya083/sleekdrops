@@ -11,6 +11,7 @@
 // `fact` and `sourceUrl` - including the rows already in Postgres, written
 // before the researcher was tiered.
 import { claimTier, cohortRaterFor } from './claims.js';
+import { hostLabel } from '../lib/hostLabel.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 
 /**
@@ -208,7 +209,7 @@ export function articleSources(
     const url = parsed.toString();
     if (seen.has(url)) continue;
     seen.add(url);
-    const publisher = fact.publisher?.trim() || parsed.hostname.replace(/^www\./, '');
+    const publisher = fact.publisher?.trim() || hostLabel(parsed);
     // A URL with no hostname to fall back on (http:///path) would leave the
     // reader an unattributed row, which is worse than one fewer source.
     if (!publisher) continue;
@@ -232,7 +233,7 @@ export function articleSources(
     if (parsed === null) continue;
     const url = parsed.toString();
     if (seen.has(url)) continue;
-    const publisher = claim.measuredBy?.trim() || parsed.hostname.replace(/^www\./, '');
+    const publisher = claim.measuredBy?.trim() || hostLabel(parsed);
     if (!publisher) continue;
     seen.add(url);
     const date = statedDate(claim.measuredOn);
@@ -252,7 +253,7 @@ export function articleSources(
     const parsed = parseSourceUrl(observation.sourceUrl);
     if (!parsed || seen.has(parsed.href)) continue;
     seen.add(parsed.href);
-    sources.push({ url: parsed.href, publisher: parsed.hostname.replace(/^www\./, '') });
+    sources.push({ url: parsed.href, publisher: hostLabel(parsed) });
   }
 
   return sources;
@@ -268,8 +269,9 @@ export function withGraphicSources(sources: readonly ArticleSource[], graphicUrl
   const seen = new Set(sources.map((source) => source.url));
   for (const stated of graphicUrls) {
     const parsed = parseSourceUrl(stated);
-    const publisher = parsed?.hostname.replace(/^www\./, '');
-    if (!parsed || !publisher || seen.has(parsed.href)) continue;
+    if (!parsed || seen.has(parsed.href)) continue;
+    const publisher = hostLabel(parsed);
+    if (!publisher) continue;
     seen.add(parsed.href);
     listed.push({ url: parsed.href, publisher });
   }
