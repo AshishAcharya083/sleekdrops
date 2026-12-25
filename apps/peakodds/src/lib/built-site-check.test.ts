@@ -218,10 +218,14 @@ test('a page printing a known graphic block as raw text is named, however its ma
     '/global/code-block': '<pre><code class="language-graphic">{"type":"key-takeaways","title":"Key takeaways","alt":"Five points"}</code></pre>',
     '/au/escaped': '<p>{&quot;type&quot;: &#34;stat-tiles&#x22;, "title": "Form"}</p>',
     '/au/highlighted': '<pre><span>{</span><span>"type"</span><span>:</span> <span>"steps"</span>}<span>{"title":"x","type":"steps"}</span></pre>',
+    '/global/paragraph': '<p>{\u201ctype\u201d:\u201cstat-tiles\u201d,\u201ctitle\u201d:\u201cForm\u201d}</p>',
+    '/au/paragraph-entities': '<p>{&ldquo;type&rdquo;: &#8220;key-takeaways&#8221;}</p>',
   });
   assert.deepEqual(rawGraphicProblems(site), [
     '/global/code-block shows a raw key-takeaways graphic block instead of drawing it',
     '/au/escaped shows a raw stat-tiles graphic block instead of drawing it',
     '/au/highlighted shows a raw steps graphic block instead of drawing it',
+    '/global/paragraph shows a raw stat-tiles graphic block instead of drawing it',
+    '/au/paragraph-entities shows a raw key-takeaways graphic block instead of drawing it',
   ]);
 });

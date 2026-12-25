@@ -40,10 +40,23 @@ const META_TAG = /<meta\b[^>]*>/g;
 /** Markup whose content a reader never sees as text: scripts (ld+json included), styles, templates and comments. */
 const UNSEEN_MARKUP = /<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
 const TAG = /<[^>]*>/g;
-const CHARACTER_REFERENCE = /&(?:#(\d+)|#x([0-9a-f]+)|(quot|amp|lt|gt|apos|nbsp));/gi;
-const NAMED_CHARACTERS: Readonly<Record<string, string>> = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: '\u00a0' };
-/** The start of a JSON object up to its "type" value, with no nested object before it. */
-const JSON_TYPE = /\{[^{}]*?"type"\s*:\s*"([^"]+)"/g;
+const CHARACTER_REFERENCE = /&(?:#(\d+)|#x([0-9a-f]+)|(quot|amp|lt|gt|apos|nbsp|ldquo|rdquo));/gi;
+const NAMED_CHARACTERS: Readonly<Record<string, string>> = {
+  quot: '"',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  apos: "'",
+  nbsp: '\u00a0',
+  ldquo: '\u201c',
+  rdquo: '\u201d',
+};
+/**
+ * The start of a JSON object up to its "type" value, with no nested object
+ * before it. Quotes may be curly, as smartypants prints a block left in a
+ * paragraph.
+ */
+const JSON_TYPE = /\{[^{}]*?["\u201c\u201d]type["\u201c\u201d]\s*:\s*["\u201c\u201d]([^"\u201c\u201d]+)["\u201c\u201d]/g;
 
 /** Every <loc> in a sitemap or sitemap index, as written. */
 export function sitemapLocs(xml: string): string[] {
