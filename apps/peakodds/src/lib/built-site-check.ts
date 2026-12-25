@@ -1,10 +1,11 @@
-// What a finished build must hold for the calculator pages: every page in
+// What a finished build must hold. For the calculator pages: every page in
 // data/calculators.ts built on each of its editions and on no other, listed
 // in the @astrojs/sitemap output only where it exists, carrying the robots tag
 // isIndexable decides (lib/robots.ts), the hreflang links and Sections nav
 // state lib/calculator-pages.ts gives it, and a link to every calculator its
-// hub table and related links name. scripts/check-built-site.mjs reads the
-// build into a BuiltSite and fails the build on any problem this returns.
+// hub table and related links name. For the post pages: an og:image on the
+// site's origin whose file is in the build. scripts/check-built-site.mjs reads
+// the build into a BuiltSite and fails the build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
 import { EDITIONS } from '../data/editions.ts';
 import {
@@ -23,12 +24,15 @@ export interface BuiltSite {
   readonly page: (path: string) => string | null;
   /** Every <loc> in the sitemap index's sitemaps. */
   readonly sitemapUrls: ReadonlySet<string>;
+  /** Whether the build holds a file at a site path such as '/share/au/a-post.png'. */
+  readonly hasFile: (path: string) => boolean;
 }
 
 const LOC = /<loc>([^<]+)<\/loc>/g;
 const ROBOTS_META = /<meta\s+name="robots"\s+content="([^"]*)"/;
 const LINK_TAG = /<link\b[^>]*>/g;
 const ANCHOR_TAG = /<a\b[^>]*>/g;
+const META_TAG = /<meta\b[^>]*>/g;
 
 /** Every <loc> in a sitemap or sitemap index, as written. */
 export function sitemapLocs(xml: string): string[] {
@@ -41,6 +45,22 @@ export function calculatorBuildProblems(site: BuiltSite, origin: URL, indexable:
     ...calculatorRoutes().flatMap((route) => builtPageProblems(site, origin, indexable, route)),
     ...strayPageProblems(site, origin),
   ];
+}
+
+/** Each post page, by site path, that has no og:image on the origin or names an image the build does not hold. */
+export function shareImageProblems(site: BuiltSite, postPaths: readonly string[], origin: URL): string[] {
+  return postPaths.flatMap((path) => {
+    const html = site.page(path);
+    if (html === null) return [`${path} was not built`];
+    const image = [...html.matchAll(META_TAG)]
+      .map((match) => match[0])
+      .find((tag) => attribute(tag, 'property') === 'og:image');
+    const content = image === undefined ? undefined : attribute(image, 'content');
+    if (content === undefined) return [`${path} has no og:image`];
+    const url = URL.parse(content);
+    if (url === null || url.origin !== origin.origin) return [`${path} has og:image '${content}', which is not on ${origin.origin}`];
+    return site.hasFile(url.pathname) ? [] : [`${path} has og:image ${url.pathname}, which the build does not hold`];
+  });
 }
 
 function builtPageProblems(site: BuiltSite, origin: URL, indexable: boolean, { edition, page }: CalculatorRoute): string[] {

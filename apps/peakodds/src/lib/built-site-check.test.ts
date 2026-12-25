@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatorBuildProblems, sitemapLocs, type BuiltSite } from './built-site-check.ts';
+import { calculatorBuildProblems, shareImageProblems, sitemapLocs, type BuiltSite } from './built-site-check.ts';
 import {
   calculatorAlternates,
   calculatorHref,
@@ -66,6 +66,7 @@ function builtSite({ robots = null, odd, missing, unlisted, stray }: Changes = {
     sitemapUrls: new Set(
       [...PATHS.filter((path) => path !== unlisted), ...(stray ? [stray] : [])].map((path) => new URL(path, ORIGIN).href),
     ),
+    hasFile: () => false,
   };
 }
 
@@ -135,6 +136,47 @@ test('every calculator page on each of its editions is checked', () => {
     assert.ok(PATHS.includes(path), path);
   }
   assert.ok(!PATHS.includes('/global/flexi-calculator') && !PATHS.includes('/au/trixie-calculator'));
+});
+
+/** Post pages, each built with the og:image given, or none for null, beside the share images the build holds. */
+function postSite(pages: Readonly<Record<string, string | null>>, files: readonly string[]): BuiltSite {
+  return {
+    page: (path) => {
+      if (!Object.hasOwn(pages, path)) return null;
+      const image = pages[path];
+      const tag = image === null ? '' : `<meta property="og:image" content="${image}">`;
+      return `<html><head><meta property="og:title" content="x">${tag}</head><body></body></html>`;
+    },
+    sitemapUrls: new Set(),
+    hasFile: (path) => files.includes(path),
+  };
+}
+
+test('post pages pass when each names an og:image on the site that the build holds', () => {
+  const site = postSite(
+    { '/au/a-post': 'https://site.test/share/au/a-post.png', '/global/b-post': 'https://site.test/share/global/b-post.png' },
+    ['/share/au/a-post.png', '/share/global/b-post.png'],
+  );
+  assert.deepEqual(shareImageProblems(site, ['/au/a-post', '/global/b-post'], ORIGIN), []);
+});
+
+test('a post page with no og:image, an image the build lacks or one on another host is named', () => {
+  const site = postSite(
+    {
+      '/au/no-image': null,
+      '/au/unrendered': 'https://site.test/share/au/unrendered.png',
+      '/au/elsewhere': 'https://cdn.example/share/au/elsewhere.png',
+      '/au/relative': '/share/au/relative.png',
+    },
+    ['/share/au/elsewhere.png', '/share/au/relative.png'],
+  );
+  assert.deepEqual(shareImageProblems(site, ['/au/no-image', '/au/unrendered', '/au/elsewhere', '/au/relative', '/au/unbuilt'], ORIGIN), [
+    '/au/no-image has no og:image',
+    '/au/unrendered has og:image /share/au/unrendered.png, which the build does not hold',
+    "/au/elsewhere has og:image 'https://cdn.example/share/au/elsewhere.png', which is not on https://site.test",
+    "/au/relative has og:image '/share/au/relative.png', which is not on https://site.test",
+    '/au/unbuilt was not built',
+  ]);
 });
 
 test('sitemap locations are read from a sitemap index and a sitemap as written', () => {
