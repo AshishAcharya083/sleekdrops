@@ -8,13 +8,15 @@ import { getEditionPosts, type PeakOddsPost } from '@lib/posts';
 import { sportMastheadArtwork } from '@lib/artwork';
 import { formatPubDate } from '@lib/format';
 import { sportSlug } from '@lib/listing';
-import { pageMeta } from '@lib/page-meta';
+import { postMeta } from '@lib/page-meta';
+import { postCanonicalUrl } from '@lib/preview';
 import ArticleHead from '@components/preview/ArticleHead.astro';
 import MatchPreview from '@components/preview/MatchPreview.astro';
 import Masthead from '@components/listing/Masthead.astro';
 import Breadcrumbs from '@components/listing/Breadcrumbs.astro';
 import Fact from '@components/listing/Fact.astro';
 import PostBody from '@components/article/PostBody.astro';
+import ShareLink from '@components/article/ShareLink.astro';
 import SourceList from '@components/article/SourceList.astro';
 import OfferBoard from '@components/offers/OfferBoard.astro';
 
@@ -38,19 +40,21 @@ interface Props {
 const { edition, post } = Astro.props;
 const isPreview = post.postType === 'preview';
 const typeLabel = post.postType === 'guide' ? 'Guide' : 'Article';
-const meta = pageMeta(edition, { heading: post.title, summary: post.title });
+const meta = postMeta(edition, post);
+if (!Astro.site) throw new Error('PEAKODDS_SITE_URL is not set');
+const canonicalUrl = postCanonicalUrl(post, Astro.site);
 ---
 
 <SiteLayout
   title={meta.title}
-  description={post.description || meta.description}
+  description={meta.description}
   canonicalPath={editionHref(edition.id, post.slug)}
   edition={edition}
 >
   <ArticleHead slot="head" edition={edition} post={post} />
   {
     isPreview ? (
-      <MatchPreview edition={edition} post={post} now={new Date()} />
+      <MatchPreview edition={edition} post={post} now={new Date()} canonicalUrl={canonicalUrl} />
     ) : (
       <article class="post">
         <Masthead
@@ -77,6 +81,7 @@ const meta = pageMeta(edition, { heading: post.title, summary: post.title });
               </Fact>
             )
           }
+          <ShareLink url={canonicalUrl} noun={typeLabel.toLowerCase()} />
         </Masthead>
         <div class="column">
           <PostBody markdown={post.body} sourceCount={post.sources.length} />

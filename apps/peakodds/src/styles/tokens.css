@@ -223,6 +223,7 @@
   --width-consent: 680px; /* the consent banner */
   --width-contact-card: clamp(360px, 38vw, 472px); /* the Advertise contact card beside the hero text */
   --width-preview-rail: 320px; /* a match preview's rail: The range and its offer */
+  --width-share-link: 560px; /* a post's copy-link row under its masthead facts */
 
   /* The edition picker and the 404 page */
   --width-picker: 820px; /* the picker's centred column */
