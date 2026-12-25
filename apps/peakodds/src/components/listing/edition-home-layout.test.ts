@@ -27,6 +27,11 @@ test('the home runs masthead, games board, Offers, Guides and articles, then Spo
   );
 });
 
+test('the home leaves out the Upcoming previews section, heading and all, when it has no upcoming previews', () => {
+  assert.match(home, /\{listing\.upcoming\.length > 0 && <GamesBoard /);
+  assert.doesNotMatch(home + boardSource, /EmptyPanel|No upcoming previews|slot name="empty"/);
+});
+
 test('the masthead band never widens the page, even while its highlight slaps in', () => {
   assert.match(withoutMotionBlocks(masthead), /overflow-x:\s*clip/);
 });
