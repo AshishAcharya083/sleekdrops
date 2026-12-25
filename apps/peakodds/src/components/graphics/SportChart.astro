@@ -2,7 +2,7 @@
 // The body every sport chart shares inside the graphic frame, which names its
 // kind and tags it Illustrative when its figures are assumed: the result in
 // words, the drawing, the key, and the tables that list every figure in the
-// frame's data slot. ProgressionChart.astro and SurfacePlacement.astro lay
+// frame's data slot, which the frame shows under Show the data. ProgressionChart.astro and SurfacePlacement.astro lay
 // their block out with lib/ and render it here. Text from the block goes
 // through Cited, so its [n] markers link like the prose.
 import ChartSvg from '@components/graphics/ChartSvg.astro';
@@ -31,6 +31,7 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
   sources={graphic.sources}
   assumptions={graphic.assumptions}
   postSources={postSources}
+  dataDisclosure
 >
   <div class="sport-chart" style={`--sg-fill: ${sportFill(view.sport)}`}>
     <p class="result"><Cited html={cited(view.result)} /></p>
@@ -141,8 +142,13 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
     padding: 0;
   }
 
+  /* Inset like the frame's Show the data toggle above the tables. */
+  .table-wrap {
+    padding: 0 var(--space-5-5) var(--space-4);
+  }
+
   .table-wrap + .table-wrap {
-    margin-top: var(--space-3);
+    padding-top: var(--space-1);
   }
 
   .table {
@@ -209,6 +215,7 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
     }
 
     .table-wrap {
+      padding-inline: var(--space-4);
       overflow-x: auto;
     }
 
