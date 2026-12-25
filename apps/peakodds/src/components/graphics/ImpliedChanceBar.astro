@@ -1,15 +1,16 @@
 ---
-// The chance each selection's decimal odds imply, worked out here from the
-// odds (lib/odds.ts impliedChance), never taken from the block: each price
-// beside the shared ChanceBar, the rounded chances added up, the line that
-// they are implied by the odds and not our prediction, and when the prices
-// were seen, in the edition's zone.
-import ChanceBar from '@components/ui/ChanceBar.astro';
+// The chance each selection's decimal odds imply, worked out from the odds,
+// never taken from the block: each price as an OddsChip row with the shared
+// ChanceBar, the rounded chances added up, and OddsChip's line that they are
+// implied by the odds and not our prediction, with when the prices were seen
+// in the edition's zone.
+import OddsChip from '@components/ui/OddsChip.astro';
 import type { Edition } from '@data/editions';
-import { formatAsAt } from '@lib/format';
+import { citedTextHtml } from '@lib/markdown';
 import { IMPLIED_CHANCE_LABEL, type GraphicOf } from '@lib/graphic-spec';
 import { impliedChanceView } from '@lib/graphic-view';
 import type { PostSource } from '@lib/posts';
+import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
@@ -20,7 +21,6 @@ interface Props {
 
 const { graphic, edition, postSources = [] } = Astro.props;
 const view = impliedChanceView(graphic.data);
-const seenAt = new Date(graphic.data.seenAt);
 ---
 
 <GraphicFrame
@@ -36,14 +36,9 @@ const seenAt = new Date(graphic.data.seenAt);
     {
       view.rows.map((row) => (
         <li class="row">
-          <span class="name">{row.label}</span>
-          <span class="price">
-            <b>{row.price}</b>
-            <span>Decimal odds</span>
-          </span>
-          <span class="bar">
-            <ChanceBar chance={row.chance} />
-          </span>
+          <OddsChip look="row" odds={row.odds}>
+            <Cited html={citedTextHtml(row.label, postSources.length)} />
+          </OddsChip>
         </li>
       ))
     }
@@ -56,10 +51,9 @@ const seenAt = new Date(graphic.data.seenAt);
       </p>
     )
   }
-  <p class="label">
-    Implied by the odds, not our prediction
-    <span class="as-at">As at <time datetime={seenAt.toISOString()}>{formatAsAt(seenAt, edition)}</time></span>
-  </p>
+  <div class="stamp">
+    <OddsChip look="as-at" asAt={new Date(graphic.data.seenAt)} edition={edition} />
+  </div>
 </GraphicFrame>
 
 <style>
@@ -72,44 +66,8 @@ const seenAt = new Date(graphic.data.seenAt);
   }
 
   .row {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.6fr);
-    gap: var(--space-2) var(--space-4);
-    align-items: center;
     margin: 0;
-    padding: var(--space-3) var(--space-3-5);
-    border: var(--border-ink) solid var(--color-ink);
-    border-radius: var(--radius-chip);
-    background: var(--color-cream);
-    color: var(--color-ink);
-  }
-
-  .name {
-    min-width: 0;
-    font: 800 var(--text-body) / 1.3 var(--font-body);
-    overflow-wrap: anywhere;
-  }
-
-  .price {
-    display: grid;
-    justify-items: start;
-  }
-
-  .price b {
-    font: 800 var(--text-3xl) / 1 var(--font-mono);
-    letter-spacing: var(--tracking-price);
-  }
-
-  .price span {
-    margin-top: var(--space-1);
-    color: var(--color-muted);
-    font: 700 var(--text-label-xs) / 1.2 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  .bar {
-    min-width: 0;
+    padding: 0;
   }
 
   .total {
@@ -129,48 +87,18 @@ const seenAt = new Date(graphic.data.seenAt);
     font-weight: 800;
   }
 
-  .label {
-    margin: var(--space-3) var(--space-5-5) 0;
-    padding: var(--space-2-5) 0 var(--space-3-5);
-    border-top: var(--border-tag) dashed var(--color-rule);
-    color: var(--color-ink);
-    font: 700 var(--text-sm) / 1.35 var(--font-body);
-  }
-
-  .as-at {
-    display: block;
-    margin-top: var(--space-1);
-    color: var(--color-muted);
-    font: 700 var(--text-label-sm) / 1.5 var(--font-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-  }
-
-  /* The zone stays with its time, so it never ends a line alone. */
-  .as-at time {
-    color: var(--color-ink-2);
-    white-space: nowrap;
+  .stamp {
+    padding: 0 var(--space-5-5) var(--space-3-5);
   }
 
   @media (max-width: 640px) {
-    .rows {
+    .rows,
+    .stamp {
       padding-inline: var(--space-4);
-    }
-
-    .row {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    .bar {
-      grid-column: 1 / -1;
     }
 
     .total {
       padding-inline: calc(var(--space-4) + var(--space-3-5));
-    }
-
-    .label {
-      margin-inline: var(--space-4);
     }
   }
 </style>

@@ -3,29 +3,54 @@
 // price, the chance it implies on the shared ChanceBar and labelled as not our
 // prediction, and when and in which zone it was seen. Inside a [data-expired]
 // scope the chip greys; the not-a-prediction line stays ink.
+//
+// Looks: the whole chip (chip); one line of a list of prices, its selection's
+// name in the default slot beside the price and its chance (row); and the
+// not-a-prediction line with the as-at stamp that a list of rows shares (as-at).
 import type { Edition } from '@data/editions';
 import { formatAsAt } from '@lib/format';
 import { formatDecimalOdds, impliedChance } from '@lib/odds';
 import ChanceBar from '@components/ui/ChanceBar.astro';
 
-interface Props {
-  /** A decimal price above 1. */
-  odds: number;
-  asAt: Date;
-  edition: Edition;
-}
+type Props =
+  | { look?: 'chip'; /** A decimal price above 1. */ odds: number; asAt: Date; edition: Edition }
+  | { look: 'row'; odds: number; asAt?: never; edition?: never }
+  | { look: 'as-at'; odds?: never; asAt: Date; edition: Edition };
 
-const { odds, asAt, edition } = Astro.props;
+const { look = 'chip', odds, asAt, edition } = Astro.props;
 ---
 
-<div class="chip">
-  <span class="price">{formatDecimalOdds(odds)}</span>
-  <span class="unit">Decimal odds</span>
-  <div class="implied">
-    <ChanceBar chance={impliedChance(odds)} />
-  </div>
-  <p class="label">Implied by the odds, not our prediction</p>
-  <p class="as-at">As at <time datetime={asAt.toISOString()}>{formatAsAt(asAt, edition)}</time></p>
+<div class="chip" data-look={look}>
+  {
+    look === 'row' && (
+      <span class="name">
+        <slot />
+      </span>
+    )
+  }
+  {
+    odds !== undefined && (
+      <>
+        <span class="figure">
+          <span class="price">{formatDecimalOdds(odds)}</span>
+          <span class="unit">Decimal odds</span>
+        </span>
+        <div class="implied">
+          <ChanceBar chance={impliedChance(odds)} />
+        </div>
+      </>
+    )
+  }
+  {
+    asAt !== undefined && edition !== undefined && (
+      <>
+        <p class="label">Implied by the odds, not our prediction</p>
+        <p class="as-at">
+          As at <time datetime={asAt.toISOString()}>{formatAsAt(asAt, edition)}</time>
+        </p>
+      </>
+    )
+  }
 </div>
 
 <style>
@@ -37,15 +62,18 @@ const { odds, asAt, edition } = Astro.props;
     background: var(--color-cream);
   }
 
+  .figure {
+    display: grid;
+    justify-items: start;
+  }
+
   .price {
-    display: block;
     color: var(--color-ink);
     font: 800 var(--text-odds) / 1 var(--font-mono);
     letter-spacing: var(--tracking-price);
   }
 
   .unit {
-    display: block;
     margin-top: var(--space-1-5);
     color: var(--color-muted);
     font: 700 var(--text-label-sm) / 1.2 var(--font-mono);
@@ -54,6 +82,7 @@ const { odds, asAt, edition } = Astro.props;
   }
 
   .implied {
+    min-width: 0;
     margin-top: var(--space-3-5);
   }
 
@@ -79,11 +108,56 @@ const { odds, asAt, edition } = Astro.props;
     white-space: nowrap;
   }
 
-  :global([data-expired]) .chip {
+  .chip[data-look='row'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1.6fr);
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+    padding: var(--space-3) var(--space-3-5);
+    color: var(--color-ink);
+  }
+
+  .name {
+    min-width: 0;
+    font: 800 var(--text-body) / 1.3 var(--font-body);
+    overflow-wrap: anywhere;
+  }
+
+  [data-look='row'] .price {
+    font-size: var(--text-3xl);
+  }
+
+  [data-look='row'] .unit {
+    margin-top: var(--space-1);
+    font-size: var(--text-label-xs);
+  }
+
+  [data-look='row'] .implied {
+    margin-top: 0;
+  }
+
+  .chip[data-look='as-at'] {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  :global([data-expired]) .chip:not([data-look='as-at']) {
     background: var(--color-paper);
   }
 
   :global([data-expired]) .price {
     color: var(--color-muted);
+  }
+
+  @media (max-width: 640px) {
+    .chip[data-look='row'] {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    [data-look='row'] .implied {
+      grid-column: 1 / -1;
+    }
   }
 </style>

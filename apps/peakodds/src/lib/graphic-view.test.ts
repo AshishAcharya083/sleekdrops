@@ -85,8 +85,8 @@ test('implied chances come from the odds, and the total adds up the rounded chan
   };
   const view = impliedChanceView(data);
   assert.deepEqual(view.rows, [
-    { label: 'Over 1.5', price: '2.10', chance: 48 },
-    { label: 'Under 1.5', price: '1.75', chance: 57 },
+    { label: 'Over 1.5', odds: 2.1 },
+    { label: 'Under 1.5', odds: 1.75 },
   ]);
   assert.equal(view.total, '105%');
   assert.equal(impliedChanceView({ ...data, selections: [data.selections[0]] }).total, null);

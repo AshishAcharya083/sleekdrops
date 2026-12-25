@@ -3,7 +3,7 @@
 // scale, and implied chances from the odds. Nothing here reads the clock.
 import { formatPercent } from './format.ts';
 import { numbersIn, type GraphicOf } from './graphic-spec.ts';
-import { formatDecimalOdds, impliedChance } from './odds.ts';
+import { impliedChance } from './odds.ts';
 
 /** How a figure is labelled: researched, or one of the graphic's own assumptions. */
 export type FigureTone = 'fact' | 'assumption';
@@ -102,18 +102,15 @@ export function comparisonView({ rows }: GraphicOf<'comparison'>['data']): Compa
 }
 
 export interface ImpliedChanceView {
-  readonly rows: readonly { readonly label: string; readonly price: string; readonly chance: number }[];
+  /** Each selection and its decimal price, which OddsChip shows with the chance it implies. */
+  readonly rows: readonly { readonly label: string; readonly odds: number }[];
   /** The rounded chances added up, as written: '105%'. Null for a single selection. */
   readonly total: string | null;
 }
 
-/** Each selection's price and the whole-percent chance it implies, worked out from the odds, never taken from the block. */
+/** Each selection's price, and the whole-percent chances its odds imply added up, worked out from the odds, never taken from the block. */
 export function impliedChanceView({ selections }: GraphicOf<'implied-chance-bar'>['data']): ImpliedChanceView {
-  const rows = selections.map((selection) => ({
-    label: selection.label,
-    price: formatDecimalOdds(selection.decimalOdds),
-    chance: impliedChance(selection.decimalOdds),
-  }));
-  const total = rows.reduce((sum, row) => sum + row.chance, 0);
+  const rows = selections.map((selection) => ({ label: selection.label, odds: selection.decimalOdds }));
+  const total = rows.reduce((sum, row) => sum + impliedChance(row.odds), 0);
   return { rows, total: rows.length > 1 ? formatPercent(total) : null };
 }
