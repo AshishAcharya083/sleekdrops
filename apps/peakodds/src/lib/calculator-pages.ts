@@ -4,6 +4,7 @@
 // calculators, the other edition's copy of a page for hreflang and the
 // edition switch, and each page's FAQPage and WebApplication structured data.
 import {
+  CALCULATOR_PAGES,
   MAIN_CALCULATOR_SLUG,
   calculatorPagesFor,
   type BetTypePage,
@@ -35,18 +36,21 @@ export function calculatorHref(editionId: EditionId, page: Pick<CalculatorPage, 
 }
 
 /**
- * Fails the build when a post would share a calculator page's address:
- * /<edition>/<calculator> and /<edition>/<slug> have the same shape.
+ * Fails the build when a post takes any calculator page's slug, on any
+ * edition: /<edition>/<calculator> and /<edition>/<slug> have the same shape,
+ * and the built-site check counts a page at a calculator's address on an
+ * edition without that calculator as one built on the wrong edition.
  */
 export function assertNoCalculatorSlugClash(editionId: EditionId, posts: readonly { readonly slug: string }[]): void {
-  const slugs = new Set(calculatorPagesFor(editionId).map((page) => page.slug));
-  const clash = posts.find((post) => slugs.has(post.slug));
+  const clash = posts.find((post) => CALCULATOR_SLUGS.has(post.slug));
   if (clash) {
     throw new Error(
-      `The PunterGang calculator page and the post '${clash.slug}' would both be ${editionHref(editionId, clash.slug)}. Rename the post's slug.`,
+      `The post ${editionHref(editionId, clash.slug)} takes the slug of a PunterGang calculator page. Rename the post's slug.`,
     );
   }
 }
+
+const CALCULATOR_SLUGS: ReadonlySet<string> = new Set(CALCULATOR_PAGES.map((page) => page.slug));
 
 /** What a page is called in links and crumbs: its title before the dash, such as 'Lucky 15 Calculator'. */
 export function calculatorName(page: Pick<CalculatorPage, 'title'>): string {

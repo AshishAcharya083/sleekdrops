@@ -158,10 +158,11 @@ test('the structured data is a WebApplication and a FAQPage of the page\'s own q
   );
 });
 
-test('a post whose slug is a calculator page\'s fails the build, naming both', () => {
+test('a post whose slug is any calculator page\'s, on either edition, fails the build, naming it', () => {
   assert.throws(() => assertNoCalculatorSlugClash('global', [{ slug: 'ashes-preview' }, { slug: 'lucky-15-calculator' }]), {
-    message: "The PunterGang calculator page and the post 'lucky-15-calculator' would both be /global/lucky-15-calculator. Rename the post's slug.",
+    message: "The post /global/lucky-15-calculator takes the slug of a PunterGang calculator page. Rename the post's slug.",
   });
-  assert.throws(() => assertNoCalculatorSlugClash('global', [{ slug: 'single-calculator' }]), /'single-calculator'/);
-  assert.doesNotThrow(() => assertNoCalculatorSlugClash('au', [{ slug: 'lucky-15-calculator' }, { slug: 'single-calculator' }]));
+  assert.throws(() => assertNoCalculatorSlugClash('au', [{ slug: 'single-calculator' }]), /\/au\/single-calculator/);
+  assert.throws(() => assertNoCalculatorSlugClash('global', [{ slug: 'multi-calculator' }]), /\/global\/multi-calculator/);
+  assert.doesNotThrow(() => assertNoCalculatorSlugClash('au', [{ slug: 'ashes-preview' }]));
 });
