@@ -12,6 +12,16 @@ import {
   relatedCalculators,
 } from './calculator-pages.ts';
 
+/** The bet-type pages only the Global edition has, each opening on its own bet. */
+const GLOBAL_ONLY_BET_PAGES = [
+  'trixie-calculator',
+  'patent-calculator',
+  'yankee-calculator',
+  'lucky-31-calculator',
+  'lucky-63-calculator',
+  'single-calculator',
+];
+
 test('there is one route for every calculator page on every edition it lists', () => {
   const routes = calculatorRoutes().map(({ edition, page }) => `${edition.id} ${page.slug}`);
   const expected = CALCULATOR_PAGES.flatMap((page) => page.editions.map((edition) => `${edition} ${page.slug}`));
@@ -29,6 +39,9 @@ test('the bet routes open each landing page on its own preset bet type', () => {
   assert.ok(presets.includes('au multi-calculator multi'));
   assert.ok(presets.includes('au each-way-calculator single each way'));
   assert.ok(presets.includes('global each-way-calculator single each way'));
+  for (const type of ['trixie', 'patent', 'yankee', 'lucky-31', 'lucky-63', 'single']) {
+    assert.ok(presets.includes(`global ${type}-calculator ${type}`), type);
+  }
   assert.equal(presets.filter((preset) => preset.endsWith('each way')).length, 2, 'only the each way pages start each way');
   assert.ok(calculatorRoutes('bet').every(({ page }) => page.kind === 'bet'));
 });
@@ -60,6 +73,21 @@ test('the hub table lists every other calculator on its edition, in order, with 
   const global = calculatorReference('global').map((row) => row.href);
   assert.equal(global.length, calculatorRoutes().filter(({ edition }) => edition.id === 'global').length - 1);
   assert.ok(!global.includes('/global/bet-calculator') && !global.includes('/global/flexi-calculator'));
+  for (const slug of [...GLOBAL_ONLY_BET_PAGES, 'dutching-calculator']) assert.ok(global.includes(`/global/${slug}`), slug);
+});
+
+test('each hub links every page in its edition\'s table: the six Global-only pages and dutching on Global, dutching on AU', () => {
+  const linked = (edition: 'au' | 'global'): string[] =>
+    relatedCalculators(edition, calculatorPage(edition, 'bet-calculator')).map((link) => link.href);
+  for (const edition of ['au', 'global'] as const) {
+    assert.deepEqual(
+      [...linked(edition)].sort(),
+      calculatorReference(edition).map((row) => row.href).sort(),
+      edition,
+    );
+  }
+  for (const slug of [...GLOBAL_ONLY_BET_PAGES, 'dutching-calculator']) assert.ok(linked('global').includes(`/global/${slug}`), slug);
+  assert.ok(linked('au').includes('/au/dutching-calculator'));
 });
 
 test('a page\'s related calculators come in its own order, each with its name, link and summary', () => {
@@ -91,7 +119,7 @@ test('a page on both editions names both copies for hreflang, and a page on one 
       { hreflang: 'en-GB', href: `/global/${slug}` },
     ]);
   }
-  for (const slug of ['lucky-15-calculator', 'multi-calculator', 'same-game-multi-calculator', 'flexi-calculator']) {
+  for (const slug of ['lucky-15-calculator', 'multi-calculator', 'same-game-multi-calculator', 'flexi-calculator', ...GLOBAL_ONLY_BET_PAGES]) {
     assert.deepEqual(calculatorAlternates(slug), [], slug);
   }
 });
@@ -101,6 +129,7 @@ test('the edition switch keeps to the same calculator where the other edition ha
   assert.equal(calculatorSwitchHref('global', 'au', '/global/bet-calculator'), '/au/bet-calculator');
   assert.equal(calculatorSwitchHref('global', 'global', '/global/lay-calculator'), '/global/lay-calculator');
   assert.equal(calculatorSwitchHref('global', 'au', '/global/lucky-15-calculator'), null);
+  assert.equal(calculatorSwitchHref('global', 'au', '/global/single-calculator'), null);
   assert.equal(calculatorSwitchHref('au', 'global', '/au/flexi-calculator'), null);
   assert.equal(calculatorSwitchHref('au', 'global', '/au/privacy'), null);
 });
@@ -129,9 +158,11 @@ test('the structured data is a WebApplication and a FAQPage of the page\'s own q
   );
 });
 
-test('a post whose slug is a calculator page\'s fails the build, naming both', () => {
+test('a post whose slug is any calculator page\'s, on either edition, fails the build, naming it', () => {
   assert.throws(() => assertNoCalculatorSlugClash('global', [{ slug: 'ashes-preview' }, { slug: 'lucky-15-calculator' }]), {
-    message: "The PunterGang calculator page and the post 'lucky-15-calculator' would both be /global/lucky-15-calculator. Rename the post's slug.",
+    message: "The post /global/lucky-15-calculator takes the slug of a PunterGang calculator page. Rename the post's slug.",
   });
-  assert.doesNotThrow(() => assertNoCalculatorSlugClash('au', [{ slug: 'lucky-15-calculator' }]));
+  assert.throws(() => assertNoCalculatorSlugClash('au', [{ slug: 'single-calculator' }]), /\/au\/single-calculator/);
+  assert.throws(() => assertNoCalculatorSlugClash('global', [{ slug: 'multi-calculator' }]), /\/global\/multi-calculator/);
+  assert.doesNotThrow(() => assertNoCalculatorSlugClash('au', [{ slug: 'ashes-preview' }]));
 });
