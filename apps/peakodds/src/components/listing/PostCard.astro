@@ -5,9 +5,12 @@
 // starts or was published. A preview with a start is an expiry scope: once
 // its event starts, even on a page built before, it turns warm grey, its stub
 // shows a decorative Expired stamp and its title link gains a hidden
-// ', expired', so the state is read out once.
+// ', expired', so the state is read out once. A post from the other edition
+// links to its page in that edition and carries that edition's tag beside the
+// eyebrow; its times still read in the listing edition's zone.
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { sportGlyph } from '@lib/artwork';
 import { formatKickOff, formatPubDate } from '@lib/format';
@@ -32,6 +35,7 @@ const readingTag = post.postType === 'guide' ? 'Guide' : 'Article';
 const eyebrow = isPreview ? [post.sport, ...(round ? [round] : [])] : [readingTag, post.sport];
 const words = startWords(post.sport);
 const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
+const fromOtherEdition = post.editionId !== edition.id;
 ---
 
 <article
@@ -64,9 +68,16 @@ const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
   <div class="post-card-body">
     <div class="post-card-meta">
       <Eyebrow parts={eyebrow} />
+      {
+        fromOtherEdition && (
+          <span class="post-card-edition" data-edition={post.editionId}>
+            <Eyebrow parts={[editionLabel(post.editionId)]} />
+          </span>
+        )
+      }
     </div>
     <h3 class="post-card-title">
-      <a href={editionHref(edition.id, post.slug)}>
+      <a href={editionHref(post.editionId, post.slug)}>
         {post.title}{startsAt && <span class="visually-hidden" data-expiry-notice hidden={!isExpired}>, expired</span>}
       </a>
     </h3>
@@ -192,8 +203,34 @@ const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
 
   .post-card-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1-5) var(--space-2);
     min-height: 24px;
+  }
+
+  .post-card-edition {
+    --eyebrow-color: var(--color-ink);
+    --eyebrow-size: var(--text-label-sm);
+    flex: none;
+    display: inline-flex;
+    padding: 1px 7px;
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    white-space: nowrap;
+  }
+
+  .post-card-edition[data-edition='au'] {
+    background: var(--color-lime);
+  }
+
+  .post-card-edition[data-edition='global'] {
+    background: var(--color-sky);
+  }
+
+  .post-card[data-expired] .post-card-edition {
+    background: var(--color-grey-2);
   }
 
   .post-card-title {

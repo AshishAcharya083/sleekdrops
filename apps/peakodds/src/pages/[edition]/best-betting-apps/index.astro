@@ -9,14 +9,15 @@ import { assertNoBettingAppsSlugClash, bettingAppsIndexPage, type BettingAppsPag
 import { buildNow } from '@lib/build-clock';
 import { editionListing } from '@lib/listing';
 import { bettingAppsMeta } from '@lib/page-meta';
-import { getEditionPosts } from '@lib/posts';
+import { getEditionPosts, loadPosts } from '@lib/posts';
 
 // The All page in the Global edition; any other edition's own country, such as Australia in AU.
 export const getStaticPaths = (async () => {
+  const allPosts = await loadPosts();
   const paths = await Promise.all(
     EDITIONS.map(async (edition) => {
       const posts = await getEditionPosts(edition.id);
-      assertNoBettingAppsSlugClash(edition.id, posts, editionListing(posts, buildNow()).sports);
+      assertNoBettingAppsSlugClash(edition.id, posts, editionListing(allPosts, buildNow(), edition.id).sports);
       const page = bettingAppsIndexPage(edition.id);
       return page === null ? [] : [{ params: { edition: edition.id }, props: { edition, page } }];
     }),

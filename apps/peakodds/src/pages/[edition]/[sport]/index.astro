@@ -6,21 +6,19 @@ import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { assertNoSportSlugClash, editionListing, type EditionListing, type SportListing } from '@lib/listing';
 import { pageMeta } from '@lib/page-meta';
-import { getEditionPosts } from '@lib/posts';
+import { loadPosts } from '@lib/posts';
 
 export const getStaticPaths = (async () => {
   const now = buildNow();
-  const paths = await Promise.all(
-    EDITIONS.map(async (edition) => {
-      const listing = editionListing(await getEditionPosts(edition.id), now);
-      assertNoSportSlugClash(edition.id, listing);
-      return listing.sports.map((sport) => ({
-        params: { edition: edition.id, sport: sport.slug },
-        props: { edition, listing, sport, now },
-      }));
-    }),
-  );
-  return paths.flat();
+  const posts = await loadPosts();
+  return EDITIONS.flatMap((edition) => {
+    const listing = editionListing(posts, now, edition.id);
+    assertNoSportSlugClash(edition.id, listing);
+    return listing.sports.map((sport) => ({
+      params: { edition: edition.id, sport: sport.slug },
+      props: { edition, listing, sport, now },
+    }));
+  });
 }) satisfies GetStaticPaths;
 
 interface Props {
