@@ -54,6 +54,10 @@ test('a day heading is one row tall enough for its marker, so every first ticket
   assert.match(marker, /padding:\s*3px 7px/);
 });
 
+test("a card's edition tag follows its eyebrow at the row's start, whether it fits beside it or wraps under it", () => {
+  assert.doesNotMatch(postCard, /justify-content:\s*(?:space-between|flex-end|end)|margin-(?:left|inline-start):\s*auto/);
+});
+
 test('names and headings on the home never break inside a word', () => {
   assert.match(cssRule(board, '.weekday'), /white-space:\s*nowrap/);
   assert.match(cssRule(board, '.date'), /white-space:\s*nowrap/);
