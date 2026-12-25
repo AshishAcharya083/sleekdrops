@@ -60,7 +60,12 @@ export interface WebSearchDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-type SearchService = 'web_access' | 'searxng';
+export const SEARCH_SERVICES = ['web_access', 'searxng'] as const;
+export type SearchService = (typeof SEARCH_SERVICES)[number];
+
+export function isSearchService(value: unknown): value is SearchService {
+  return typeof value === 'string' && (SEARCH_SERVICES as readonly string[]).includes(value);
+}
 
 interface Patience {
   paceWaitMs: number;
@@ -218,10 +223,9 @@ function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): 
   }
   const answers = outcomes.flatMap((outcome) => (outcome.status === 'fulfilled' ? [outcome.value] : []));
   if (answers.length === 0) return;
-  const by = (service: SearchService) => answers.filter(({ answeredBy }) => answeredBy === service).length;
+  const answeredBy = SEARCH_SERVICES.map((service) => [service, answers.filter((answer) => answer.answeredBy === service).length]);
   log.info('web searches answered', {
-    web_access: by('web_access'),
-    searxng: by('searxng'),
+    ...Object.fromEntries(answeredBy),
     without_results: answers.filter(({ hits }) => hits.length === 0).length,
   });
 }

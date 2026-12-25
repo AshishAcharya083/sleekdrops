@@ -3,7 +3,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordingLogger } from '../lib/recordingLogger.js';
 import { MINUTE_MS } from '../lib/timeUnits.js';
-import { createWebAccess, type WebAccessDeps } from './webAccess.js';
+import { createWebAccess, isSearchCategory, SEARCH_CATEGORIES, type WebAccessDeps } from './webAccess.js';
 import { failed, fakeWebAccess, found, paceReached, unreachable, type WebAccessReply } from './webAccessFake.js';
 
 const URL_AND_TOKEN = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
@@ -47,6 +47,11 @@ test('without a token no Authorization header is sent', async () => {
   assert.equal(service.calls[0].authorization, null);
 });
 
+test('a search category is one of the listed ones', () => {
+  assert.ok(SEARCH_CATEGORIES.every(isSearchCategory));
+  assert.ok(!['news', '', null].some(isSearchCategory));
+});
+
 test('without an address the client is neither configured nor ready', () => {
   const client = createWebAccess();
 
@@ -56,6 +61,7 @@ test('without an address the client is neither configured nor ready', () => {
 
 test('a reached pace limit is a wait, in whichever unit the service names it', async () => {
   for (const [wait, retryInMs] of [
+    ['0 seconds', 1_000],
     ['1 second', 1_000],
     ['57 seconds', 57_000],
     ['3 minutes', 180_000],
@@ -184,7 +190,7 @@ test('two failures in a row set the service aside for five minutes, with one lin
     {
       level: 'warn',
       message: 'web access set aside after repeated failures',
-      fields: { minutes: 5, error: 'web access could not be reached: connect ECONNREFUSED' },
+      fields: { set_aside_minutes: 5, error: 'web access could not be reached: connect ECONNREFUSED' },
     },
   ]);
 
@@ -248,11 +254,11 @@ test('pages that run out of time count towards setting the service aside, and a 
   assert.equal(gone.ready(), true);
 });
 
-test('an answer that is not the documented one is a failure that names its status', async () => {
+test('an answer that is not the documented one is a failure that says what was asked and what came back', async () => {
   for (const [reply, message] of [
-    [{ status: 502, text: 'Bad Gateway' }, 'web access failed (HTTP 502): Bad Gateway'],
-    [{ status: 200, text: '<html>Sign in</html>' }, 'web access failed (HTTP 200): <html>Sign in</html>'],
-    [{ status: 404, body: { detail: 'Not Found' } }, 'web access failed (HTTP 404): {"detail":"Not Found"}'],
+    [{ status: 502, text: 'Bad Gateway' }, 'web access page read failed (HTTP 502): Bad Gateway'],
+    [{ status: 200, text: '<html>Sign in</html>' }, 'web access page read answered with something other than JSON'],
+    [{ status: 404, body: { detail: 'Not Found' } }, 'web access page read failed (HTTP 404): {"detail":"Not Found"}'],
   ] as const) {
     const { client } = clientAnswering(reply);
     await assert.rejects(client.readPage('https://example.com/', 12_000), { message });
@@ -273,7 +279,7 @@ test('a refused token sets the service aside, and the token is in neither the er
 
   for (const query of ['one', 'two']) {
     await assert.rejects(client.search(query, 'general', 6), (err: Error) => {
-      assert.match(err.message, /^web access failed \(HTTP 401\)/);
+      assert.match(err.message, /^web access general search failed \(HTTP 401\)/);
       assert.ok(!err.message.includes(URL_AND_TOKEN.token));
       return true;
     });
@@ -325,6 +331,6 @@ test('a redirect is not followed, so the token goes nowhere else', async () => {
   };
   const client = createWebAccess({ ...URL_AND_TOKEN, fetch: moved });
 
-  await assert.rejects(client.search('anything', 'general', 10), { message: 'web access failed (HTTP 302)' });
+  await assert.rejects(client.search('anything', 'general', 10), { message: 'web access general search failed (HTTP 302)' });
   assert.equal(redirect, 'manual');
 });

@@ -17,6 +17,10 @@ export class HttpStatusError extends Error {
 }
 
 export async function httpStatusError(service: string, operation: string, res: Response): Promise<HttpStatusError> {
-  const body = excerpt(await res.text().catch(() => ''), ERROR_BODY_CHARS);
-  return new HttpStatusError(`${service} ${operation} failed (HTTP ${res.status})${body ? `: ${body}` : ''}`, res.status);
+  return httpStatusErrorOf(service, operation, res.status, await res.text().catch(() => ''));
+}
+
+export function httpStatusErrorOf(service: string, operation: string, status: number, text: string): HttpStatusError {
+  const body = excerpt(text, ERROR_BODY_CHARS);
+  return new HttpStatusError(`${service} ${operation} failed (HTTP ${status})${body ? `: ${body}` : ''}`, status);
 }

@@ -10,7 +10,7 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { withEnv } from '../lib/testEnv.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessCall, type WebAccessReply } from './webAccessFake.js';
-import { formatSearches, imageSearch, webSearch, webSearchMany } from './webSearch.js';
+import { formatSearches, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
 import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
@@ -285,6 +285,11 @@ test('with the service switched off SearXNG answers every search, and the servic
   assert.ok(service.calls.length <= 3, `the service was asked ${service.calls.length} times`);
   assert.equal(searxng.requested.length, queries.length);
   assert.equal(lines.filter(({ message }) => message === 'web access set aside after repeated failures').length, 1);
+});
+
+test('a search service is one of the listed ones', () => {
+  assert.ok(SEARCH_SERVICES.every(isSearchService));
+  assert.ok(!['google', '', null].some(isSearchService));
 });
 
 test('the log says how many searches each service answered', async () => {
