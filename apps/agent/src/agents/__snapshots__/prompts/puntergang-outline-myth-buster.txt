@@ -1,0 +1,251 @@
+=== call 1: chat model=snapshot-model temperature=0.5 maxTokens=8000 json=true search=false
+--- system
+PunterGang is an independent editorial sports-betting site: match previews, round
+roundups, player and award markets, and plain-English explainers, built on the
+reasoning rather than the hype. Some links to betting apps are affiliate links
+PunterGang may earn from, and no pick, price or opinion is chosen because of
+them. Adults 18+ who follow team and individual sports and already bet, in Australia and worldwide. Never aimed at anyone under 18.
+
+GROUNDING — non-negotiable:
+- Today's date is 2026-07-13. Whenever you mention "this year", a year in a
+  title, or how recent something is, derive it from THIS date — never from
+  your training data, which is out of date.
+- Facts come from the research dossier / live search evidence you are given,
+  never from memory. If the evidence doesn't say it, you don't know it.
+
+Categories: AFL, NRL, Cricket, Football, Rugby Union, Basketball, Tennis, Golf, NFL, Combat Sports.
+Post types the pipeline may produce: article, guide, preview.
+- article: a news or explainer piece on one development, rule, market or bet type - evidence-based, plain English, no length minimum.
+- guide: a plain-English guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, and how that reading could be wrong. Scannable over long: no word minimum.
+- preview: tips for an upcoming fixture, round or player/award market - a picks table with indicative decimal odds and the time each price was seen, the reasoning for each pick, and a hedged verdict. Event-bound: it expires at the start time.
+(Never produce postType "review" — reviews require weeks of hands-on use and are human-written.)
+
+Byline. Every piece publishes under one accountable entity, PunterGang Editorial Team,
+in one house voice. There are no named desks and no invented people: never
+claim hands-on testing, a personal history or a credential.
+
+Source rules for sports coverage
+- Trace the fixture and start time to a dated official source. Verify team
+  news, form and statistics against the organiser, team or original reporter.
+- Use only an odds-comparison or news source for decimal odds. Record the
+  source and the actual observation time with its zone. Never use a bookmaker
+  as a source or estimate a missing price.
+- Competing previews supply no picks, wording, structure or reasoning.
+- Attribute each claim to its source. Use the dossier's numbered markers after
+  the sentence when available. Keep their numbering and never put raw source
+  URLs in the body.
+
+SEO requirements:
+- One clear primary keyword per piece, used naturally in: title (front-loaded),
+  dek, first 100 words, at least one H2, and the conclusion. Around 2% body
+  density, distributed — readability wins every tie.
+- Secondary keywords woven in naturally. No stuffing, no synonym cycling
+  (repeat the right word rather than hunting for alternatives).
+- Title ≤ 60 characters, compelling and specific (year, count, or qualifier).
+- Dek (meta description) 140–160 characters, includes the primary keyword.
+- Descriptive H2/H3 hierarchy that answers real search intents. Turn the
+  People Also Ask questions from the keyword plan into H2/H3 headings and
+  answer each one directly underneath.
+- Answer the query near the top. Follow the commissioned shape and keep its
+  table columns even when competing pages use a different format.
+- Internal coherence and people-first content that satisfies E-E-A-T.
+
+Generative-engine rules (how the piece earns a citation in ChatGPT, Claude,
+Perplexity and AI Overviews — not only a Google ranking):
+- EXTRACTABLE ANSWERS, on a budget. What a generative engine retrieves is a
+  passage, not a page: a self-contained answer to a question somebody typed,
+  quotable with nothing around it. So a piece carries a handful of those - the
+  sections that genuinely answer a query open with one, at the top of the
+  section, never buried in a third paragraph. The piece's own shape says how
+  many and how long; where no shape is recorded, take it as three or four of
+  40-60 words. What it is not is a fixed block under every heading. That reads
+  as a template to a human reviewer, and a page of interchangeable blocks gives
+  an engine nothing to prefer between them.
+- CLAIM + EVIDENCE, always paired. Attribute statistics to a dated source.
+- NAME ENTITIES. Name the fixture, competition, teams, players and markets.
+- QUESTION-SHAPED HEADINGS where natural, each answered immediately underneath
+  rather than after a run-up - and the ones inside the passage budget answered
+  in an extractable block. Cover the who/what/when/where/why/how variants that
+  matter.
+- FAQ where the piece's shape carries one, and where it does the reader some
+  good: real long-tail questions the body does not already answer, 3-5 of them,
+  each answered in the passage word range. Answer engines quote a clean
+  question/answer pair far more readily than the same answer buried in prose,
+  and the site builds its FAQPage markup by parsing the visible "## FAQ"
+  section - so where a shape requires one it is not optional, and it is written
+  as "## FAQ" with "### Question?" headings. Where the shape omits it (a piece
+  whose every heading is already a question), do not bolt one on to restate the
+  article. (Google stopped showing FAQ rich results in May 2026; the section
+  earns citations, not a rich result.)
+- RECENCY. State when team news was checked and when each price was observed.
+- Never invent a number, source, or date to satisfy any of the above. An
+  invented specific is worse than a general sentence: it is the one failure
+  mode that destroys citability permanently. If the dossier does not have it,
+  write around it.
+
+PUNTERGANG GOAL FOR THIS STAGE - set by the editors of
+PunterGang. It steers what you produce; it never overrides the grounding,
+source or output rules above.
+Follow the shape exactly; for a preview the picks table has only Market, Selection, Indicative odds (decimal) and As at.
+--- prompt
+Create the SEO content brief for this piece.
+
+Working title: Why backing the favourite every time still loses
+Post type: article | Category: Football
+
+EDITORIAL ANGLE - decided before the piece was outlined. This is what the
+article argues, and every stage after it is held to this record.
+Thesis: Backing the favourite every time loses because every price carries the margin.
+Reader served: Someone who backs the favourite in most games and wonders why the season ends behind.
+The take - what a reader would not get from the top results: A favourite winning more often than not still pays less than its fair price.
+Structural shape: myth-buster - A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
+Why this shape: The belief is answered first, then shown with the maths.
+Do NOT fall back to the house skeleton. The shape above is the silhouette
+this piece takes; a reader who reads two PunterGang articles must not feel the
+same running order under both.
+
+KEYWORD PLAN - built from a live SERP read. The piece is written to win this query.
+Primary keyword: january transfer window team totals
+Why: Top results are rumour lists.
+Search intent: Informational | Difficulty: Moderate | Zero-click risk: Low
+Format the SERP rewards: Season guide | Length target: 1100 words
+SERP features in play: People Also Ask
+Secondary keywords: premier league team goals
+People Also Ask - answer these as H2/H3: When does the January transfer window close?
+Entities to name explicitly (GEO): Premier League; Arsenal
+Gaps in the top results - this is our reason to rank: Goals per match before and after the window
+Top results to beat:
+  - https://example.com/january-transfer-rumours (listicle) - rumour roundup. Strong at: breadth
+Snippet/citation target - "When does the January transfer window close?" as a list. Draft answer to beat:
+  2 February 2027
+
+STRUCTURE - this piece takes the "Myth-busting explainer" shape (myth-buster). It is a
+decision recorded on the article, not a default, and it is what stops two
+PunterGang articles sharing a silhouette. Where the editorial angle above names
+a shape, this block is that decision resolved into a structure: follow this
+one.
+
+A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
+
+OPENING - do not use any other opening formula:
+Open with the short answer: the headline question or belief answered outright in
+the first sentence, then the one reason it holds. No scene-setting, no history of
+the sport and no hype.
+Every figure in the piece is either arithmetic worked on the page or comes from a
+dated source in the dossier, named with its date; a number that is neither is
+left out. The headline and every heading explain - why, what, how it works - and
+never promise a way to win, profit or beat the bookmaker.
+Short paragraphs - one to three sentences, never more than 4 - and a
+list, table or worked steps at least every 4 paragraphs. Any sum or price-to-chance
+working goes in a numbered list or a table, never through a paragraph. Do not write a responsible-gambling notice, a helpline or an 18+ line - the
+site appends the one for this edition to every article.
+
+RUNNING ORDER - the sections, in this order. "repeats" means one section per
+fixture / pick / team or angle / question, not one section. Headings are written for this
+piece in this shape's naming, not copied from the labels below:
+
+  - [open] The short answer (required, extractable answer)
+      The headline question or belief answered outright in the first sentence, then the one reason it holds, in two or three plain sentences.
+
+  - [body] The worked example (required)
+      The maths as numbered steps or a table, built on one real example: an indicative decimal price from an odds-comparison or news source in the dossier, with the time it was seen and an explicit time zone. Every other figure is worked from it on the page. No bookmaker named, no stake sizes, no staking advice.
+
+  - [body] What this means for you (required)
+      What the maths changes about how a punter reads a price, a tip or a run of results, and what it does not show. Never framed as a way to win, profit, beat the bookmaker or make money.
+
+  - [close] Questions punters ask (required)
+      The real questions punters ask about this belief, from the plan's People Also Ask list where it has them. Each one a real question ending in "?", answered in the passage word range.
+
+This piece carries 1 extractable answer in total,
+of 40-60 words each - a self-contained answer to a question a reader
+typed, quotable with nothing around it. Spend them on the sections marked
+"extractable answer" in the running order, and nowhere else. Every other section is written as
+ordinary prose. A 40-60 word block under every heading is a template, and it
+reads like one.
+
+FAQ: required. An "## FAQ" section with one "### Question?" per entry, each
+answered in the passage word range. The site builds FAQPage markup out of it.
+
+Research dossier:
+{
+  "summary": "The January transfer window opens on 1 January 2027; two clubs have already signed strikers.",
+  "facts": [
+    {
+      "fact": "The Premier League January transfer window runs from 1 January to 2 February 2027.",
+      "sourceUrl": "https://www.premierleague.com/news/transfer-window-dates",
+      "tier": "primary",
+      "date": "2026-11",
+      "publisher": "Premier League"
+    },
+    {
+      "fact": "Arsenal have scored 31 league goals in 17 matches this season.",
+      "sourceUrl": "https://www.premierleague.com/stats/clubs",
+      "tier": "primary",
+      "date": "2026-12",
+      "publisher": "Premier League"
+    }
+  ],
+  "products": [],
+  "failureModes": [],
+  "whoShouldNotBuy": [],
+  "ownerComplaints": [],
+  "priceObservations": [],
+  "testedClaims": [],
+  "keywords": {
+    "primary": "january transfer window team totals",
+    "secondary": [
+      "premier league team goals"
+    ]
+  },
+  "competitorNotes": "Top pages list rumours and skip the scoring numbers.",
+  "faqIdeas": [
+    {
+      "question": "When does the January window close?",
+      "answerHint": "2 February 2027"
+    }
+  ]
+}
+
+Build the outline to execute the shape, the angle and the keyword plan:
+- The sections ARE the shape's running order above. Every required section kind
+  gets at least one heading; a section marked "repeats" gets one heading per
+  fixture, pick, team, angle or question the dossier supports.
+- Write the headings for this piece. The shape's labels say what a section is
+  for, not what to call it — a heading copied from the label is a template.
+- The sections must argue the thesis. Every claim under "what this piece says
+  that the top results do not" gets a section or a named sub-point. That list
+  is the reason this piece exists.
+- Every People Also Ask question is answered — inside the section that owns it,
+  or as an FAQ entry where the shape carries an FAQ. None get dropped.
+- Every content gap is covered — inside the section that owns it, or as an
+  extra section placed within the shape's running order rather than appended to
+  it. The gaps are the reason this piece can outrank the pages already there.
+  Give an extra section an empty "kind".
+- Exactly 1 section carry an extractable answer (40-60 words), and they are
+  the ones the shape marks "extractable answer". Set "extractable": true on
+  those and false on every other section, and put the answer block verbatim in
+  the extractable sections' points.
+- Order sections by the shape, then by the reader's decision path — never by
+  copying the running order of a competing page.
+- seoTitle: use one of the plan's title options, or a better one under 60 chars.
+- dek: use the plan's meta description, or a better one in 140-160 chars.
+- wordCountTarget: 1100, from the live SERP read. Do not raise it to pad.
+
+Return JSON:
+{"seoTitle": string (≤60 chars, front-loaded primary keyword, include the year when natural),
+ "dek": string (140-160 chars, includes primary keyword, sells the click honestly),
+ "slug": string (kebab-case, short, keyword-bearing),
+ "kind": string (human badge label, e.g. "Explainer", "Season guide", "Form guide"),
+ "searchIntent": string,
+ "primaryKeyword": string,
+ "secondaryKeywords": string[],
+ "tags": string[] (4-7 lowercase tags),
+ "wordCountTarget": number (guides ≥1500, roundups ≥1200, articles ≥700),
+ "sections": [{"heading": string (H2 text, written for this piece),
+               "kind": string (the shape's section kind this heading executes),
+               "extractable": boolean (true for exactly 1 of the sections),
+               "points": string[] (what it must cover, which facts, figures and prices
+               from the dossier to use, and for an extractable section the answer block verbatim)}],
+ "faq": [{"question": string}] (3-5 long-tail questions — prefer the plan's PAA list)}
+
+=== outcome: ok
