@@ -123,3 +123,11 @@ services:
     env:
       - SEARXNG_SECRET
     buildEnv: []
+# The optional agent-web-access service the agent searches and reads pages
+# through before SearXNG (apps/agent/src/tools/webAccess.ts).
+external:
+  web-access:
+    urlEnv: WEB_ACCESS_URL
+    credentials: [WEB_ACCESS_TOKEN]
+    purpose: Web search and page reading for the agent, asked before SearXNG
+    services: [agent]
