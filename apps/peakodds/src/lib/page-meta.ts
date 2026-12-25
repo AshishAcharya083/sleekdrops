@@ -3,6 +3,7 @@
 import { BETTING_COUNTRIES, type BettingCountry } from '../data/betting-apps.ts';
 import { getEdition, type Edition } from '../data/editions.ts';
 import { SITE_NAME } from '../data/site.ts';
+import type { PeakOddsPost } from './posts.ts';
 import {
   BETTING_APPS_TITLE,
   bettingAppsPageEdition,
@@ -24,6 +25,12 @@ export function pageMeta(edition: Pick<Edition, 'name'>, page: { heading: string
     title: `${page.heading} | ${site}`,
     description: `${page.summary}, from the ${site} edition.`,
   };
+}
+
+/** A post's title from pageMeta, and its own dek as the description, or pageMeta's when it has none. */
+export function postMeta(edition: Pick<Edition, 'name'>, post: Pick<PeakOddsPost, 'title' | 'description'>): PageMeta {
+  const meta = pageMeta(edition, { heading: post.title, summary: post.title });
+  return { title: meta.title, description: post.description || meta.description };
 }
 
 export interface BettingAppsMeta extends PageMeta {

@@ -9,6 +9,7 @@ import Fact from '@components/listing/Fact.astro';
 import ListingPage from '@components/listing/ListingPage.astro';
 import Masthead from '@components/listing/Masthead.astro';
 import OfferRail from '@components/offers/OfferRail.astro';
+import ShareLink from '@components/article/ShareLink.astro';
 import { editionHref, type Edition } from '@data/editions';
 import { sportMastheadArtwork } from '@lib/artwork';
 import { formatAsAt, formatKickOff } from '@lib/format';
@@ -23,9 +24,11 @@ interface Props {
   post: PeakOddsPost;
   /** The moment the page is built, which decides whether it is built expired. */
   now: Date;
+  /** The post's canonical URL, which its copy-link row copies. */
+  canonicalUrl: string;
 }
 
-const { edition, post, now } = Astro.props;
+const { edition, post, now, canonicalUrl } = Astro.props;
 const preview = buildPreview(post, now);
 const { eventStartsAt } = post;
 const oddsAsAt = preview.picks.length > 0 ? post.oddsAsAt : null;
@@ -84,6 +87,7 @@ const railLabel = 'The range and offer';
         )
       }
       {post.description && <p class="lede">{post.description}</p>}
+      <ShareLink url={canonicalUrl} noun="preview" />
     </Masthead>
     <div class="wrap">
       <div class="pv">

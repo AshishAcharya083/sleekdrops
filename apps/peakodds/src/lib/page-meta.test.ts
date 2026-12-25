@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bettingCountry } from '../data/betting-apps.ts';
 import { bettingAppsPages } from './betting-app-pages.ts';
-import { bettingAppsMeta, pageMeta } from './page-meta.ts';
+import { bettingAppsMeta, pageMeta, postMeta } from './page-meta.ts';
 
 test('a page title and description name the page first, then the site and edition', () => {
   assert.deepEqual(
@@ -13,6 +13,18 @@ test('a page title and description name the page first, then the site and editio
     },
   );
   assert.equal(pageMeta({ name: 'Global' }, { heading: 'Tennis', summary: 'x' }).title, 'Tennis | PunterGang Global');
+});
+
+test('a post is titled by the page title builder and described by its own dek, or the builder when it has none', () => {
+  const post = { title: 'Why backing the favourite every time still loses', description: 'The margin, worked through.' };
+  assert.deepEqual(postMeta({ name: 'Australia' }, post), {
+    title: 'Why backing the favourite every time still loses | PunterGang Australia',
+    description: 'The margin, worked through.',
+  });
+  assert.equal(
+    postMeta({ name: 'Global' }, { ...post, description: '' }).description,
+    'Why backing the favourite every time still loses, from the PunterGang Global edition.',
+  );
 });
 
 test('every best-betting-apps page has its own title, description and canonical path', () => {
