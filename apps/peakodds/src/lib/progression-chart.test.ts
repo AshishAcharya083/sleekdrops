@@ -569,6 +569,30 @@ test('an expected-goals race shows xG to two places, half-time and its marked mo
   assert.ok(wide.includes('Half-time') && wide.includes('23′') && wide.includes('90′'));
 });
 
+/** The x of an expected-goals race's half-time rule, as a share of the way from the first minute tick to the last. */
+function halfTimeShare(graphic: GraphicOf<'progression-chart'>, lastMinute: string): number {
+  const scene = progressionView(graphic).plots[0].scene;
+  const rule = flatten(scene.shapes).find((shape) => shape.kind === 'line' && shape.x1 === shape.x2 && shape.dash !== undefined);
+  assert.ok(rule?.kind === 'line', 'the race marks half-time');
+  const [start, end] = ['0′', lastMinute].map((text) => textShapes(scene).find((shape) => shape.text === text)?.x ?? NaN);
+  return (rule.x1 - start) / (end - start);
+}
+
+test('an expected-goals race marks half-time at minute 45, mid-period where its periods do not divide it', () => {
+  const race = (periodLabel: string, periods: number) =>
+    chart({
+      sport: 'Football',
+      kind: 'xg-race',
+      periodLabel,
+      series: [
+        { label: 'Home', values: Array.from({ length: periods }, () => 0.1) },
+        { label: 'Away', values: Array.from({ length: periods }, () => 0.2) },
+      ],
+    });
+  assert.ok(Math.abs(halfTimeShare(race('15 minutes', 8), '120′') - 45 / 120) < 0.002, 'after extra time, half-time stays at 45′');
+  assert.ok(Math.abs(halfTimeShare(race('10 minutes', 9), '90′') - 0.5) < 0.002, 'ten-minute periods mark half-time halfway through the fifth');
+});
+
 test('a chart whose figures run past the largest number JavaScript holds still draws, every coordinate finite', () => {
   const huge = Number.MAX_VALUE;
   const blocks = [

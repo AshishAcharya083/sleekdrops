@@ -136,6 +136,24 @@ export function periodMinutes(periodLabel: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** The minute football's half-time falls at. */
+const HALF_TIME_MINUTE = 45;
+
+/**
+ * Where half-time falls on an expected-goals race, in periods from kick-off:
+ * minute 45 when the periods are minutes (mid-period when they do not divide
+ * it), after the first of two or more halves. Null when the chart ends
+ * before it or its periods say nothing of time.
+ */
+function halfTimePeriod(periodLabel: string, periods: number): number | null {
+  const minutes = periodMinutes(periodLabel);
+  if (minutes !== null) {
+    const at = HALF_TIME_MINUTE / minutes;
+    return at < periods ? at : null;
+  }
+  return periodLabel.toLowerCase() === 'half' && periods > 1 ? 1 : null;
+}
+
 /** A period as a reader names it: 'Q2' for a quarter, '2nd half', 'Over 2', '15-30′'. */
 export function periodName(periodLabel: string, index: number): string {
   const n = index + 1;
@@ -570,7 +588,8 @@ function lineScene(data: ProgressionData, size: ChartSize): Scene {
     );
   }
   shapes.push(...valueAxis(frame, ticks, yOf, formatFigure));
-  const halfTime: HalfTime | null = data.kind === 'xg-race' && periods % 2 === 0 ? halfTimeMark(round1(xOf(periods / 2)), frame) : null;
+  const halfTimeAt = data.kind === 'xg-race' ? halfTimePeriod(data.periodLabel, periods) : null;
+  const halfTime: HalfTime | null = halfTimeAt === null ? null : halfTimeMark(round1(xOf(halfTimeAt)), frame);
   if (halfTime) shapes.push(...halfTime.shapes);
   shapes.push(
     { kind: 'line', x1: frame.left, y1: frame.bottom, x2: frame.right, y2: frame.bottom, ...AXIS },
