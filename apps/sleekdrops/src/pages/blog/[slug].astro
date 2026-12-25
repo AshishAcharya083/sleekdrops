@@ -28,6 +28,7 @@ import { buildFaqSchema, buildMeta, buildPostSchema, extractFaq } from '@lib/seo
 import { emphasiseLastWord, formatLong, formatMedium, formatMonth } from '@lib/format';
 import { reviewStatus, sourceCountLabel } from '@lib/sources';
 import { adsEnv } from '@lib/ads-env';
+import { withoutGraphicHeadings } from '@lib/rehype-graphics.mjs';
 
 export const getStaticPaths = (async () => {
   const posts = await getAllPosts();
@@ -40,7 +41,8 @@ export const getStaticPaths = (async () => {
 interface Props { post: BlogPost; }
 const { post } = Astro.props;
 
-const { Content, headings } = await post.render();
+const { Content, headings: bodyHeadings } = await post.render();
+const headings = withoutGraphicHeadings(bodyHeadings);
 const author = getAuthor(post.data.author);
 const category = getCategory(post.data.category);
 const product = post.data.product;

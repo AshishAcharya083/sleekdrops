@@ -227,6 +227,502 @@ import AdUnit from '@components/ads/AdUnit.astro';
     accent-color: var(--accent);
   }
 
+  /* Graphic blocks, drawn from the body's graphic fences by
+     lib/rehype-graphics.mjs. Each is a card that, like a comparison table,
+     takes the article column's full width rather than the prose measure. */
+  .article-body :global(> .graphic) {
+    max-width: none;
+    margin: 2em 0;
+  }
+  .article-body :global(.graphic) {
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .article-body :global(.graphic-head) { padding: var(--s-6) var(--s-6) 0; }
+  .article-body :global(.graphic-kind) {
+    display: block;
+    font: 700 var(--t-eyebrow)/1.3 var(--font-body);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .article-body :global(.graphic-head h3) {
+    margin: var(--s-2) 0 0;
+    font: 500 24px/1.2 var(--font-display);
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+  .article-body :global(.graphic-foot) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1) var(--s-5);
+    margin: 0;
+    padding: var(--s-3) var(--s-6) 14px;
+    border-top: 1px solid var(--hairline);
+    background: var(--surface-2);
+    font-size: var(--t-caption);
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .article-body :global(.graphic-foot b) { color: var(--ink); font-weight: 700; }
+  .article-body :global(.graphic-foot a) {
+    color: var(--muted);
+    text-decoration-color: var(--hairline-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .article-body :global(.graphic-foot a:hover) { color: var(--accent); }
+
+  /* Key takeaways: the accent panel that opens the body. */
+  .article-body :global(> .graphic-take:first-child) { margin-top: 0; }
+  .article-body :global(.graphic-take) {
+    border-color: color-mix(in srgb, var(--accent) 22%, var(--hairline));
+    background: var(--accent-soft);
+    box-shadow: none;
+  }
+  .article-body :global(.graphic-take .graphic-head) { padding: 22px 28px 0; }
+  .article-body :global(.graphic-take .graphic-kind) { color: var(--accent-text); }
+  .article-body :global(.graphic-take h2) {
+    margin: var(--s-2) 0 0;
+    font: 500 28px/1.15 var(--font-display);
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-take ol) {
+    display: grid;
+    gap: var(--s-4);
+    margin: 0;
+    padding: var(--s-5) 28px 26px;
+    list-style: none;
+    counter-reset: take;
+  }
+  .article-body :global(.graphic-take li) {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 14px;
+    align-items: baseline;
+    margin: 0;
+    counter-increment: take;
+    font-size: 17px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-take li::before) {
+    content: counter(take);
+    font: 500 26px/1 var(--font-display);
+    color: var(--accent-text);
+  }
+  .article-body :global(.graphic-take .graphic-foot) {
+    padding-inline: 28px;
+    border-top-color: color-mix(in srgb, var(--accent) 22%, var(--hairline));
+    background: none;
+  }
+
+  /* Spec comparison and the value chart's figures: real tables, restyled
+     from the body's GFM table rules. */
+  .article-body :global(.graphic-tablewrap) {
+    padding: 18px var(--s-6) 22px;
+    overflow-x: auto;
+  }
+  .article-body :global(.graphic-table) {
+    width: 100%;
+    min-width: 560px;
+    margin: 0;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  .article-body :global(.graphic-table thead) { background: none; }
+  .article-body :global(.graphic-table tbody tr:hover) { background: none; }
+  .article-body :global(.graphic-table th),
+  .article-body :global(.graphic-table td) {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--hairline);
+    text-align: left;
+    vertical-align: middle;
+    line-height: 1.35;
+    font-size: 15px;
+    color: var(--ink-2);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .article-body :global(.graphic-table thead th) {
+    padding-top: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    vertical-align: bottom;
+    border-bottom-color: var(--hairline-strong);
+  }
+  .article-body :global(.graphic-table thead td) { border-bottom-color: var(--hairline-strong); }
+  .article-body :global(.graphic-table tbody th) { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .article-body :global(.graphic-table tbody tr:last-child > *) { border-bottom: 0; }
+  .article-body :global(.graphic-table td b) { font-weight: 700; color: var(--ink); }
+  .article-body :global(.graphic-table .is-pick) { background: var(--accent-soft); }
+  .article-body :global(.graphic-table thead .is-pick) { box-shadow: inset 0 2px 0 var(--accent); }
+  .article-body :global(.graphic-pick-label) {
+    display: block;
+    margin-bottom: var(--s-1);
+    font: 700 11px/1 var(--font-body);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-text);
+  }
+  .article-body :global(.graphic-scroll-hint) { display: none; }
+
+  /* Score bars: the site's own research scores, out of 5. */
+  .article-body :global(.graphic-scores) {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 22px var(--s-6) var(--s-2);
+    list-style: none;
+  }
+  .article-body :global(.graphic-score),
+  .article-body :global(.graphic-scale) {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 44px 92px;
+    gap: 14px;
+    align-items: center;
+  }
+  .article-body :global(.graphic-score) { margin: 0; font-size: 15px; line-height: 1.3; }
+  .article-body :global(.graphic-score-name) { font-weight: 600; color: var(--ink); }
+  .article-body :global(.graphic-score-track) {
+    height: 12px;
+    border-radius: var(--r-full);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    overflow: hidden;
+  }
+  .article-body :global(.graphic-score-fill) {
+    display: block;
+    width: var(--w);
+    height: 100%;
+    border-radius: var(--r-full);
+    background: var(--ink);
+  }
+  .article-body :global(.graphic-score-val) {
+    font: 500 22px/1 var(--font-display);
+    text-align: right;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-band) {
+    justify-self: start;
+    padding: 3px 9px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--r-full);
+    font: 700 11px/1.3 var(--font-body);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .article-body :global(.graphic-scale) {
+    padding: 6px var(--s-6) 18px;
+    font: 500 11px/1 var(--font-mono);
+    color: var(--muted);
+  }
+  .article-body :global(.graphic-scale > span:nth-child(2)) { display: flex; justify-content: space-between; }
+
+  /* Value chart: build-time SVG styled by class, so the dark theme reaches it. */
+  .article-body :global(.graphic-plot) { padding: 14px var(--s-6) var(--s-1); }
+  .article-body :global(.graphic-plot svg) { display: block; width: 100%; height: auto; }
+  .article-body :global(.graphic-plot .graphic-plot-phone) { display: none; }
+  .article-body :global(.graphic-plot .grid line) { stroke: var(--hairline); stroke-width: 1; }
+  .article-body :global(.graphic-plot .axis-line) { stroke: var(--ink); stroke-width: 1.5; }
+  .article-body :global(.graphic-plot text) {
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 600;
+    fill: var(--ink-2);
+  }
+  .article-body :global(.graphic-plot text.tick) {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    fill: var(--muted);
+  }
+  .article-body :global(.graphic-plot text.hint) {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    fill: var(--muted);
+  }
+  .article-body :global(.graphic-plot text.pick-label) { font-weight: 800; fill: var(--ink); }
+  .article-body :global(.graphic .dot) { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
+  .article-body :global(.graphic .pick-dot) { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+  .article-body :global(.graphic .pick-ring) { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .article-body :global(.graphic-legend) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) 22px;
+    margin: 0;
+    padding: var(--s-1) var(--s-6) 14px;
+    list-style: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .article-body :global(.graphic-legend li) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    line-height: 1.3;
+  }
+  .article-body :global(.graphic-legend svg) { flex: none; width: 18px; height: 18px; }
+  .article-body :global(.graphic-legend .pick-ring) { stroke-width: 1.5; }
+  .article-body :global(.graphic-legend .pick-dot) { stroke-width: 1.5; }
+  .article-body :global(.graphic-data) {
+    margin: 0 var(--s-6) var(--s-4);
+    border-top: 1px solid var(--hairline);
+  }
+  .article-body :global(.graphic-data > summary) {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+    font-size: var(--t-body-sm);
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-data > summary::-webkit-details-marker) { display: none; }
+  .article-body :global(.graphic-data > summary:hover) { color: var(--accent); }
+  .article-body :global(.graphic-data > summary:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .article-body :global(.graphic-data > summary svg) {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.8;
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  .article-body :global(.graphic-data[open] > summary svg) { transform: rotate(180deg); }
+  .article-body :global(.graphic-data .graphic-tablewrap) { padding: 0 0 var(--s-2); }
+  .article-body :global(.graphic-data .graphic-table) { min-width: 420px; }
+
+  /* Pros and cons: the same two panels ProsConsList draws on a review. */
+  .article-body :global(.graphic-pc) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--s-4);
+    padding: 18px var(--s-6) 22px;
+  }
+  .article-body :global(.graphic-pc section) { padding: 22px var(--s-6); border-radius: 14px; }
+  .article-body :global(.graphic-pc .pros) {
+    border: 1px solid color-mix(in srgb, var(--success) 25%, transparent);
+    background: var(--success-soft);
+  }
+  .article-body :global(.graphic-pc .cons) {
+    border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+    background: var(--danger-soft);
+  }
+  .article-body :global(.graphic-pc h4) {
+    margin: 0 0 14px;
+    font: 700 var(--t-eyebrow)/1.3 var(--font-body);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  .article-body :global(.graphic-pc .pros h4) { color: var(--success); }
+  .article-body :global(.graphic-pc .cons h4) { color: var(--danger); }
+  .article-body :global(.graphic-pc ul) { margin: 0; padding: 0; list-style: none; }
+  .article-body :global(.graphic-pc li) {
+    display: flex;
+    gap: var(--s-3);
+    margin: var(--s-2) 0;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .article-body :global(.graphic-pc li::before) { flex: none; font-weight: 700; }
+  .article-body :global(.graphic-pc .pros li::before) { content: '+'; content: '+' / ''; color: var(--success); }
+  .article-body :global(.graphic-pc .cons li::before) { content: '\2212'; content: '\2212' / ''; color: var(--danger); }
+
+  /* Who it's for: who should buy it, and who should look elsewhere. */
+  .article-body :global(.graphic-who) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 18px 0 0;
+    padding: 0;
+    border-top: 1px solid var(--hairline);
+    list-style: none;
+  }
+  .article-body :global(.graphic-who > li) {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 22px var(--s-6) var(--s-6);
+    line-height: 1.5;
+  }
+  .article-body :global(.graphic-who > li + li) { border-left: 1px solid var(--hairline); }
+  .article-body :global(.graphic-who-label) {
+    font: 500 22px/1.15 var(--font-display);
+    letter-spacing: -0.015em;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-who-points) { margin: 0; padding-left: 1.1em; list-style: disc; }
+  .article-body :global(.graphic-who-points li) {
+    margin: 6px 0 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+  .article-body :global(.graphic-who-points li::marker) { color: var(--muted); }
+
+  /* Price snapshot: the day the prices were seen and their currency, first. */
+  .article-body :global(.graphic-price-stamp) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 14px var(--s-6) 0;
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    font-size: var(--t-caption);
+    color: var(--ink-2);
+  }
+  .article-body :global(.graphic-price-stamp svg) {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.8;
+  }
+  .article-body :global(.graphic-price-stamp .when) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .article-body :global(.graphic-price-stamp .cur) {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .article-body :global(.graphic-prices) {
+    margin: 0;
+    padding: var(--s-2) var(--s-6) 18px;
+    list-style: none;
+  }
+  .article-body :global(.graphic-prices li) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s-1) var(--s-4);
+    align-items: center;
+    margin: 0;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--hairline);
+    line-height: 1.35;
+  }
+  .article-body :global(.graphic-prices li:last-child) { border-bottom: 0; }
+  .article-body :global(.graphic-retailer) { font-size: 15px; font-weight: 600; color: var(--ink); }
+  .article-body :global(.graphic-retailer small) {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .article-body :global(.graphic-price) {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    justify-self: end;
+    font: 500 26px/1 var(--font-display);
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .article-body :global(.graphic-low) {
+    padding: 3px 9px;
+    border: 1px solid var(--success);
+    border-radius: var(--r-full);
+    background: var(--success-soft);
+    color: var(--success);
+    font: 700 11px/1.3 var(--font-body);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  /* One step down, matching the page's own 700px article rules. */
+  @media (max-width: 700px) {
+    .article-body :global(.graphic-head),
+    .article-body :global(.graphic-tablewrap),
+    .article-body :global(.graphic-plot),
+    .article-body :global(.graphic-pc),
+    .article-body :global(.graphic-scores),
+    .article-body :global(.graphic-scale),
+    .article-body :global(.graphic-legend),
+    .article-body :global(.graphic-prices),
+    .article-body :global(.graphic-foot),
+    .article-body :global(.graphic-take .graphic-head),
+    .article-body :global(.graphic-take ol),
+    .article-body :global(.graphic-take .graphic-foot) { padding-inline: 18px; }
+    .article-body :global(.graphic-data),
+    .article-body :global(.graphic-price-stamp) { margin-inline: 18px; }
+    .article-body :global(.graphic-take li) { font-size: 16px; }
+
+    .article-body :global(.graphic-scroll-hint) {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+      margin: 14px 18px 0;
+      font-size: var(--t-caption);
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .article-body :global(.graphic-scroll-hint::after) { content: '→'; content: '→' / ''; font-size: 14px; }
+    .article-body :global(.graphic-tablewrap--pinned) { padding-top: var(--s-2); }
+    .article-body :global(.graphic-tablewrap--pinned tbody th),
+    .article-body :global(.graphic-tablewrap--pinned thead td) {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: var(--surface);
+    }
+    .article-body :global(.graphic-tablewrap--pinned tbody th) {
+      min-width: 112px;
+      max-width: 132px;
+      white-space: normal;
+    }
+    .article-body :global(.graphic-data .graphic-table) { min-width: 0; }
+    .article-body :global(.graphic-data .graphic-table th),
+    .article-body :global(.graphic-data .graphic-table td) { padding-inline: var(--s-2); }
+
+    .article-body :global(.graphic-score),
+    .article-body :global(.graphic-scale) { grid-template-columns: minmax(0, 1fr) 44px 92px; gap: 6px 10px; }
+    .article-body :global(.graphic-score-name) { grid-column: 1 / -1; }
+    .article-body :global(.graphic-scale > span:first-child) { display: none; }
+
+    .article-body :global(.graphic-plot) { padding-inline: 10px; }
+    .article-body :global(.graphic-plot .graphic-plot-wide) { display: none; }
+    .article-body :global(.graphic-plot .graphic-plot-phone) { display: block; }
+
+    .article-body :global(.graphic-pc) { grid-template-columns: 1fr; }
+
+    .article-body :global(.graphic-who) { grid-template-columns: minmax(0, 1fr); }
+    .article-body :global(.graphic-who > li) { padding: 20px 18px 22px; }
+    .article-body :global(.graphic-who > li + li) { border-left: 0; border-top: 1px solid var(--hairline); }
+
+    .article-body :global(.graphic-price) { font-size: 22px; }
+  }
+
   /* Inline + fenced code blocks (Shiki handles syntax colors). */
   .article-body :global(code) {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
