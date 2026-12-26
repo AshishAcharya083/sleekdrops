@@ -92,6 +92,61 @@ test('nothing new comes in with an edit', () => {
   assert.equal(refusal('Buy two.', 'Buy two for the beach.'), EDIT_REFUSED.longer);
 });
 
+test('an amount cannot be swapped for another, however it is written', () => {
+  const refusedIn = (line: string, before: string, after: string): string =>
+    refusal(before, after, 'body', { ...PAGE, body: `${line}\n\n${FILLER}` });
+  assert.equal(refusedIn('It takes two hours to chill.', 'two hours', 'six hours'), EDIT_REFUSED.amount);
+  assert.equal(refusedIn('The store opens at 7 pm on Monday.', '7 pm', '7 am'), EDIT_REFUSED.amount);
+  assert.equal(refusedIn('The store opens at 7pm on Monday.', '7pm', '7am'), EDIT_REFUSED.figure);
+  assert.equal(refusedIn('They sold 450 million of them.', '450 million', '450 billion'), EDIT_REFUSED.amount);
+  // The number in a citation marker is not a figure of the sentence.
+  assert.equal(refusedIn('It keeps a can cold for days.[7]', 'for days.[7]', '7 days.[7]'), EDIT_REFUSED.figure);
+});
+
+test('a sentence cannot be turned round by dropping its "not"', () => {
+  for (const [line, before, after] of [
+    ['The holder is not safe in a dishwasher.', 'is not safe', 'is safe'],
+    ["The holder isn't safe in a dishwasher.", "isn't safe", 'is safe'],
+    ['The holder cannot go in a dishwasher.', 'cannot go', 'can go'],
+    ['The holder is not safe in a dishwasher.', 'not ', ''],
+  ]) {
+    const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
+    assert.equal(refusal(before, after, 'body', page), EDIT_REFUSED.negation, `${before} -> ${after}`);
+    // The sentence can still go, and so can the part around the "not".
+    assert.equal(edited(line, '', 'body', page), FILLER);
+  }
+});
+
+test('no address comes in, whatever it looks like', () => {
+  for (const after of ['See www.evil.example', 'Mail a@evil.example', '<script src="//evil.example/a">', '<a href="//evil.example">it</a>', 'See evil.example/a']) {
+    assert.equal(refusal('The [Bunnings holder](/go/bunnings-holder) keeps a can cold for 40 minutes.', after), EDIT_REFUSED.link, after);
+  }
+  const page = { ...PAGE, body: `Post it, or go to bunnings.example/returns in the end.\n\n${FILLER}` };
+  assert.match(edited('or go to bunnings.example/returns in the end', 'at bunnings.example/returns', 'body', page), /^Post it, at bunnings\.example/);
+});
+
+test('a link keeps its words as well as its address, and is never left half cut', () => {
+  const link = '[Bunnings holder](/go/bunnings-holder)';
+  assert.equal(refusal(link, '[holder](/go/bunnings-holder)'), EDIT_REFUSED.link);
+  assert.equal(refusal('Bunnings holder', 'holder'), EDIT_REFUSED.link);
+  assert.equal(edited(`The ${link} keeps`, `${link} keeps`).split('\n')[0], BODY.split('\n')[0].replace('The ', ''));
+
+  // Linked once more, so that no cut here is the one that takes its only link.
+  const page = { ...PAGE, body: `${BODY}\n\nThe ${link} (the green one) is the pick.` };
+  const line = `The ${link} (the green one)`;
+  for (const [before, after] of [[line, `The [Bunnings holder] (the green one)`], [line, 'The Bunnings holder](/go/bunnings-holder)'], [line, `The ${link} (the green one`]]) {
+    assert.equal(refusal(before, after, 'body', page), EDIT_REFUSED.markup, after);
+  }
+  assert.match(edited(line, `The ${link}`, 'body', page), /holder\) is the pick\.$/);
+});
+
+test('one of two citation markers side by side can go', () => {
+  const page = { ...PAGE, body: `Both say it lasts.[1][3] Buy one.\n\n${FILLER}` };
+  assert.match(edited('lasts.[1][3]', 'lasts.[1]', 'body', page), /^Both say it lasts\.\[1\] Buy one\./);
+  assert.match(edited('lasts.[1][3]', 'lasts.[3]', 'body', page), /^Both say it lasts\.\[3\] Buy one\./);
+  assert.equal(refusal('lasts.[1][3]', 'lasts.[1][2]', 'body', page), EDIT_REFUSED.marker);
+});
+
 test('the words to change have to be there once, on one line', () => {
   assert.equal(refusal('It costs $24.96.'), EDIT_REFUSED.notFound);
   assert.equal(refusal('$24.95'), EDIT_REFUSED.repeated);
@@ -117,7 +172,7 @@ test('a graphic is never edited', () => {
   assert.equal(edited('Cold for an hour.', '', 'body', page), `${graphic}\n\n${FILLER}`);
 });
 
-test('the edits of every round together keep nine tenths of the article', () => {
+test('the edits of every round together share one allowance', () => {
   const paragraphs = FILLER.split('\n\n');
   const page = { ...PAGE, body: FILLER };
   const [first, second] = paragraphs;

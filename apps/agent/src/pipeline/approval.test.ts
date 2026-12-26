@@ -6,15 +6,16 @@ import '../db/noDatabase.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AssemblyValidationError, runAssembler } from '../agents/assembler.js';
-import type { ApproverInput, ApproverReply } from '../agents/approver.js';
+import type { ApproverInput, ApproverReply, ClosingInput, ClosingReply } from '../agents/approver.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { decideApproval, describeApproval, issuesToCarry } from './approval.js';
-import type { ArticleRow, ContentBrief, ResearchDossier, SeoReview } from './types.js';
+import { decideApproval, describeApproval } from './approval.js';
+import { issuesToCarry } from './approvalIssues.js';
+import type { ArticleRow, ContentBrief, ResearchDossier, SeoReview, TopicRow } from './types.js';
 
 const ctx = promptContextFromSeed(peakoddsSeed, 'au');
 const SCHEDULE_URL = 'https://www.pgatour.com/schedule';
@@ -122,18 +123,45 @@ const verdict = (fields: Partial<Verdict> = {}): Verdict => ({ number: 1, verdic
 const cutPrize = { field: 'body' as const, original: `${PRIZE}[1]`, replacement: '' };
 
 /** Decide with an approver that gives these answers in turn, the last one again when it is asked for more. */
-async function decide(row: ArticleRow, ...answers: Array<ApproverReply | Error>) {
+async function decideThen(
+  row: ArticleRow,
+  answers: Array<ApproverReply | Error>,
+  closing: (input: ClosingInput) => ClosingReply,
+) {
   const readings: ApproverInput[] = [];
-  const result = await decideApproval(ctx, row, [], 'approver-model', new UsageTracker(), {
+  const closings: ClosingInput[] = [];
+  const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
     read: async (_ctx, input) => {
       readings.push(input);
       const answer = answers[Math.min(readings.length, answers.length) - 1];
       if (answer instanceof Error) throw answer;
       return answer;
     },
+    close: async (_ctx, input) => {
+      closings.push(input);
+      return closing(input);
+    },
   });
-  return { ...result, readings };
+  return { ...result, readings, closings };
 }
+
+/** The same, where the page is settled without a closing check. */
+const decide = (row: ArticleRow, ...answers: Array<ApproverReply | Error>) =>
+  decideThen(row, answers, () => assert.fail('no closing check was due'));
+
+/** A closing check that clears every line it is given, but for these. */
+const clears =
+  (...not: Array<{ number: number; why: string }>) =>
+  ({ points, changes }: ClosingInput): ClosingReply => ({
+    checks: [...points, ...changes].map((_, index) => {
+      const refused = not.find(({ number }) => number === index + 1);
+      return { number: index + 1, ok: !refused, why: refused?.why ?? '' };
+    }),
+  });
+
+/** A page with one more paragraph, and a review that passed it with these issues left. */
+const pageWith = (paragraph: string, issues: string[] = []): Promise<ArticleRow> =>
+  article({ draft_md: `${BODY}\n\n${paragraph}`, seo_review: { ...failed(issues), pass: true } });
 
 // ── What goes out ───────────────────────────────────────────────────────────
 
@@ -152,10 +180,16 @@ test('a claim the research carries stands, in the words that carry it', async ()
   assert.equal((await decide(row, reply({ issues: [supported] }))).approval.decision, 'approved');
 });
 
-test('a sum worked out on the page stands, on the words it comes from', async () => {
-  const row = await article({ seo_review: failed([claim('three events', 'number')]) });
-  const derived = verdict({ verdict: 'derived', quotes: ['The PGA Tour schedule for 2027 moves three events.'], why: 'Counted.' });
-  assert.equal((await decide(row, reply({ issues: [derived] }))).approval.decision, 'approved');
+test('what the page works out stands on the words it comes from, and an assumption on the words that call it one', async () => {
+  const counted = verdict({ verdict: 'derived', quotes: ['Three PGA Tour events move in 2027.'], why: 'The research counts them.' });
+  const sum = await article({ seo_review: failed([claim('three events')]) });
+  assert.equal((await decide(sum, reply({ issues: [counted] }))).approval.decision, 'approved');
+
+  const supposed = await pageWith('Suppose the favourite wins 40% of these events. That is an example, not a forecast.', [
+    claim('the favourite wins 40% of these events'),
+  ]);
+  const assumed = verdict({ verdict: 'derived', quotes: ['That is an example, not a forecast.'], why: 'The page says so itself.' });
+  assert.equal((await decide(supposed, reply({ issues: [assumed] }))).approval.decision, 'approved');
 });
 
 test('an unsupported sentence is cut with its marker, and the page is read again before it goes out', async () => {
@@ -213,19 +247,22 @@ test('an issue left open, and a problem of its own finding, each hold the page a
 });
 
 test('a verdict that does not hold up is sent back once with what is wrong with it, and holds the page if it stays', async () => {
+  const supported = (...quotes: string[]) => verdict({ verdict: 'supported', quotes });
+  const derived = (why: string, ...quotes: string[]) => verdict({ verdict: 'derived', quotes, why });
   const wrong: Array<[string, Verdict[], RegExp]> = [
     ['no verdict at all', [], /the approver gave no verdict on it/],
     ['removed, and still printed', [verdict()], /the page still says it/],
-    ['supported, with no quote', [verdict({ verdict: 'supported' })], /no words from the research/],
-    ['supported by words of its own', [verdict({ verdict: 'supported', quotes: ['The purse is $450 million.'] })], /words the research does not have/],
-    [
-      'supported by words without the figure',
-      [verdict({ verdict: 'supported', quotes: ['Three PGA Tour events move in 2027.'] })],
-      /the words quoted do not have 450/,
-    ],
-    ['worked out from nothing', [verdict({ verdict: 'derived' })], /nothing it is worked out from/],
-    ['worked out from words that are not there', [verdict({ verdict: 'derived', quotes: ['$150 million a month'] })], /words that are not there/],
-    ['cosmetic, on a fact', [verdict({ verdict: 'cosmetic' })], /it is about a fact/],
+    ['supported, with no quote', [supported()], /no words from the research/],
+    ['supported by words of its own', [supported('The purse is $450 million.')], /words the research does not have/],
+    ['supported by words without the figure', [supported('Three PGA Tour events move in 2027.')], /the words quoted do not have 450/],
+    ['supported by half a word', [supported('hree PGA Tour events move')], /words the research does not have/],
+    ['supported by next to nothing', [supported('in Hawaii')], /words too few to show it/],
+    ['worked out from nothing', [derived('Added up.')], /nothing it is worked out from/],
+    ['worked out from words that are not there', [derived('Added up.', '$150 million a month')], /words that are not there/],
+    ['worked out from the claim itself', [derived('It says so.', PRIZE, 'the')], /without the working or what it starts from/],
+    ['worked out without the working', [derived(' ', 'Three PGA Tour events move in 2027.')], /without the working or what it starts from/],
+    ['cosmetic, on a fact', [verdict({ verdict: 'cosmetic', why: 'Nobody minds.' })], /it is about a fact/],
+    ['two verdicts, one of them wrong', [supported('Three PGA Tour events move in 2027.'), verdict()], /do not have 450/],
   ];
   for (const [name, issues, fault] of wrong) {
     const { approval, readings } = await decide(await article(), reply({ issues }));
@@ -235,6 +272,64 @@ test('a verdict that does not hold up is sent back once with what is wrong with 
     // Its own summary says the page is fine, which is not why it waits.
     assert.equal(approval.summary, 'The approver found nothing wrong, but could not back that up on 1 point.', name);
   }
+});
+
+test('an issue called open stays open, whatever else the answer says about it', async () => {
+  const row = await article({ seo_review: failed([claim('It closes on 29 August', 'date')]) });
+  const supported = verdict({ verdict: 'supported', quotes: ['The Tour Championship finishes on 29 August 2027.'] });
+  const open = verdict({ verdict: 'open', why: 'The season runs on.' });
+  for (const issues of [[open, supported], [supported, open]]) {
+    assert.equal((await decide(row, reply({ issues }))).approval.decision, 'held');
+  }
+});
+
+test('an answer that is out of step with the issues it was given is not relied on', async () => {
+  const row = await article({ seo_review: { ...failed([]), pass: true } });
+  const { approval, readings } = await decide(row, reply({ issues: [verdict({ verdict: 'cosmetic', why: 'Style.' })] }));
+  assert.equal(approval.decision, 'held');
+  assert.match(approval.reasons[0], /it answers issue 1, and there is none/);
+  assert.match(readings[1].notes[0], /it answers issue 1, and there is none/);
+});
+
+test('what the reviewer found itself is never settled by the research, which may be older than what it saw', async () => {
+  const LIVE = 'The schedule page now says the season closes on 5 September.';
+  const row = await article({ seo_review: failed([LIVE]) });
+  const [saw] = row.seo_review!.issues;
+  saw.fix = 'Change the closing date to 5 September.';
+  const quotes = ['The Tour Championship finishes on 29 August 2027.'];
+  for (const settled of [
+    verdict({ verdict: 'supported', quotes }),
+    verdict({ verdict: 'derived', quotes, why: 'The research has it.' }),
+    verdict({ verdict: 'cosmetic' }),
+  ]) {
+    const { approval, readings } = await decide(row, reply({ issues: [settled] }));
+    assert.equal(approval.decision, 'held', settled.verdict);
+    assert.deepEqual(readings[0].issues, [`[serious] ${LIVE} Suggested fix: ${saw.fix}`]);
+  }
+  // Cut, it is settled.
+  const cut = await decide(
+    row,
+    reply({
+      issues: [verdict({ verdict: 'open', why: 'The live page has another date.' })],
+      edits: [{ field: 'body', original: ' It closes on 29 August.[1]', replacement: '' }],
+    }),
+    reply({ issues: [verdict()] }),
+  );
+  assert.equal(cut.approval.decision, 'approved');
+});
+
+test('words still printed are found through the markup around them, and never inside other words', async () => {
+  const printed = async (paragraph: string, said: string): Promise<string> => {
+    const row = await pageWith(`${paragraph} Prices move.`, [claim(said)]);
+    // Another cut, so that something has changed since the issue was raised.
+    const cut = reply({ issues: [verdict({ verdict: 'open' })], edits: [{ field: 'body', original: ' Prices move.', replacement: '' }] });
+    return (await decide(row, cut, reply({ issues: [verdict()] }))).approval.decision;
+  };
+  assert.equal(await printed('The purse is **$9 million**[1] this year.', 'The purse is $9 million this year'), 'held');
+  assert.equal(await printed('The [first event](/go/first-event) pays *$9 million*.', 'The first event pays $9 million'), 'held');
+  assert.equal(await printed('The purse is $9 million, and the season is long.', 'The purse is $9 million ... the season is long'), 'held');
+  assert.equal(await printed('It starts on 17 July.', '7 July'), 'approved');
+  assert.equal(await printed('A ticket is $24.95.', '$24'), 'approved');
 });
 
 test('a fault put right on the next answer is no longer held against the page', async () => {
@@ -261,8 +356,8 @@ test('a problem it found itself has to be settled too, not left unmentioned', as
 
   const wrong: Array<[typeof problem, Verdict, RegExp]> = [
     [problem, verdict(), /the page still says it/],
-    [{ ...problem, quote: 'closes in August' }, verdict(), /nothing has been cut since/],
-    [problem, verdict({ verdict: 'cosmetic' }), /it is about a fact/],
+    [{ ...problem, quote: 'closes in August' }, verdict(), /nothing has been cut since it was raised/],
+    [problem, verdict({ verdict: 'cosmetic', why: 'Nobody minds.' }), /it is about a fact/],
   ];
   for (const [found, settled, reason] of wrong) {
     const { approval } = await next(found, [settled]);
@@ -284,6 +379,45 @@ test('a problem it found and cut is settled once the words are gone', async () =
   assert.equal(approval.edits.length, 1);
 });
 
+test('a wrong citation marker can be cut and the words stay', async () => {
+  const row = await pageWith('Both sources say the finals move earlier.[1][2]');
+  const quote = 'Both sources say the finals move earlier.[1]';
+  const marked = { quote, why: 'Source 1 says nothing about the finals.' };
+  const { approval, edited } = await decide(
+    { ...row, draft_md: row.draft_md!.replace(/earlier\.(?:\[\d\])*/, 'earlier.[1]') },
+    reply({ problems: [marked], edits: [{ field: 'body', original: quote, replacement: quote.replace('[1]', '') }] }),
+    reply({ issues: [verdict()] }),
+  );
+  assert.equal(approval.decision, 'approved');
+  assert.match(edited?.article.draft_md ?? '', /the finals move earlier\.(?!\[)/);
+});
+
+test('an edit asked for with nothing open is made, and the page read again before it goes out', async () => {
+  const passed = await article({ seo_review: { ...failed([]), pass: true } });
+  const { approval, readings } = await decide(passed, reply({ edits: [cutPrize] }), reply());
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original]);
+  assert.ok(!readings[1].page.body.includes('450'));
+
+  // One that is refused is still something it wants changed.
+  const swap = { ...cutPrize, replacement: 'Prize money rises to $400 million.' };
+  const refused = await decide(await article({ seo_review: { ...failed([]), pass: true } }), reply({ edits: [swap] }));
+  assert.equal(refused.approval.decision, 'held');
+  assert.match(refused.approval.reasons.join(), /was refused: it adds a figure/);
+});
+
+test('a cut settles what it took out for good, also when a later edit is refused', async () => {
+  const refused = { field: 'body' as const, original: 'It closes on 29 August.', replacement: 'It closes on 30 August.' };
+  const { approval, readings } = await decide(
+    await article(),
+    reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
+    reply({ issues: [verdict()], edits: [refused] }),
+    reply({ issues: [verdict()] }),
+  );
+  assert.equal(readings.length, 3);
+  assert.equal(approval.decision, 'approved');
+});
+
 test('an edit that would swap one figure for another is refused, and the claim holds the page', async () => {
   const { approval, readings } = await decide(
     await article(),
@@ -298,7 +432,7 @@ test('an edit that would swap one figure for another is refused, and the claim h
 });
 
 test('what it may cut is counted over every reading, against the page it was first given', async () => {
-  const more = { field: 'body' as const, original: 'It closes on 29 August.[1]', replacement: '' };
+  const more = { field: 'body' as const, original: 'The season opens in Hawaii on 7 January.[1]', replacement: '' };
   const open = [verdict({ verdict: 'open', why: 'Not in the research.' })];
   const { approval, readings } = await decide(
     await article(),
@@ -307,7 +441,7 @@ test('what it may cut is counted over every reading, against the page it was fir
   );
   assert.equal(approval.decision, 'held');
   assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original], 'either cut alone is small enough');
-  assert.match(readings[2].notes.join('\n'), /It closes on 29 August.*was refused: /);
+  assert.match(readings[2].notes.join('\n'), /The season opens in Hawaii.*was refused: /);
 });
 
 test('the approver is asked three times at most', async () => {
@@ -316,31 +450,80 @@ test('the approver is asked three times at most', async () => {
   assert.equal(approval.decision, 'held');
 });
 
-test('what the last reading asks to cut is cut, and the page goes out when that was all it found', async () => {
-  const { approval, edited, readings } = await decide(
-    await article(),
-    reply(),
-    reply(),
-    reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
-  );
+const lastCut = reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] });
+
+test('what the last reading asks to cut is cut, and the page goes out once it has been checked without it', async () => {
+  const { approval, edited, readings, closings } = await decideThen(await article(), [reply(), reply(), lastCut], clears());
   assert.equal(readings.length, 3);
   assert.equal(approval.decision, 'approved');
   assert.deepEqual(approval.reasons, []);
   assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original]);
   assert.doesNotMatch(edited?.article.draft_md ?? PRIZE, /450 million/);
-  assert.equal(describeApproval(approval), 'approved after 1 edit: The last reading found 1 more thing to take out, and all of it was cut.');
+  assert.match(describeApproval(approval), /^approved after 1 edit: The last cuts took out what was left/);
+
+  const [{ page, points, changes }] = closings;
+  assert.ok(!page.body.includes('450'), 'it reads the page as it would go out');
+  assert.deepEqual(points, [`Not in the research: "${PRIZE}" - Not in the research.`]);
+  assert.deepEqual(changes, [{ field: 'body', before: cutPrize.original, after: '' }]);
 });
 
-test('what the last cuts leave standing holds the page, and is all a person is told about', async () => {
-  const lastReading = async (problems: ApproverReply['problems'], dek: Verdict['verdict']) => {
+test('the closing check is told when a figure cut in one place still stands in another', async () => {
+  const row = await article({ outline: { ...brief, dek: 'Three events move, and the money reaches $450 million.' } });
+  const pointsAfter = async (...edits: ApproverReply['edits']) =>
+    (await decideThen(row, [reply(), reply(), { ...lastCut, edits }], clears())).closings[0].points;
+
+  const point = `Not in the research: "${PRIZE}" - Not in the research.`;
+  assert.deepEqual(await pointsAfter(cutPrize), [`${point} (The page still has 450, and the research does not.)`]);
+  const dek = { field: 'dek' as const, original: ', and the money reaches $450 million', replacement: '' };
+  assert.deepEqual(await pointsAfter(cutPrize, dek), [point]);
+});
+
+test('the closing check holds the page unless it clears every line it was given', async () => {
+  const closed = async (closing: (input: ClosingInput) => ClosingReply) =>
+    (await decideThen(await article(), [reply(), reply(), lastCut], closing)).approval;
+  const all = (...checks: ClosingReply['checks']) => () => ({ checks });
+  const cleared = (number: number) => ({ number, ok: true, why: '' });
+
+  const inTheChart = await closed(clears({ number: 1, why: 'The chart still has $450 million.' }));
+  assert.equal(inTheChart.decision, 'held');
+  assert.match(inTheChart.reasons.join(), /450 million\." - Not in the research\. - The chart still has \$450 million\.$/);
+  assert.match(inTheChart.summary, /^1 point left after the last reading\. /);
+  assert.equal(inTheChart.edits.length, 1, 'the cut it could make is made');
+
+  const leans = await closed(clears({ number: 2, why: 'The next sentence says "that rise".' }));
+  assert.deepEqual(leans.reasons, [`The edit of "${cutPrize.original}" - The next sentence says "that rise".`]);
+
+  for (const [name, closing] of Object.entries({
+    'a line it left out': all(cleared(1)),
+    'no answer at all': all(),
+    'yes and no to one line': all(cleared(1), { number: 1, ok: false, why: '' }, cleared(2)),
+    'a line it was not given': all(cleared(1), cleared(2), cleared(3)),
+  })) {
+    assert.equal((await closed(closing)).decision, 'held', name);
+  }
+  const unusable = await closed(() => {
+    throw new UnusableJsonError('shape', 2, new Error('no "checks"'));
+  });
+  assert.equal(unusable.summary, 'The approver gave no answer that could be used.');
+  await assert.rejects(
+    closed(() => {
+      throw new ClaudeUsageHoldError(new Date(), null);
+    }),
+    { name: 'ClaudeUsageHoldError' },
+  );
+});
+
+test('what the last cuts leave standing holds the page without a closing check, and is all a person is told about', async () => {
+  const lastReading = async (problems: ApproverReply['problems'], dek: Verdict['verdict'], closing = clears()) => {
     const last = reply({
       issues: [verdict({ verdict: 'open', why: 'Not in the research.' }), verdict({ number: 2, verdict: dek, why: 'It still does.' })],
       problems,
       edits: [cutPrize],
     });
-    const { approval } = await decide(await article({ seo_review: failed([PRIZE_ISSUE, DEK_ISSUE]) }), reply(), reply(), last);
+    const row = await article({ seo_review: failed([PRIZE_ISSUE, DEK_ISSUE]) });
+    const { approval, closings } = await decideThen(row, [reply(), reply(), last], closing);
     assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original], 'the cut it could make is made');
-    return approval;
+    return { ...approval, closings };
   };
 
   // Nothing left but the cut claim, for comparison.
@@ -349,6 +532,7 @@ test('what the last cuts leave standing holds the page, and is all a person is t
   const uncut = await lastReading([{ quote: 'It closes on 29 August.', why: 'The season runs on to November.' }], 'cosmetic');
   assert.equal(uncut.decision, 'held');
   assert.deepEqual(uncut.reasons, ['"It closes on 29 August." - The season runs on to November.']);
+  assert.equal(uncut.closings.length, 0);
 
   // An issue that names no words cannot be seen to be gone, nor can words that were never there.
   assert.deepEqual((await lastReading([], 'open')).reasons, [`${DEK_ISSUE} - It still does.`]);
@@ -360,28 +544,28 @@ test('a last cut that is refused holds the page, even when another one changed t
   const day = { field: 'body' as const, original: 'on 7 January', replacement: 'on 6 January' };
   const lastReading = async (edits: ApproverReply['edits']) => {
     const last = reply({
-      issues: [verdict({ verdict: 'cosmetic' })],
+      issues: [verdict({ verdict: 'cosmetic', why: 'It is about tone.' })],
       problems: [
         { quote: 'The season opens in Hawaii on 7 January.', why: 'It opens a day earlier.' },
         { quote: 'in Hawaii', why: 'The research does not say where.' },
       ],
       edits,
     });
-    return (await decide(await article({ seo_review: failed([DEK_ISSUE]) }), reply(), reply(), last)).approval;
+    return (await decideThen(await article({ seo_review: failed([DEK_ISSUE]) }), [reply(), reply(), last], clears())).approval;
   };
 
   const refused = await lastReading([place, day]);
   assert.equal(refused.decision, 'held');
   assert.deepEqual(refused.edits.map(({ before }) => before), [place.original]);
   assert.match(refused.reasons.join('\n'), /^The edit of "on 7 January" was refused: it adds a figure/);
-  assert.match(refused.summary, /^1 point left after the last cuts\. The edit of /);
+  assert.match(refused.summary, /^1 point left after the last reading\. The edit of /);
   // With the day taken out instead of swapped, nothing is left to hold it for.
   assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
 test('an edit that breaks the assembled page holds it, with what broke', async () => {
   const row = await article();
-  const { approval, edited } = await decideApproval(ctx, row, [], 'approver-model', new UsageTracker(), {
+  const { approval, edited } = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
     read: async () => reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
     assemble: async () => {
       throw new AssemblyValidationError(
@@ -391,7 +575,7 @@ test('an edit that breaks the assembled page holds it, with what broke', async (
     },
   });
   assert.equal(approval.decision, 'held');
-  assert.match(approval.summary, / Cutting it breaks the page: the title is too long\.$/);
+  assert.match(approval.summary, / An edit it asked for breaks the page: the title is too long\.$/);
   assert.equal(approval.reasons.length, 1);
   assert.deepEqual([approval.edits, edited], [[], null], 'the page stays as it was');
 });
@@ -404,7 +588,7 @@ test('an answer that cannot be used holds the page; a usage limit and an engine 
   const row = await article();
   await assert.rejects(decide(row, new ClaudeUsageHoldError(new Date(), null)), { name: 'ClaudeUsageHoldError' });
   await assert.rejects(decide(row, new Error('socket hang up')), /socket hang up/);
-  const assembling = decideApproval(ctx, row, [], 'approver-model', new UsageTracker(), {
+  const assembling = decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
     read: async () => reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
     assemble: async () => {
       throw new Error('connection terminated');
@@ -441,20 +625,54 @@ test('a review that no cutting could answer holds the page without a reading', a
   }
 });
 
-test('a live page, and one that has been held before, are read and never changed', async () => {
+test('a live page, and words a person has read or asked for, are read and never changed', async () => {
   const held = { decision: 'held' as const, summary: '', reasons: ['A person has this.'], edits: [], decidedAt: '2026-12-20T00:00:00Z' };
-  for (const fields of [{ pub_date: new Date() }, { approval: held }] as unknown as Array<Partial<ArticleRow>>) {
+  for (const fields of [{ pub_date: new Date() }, { approval: held }, { feedback_applied_at: new Date() }] as unknown as Array<
+    Partial<ArticleRow>
+  >) {
     const { approval, edited, readings } = await decide(
       await article(fields),
       reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
     );
     assert.equal(readings[0].mayEdit, false);
+    assert.match(readings[1].notes.join(), /it asks for an edit, and nothing on this page may change/);
     assert.equal(approval.decision, 'held');
     assert.deepEqual([approval.edits, edited], [[], null]);
+
+    // Asking for the edit is reason enough, with nothing else wrong.
+    const clean = await article({ ...fields, seo_review: { ...failed([]), pass: true } });
+    assert.equal((await decide(clean, reply({ edits: [cutPrize] }))).approval.decision, 'held');
+    assert.equal((await decide(clean, reply())).approval.decision, 'approved');
   }
 });
 
+test('a decision made again keeps the edits of the one before it', async () => {
+  const made = [{ field: 'body' as const, before: 'Prices never move.', after: '' }];
+  const before = { decision: 'approved' as const, summary: '', reasons: [], edits: made, decidedAt: '2026-12-20T00:00:00Z' };
+  const row = await article({ approval: before });
+  // Its own cuts are why an issue of the review can be gone.
+  const { approval } = await decide({ ...row, seo_review: failed([claim('Prices never move.')]) }, reply({ issues: [verdict()] }));
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(approval.edits, made);
+});
+
 // ── What it is asked ────────────────────────────────────────────────────────
+
+test('what a person briefed the article with counts as research', async () => {
+  const brief = { source: 'manual', instructions: PRIZE, research_notes: [{ name: 'notes', content: 'The finals are in August.' }] };
+  const supported = (quote: string) => reply({ issues: [verdict({ verdict: 'supported', quotes: [quote] })] });
+  const decisionFor = async (topic: Partial<TopicRow>, quote: string) => {
+    const { approval } = await decideApproval(ctx, await article(), topic as TopicRow, [], 'approver-model', new UsageTracker(), {
+      read: async (_ctx, { evidence }) => {
+        assert.equal(JSON.stringify(evidence).includes('The finals are in August.'), topic.source === 'manual');
+        return supported(quote);
+      },
+    });
+    return approval.decision;
+  };
+  assert.equal(await decisionFor(brief, PRIZE), 'approved');
+  assert.equal(await decisionFor({ ...brief, source: 'scout' }, PRIZE), 'held');
+});
 
 test('it settles what this review and earlier ones left, and is not asked about style', async () => {
   const row = await article({
@@ -466,7 +684,7 @@ test('it settles what this review and earlier ones left, and is not asked about 
     }),
   });
   const { readings } = await decide(row, reply());
-  assert.deepEqual(readings[0].issues, [PRIZE_ISSUE, 'The dek promises a price the body never gives.']);
+  assert.deepEqual(readings[0].issues, [PRIZE_ISSUE, '[serious] The dek promises a price the body never gives.']);
 });
 
 test('a review leaves its high issues, and the ones it was left, for the next', () => {
@@ -489,7 +707,7 @@ test('the model is shown the page as it would be printed, beside the research', 
       prompt = call.prompt;
       return JSON.stringify({ issues: [{ number: 1, verdict: 'open' }], problems: [], edits: [], summary: 'Held.' });
     },
-    () => decideApproval(ctx, row, [], 'gemini-2.5-flash', new UsageTracker()),
+    () => decideApproval(ctx, row, null, [], 'gemini-2.5-flash', new UsageTracker()),
   );
   assert.ok(prompt.includes(`1. ${PRIZE_ISSUE}`));
   assert.ok(prompt.includes(`Title: ${brief.seoTitle}\nDek: ${brief.dek}\n`));

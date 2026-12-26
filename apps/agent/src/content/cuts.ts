@@ -2,17 +2,24 @@
 //
 // The model proposes each edit and this code decides whether it lands. An edit
 // may cut a claim or reword it shorter. It may not bring anything in: no
-// figure the original words lack, no name the page lacks, no link, no citation
-// marker, no line break. So the worst an edit can do is remove something, and
-// MIN_WORDS_KEPT bounds how much of the article may go that way.
+// figure or amount the original words lack, no name the page lacks, no citation
+// marker, no address, no line break, and no link but one the line already has,
+// word for word. MIN_WORDS_KEPT bounds how much of the article may go.
+//
+// Fewer words can still say something else, so an accepted edit is not yet a
+// page that can go out: the result is read again (pipeline/approval.ts).
 import type { ApprovalEdit, ApprovalField } from '../pipeline/types.js';
 import { countWords, markdownBlocks, proseLines } from '../lib/markdownText.js';
 import { goSlugsIn } from './contract.js';
-import { mapOutsideGraphicBlocks, numbersIn } from './graphics.js';
+import { mapOutsideGraphicBlocks } from './graphics.js';
 import { citedSourceIndexes } from './sources.js';
 
-/** The share of the body's words that has to be left after every edit. */
-const MIN_WORDS_KEPT = 0.9;
+/**
+ * The share of the body's words that has to be left after every edit. Three
+ * careful readings take out up to a tenth, so this stops only an approver that
+ * is taking the page apart.
+ */
+const MIN_WORDS_KEPT = 0.85;
 
 /** The parts of a page an edit may touch. */
 export type EditableText = Record<ApprovalField, string>;
@@ -26,22 +33,34 @@ export const EDIT_REFUSED = {
   repeated: 'those words are there more than once: quote more of the line',
   lineBreak: 'it adds a line break',
   figure: 'it adds a figure the original does not have',
+  amount: 'it adds an amount in words, or "am" or "pm", the original does not have',
+  negation: 'it only takes out a "not", which turns the sentence round',
   name: 'it adds a name, or a capitalised word, the page does not have',
   marker: 'it adds a citation marker',
-  link: 'it adds or changes a link',
+  link: 'it adds or changes a link or an address',
   lastLink: 'it removes the only link to a product',
   longer: 'it is longer than the original',
   markup: 'it breaks the markup of the line',
   emptyHeadline: 'it leaves the title or the dek empty',
   emptyHeading: 'it leaves a heading with nothing under it',
   emptyTable: 'it leaves a table with no rows',
-  tooMuch: 'the edits together would cut more than a tenth of the article',
+  tooMuch: 'with it, more than 15% of the article would be gone',
 } as const;
 
 const HAS_WORDS = /[\p{L}\p{N}]/u;
 /** A capitalised word, or one mixing letters and digits: "Bunnings", "IP67". */
 const NAME = /(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}\p{N}]*|\p{L}+\d[\p{L}\p{N}]*)/gu;
-const LINK_TARGET = /\]\(([^)]*)\)|https?:\/\/[^\s)]+/g;
+/** A figure with whatever is written onto it: "24.95", "40%", "7pm". "IP67" is a name and "[7]" a citation marker. */
+const FIGURE = /(?<![\p{L}\p{N}[])\p{N}(?:[\p{L}\p{N}.,:%]*[\p{L}\p{N}%])?/gu;
+/** "One" and "first" are left out: they are as often a pronoun and a plain word. */
+const AMOUNT =
+  /(?<!\p{L})(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|trillion|dozen|half|third|quarter|double|triple|twice|[ap]m)s?(?!\p{L})/giu;
+const NEGATION = /^(?:not|no|never|none|nor|neither)$/;
+/** Whatever a reader could follow: a link's target, a tag, a word with "//" or "@" in it, a domain. */
+const ADDRESS =
+  /\]\([^)]*\)|<[/!\p{L}][^>]*>?|[^\s()[\]]*(?:\/\/|@)[^\s()[\]]*|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?:[^\s()[\]]*[^\s()[\].,;:!?'"])?/giu;
+const LINK = /\[[^\]]*\]\([^)]*\)/g;
+const MARKER = /\[\d{1,3}\]/g;
 const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
@@ -53,21 +72,57 @@ const occurrences = (text: string, part: string): number => text.split(part).len
 const lineKind = (line: string): number => [HEADING, TABLE_ROW, LIST_ITEM, QUOTE].findIndex((kind) => kind.test(line));
 const cells = (row: string): number => occurrences(row.replaceAll('\\|', ''), '|');
 
-function linkTargets(text: string): string[] {
-  return [...text.matchAll(LINK_TARGET)].map((match) => match[1] ?? match[0]);
+const found = (pattern: RegExp, text: string): string[] => (text.match(pattern) ?? []).map((part) => part.toLowerCase());
+
+/** Whether the new words have something this pattern finds that the original lacks. */
+const added = (pattern: RegExp, { before, after }: ApprovalEdit): boolean => {
+  const had = found(pattern, before);
+  return found(pattern, after).some((part) => !had.includes(part));
+};
+
+/** The words of a line, a contraction read out, without its negations. */
+function wordsBesideNot(text: string): { rest: string; negations: number } {
+  const all = text
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/\bwon't\b/g, 'will not')
+    .replace(/\b(?:can't|cannot)\b/g, 'can not')
+    .replace(/n't\b/g, ' not')
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+  const rest = all.filter((word) => !NEGATION.test(word));
+  return { rest: rest.join(' '), negations: all.length - rest.length };
+}
+
+/** Whether the edit does nothing but drop a "not". */
+function onlyDropsNegation({ before, after }: ApprovalEdit): boolean {
+  const [was, now] = [wordsBesideNot(before), wordsBesideNot(after)];
+  return was.rest === now.rest && now.negations < was.negations;
+}
+
+/** Whether an edit left bold marks or round brackets open, or half a link. */
+function breaksPairs(line: string, next: string): boolean {
+  const [was, now] = [line, next].map((text) => {
+    const rest = text.replace(LINK, '').replace(MARKER, '');
+    return {
+      open: `${occurrences(text, '**') % 2} ${occurrences(rest, '(') - occurrences(rest, ')')}`,
+      square: occurrences(rest, '[') + occurrences(rest, ']'),
+    };
+  });
+  return now.open !== was.open || now.square > was.square;
 }
 
 /** What the new words may not bring in; null when they bring in nothing. */
-function additionRefusal({ before, after }: ApprovalEdit, page: string): string | null {
+function additionRefusal(edit: ApprovalEdit, page: string): string | null {
+  const { before, after } = edit;
   if (after.includes('\n')) return EDIT_REFUSED.lineBreak;
+  if (added(ADDRESS, edit)) return EDIT_REFUSED.link;
   const cited = citedSourceIndexes(before);
   if (citedSourceIndexes(after).some((marker) => !cited.includes(marker))) return EDIT_REFUSED.marker;
-  const figures = numbersIn(before);
-  if (numbersIn(after).some((figure) => !figures.includes(figure))) return EDIT_REFUSED.figure;
+  if (added(FIGURE, edit)) return EDIT_REFUSED.figure;
+  if (added(AMOUNT, edit)) return EDIT_REFUSED.amount;
+  if (onlyDropsNegation(edit)) return EDIT_REFUSED.negation;
   const known = new Set(page.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
   if ([...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()))) return EDIT_REFUSED.name;
-  const targets = linkTargets(before);
-  if (linkTargets(after).some((target) => !targets.includes(target))) return EDIT_REFUSED.link;
   if (after.length > before.length) return EDIT_REFUSED.longer;
   return null;
 }
@@ -110,8 +165,10 @@ function editProse(prose: string, edit: ApprovalEdit): { text: string } | { reas
     const broken =
       lineKind(line) !== lineKind(next) ||
       (TABLE_ROW.test(line) && cells(line) !== cells(next)) ||
-      occurrences(line, '**') % 2 !== occurrences(next, '**') % 2;
+      breaksPairs(line, next);
     if (broken) return { reason: EDIT_REFUSED.markup };
+    // Whole links, words and all: the words of a shop link have to say where it leads.
+    if (added(LINK, { ...edit, before: line, after: next })) return { reason: EDIT_REFUSED.link };
     lines[at] = next;
     return { text: lines.join('\n') };
   }

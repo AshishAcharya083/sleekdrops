@@ -295,11 +295,12 @@ export function numberedSourceList(sources: readonly ArticleSource[]): string {
 }
 
 /**
- * A bracketed citation marker: `[3]`, but never a markdown link (`[text](url)`)
- * or link reference (`[text][3]`, `[3]: url`). Any space in front of it is part
- * of the match so removing a broken marker does not leave one behind.
+ * A bracketed citation marker: `[3]`, also straight after another one, but
+ * never a markdown link (`[text](url)`) or link reference (`[text][3]`,
+ * `[3]: url`). Any space in front of it is part of the match so removing a
+ * broken marker does not leave one behind.
  */
-const CITATION_MARKER = /[ \t]?(?<!\])\[(\d{1,3})\](?![(:])/g;
+const CITATION_MARKER = /[ \t]?(?<!\](?<!\[\d{1,3}\]))\[(\d{1,3})\](?![(:])/g;
 
 /**
  * Drop the citation markers that point at a source the article does not carry.

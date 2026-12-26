@@ -220,6 +220,8 @@ export interface ArticleRow {
   hero_image_source: HeroImageSource | null;
   /** Admin feedback awaiting application — consumed (cleared) by the editor stage. */
   feedback: string | null;
+  /** When the editor last worked a person's feedback into this draft; the approver changes no word of it after that. */
+  feedback_applied_at: Date | null;
   error: string | null;
   /**
    * The claim on this article: which worker is running its current stage and

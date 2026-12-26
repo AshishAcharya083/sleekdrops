@@ -30,7 +30,7 @@ const { ISSUE_PREFIX } = await import('../agents/seoReviewer.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { ClaudeUsageHoldError } = await import('../llm/claudeUsage.js');
 const { withModelStub } = await import('../llm/modelStub.js');
-const { issuesToSettle } = await import('./approval.js');
+const { issuesToSettle } = await import('./approvalIssues.js');
 const { retryFromStage } = await import('./retry.js');
 const { runStage } = await import('./runner.js');
 const { claimNext } = await import('./worker.js');
@@ -121,7 +121,7 @@ after(async () => {
 
 /** A SleekDrops article that has been assembled, queued for `stage` on a site in this publish mode. */
 async function queued(
-  stage: 'seo_review' | 'assemble' | 'image' | 'approve',
+  stage: 'seo_review' | 'edit' | 'assemble' | 'image' | 'approve',
   publishMode: PublishMode = 'auto',
   fields: Partial<Record<keyof ArticleRow, unknown>> = {},
 ): Promise<string> {
@@ -161,7 +161,7 @@ const notAsked: ModelStub = async ({ prompt }) => {
 function approver(...answers: object[]): ModelStub {
   let asked = 0;
   return async ({ prompt }) => {
-    assert.match(prompt, /^You are the Approver for SleekDrops\./);
+    assert.match(prompt, /^You are the Approver for SleekDrops\. Decide whether this page can go out\./);
     return JSON.stringify({ issues: [], problems: [], edits: [], summary: '', ...answers[Math.min(asked++, answers.length - 1)] });
   };
 }
@@ -245,7 +245,7 @@ test('a held article waits for a person, who sees why on its card', { skip }, as
 
 test('a site taken off auto while its article was read keeps the article for a person', { skip }, async () => {
   await queued('approve');
-  const clear = approver({ issues: [{ number: 1, verdict: 'cosmetic' }] }, ...CUT_AND_CLEAR);
+  const clear = approver(...CUT_AND_CLEAR);
   const { row } = await runNext(async (call) => {
     await setSetting(SITE, 'publish_mode', 'approval');
     return clear(call);
@@ -291,13 +291,13 @@ test('from its last failed review to the live site, nobody is asked', { skip }, 
   assert.equal((await runNext()).row.stage, 'image');
   assert.equal((await runNext()).row.stage, 'approve');
   const toSettle = issuesToSettle((await article(id)).seo_review);
-  assert.ok(toSettle.some((issue) => issue.includes(UNSUPPORTED)), toSettle.join('\n'));
-  assert.ok(toSettle.includes(earlier.issue), 'the approver settles it');
+  assert.ok(toSettle.some(({ claim }) => claim === UNSUPPORTED), 'the award');
+  assert.ok(toSettle.some(({ text }) => text === earlier.issue), 'and what an earlier round left');
   const verdicts = (removed: boolean) =>
-    toSettle.map((issue, index) => ({
+    toSettle.map(({ claim }, index) => ({
       number: index + 1,
-      verdict: issue.includes(UNSUPPORTED) ? (removed ? 'removed' : 'open') : 'cosmetic',
-      why: '',
+      verdict: claim === UNSUPPORTED ? (removed ? 'removed' : 'open') : 'cosmetic',
+      why: 'The dek promises no price.',
     }));
   const approved = await runNext(
     approver({ ...CUT_AND_CLEAR[0], issues: verdicts(false) }, { ...CUT_AND_CLEAR[1], issues: verdicts(true) }),
@@ -313,10 +313,22 @@ test('from its last failed review to the live site, nobody is asked', { skip }, 
   assert.equal(github.calls.length, 1, 'and the site is rebuilt');
 });
 
-test('a new draft owes the old decision nothing', { skip }, async () => {
-  const id = await queued('approve');
+test('what a person asked for in feedback is read and never cut', { skip }, async () => {
+  const id = await queued('edit', 'auto', { feedback: 'Say that it won an award.' });
+  await runNext(async () => BODY);
+  assert.ok((await article(id)).feedback_applied_at, 'the editor worked it in');
+
+  await q("UPDATE articles SET stage = 'approve' WHERE id = $1", [id]);
+  const { row } = await runNext(approver(CUT_AND_CLEAR[0]));
+  assert.deepEqual([row.stage, row.status, row.approval?.edits], ['publish', 'waiting_approval', []]);
+  assert.equal(row.draft_md, BODY, 'untouched');
+});
+
+test('a new draft owes the old one nothing: not its decision, nor the feedback worked into it', { skip }, async () => {
+  const id = await queued('approve', 'auto', { feedback_applied_at: new Date() });
   await runNext(approver({ issues: [OPEN] }));
   assert.equal((await article(id)).approval?.decision, 'held');
   assert.equal((await retryFromStage(id, 'write')).ok, true);
-  assert.equal((await article(id)).approval, null);
+  const { approval, feedback_applied_at } = await article(id);
+  assert.deepEqual([approval, feedback_applied_at], [null, null]);
 });

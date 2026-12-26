@@ -34,7 +34,7 @@ const { VERIFICATION_INSTRUCTIONS } = await import('../llm/searchTools.js');
 const { promptContextFromSeed } = await import('./context.js');
 const { runTopicScout } = await import('./topicScout.js');
 const { runTopicPicker } = await import('./topicPicker.js');
-const { runApprover } = await import('./approver.js');
+const { runApprover, runClosingCheck } = await import('./approver.js');
 const { pool } = await import('../db/pool.js');
 const { runProductDiscovery, runResearcher } = await import('./researcher.js');
 const { runKeywordStrategist } = await import('./keywordStrategist.js');
@@ -57,6 +57,7 @@ import type { ApproverInput } from './approver.js';
 import type { AssemblyProblem } from './assembler.js';
 import type { TopicPickerInput } from './topicPicker.js';
 import type {
+  ApprovalEdit,
   ArticleRow,
   ContentBrief,
   EditorialAngle,
@@ -307,6 +308,7 @@ Owners report 18-24 months.`;
 const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
   [/^Choose the ONE topic/, '{"choice": 1, "reason": "Choice has timed them."}'],
+  [/^You are the Approver .* The last changes/, '{"checks": []}'],
   [/^You are the Approver/, '{"issues": [], "problems": [], "edits": [], "summary": "Every fact is in the research."}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
@@ -561,6 +563,12 @@ test('approve', async () => {
     // Asked again, on a page that may no longer change.
     const notes = ['Issue 1: the approver gave no verdict on it.'];
     await runApprover(ctx, { ...input, mayEdit: false, notes }, MODEL, tracker());
+    const points = ['Not in the research: "18-24 months" - Only one owner says so.'];
+    const changes: ApprovalEdit[] = [
+      { field: 'body', before: ' It lasts 18-24 months.', after: '' },
+      { field: 'dek', before: 'and lasts for years', after: 'and lasts' },
+    ];
+    await runClosingCheck(ctx, { page: input.page, evidence: input.evidence, points, changes }, MODEL, tracker());
   });
 });
 

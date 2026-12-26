@@ -501,7 +501,8 @@ Score these dimensions 0-100 each:
 1. evidence - ${sports ? `check every price and observation time against the claim
    audit. Treat missing evidence or a violation of the price and link rules
    as high severity. Verify the event date, start time and key claims against
-   official sources using web_search / read_page. Report any discrepancies.` : `is every specific traceable to the dossier, sourced by name and
+   official sources using web_search / read_page. A claim they contradict is a
+   high-severity issue with the correct figure in the fix.` : `is every specific traceable to the dossier, sourced by name and
    dated where recency matters, and drawn from more than a spec sheet? The
    claim audit above already graded support: score what it means. A piece
    leaning entirely on manufacturer copy, with no owner evidence, no failure
@@ -596,6 +597,17 @@ Return JSON:
   });
 }
 
+/** An issue as the model gave it, in whatever shape: what it says still has to be settled by somebody. */
+function writtenIssue(raw: unknown): SeoReview['issues'][number] {
+  const { severity, issue, fix } = (typeof raw === 'string' ? { issue: raw } : (raw ?? {})) as Record<string, unknown>;
+  const words = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+  return {
+    severity: severity === 'high' || severity === 'low' ? severity : 'medium',
+    issue: words(issue) || JSON.stringify(raw),
+    fix: words(fix),
+  };
+}
+
 /**
  * Merge the model's verdict with the deterministic scan and the graded passes,
  * and clamp everything into range. Exported for the tests - this is where a
@@ -608,7 +620,7 @@ export function finalizeReview(
 ): SeoReview {
   const clamp = (n: unknown): number => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 
-  const issues = Array.isArray(review?.issues) ? [...review.issues] : [];
+  const issues = (Array.isArray(review?.issues) ? review.issues : []).map(writtenIssue);
 
   // --- Claim audit. An unsupported specific is a hard fail, not a style note:
   // a fabricated price is the one defect a reader can catch us on.

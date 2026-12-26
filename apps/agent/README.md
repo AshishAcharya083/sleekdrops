@@ -73,7 +73,7 @@ The model answers and code decides what the answer comes to:
   and those words are looked up. A claim it calls removed must be gone from the page.
 - It may only take words out (`content/cuts.ts`). An edit that brings in a
   figure, a name, a link or a citation, that breaks a table, or that together
-  with the others cuts more than a tenth of the article is refused. After an
+  with the others cuts more than 15% of the article is refused. After an
   edit the page is assembled again and read again, three readings at most. The
   edits of the third are made as well, and the page goes out on them only when
   every one was accepted and nothing that reading found is left.

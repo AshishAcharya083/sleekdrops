@@ -49,7 +49,8 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
-import { decideApproval, describeApproval, issuesToCarry } from './approval.js';
+import { decideApproval, describeApproval } from './approval.js';
+import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
   AssemblyRewritesExhaustedError,
@@ -323,6 +324,12 @@ export type StageExecutor = (
   ctx: PromptContext,
 ) => Promise<StageOutcome>;
 
+/** The topic an article was commissioned from, with any brief a person gave it. */
+export async function topicFor(article: ArticleRow): Promise<TopicRow | null> {
+  if (!article.topic_id) return null;
+  return (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null;
+}
+
 export const executeStage: StageExecutor = async (article, stage, model, tracker, ctx) => {
   let next: { stage: Stage; status: string } = { stage: 'done', status: 'done' };
   let summary = '';
@@ -330,9 +337,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
 
   switch (stage) {
     case 'research': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const dossier = await runResearcher(ctx, article, topic, model!, tracker);
       await updateArticle(article, { research: JSON.stringify(dossier) });
       summary = `${dossier.facts?.length ?? 0} facts, ${dossier.products?.length ?? 0} products, primary keyword "${dossier.keywords?.primary}"`;
@@ -340,9 +345,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'keyword': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const plan = await runKeywordStrategist(ctx, article, topic, model!, tracker);
       await updateArticle(article, { keyword_plan: JSON.stringify(plan) });
       // Earliest point at which "this piece has nothing to link" is knowable:
@@ -382,9 +385,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'angle': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const angle = await runAngleEditor(ctx, article, topic, model!, tracker);
       await updateArticle(article, { editorial_angle: JSON.stringify(angle) });
       summary = angle.defensible
@@ -412,9 +413,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'write': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const draft = await runWriter(ctx, article, topic, model!, tracker);
       await updateArticle(article, { draft_md: draft });
       summary = `draft written (${draft.split(/\s+/).length} words)`;
@@ -451,6 +450,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         revision_round: article.revision_round + 1,
         // Admin feedback is consumed by exactly one edit pass.
         feedback: null,
+        ...(article.feedback ? { feedback_applied_at: new Date().toISOString() } : {}),
       });
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
         'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
@@ -557,7 +557,8 @@ async function approveStage(
   model: string,
   tracker: UsageTracker,
 ): Promise<StageOutcome> {
-  const { approval, edited } = await decideApproval(ctx, article, await offersForArticle(article.id), model, tracker);
+  const [topic, offers] = await Promise.all([topicFor(article), offersForArticle(article.id)]);
+  const { approval, edited } = await decideApproval(ctx, article, topic, offers, model, tracker);
   await updateArticle(article, {
     ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
     approval: JSON.stringify(approval),

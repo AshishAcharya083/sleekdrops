@@ -14,7 +14,9 @@ FROM settings
 WHERE key = 'daily_auto_topic'
 ON CONFLICT (platform_id, key) DO NOTHING;
 
-ALTER TABLE articles ADD COLUMN IF NOT EXISTS approval JSONB;
+ALTER TABLE articles
+  ADD COLUMN IF NOT EXISTS approval JSONB,
+  ADD COLUMN IF NOT EXISTS feedback_applied_at TIMESTAMPTZ;
 
 -- Articles the evidence gate has stopped so far were filed as 'genuine', which
 -- asks for a person, and which the scheduler would now run again.
@@ -26,5 +28,7 @@ WHERE failure_class = 'genuine'
 
 COMMENT ON COLUMN articles.approval IS
   'The approver''s decision on a site that publishes on its own: approved or held, why, and every sentence it changed (pipeline/types.ts, ArticleApproval). NULL until it has decided, and on a site a person approves for.';
+COMMENT ON COLUMN articles.feedback_applied_at IS
+  'When the editor last worked a person''s feedback into this draft. From then on the approver reads the article and changes none of it. NULL again when the draft is written anew.';
 COMMENT ON COLUMN articles.failure_class IS
   'Why the last stage run failed: ''transient'' (parse, shape, timeout, transport, provider 429/5xx - auto-retried), ''content'' (the evidence or the draft was turned down - another run reaches the same verdict) or ''genuine'' (anything else that needs a person, such as a missing credential). NULL when the stage has not failed, or failed before the taxonomy existed.';

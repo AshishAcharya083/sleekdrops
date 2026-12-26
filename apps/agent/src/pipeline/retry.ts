@@ -229,9 +229,11 @@ const restartsTheDraft = (stage: Stage): boolean => stageIndex(stage) <= stageIn
 /**
  * What belongs to the draft being replaced, cleared for the new one: both
  * rewrite budgets - the SEO review's edit rounds, and the rounds assembly may
- * send the article back for - and the approver's decision.
+ * send the article back for - the mark of a person's feedback in it, and the
+ * approver's decision.
  */
-const REVISIONS_RESTARTED = 'revision_round = 0, assembly_rewrite_round = 0, approval = NULL';
+const REVISIONS_RESTARTED =
+  'revision_round = 0, assembly_rewrite_round = 0, feedback_applied_at = NULL, approval = NULL';
 
 /**
  * Re-run `stage` against the article's stored upstream columns and continue

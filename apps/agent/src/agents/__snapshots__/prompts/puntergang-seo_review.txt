@@ -616,7 +616,8 @@ Score these dimensions 0-100 each:
 1. evidence - check every price and observation time against the claim
    audit. Treat missing evidence or a violation of the price and link rules
    as high severity. Verify the event date, start time and key claims against
-   official sources using web_search / read_page. Report any discrepancies.
+   official sources using web_search / read_page. A claim they contradict is a
+   high-severity issue with the correct figure in the fix.
 2. position - does the draft give its reasoning and the case against
    each pick? A selection must acknowledge how it could lose.
    The angle commissioned this thesis: "A January striker signing rarely moves a team total in its first month.". Does the draft argue
