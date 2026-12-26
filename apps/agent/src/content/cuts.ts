@@ -30,7 +30,7 @@ export const EDIT_REFUSED = {
   marker: 'it adds a citation marker',
   link: 'it adds or changes a link',
   lastLink: 'it removes the only link to a product',
-  longer: 'it has more words than the original',
+  longer: 'it is longer than the original',
   markup: 'it breaks the markup of the line',
   emptyHeadline: 'it leaves the title or the dek empty',
   emptyHeading: 'it leaves a heading with nothing under it',
@@ -68,7 +68,7 @@ function additionRefusal({ before, after }: ApprovalEdit, page: string): string 
   if ([...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()))) return EDIT_REFUSED.name;
   const targets = linkTargets(before);
   if (linkTargets(after).some((target) => !targets.includes(target))) return EDIT_REFUSED.link;
-  if (countWords([after]) > countWords([before])) return EDIT_REFUSED.longer;
+  if (after.length > before.length) return EDIT_REFUSED.longer;
   return null;
 }
 

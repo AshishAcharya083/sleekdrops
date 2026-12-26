@@ -66,6 +66,8 @@ const brief: ContentBrief = {
 
 const claim = (text: string, kind = 'number') => `${ISSUE_PREFIX.claim}[${kind}] "${text}" - The dossier has no such figure.`;
 const PRIZE_ISSUE = claim(PRIZE, 'price');
+/** Names no words of the page, so nothing but a verdict settles it. */
+const DEK_ISSUE = 'The dek promises a betting guide the body does not give.';
 
 /** A review that still failed when the rounds ran out, with these issues left. */
 const failed = (issues: string[], fields: Partial<SeoReview> = {}): SeoReview => ({
@@ -330,7 +332,6 @@ test('what the last reading asks to cut is cut, and the page goes out when that 
 });
 
 test('what the last cuts leave standing holds the page, and is all a person is told about', async () => {
-  const DEK_ISSUE = 'The dek promises a betting guide the body does not give.';
   const lastReading = async (problems: ApproverReply['problems'], dek: Verdict['verdict']) => {
     const last = reply({
       issues: [verdict({ verdict: 'open', why: 'Not in the research.' }), verdict({ number: 2, verdict: dek, why: 'It still does.' })],
@@ -359,23 +360,23 @@ test('a last cut that is refused holds the page, even when another one changed t
   const day = { field: 'body' as const, original: 'on 7 January', replacement: 'on 6 January' };
   const lastReading = async (edits: ApproverReply['edits']) => {
     const last = reply({
-      issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
+      issues: [verdict({ verdict: 'cosmetic' })],
       problems: [
         { quote: 'The season opens in Hawaii on 7 January.', why: 'It opens a day earlier.' },
         { quote: 'in Hawaii', why: 'The research does not say where.' },
       ],
-      edits: [cutPrize, ...edits],
+      edits,
     });
-    return (await decide(await article(), reply(), reply(), last)).approval;
+    return (await decide(await article({ seo_review: failed([DEK_ISSUE]) }), reply(), reply(), last)).approval;
   };
 
   const refused = await lastReading([place, day]);
   assert.equal(refused.decision, 'held');
-  assert.deepEqual(refused.edits.map(({ before }) => before), [cutPrize.original, place.original]);
+  assert.deepEqual(refused.edits.map(({ before }) => before), [place.original]);
   assert.match(refused.reasons.join('\n'), /^The edit of "on 7 January" was refused: it adds a figure/);
   assert.match(refused.summary, /^1 point left after the last cuts\. The edit of /);
   // With the day taken out instead of swapped, nothing is left to hold it for.
-  assert.equal((await lastReading([place, { ...day, replacement: 'in early January' }])).decision, 'approved');
+  assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
 test('an edit that breaks the assembled page holds it, with what broke', async () => {

@@ -62,6 +62,8 @@ test('a cut sentence goes with its citation marker, and every other byte stays',
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
   assert.equal(edited('It costs $24.95.[2] Buy two.', 'Buy two.'), BODY.replace('It costs $24.95.[2] Buy two.', 'Buy two.'));
+  // More words, but shorter ones, bring nothing in.
+  assert.equal(edited('It suits a day at the beach.', 'It is for a day at a beach.').split('\n').at(-1), 'It is for a day at a beach.');
 });
 
 test('a list item or a table row quoted whole is removed with its line', () => {
