@@ -69,6 +69,7 @@ import { trackAgentEvent, type AgentEvent } from '../lib/productEvents.js';
 import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
+import { isThisMachine } from '../lib/thisMachine.js';
 import {
   checkClaudeUsageNow,
   claudeUsageForPanel,
@@ -602,7 +603,7 @@ export function isLoopbackOrigin(origin: string): boolean {
     return false;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
+  return isThisMachine(url);
 }
 
 export interface AppOptions {

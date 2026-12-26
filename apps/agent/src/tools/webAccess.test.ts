@@ -322,23 +322,45 @@ test('a token no header can carry is never sent and never quoted', async () => {
   assert.doesNotMatch(JSON.stringify(lines), /first-half|second-half/);
 });
 
-test('a token never travels over plain http, except to this machine', async () => {
-  const { client, service, lines } = clientAnswering(found([]), { url: 'http://web-access.example' });
+/** Two searches at `url`, both refused with `message`: nothing is sent, and the service is set aside. */
+async function assertNeverCalled(url: string, message: string): Promise<string> {
+  const { client, service, lines } = clientAnswering(found([]), { url });
+  for (const query of ['one', 'two']) await assert.rejects(client.search(query, 'general', 6), { message }, url);
+  assert.equal(service.calls.length, 0, url);
+  assert.equal(client.ready(), false, url);
+  return JSON.stringify(lines);
+}
 
-  for (const query of ['one', 'two']) {
-    await assert.rejects(client.search(query, 'general', 6), {
-      message: 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine',
-    });
+test('a token never travels over plain http, except to this machine', async () => {
+  for (const url of [
+    'http://web-access.example',
+    'HTTP://web-access.example',
+    'http:/web-access.example',
+    'http:web-access.example',
+    'http://localhost.web-access.example',
+    'http://127.0.0.10',
+  ]) {
+    const logged = await assertNeverCalled(
+      url,
+      'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine',
+    );
+    assert.ok(!logged.includes(URL_AND_TOKEN.token), url);
   }
 
-  assert.equal(service.calls.length, 0);
-  assert.equal(client.ready(), false);
-  assert.ok(!JSON.stringify(lines).includes(URL_AND_TOKEN.token));
-
   for (const url of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) {
-    const local = clientAnswering(found([]), { url });
-    await local.client.search('one', 'general', 6);
-    assert.equal(local.service.calls[0].authorization, `Bearer ${URL_AND_TOKEN.token}`, url);
+    const { client, service } = clientAnswering(found([]), { url });
+    await client.search('one', 'general', 6);
+    assert.equal(service.calls[0].authorization, `Bearer ${URL_AND_TOKEN.token}`, url);
+  }
+});
+
+test('an address with a user name or a password in it is never called and never quoted', async () => {
+  for (const url of ['https://reader:made-up-password@web-access.example', 'http://localhost@web-access.example']) {
+    const logged = await assertNeverCalled(
+      url,
+      'WEB_ACCESS_URL has a user name or a password in it, and the service takes only WEB_ACCESS_TOKEN',
+    );
+    assert.doesNotMatch(logged, /made-up-password|web-access\.example/);
   }
 });
 

@@ -124,7 +124,7 @@ services:
       - SEARXNG_SECRET
     buildEnv: []
 # No `external:` entry for the web access service behind WEB_ACCESS_URL, on
-# purpose. Its client also takes a plain-http address on the same machine
-# (apps/agent/.env.example), and Hera keeps a service like that to env:. With an
-# entry, Hera would refuse every deploy while that one machine is off, and
-# optionalEnv does not change that.
+# purpose. Hera refuses every deploy while a service listed there has no value
+# or does not answer, optionalEnv or not, and the agent runs without this one.
+# Hera also keeps a service to env: when its client takes a plain-http address,
+# as this one does on the agent's own machine (apps/agent/.env.example).

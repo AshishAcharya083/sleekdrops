@@ -917,25 +917,26 @@ function hostingSpecProblems(source: string): string[] {
       ];
   const analytics = !agent ? [] : analyticsNameProblems(namesAt(agent, 'env'), namesAt(agent, 'optionalEnv'));
   const search = searchServiceProblems(services.find(([name]) => name === SEARCH_SERVICE)?.[1]);
-  const external = externalServiceProblems(mapAt(spec, 'external'), new Set(services.flatMap(([, service]) => requiredNamesAt(service))));
+  const external = externalServiceProblems(mapAt(spec, 'external'), services);
   const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
     : [];
   return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
 }
 
-/** The names a service cannot start without: those it reads and does not list as optional. */
-function requiredNamesAt(service: YamlMap): string[] {
-  const optional = namesAt(service, 'optionalEnv');
-  return namesAt(service, 'env').filter((name) => !optional.includes(name));
-}
-
 /** Hera refuses a deploy while an external service has no value or does not answer, so one the app runs without is never declared as one. */
-function externalServiceProblems(external: YamlMap, requiredNames: ReadonlySet<string>): string[] {
+function externalServiceProblems(external: YamlMap, services: Array<[string, YamlMap]>): string[] {
   return Object.entries(external).flatMap(([name, entry]) => {
     if (!isMap(entry)) return [];
+    // Hera also gives an entry's names to every service the entry lists.
+    const isRequired = (key: string) =>
+      services.some(
+        ([service, spec]) =>
+          (namesAt(spec, 'env').includes(key) || namesAt(entry, 'services').includes(service)) &&
+          !namesAt(spec, 'optionalEnv').includes(key),
+      );
     const urlEnv = stringAt(entry, 'urlEnv');
-    const optional = [...(urlEnv ? [urlEnv] : []), ...namesAt(entry, 'credentials')].filter((key) => !requiredNames.has(key));
+    const optional = [...(urlEnv ? [urlEnv] : []), ...namesAt(entry, 'credentials')].filter((key) => !isRequired(key));
     return optional.length > 0
       ? [`[repo.hosting-spec] external.${name} makes Hera refuse a deploy while that service is off or unset, but no service requires ${optional.join(', ')} - keep an optional service to env and optionalEnv`]
       : [];
@@ -1182,6 +1183,7 @@ test('an external service no service requires is caught, and one a service requi
   const optional = (names: string) => required.replace('optionalEnv: [', `optionalEnv: [${names}, `);
 
   assert.deepEqual(problemsOf(required), []);
+  assert.deepEqual(problemsOf(GOOD_SPEC.join('\n')), []);
   assert.deepEqual(problemsOf(optional('WEB_ACCESS_URL, WEB_ACCESS_TOKEN')), caught('WEB_ACCESS_URL, WEB_ACCESS_TOKEN'));
   assert.deepEqual(problemsOf(optional('WEB_ACCESS_TOKEN')), caught('WEB_ACCESS_TOKEN'));
 
