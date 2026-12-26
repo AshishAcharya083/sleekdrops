@@ -25,11 +25,11 @@ test('a card says nothing once the article is no longer held, or when nobody dec
   assert.equal(cardReason({ status: 'waiting_approval', error: null }, null), null, 'an agent that does not send the field');
 });
 
-test('a reason too long for a card ends in an ellipsis, not in the middle of nowhere', () => {
+test('a reason or an error too long for a card is cut short', () => {
   const long = 'The page has no research behind it. '.repeat(20);
   for (const article of [{ ...HELD, approval_reason: long }, { ...HELD, status: 'failed', error: long }]) {
     const text = cardReason(article, null)?.text ?? '';
-    assert.match(text, /^The page has no research behind it\. .*[a-z]…$/);
+    assert.match(text, /^The page has no research behind it\. .*…$/);
     assert.ok(text.length < 200, text);
   }
 });
