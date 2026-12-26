@@ -6,19 +6,28 @@ import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captureConsole } from '../lib/captureConsole.js';
+import { SECOND_MS } from '../lib/timeUnits.js';
 import { createWebAccess } from './webAccess.js';
 import { failed, fakeWebAccess, unreachable, type WebAccessReply } from './webAccessFake.js';
 import { fetchPageText, htmlToText } from './webpage.js';
 
-function pageDeps(reply: WebAccessReply) {
-  const service = fakeWebAccess(() => reply);
+const READ_AT = '2026-12-26T00:05:00.000Z';
+
+function pageDeps(reply: WebAccessReply, secondsPerRead = 0) {
+  let clock = Date.parse(READ_AT);
+  const now = () => clock;
+  const service = fakeWebAccess(() => {
+    clock += secondsPerRead * SECOND_MS;
+    return reply;
+  });
   const readDirectly: string[] = [];
   const fakeSite: typeof fetch = async (input) => {
+    clock += secondsPerRead * SECOND_MS;
     readDirectly.push(String(input));
     return new Response('<title>Direct</title><p>Read without the service.</p>', { headers: { 'Content-Type': 'text/html' } });
   };
-  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch });
-  return { deps: { webAccess, fetch: fakeSite }, service, readDirectly };
+  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch, now });
+  return { deps: { webAccess, fetch: fakeSite, now }, service, readDirectly };
 }
 
 test('script, style and comment contents never reach the prompt', () => {
@@ -64,14 +73,15 @@ test('only http(s) URLs can be read', async () => {
   await assert.rejects(fetchPageText('not a url at all'), /not a URL/);
 });
 
-test('a page read through web access keeps its final address, title and text', async () => {
+test('a page read through web access keeps its final address, title, text and dates', async () => {
   const { deps, service, readDirectly } = pageDeps({
     body: {
       final_url: 'https://www.sony.com/xm6',
-      metadata: { title: 'WH-1000XM6' },
+      metadata: { title: 'WH-1000XM6', published_at: '2026-12-20T09:00:00Z' },
       content: '## Battery\n\n30 hours with ANC on.',
       next_offset: null,
       warnings: [],
+      fetched_at: '2026-12-26T08:14:03.120+11:00',
     },
   });
 
@@ -79,6 +89,8 @@ test('a page read through web access keeps its final address, title and text', a
     url: 'https://www.sony.com/xm6',
     title: 'WH-1000XM6',
     text: '## Battery\n\n30 hours with ANC on.',
+    published: '2026-12-20',
+    readAt: '2026-12-25T21:14:03.120Z',
   });
   assert.deepEqual(service.calls[0].body, { url: 'https://sony.com/xm6', max_chars: 12_000, format: 'markdown' });
   assert.deepEqual(readDirectly, []);
@@ -92,6 +104,21 @@ test('a page web access had to cut says so, like one read directly', async () =>
   const { text } = await fetchPageText('https://example.com/long', deps);
 
   assert.equal(text, 'The first part.\n\n[truncated at 12000 characters]');
+});
+
+test('a page web access gives no time for was read just now, and a date it cannot read or still to come is left out', async () => {
+  for (const published_at of ['last week', '2026-12-27T00:00:00Z']) {
+    const { deps } = pageDeps({
+      body: { final_url: 'https://example.com/spec', metadata: { title: 'Spec', published_at }, content: 'The spec.', fetched_at: 'earlier' },
+    });
+
+    assert.deepEqual(await fetchPageText('https://example.com/spec', deps), {
+      url: 'https://example.com/spec',
+      title: 'Spec',
+      text: 'The spec.',
+      readAt: READ_AT,
+    });
+  }
 });
 
 test('a page web access calls incomplete says so to whoever reads it', async () => {
@@ -114,13 +141,13 @@ test('a page the site refuses to web access is not tried again from another addr
   assert.deepEqual(readDirectly, []);
 });
 
-const READ_DIRECTLY = { url: 'https://example.com/spec', title: 'Direct', text: 'Direct Read without the service.' };
+const READ_DIRECTLY = { url: 'https://example.com/spec', title: 'Direct', text: 'Direct Read without the service.', readAt: READ_AT };
 
 test('without web access a page is read directly, and nothing is logged', async () => {
   const { deps, readDirectly } = pageDeps(unreachable());
   const output = captureConsole(['log', 'warn']);
   try {
-    assert.deepEqual(await fetchPageText('https://example.com/spec', { fetch: deps.fetch }), READ_DIRECTLY);
+    assert.deepEqual(await fetchPageText('https://example.com/spec', { fetch: deps.fetch, now: deps.now }), READ_DIRECTLY);
   } finally {
     output.restore();
   }
@@ -141,6 +168,16 @@ test('with the service switched off pages are read directly, and after two it is
   assert.equal(readDirectly.length, 4);
   assert.equal(service.calls.length, 2);
   assert.match(output.lines.join('\n'), /reading the page directly/);
+});
+
+test('a page read directly after web access failed is timed when it was read, not when web access was asked', async () => {
+  const { deps } = pageDeps(unreachable(), 30);
+  const output = captureConsole(['warn']);
+  try {
+    assert.equal((await fetchPageText('https://example.com/spec', deps)).readAt, '2026-12-26T00:06:00.000Z');
+  } finally {
+    output.restore();
+  }
 });
 
 test('an address that is not http(s) never reaches web access', async () => {

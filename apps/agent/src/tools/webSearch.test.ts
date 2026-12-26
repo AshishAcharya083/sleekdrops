@@ -10,17 +10,19 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { withEnv } from '../lib/testEnv.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessCall, type WebAccessReply } from './webAccessFake.js';
-import { formatSearches, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
+import { formatSearches, formatSerps, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
 import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
 const WEB_ACCESS = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
+const ON_NO_SITE = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
 
 function bothServices(
   answer: (call: WebAccessCall) => WebAccessReply | Promise<WebAccessReply>,
   searxngAnswers: Record<string, FakeSearchAnswer> = {},
+  startsAt = '2026-12-26T00:05:00Z',
 ) {
-  let clock = 1_000_000;
+  let clock = Date.parse(startsAt);
   const waits: number[] = [];
   const now = () => clock;
   const service = fakeWebAccess(answer);
@@ -88,6 +90,7 @@ test('image results come back as the full image URL and its title', async () => 
         { url: 'https://shop.example/page', img_src: 'https://cdn.example/fryer.jpg', thumbnail_src: 'https://cdn.example/t.jpg', title: 'Ninja air fryer' },
         { url: 'https://shop.example/inline', img_src: 'data:image/png;base64,AAAA', title: 'Inline image' },
         { img_src: '//images.example/basket.png' },
+        { img_src: ON_NO_SITE, title: 'On no real site' },
         { url: 'https://shop.example/no-image', title: 'No image at all' },
       ],
     },
@@ -160,6 +163,39 @@ test('an empty answer from SearXNG is a failed search only when engines did not 
   assert.deepEqual(await webSearch('no such thing', 6, deps), []);
 });
 
+test('a result whose address is on no real site is left out, and an answer with nothing else is a failed search', async () => {
+  const unusable = { url: ON_NO_SITE, title: 'AFL fixture', content: 'Every round.' };
+  const service = fakeSearchService({
+    mixed: {
+      results: [
+        unusable,
+        { ...unusable, url: 'http:///2026/12/22/fixture' },
+        { ...unusable, url: 'http://go/v1/fixture' },
+        { ...unusable, url: 'https://www.afl.com.au\u00a0' },
+      ],
+    },
+    unusable: { results: [unusable, unusable] },
+    'unusable, with an engine down': { results: [unusable, unusable], unresponsive_engines: [['bing', 'HTTP connection error']] },
+  });
+  const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
+
+  assert.deepEqual(await webSearch('mixed', 6, deps), [
+    { title: 'AFL fixture', url: 'https://www.afl.com.au', content: 'Every round.' },
+  ]);
+  await assert.rejects(webSearch('unusable', 6, deps), { message: 'SearXNG general search found nothing usable in 2 results' });
+  await assert.rejects(webSearch('unusable, with an engine down', 6, deps), {
+    message: 'SearXNG general search found nothing usable in 2 results, and these engines failed: bing (HTTP connection error)',
+  });
+});
+
+test('an image search whose results hold no image to download is a failed search too', async () => {
+  const service = fakeSearchService({ 'air fryer': { results: [{ url: 'https://shop.example/air-fryer', title: 'Air fryer' }] } });
+
+  await assert.rejects(imageSearch('air fryer', 8, { searxngUrl: SEARXNG, fetch: service.fetch }), {
+    message: 'SearXNG images search found nothing usable in 1 result',
+  });
+});
+
 test('a long list of engines that failed an empty search is cut short', async () => {
   const engines = Array.from({ length: 40 }, (_, i): [string, string] => [`engine${i}`, 'access denied']);
   const service = fakeSearchService({ refused: { results: [], unresponsive_engines: engines } });
@@ -199,6 +235,61 @@ test('web access answers first, its snippets read as the hits every stage knows'
     [{ query: 'sony xm6 battery', limit: 10, category: 'general', scope: 'web' }],
   );
   assert.equal(searxng.requested.length, 0);
+});
+
+test('web access results on no real site are left out as well, and with nothing else SearXNG is asked', async () => {
+  const broken = { ...resultFor('broken'), url: ON_NO_SITE };
+  const { deps } = bothServices(({ body }) => found(body.query === 'mixed' ? [broken, resultFor('fixture')] : [broken, broken]), {
+    unusable: { results: [{ url: 'https://ladder.example/', title: 'ladder', content: 'about ladder' }] },
+  });
+
+  assert.deepEqual(await webSearch('mixed', 6, deps), [hitFor('fixture')]);
+  const lines = await loggedBy(async () => assert.deepEqual(await webSearch('unusable', 6, deps), [hitFor('ladder')]));
+  assert.equal(lines[0].error, 'web access general search found nothing usable in 2 results');
+  await assert.rejects(webSearch('unusable', 6, { ...deps, searxngUrl: '' }), {
+    message: 'web access general search found nothing usable in 2 results',
+  });
+});
+
+test('a result keeps the day it was published, whichever service answers, and a date nobody can use costs only the date', async () => {
+  const fromSearxng = (name: string, publishedDate: string) => ({
+    url: `https://${name}.example/`,
+    title: name,
+    content: `about ${name}`,
+    publishedDate,
+  });
+  const { deps } = bothServices(({ body }) =>
+    body.query === 'fixture'
+      ? found([
+          { ...resultFor('dated'), published_at: '2026-12-22T00:00:00Z' },
+          { ...resultFor('undated'), published_at: null },
+          { ...resultFor('garbled'), published_at: 'two days ago' },
+          { ...resultFor('monthly'), published_at: '2026-11' },
+          { ...resultFor('still-to-come'), published_at: '2027-03-18T00:00:00Z' },
+        ])
+      : { status: 502, text: 'Bad Gateway' }, {
+    ladder: { results: [fromSearxng('ladder', '2026-12-23T08:30:00'), fromSearxng('final', '2027-09-25T00:00:00')] },
+  });
+
+  assert.deepEqual(await webSearch('fixture', 6, deps), [
+    { ...hitFor('dated'), published: '2026-12-22' },
+    hitFor('undated'),
+    hitFor('garbled'),
+    { ...hitFor('monthly'), published: '2026-11' },
+    hitFor('still-to-come'),
+  ]);
+  assert.deepEqual(await webSearch('ladder', 6, deps), [{ ...hitFor('ladder'), published: '2026-12-23' }, hitFor('final')]);
+});
+
+test('a result can be dated today and, once that day has begun somewhere, tomorrow, but never later', async () => {
+  const days = ['2026-12-26', '2026-12-27', '2026-12-28'];
+  const kept = async (at: string) => {
+    const { deps } = bothServices(() => found(days.map((day) => ({ ...resultFor('fixture'), published_at: day }))), {}, at);
+    return (await webSearch('fixture', 6, deps)).map(({ published }) => published);
+  };
+
+  assert.deepEqual(await kept('2026-12-26T09:59:59Z'), ['2026-12-26', undefined, undefined]);
+  assert.deepEqual(await kept('2026-12-26T10:00:00Z'), ['2026-12-26', '2026-12-27', undefined]);
 });
 
 test('an image search takes the images themselves, and skips results that have none to download', async () => {
@@ -432,7 +523,7 @@ test('a page read beside a snippet reaches the evidence listing', () => {
     {
       query: 'xm6 battery',
       results: [
-        { title: 'Read', url: 'https://a.example', content: 'snippet a', pageText: 'The full page says 30 hours.' },
+        { title: 'Read', url: 'https://a.example', content: 'snippet a', page: { text: 'The full page says 30 hours.', readAt: '2026-12-25T21:14:03Z' } },
         { title: 'Snippet only', url: 'https://b.example', content: 'snippet b' },
       ],
     },
@@ -444,10 +535,48 @@ test('a page read beside a snippet reaches the evidence listing', () => {
       '- Read',
       '  URL: https://a.example',
       '  snippet a',
-      '  Page text: The full page says 30 hours.',
+      '  Page text (read at 2026-12-25T21:14:03Z): The full page says 30 hours.',
       '- Snippet only',
       '  URL: https://b.example',
       '  snippet b',
+    ].join('\n'),
+  );
+});
+
+test('both evidence listings date a result, and leave an undated one as it was', () => {
+  const searches = [
+    {
+      query: 'afl fixture',
+      results: [
+        { title: 'Dated', url: 'https://a.example/news', content: 'snippet a', published: '2026-12-22' },
+        { title: 'Undated', url: 'https://b.example/page', content: 'snippet b' },
+      ],
+    },
+  ];
+  assert.equal(
+    formatSearches(searches),
+    [
+      '### Search: "afl fixture"',
+      '- Dated',
+      '  URL: https://a.example/news',
+      '  Published: 2026-12-22',
+      '  snippet a',
+      '- Undated',
+      '  URL: https://b.example/page',
+      '  snippet b',
+    ].join('\n'),
+  );
+  assert.equal(
+    formatSerps(searches),
+    [
+      '### SERP: "afl fixture"',
+      '1. Dated',
+      '   a.example — https://a.example/news',
+      '   Published: 2026-12-22',
+      '   snippet a',
+      '2. Undated',
+      '   b.example — https://b.example/page',
+      '   snippet b',
     ].join('\n'),
   );
 });

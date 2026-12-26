@@ -379,6 +379,8 @@ test('a re-sweep’s figure for the second product survives the merge', () => {
   );
 });
 
+const READ_AT = '2026-12-26T00:05:00.000Z';
+
 /** Search results for `query`: one hit per url, its snippet named after it. */
 function serp(query: string, urls: string[]): SerpRead {
   return { query, results: urls.map((url) => ({ title: url, url, content: `snippet of ${url}` })) };
@@ -394,13 +396,13 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
     readPage: async (url) => {
       read.push(url);
       if (url === 'https://broken.example') throw new Error('HTTP 403 fetching broken.example');
-      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}` };
+      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}`, readAt: READ_AT };
     },
   });
 
   // The shared page is read once, and only the top two of each search are read.
   assert.deepEqual(read.sort(), ['https://broken.example', 'https://maker.example/spec', 'https://shared.example/review']);
-  const pageText = (query: number, hit: number) => searches[query].results[hit].pageText;
+  const pageText = (query: number, hit: number) => searches[query].results[hit].page?.text;
   assert.match(pageText(0, 0) ?? '', /^Full text of https:\/\/maker\.example\/spec\. x+…$/);
   assert.equal(pageText(0, 0)?.length, 1_500);
   assert.equal(pageText(0, 1), pageText(1, 0));
@@ -410,6 +412,27 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
   assert.equal(pageText(1, 2), undefined);
 });
 
+test('a page read in a sweep says when it was read, and the later of its day and the search\'s stands', async () => {
+  const sweepOne = async (fromSearch: string | undefined, fromPage: string | undefined) => {
+    const [search] = await researchSweep(['cash rate'], {
+      search: async ([query]) => {
+        const found = serp(query, ['https://bank.example/rate']);
+        return [{ ...found, results: found.results.map((hit) => ({ ...hit, published: fromSearch })) }];
+      },
+      readPage: async () => ({ text: 'The rate is 4.85.', readAt: READ_AT, published: fromPage }),
+    });
+    return search.results[0];
+  };
+
+  const keptCurrent = await sweepOne('2026-12-09', '2001-01-01');
+  assert.deepEqual(keptCurrent.page, { text: 'The rate is 4.85.', readAt: READ_AT });
+  assert.equal(keptCurrent.published, '2026-12-09');
+  assert.equal((await sweepOne('2026-12-01', '2026-12-22')).published, '2026-12-22');
+  assert.equal((await sweepOne(undefined, '2026-12-22')).published, '2026-12-22');
+  assert.equal((await sweepOne('2026-12-01', undefined)).published, '2026-12-01');
+  assert.equal((await sweepOne(undefined, undefined)).published, undefined);
+});
+
 test('a sweep says once how many of its pages could not be read, and why', async () => {
   const urls = ['https://refused.example', 'https://fine.example', 'https://gone.example'];
   const output = captureConsole(['warn']);
@@ -417,7 +440,7 @@ test('a sweep says once how many of its pages could not be read, and why', async
     await researchSweep(['a', 'b', 'c'], {
       search: async (queries) => queries.map((query, i) => serp(query, [urls[i]])),
       readPage: async (url) => {
-        if (url === urls[1]) return { text: 'Fine.' };
+        if (url === urls[1]) return { text: 'Fine.', readAt: READ_AT };
         throw new Error(`the site refused ${url}`);
       },
     });
@@ -433,10 +456,13 @@ test('a sweep says once how many of its pages could not be read, and why', async
 test('an excerpt spends none of its characters on link addresses', async () => {
   const [search] = await researchSweep(['specs'], {
     search: async ([query]) => [serp(query, ['https://maker.example/spec'])],
-    readPage: async () => ({ text: '[Best headphones](https://maker.example/a/very/long/address) last [30 hours](https://maker.example/battery).' }),
+    readPage: async () => ({
+      text: '[Best headphones](https://maker.example/a/very/long/address) last [30 hours](https://maker.example/battery).',
+      readAt: READ_AT,
+    }),
   });
 
-  assert.equal(search.results[0].pageText, 'Best headphones last 30 hours.');
+  assert.equal(search.results[0].page?.text, 'Best headphones last 30 hours.');
 });
 
 test('a sweep reads at most four pages at a time', async () => {
@@ -452,7 +478,7 @@ test('a sweep reads at most four pages at a time', async () => {
       return new Promise((resolve) => {
         pending.push(() => {
           inFlight -= 1;
-          resolve({ text: url });
+          resolve({ text: url, readAt: READ_AT });
         });
       });
     },
@@ -468,5 +494,5 @@ test('a sweep reads at most four pages at a time', async () => {
   }
   const searches = await sweeping;
   assert.equal(mostInFlight, 4);
-  assert.deepEqual(searches.flatMap((s) => s.results.map((hit) => hit.pageText)), urls);
+  assert.deepEqual(searches.flatMap((s) => s.results.map((hit) => hit.page?.text)), urls);
 });

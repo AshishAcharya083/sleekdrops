@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { config } from '../config.js';
+import { todayIn } from '../content/contract.js';
+import { normaliseDate } from '../content/evidence.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
@@ -16,6 +18,8 @@ const SET_ASIDE_MS = 5 * MINUTE_MS;
 const SHORTEST_PACE_WAIT_MS = SECOND_MS;
 /** How much of the service's reason a page it could not read is given. */
 const UNREADABLE_REASON_CHARS = 300;
+/** Where a new day begins before it does anywhere else. */
+const FIRST_TO_SEE_A_DAY = 'Pacific/Kiritimati';
 
 const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 const ACCESS_REFUSED_STATUSES = new Set([401, 421]);
@@ -41,10 +45,16 @@ const searchBody = z.object({ results: z.array(z.unknown()) });
 
 const pageBody = z.object({
   final_url: z.string(),
-  metadata: z.object({ title: z.string().nullish() }).catch({}),
+  metadata: z.object({ title: z.string().nullish(), published_at: z.unknown() }).catch({}),
   content: z.string(),
   next_offset: z.number().nullish(),
   warnings: z.array(z.string()).catch([]),
+  fetched_at: z
+    .string()
+    .datetime({ offset: true })
+    .transform((time) => new Date(time).toISOString())
+    .optional()
+    .catch(undefined),
 });
 
 export const SEARCH_CATEGORIES = ['general', 'images'] as const;
@@ -52,6 +62,17 @@ export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
 
 export function isSearchCategory(value: unknown): value is SearchCategory {
   return typeof value === 'string' && (SEARCH_CATEGORIES as readonly string[]).includes(value);
+}
+
+/**
+ * The day a search service or a page gives for itself, or only its month or
+ * year when it gives no more. Undefined when that cannot be read, or has not
+ * begun anywhere at `now`: that is the day of the match a page is about, not of
+ * the page.
+ */
+export function publishedDay(date: unknown, now: number): string | undefined {
+  const day = normaliseDate(date);
+  return day && day <= todayIn(FIRST_TO_SEE_A_DAY, new Date(now)) ? day : undefined;
 }
 
 export type SearchAnswer = { results: unknown[] } | { retryInMs: number; problem: string };
@@ -62,6 +83,9 @@ export interface ServicePage {
   content: string;
   truncated: boolean;
   warnings: string[];
+  published?: string;
+  /** When the service read the page, which can be hours ago: it keeps pages for a while. */
+  readAt?: string;
 }
 
 export type PageAnswer = { page: ServicePage } | { unreadable: string };
@@ -199,10 +223,19 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
       }
       const parsed = pageBody.safeParse(reply.body);
       if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a page`);
-      const { final_url, metadata, content, next_offset, warnings } = parsed.data;
+      const { final_url, metadata, content, next_offset, warnings, fetched_at } = parsed.data;
       if (content.trim() === '') return { unreadable: unreadableReason('the page has no readable text') };
+      const published = publishedDay(metadata.published_at, now());
       return {
-        page: { url: final_url, title: metadata.title ?? '', content, truncated: typeof next_offset === 'number', warnings },
+        page: {
+          url: final_url,
+          title: metadata.title ?? '',
+          content,
+          truncated: typeof next_offset === 'number',
+          warnings,
+          ...(published ? { published } : {}),
+          ...(fetched_at ? { readAt: fetched_at } : {}),
+        },
       };
     },
   };
