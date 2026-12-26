@@ -20,7 +20,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 9 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the article is turned down |
 | 11 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
-| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). No web search |
+| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. No web search |
 | 13 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → approve → publish`, with `assemble → edit` when assembly sends a draft back. Only a site on `publish_mode = auto` runs `approve`.
@@ -68,7 +68,7 @@ Nobody reads a page after it, so it is built to hold a page rather than to
 guess (`pipeline/approval.ts`). It settles every issue the SEO review left open,
 then reads the whole printed page - title, dek, body, tables and the picks
 beside it - against the research, for anything that could mislead a reader.
-How well a page is written never holds it.
+What the checks on style, keywords and readability found never holds it.
 
 The model answers and code decides what the answer comes to
 (`pipeline/approvalIssues.ts`):
@@ -84,19 +84,21 @@ The model answers and code decides what the answer comes to
   are looked up. A claim it calls removed is looked up on the page and stays open
   while its words are there.
 - What the SEO reviewer itself called serious may come from a live page newer than
-  the research, so the research never settles it. The words it quotes have to go,
-  unless an earlier review raised it and the editor may have put it right around
-  them.
-- A verdict on a claim or a serious issue that passes this still has to be cleared
-  by the closing check, which reads the page and the research once more: words that
-  are in the research can be about another product, and what was cut in one place
-  can stand in another.
+  the research, so the research never settles it. A passage it quotes has to go. A
+  date or a price can also stand for something else, so when one is still there the
+  closing check decides, as it does when only some of the words have gone or an
+  earlier review raised it.
+- A verdict on a claim, or on what the reviewer itself called serious, that passes
+  this still has to be cleared by the closing check, which reads the page and the
+  research once more: words that are in the research can be about another product,
+  and what was cut in one place can stand in another.
 - What the closing check refuses stays refused until the page changes, and then it
   is asked about it again.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
-  brings in a figure, a name, a link, a citation or a "not", that starts or ends
-  inside a word, that breaks a table, that takes out only a "not", or that together
-  with the others cuts more than 15% of the article is refused.
+  brings in a figure, an amount, a name, a link, a citation or a "not", that leaves
+  words standing without the "not" they had, that cuts its way to a "not" about other
+  words, that starts or ends inside a word, that breaks the markup of its line, or
+  that together with the others cuts more than 15% of the article is refused.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
@@ -525,7 +527,8 @@ What the log says:
   after the last new article or failure.
   - The topic picker chooses among suggestions from finished searches: articles,
     guides and roundups suggested in the last 7 days, and previews whose event is
-    between 18 hours and 7 days away. If it cannot answer, the first in line is taken.
+    between 18 hours and 7 days away. If it cannot answer, the first in line is
+    taken. While the Claude usage limit is on, nothing is started.
   - A topic the pipeline turns down (too little evidence, no product to link, or a
     draft that keeps failing assembly) is replaced by the next pick, up to 4 tries
     for each article due so far that day, and so is an article you cancel. To stop

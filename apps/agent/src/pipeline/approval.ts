@@ -9,7 +9,8 @@
 // A page goes out only on an answer that read it as it stands and asked for
 // nothing more. After the last reading's cuts that answer is the closing check,
 // which looks only at whether they did what they were for. It is also asked
-// about every fact and serious fault that an answer calls settled.
+// about every claim the review found no support for, and every fault the
+// reviewer itself called serious, that an answer calls settled.
 import { type AssembledArticle, articleHeroAlt, AssemblyValidationError, withArticleHeroAlt } from '../agents/assembler.js';
 import {
   type ApproverReply,

@@ -62,7 +62,8 @@ With `assembly_sent_back` it makes a per-article funnel: sent back, then assembl
 
 Fires when the approver has decided about an article on a site whose `publish_mode` is `auto`: approved, so it goes on to publish, or held for a person ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `approveStage`).
 It is sent once the move to the publish stage has been committed, beside one `article approval decided` info line with the same properties.
-It is not sent in `approval` or `draft` mode, where the approver is not asked, nor when the stage's result is dropped.
+An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
+When the site is taken off `auto` while an article is at the approver, or it is run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
 Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles went out on the approver's word alone.
 
 | Property | Value |
@@ -72,7 +73,7 @@ Counted per site per week, `held` is how often a person is still needed, and `ap
 | `decision` | `approved` or `held`. |
 | `review_passed` | Whether the SEO review had passed it before the approver saw it. |
 | `edits` | How many sentences the approver cut or reworded. |
-| `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article for something else: without a reading, on an answer that could not be used, or because an edit broke the page. |
+| `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article without a reading or on an answer that could not be used. When an edit broke the page, it counts the points that were still open, which can be none. |
 | `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |
 
