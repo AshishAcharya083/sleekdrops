@@ -111,6 +111,8 @@ cuts words or says the same thing shorter without the part that is wrong.
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
   research or a suggested fix has the right one.
+- Never take out a "not" or a "never" and leave the words it was about. That
+  turns the sentence round.
 - Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
   FAQ. That is one edit for each place.
 - When a fact is right and only its citation marker is wrong, cut the marker and

@@ -72,6 +72,8 @@ test('a sentence quoted without its stop goes with it, and leaves no line of not
   assert.equal(edited('Buy two', '', 'body', numbered), `1. Buy one.[1]\n\n${FILLER}`);
   const alone = { ...PAGE, body: `${FILLER}\n\n## What it pays\n\nIt pays $9.[1]` };
   assert.equal(refusal('It pays $9', '', 'body', alone), EDIT_REFUSED.emptyHeading);
+  const quoted = { ...PAGE, body: `Buyers say:\n\n> It pays $9.[1]\n\n${FILLER}` };
+  assert.equal(edited('It pays $9', '', 'body', quoted), `Buyers say:\n\n${FILLER}`);
   // Inside a sentence the stop is the sentence's own.
   assert.equal(edited(' for 40 minutes'), BODY.replace(' for 40 minutes', ''));
 
@@ -97,8 +99,66 @@ test('words that stay keep their stop and their citation, close up', () => {
   becomes('on 7 January', ' on 7 January', '');
   becomes(' on 7 January', ' on 7 January', '');
   becomes('AEDT on Monday', ' AEDT on Monday.', '');
-  becomes('in Perth', ' in Perth', '');
   becomes('just', ' just', '');
+  const versus = { ...PAGE, body: `The pick is Spurs vs. Knicks in Perth.[3] Buy two.\n\n${FILLER}` };
+  assert.match(edited('Knicks in Perth', '', 'body', versus), /^The pick is Spurs vs\.\[3\] Buy two\.\n/);
+});
+
+test('words cut with the space on both sides of them leave one', () => {
+  const page = { ...PAGE, body: `It keeps a can very cold, for 9 hours +2.5 up.[2]\n\n${FILLER}` };
+  assert.match(edited(' very ', '', 'body', page), /^It keeps a can cold, for 9 hours/);
+  assert.match(edited(' 9 hours ', '', 'body', page), / cold, for \+2\.5 up\.\[2\]\n/);
+  assert.match(edited('It keeps a can very ', '', 'body', page), /^cold, for 9 hours/);
+});
+
+test('punctuation and marks close up round a cut', () => {
+  const cutFrom = (line: string, before: string): string =>
+    edited(before, '', 'body', { ...PAGE, body: `${line}\n\n${FILLER}` }).split('\n')[0];
+  const line = 'Kmart sells one, and it costs $9, or $8 on Monday.[3]';
+  assert.equal(cutFrom(line, 'or $8 on Monday'), 'Kmart sells one, and it costs $9.[3]');
+  assert.equal(cutFrom(line, 'and it costs $9'), 'Kmart sells one, or $8 on Monday.[3]');
+  assert.equal(cutFrom('It costs $9, and it lasts a day.', 'It costs $9'), 'and it lasts a day.');
+  assert.equal(cutFrom('Kmart sells one - it costs $9.', 'it costs $9'), 'Kmart sells one.');
+  assert.equal(cutFrom('Kmart sells one, and it costs $9', 'and it costs $9'), 'Kmart sells one');
+  assert.equal(cutFrom('The price at Kmart: $9', '$9'), 'The price at Kmart');
+  assert.equal(cutFrom('| Kmart | red, and $9 |', 'and $9'), '| Kmart | red |');
+  assert.equal(cutFrom('| Kmart | $9, or red |', '$9'), '| Kmart | or red |');
+  assert.equal(cutFrom('Kmart sells one (red, and $9) all day.', 'and $9'), 'Kmart sells one (red) all day.');
+  assert.equal(cutFrom('Kmart sells one (about $9, red) all day.', 'about $9'), 'Kmart sells one (red) all day.');
+  assert.equal(cutFrom('Kmart sells one (about $9).', '(about $9)'), 'Kmart sells one.');
+  assert.equal(cutFrom('**Cheapest, at $9:** the Kmart one.', 'at $9'), '**Cheapest:** the Kmart one.');
+  assert.equal(cutFrom('The **red, or $9 one** is best.', 'or $9 one'), 'The **red** is best.');
+  assert.equal(cutFrom('Kmart calls it "cold, for $9" today.', 'for $9'), 'Kmart calls it "cold" today.');
+  assert.equal(cutFrom('The **cheap red one** is best.', 'cheap'), 'The **red one** is best.');
+  assert.equal(cutFrom('He bats **.650 at home** now.', '.650'), 'He bats **at home** now.');
+  assert.equal(cutFrom('- **It pays $9. Buy two.** It lasts.', 'It pays $9.'), '- **Buy two.** It lasts.');
+  assert.equal(cutFrom('He said "yes", and left today.', ', and left'), 'He said "yes" today.');
+  assert.equal(cutFrom('## Cheapest: the $9 one', 'Cheapest'), '## the $9 one');
+});
+
+test('the point of a decimal is no stop, wherever the cut before it ends', () => {
+  const page = { ...PAGE, body: `**Win rate:** a strong .650 at home.[2] Buy two.\n\n| Can | roughly .5 litres |\n\n${FILLER}` };
+  assert.match(edited('a strong ', '', 'body', page), /^\*\*Win rate:\*\* \.650 at home\.\[2\] Buy two\.\n/);
+  assert.match(edited('roughly ', '', 'body', page), /^\| Can \| \.5 litres \|$/m);
+});
+
+test('a clause that is cut with the stop of its sentence leaves the stop to the words before it', () => {
+  const cutFrom = (line: string, before: string): string =>
+    edited(before, '', 'body', { ...PAGE, body: `${line}\n\n${FILLER}` }).split('\n')[0];
+  const line = 'Kmart sells one, and it costs $9.[3] eufy has none.';
+  assert.equal(cutFrom(line, ', and it costs $9.[3]'), 'Kmart sells one. eufy has none.');
+  assert.equal(cutFrom(line, 'and it costs $9.[3] '), 'Kmart sells one. eufy has none.');
+  assert.equal(cutFrom(line, ' and it costs $9.'), 'Kmart sells one.[3] eufy has none.', 'its marker is the sentence\'s too');
+  assert.equal(cutFrom('Is it cold, and for how long?', ', and for how long?'), 'Is it cold?');
+  // A cut that runs on over the next sentence takes that one's marker along, with or without its stop.
+  const two = 'Kmart sells one and it costs $9. It lasts a day.[3] Buy two.';
+  assert.equal(cutFrom(two, ' and it costs $9. It lasts a day.'), 'Kmart sells one. Buy two.');
+  assert.equal(cutFrom(two, ' and it costs $9. It lasts a day'), 'Kmart sells one. Buy two.');
+  // The stop of an abbreviation is none, and one stop is enough.
+  assert.equal(cutFrom('It is open from 9 to 5 p.m. daily.', ' to 5 p.m.'), 'It is open from 9 daily.');
+  assert.equal(cutFrom('It opens at 7 p.m. and shuts at 9.[3]', ' at 7 p.m. and shuts at 9'), 'It opens.[3]');
+  assert.equal(cutFrom('It opens at 7 p.m. and shuts at 9.', ' and shuts at 9.'), 'It opens at 7 p.m.');
+  assert.equal(cutFrom('The Spurs vs. Knicks game is on.', ' Spurs vs.'), 'The Knicks game is on.');
 });
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
@@ -136,6 +196,14 @@ test('the title and the dek can be reworded but not emptied', () => {
   assert.equal(refusal(PAGE.dek, '', 'dek'), EDIT_REFUSED.emptyHeadline);
   assert.equal(refusal('cold ', '', 'title', { ...PAGE, title: 'A cold can is a cold drink' }), EDIT_REFUSED.repeated);
   assert.equal(refusal(':', '', 'title'), EDIT_REFUSED.notFound, 'a stop alone is no words');
+  const lines = { ...PAGE, dek: 'Two holders under $50,\nand the one that keeps a can cold.' };
+  assert.equal(edited(' under $50', '', 'dek', lines), 'Two holders,\nand the one that keeps a can cold.');
+  assert.equal(refusal('does not ', '', 'dek', { ...PAGE, dek: 'The holder does not leak.' }), EDIT_REFUSED.negation);
+});
+
+test('an edit that changes nothing is no edit', () => {
+  assert.equal(refusal('Buy two.', 'Buy two.'), EDIT_REFUSED.nothing);
+  assert.equal(refusal(PAGE.dek, PAGE.dek, 'dek'), EDIT_REFUSED.nothing);
 });
 
 test('nothing new comes in with an edit', () => {
@@ -168,6 +236,14 @@ test('an amount cannot be swapped for another, however it is written', () => {
   assert.equal(refusedIn('They sold 450 million of them.', '450 million', '450 billion'), EDIT_REFUSED.amount);
   // The number in a citation marker is not a figure of the sentence.
   assert.equal(refusedIn('It keeps a can cold for days.[7]', 'for days.[7]', '7 days.[7]'), EDIT_REFUSED.figure);
+  // A sign and a point are part of the figure.
+  assert.equal(refusedIn('Take the Broncos +6.5 at home.', 'Broncos +6.5', 'Broncos -6.5'), EDIT_REFUSED.figure);
+  assert.equal(refusedIn('A can holds just .5 litres.', 'just .5 litres', 'just 5 litres'), EDIT_REFUSED.figure);
+  // "One" is an amount in the place of another, and a plain word anywhere else.
+  assert.equal(refusedIn('It lasts two days in the shade.', 'two days', 'one day'), EDIT_REFUSED.amount);
+  assert.equal(refusedIn('It lasts 24 hours in the shade.', '24 hours', 'one day'), EDIT_REFUSED.amount);
+  const page = { ...PAGE, body: `If you want the cheap holder, get it before the 2 pm rush.\n\n${FILLER}` };
+  assert.match(edited('If you want the cheap holder, get it', 'If you want one, get it', 'body', page), /^If you want one, get it before/);
 });
 
 test('a sentence cannot be turned round by dropping its "not"', () => {
@@ -182,12 +258,47 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     ['The holder is not safe in a dishwasher.', 'not ', ''],
     ['The deposit is non-refundable in a sale.', 'is non-refundable', 'is refundable'],
     ['The mat is non-slip in the rain.', 'non-', ''],
+    // Nor by dropping words around it with it.
+    ['Do not use it in a dishwasher.', 'Do not use', 'Use'],
+    ['Do not use it in a dishwasher.', 'Do not ', ''],
+    ['The lid does not support a straw.', 'does not support', 'supports'],
+    ['The lid does not leak.', 'does not leak', 'leaks'],
+    ['The sound does not carry.', 'does not carry', 'carries'],
+    ['We would never recommend the mat.', 'would never recommend', 'recommend'],
+    ['Nobody should buy the mat.', 'Nobody should buy', 'Buy'],
+    ['The holder is not sold or recommended here.', 'is not sold or recommended', 'is recommended'],
+    ["The holder isn't cheap, light or quiet.", "isn't cheap, light or quiet", 'is light'],
+    ['The holder is no longer sold in shops.', 'is no longer sold', 'is sold'],
+    ['The mat hardly slips in the rain.', 'hardly slips', 'slips'],
+    ['The lid scores nothing for grip.', 'nothing for grip', 'grip'],
+    ['After the wash the lid weighs nothing.', 'the lid weighs nothing', 'it weighs'],
+    // Nor by a cut that leaves other words under it.
+    ['The lid is not cheap but light.', 'cheap but ', ''],
+    ['Nobody tried it, because Kmart sells it only in Perth.', ', because Kmart sells it only', ''],
   ]) {
     const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
     assert.equal(refusal(before, after, 'body', page), EDIT_REFUSED.negation, `${before} -> ${after}`);
-    // The sentence can still go, and so can the part around the "not".
+    // The sentence can still go.
     assert.equal(edited(line, '', 'body', page), FILLER);
   }
+});
+
+test('a "not" can go with all it is about, and the same words can stand under another one', () => {
+  const becomes = (line: string, before: string, after: string, is: string) =>
+    assert.equal(edited(before, after, 'body', { ...PAGE, body: `${line}\n\n${FILLER}` }).split('\n')[0], is);
+  becomes('It costs $9, and it does not leak.', 'It costs $9, and it does not leak.', 'It costs $9.', 'It costs $9.');
+  becomes('It costs $9 because nobody buys it.[2] Buy two.', ' because nobody buys it', '', 'It costs $9.[2] Buy two.');
+  becomes('It leaks. The lid does not leak.[1]', ' The lid does not leak.[1]', '', 'It leaks.');
+  becomes('The lid does not leak.[1] It costs $9.', 'The lid does not leak.[1] ', '', 'It costs $9.');
+  becomes('It does not leak and costs $9.', ' does not leak and', '', 'It costs $9.');
+  becomes('It does not come with a lid for this.', 'It does not come with a lid for this', 'This has no lid', 'This has no lid.');
+  // A rewording can move the "not".
+  becomes('The maker says it is light, not how it works.', 'says it is light, not how it works', 'does not say how it works', 'The maker does not say how it works.');
+  // One "not" for two, and a word that is denied elsewhere on the line too.
+  becomes('It does not tell the size, so nothing in it tells you.', 'does not tell the size, so nothing in it tells', 'does not tell', 'It does not tell you.');
+  becomes('Nothing is pending for the small one. The big one has a label.', 'has a label', 'is pending', 'Nothing is pending for the small one. The big one is pending.');
+  // The "No." of a number says no "not".
+  becomes('It is ranked No. 1 for a cold can.', 'ranked No. 1 for', 'ranked for', 'It is ranked for a cold can.');
 });
 
 test('a sentence cannot be turned round by adding a "not" either, or a word that says one', () => {
@@ -245,6 +356,11 @@ test('no edit starts or ends inside a word or a figure, which would leave anothe
     assert.equal(refusal(before, '', 'body', page), EDIT_REFUSED.inside, before);
   }
   assert.equal(refusal('$1,', '$', 'body', page), EDIT_REFUSED.inside);
+  const more = { ...PAGE, body: `The lead-free lid can't leak, takes 3/4 of an hour, saves 40% on US$450, and is +6.5 or 3–4 up.\n\n${FILLER}` };
+  for (const before of ["'t", ' lid can', '-free', '3/', 'saves 40', 'US', '$450', 'is +', 'or 3', '–4 up']) {
+    assert.equal(refusal(before, '', 'body', more), EDIT_REFUSED.inside, before);
+  }
+  assert.match(edited(' and is +6.5 or 3–4 up', '', 'body', more), / on US\$450\.$/m);
   assert.equal(refusal('What $5', '', 'title'), EDIT_REFUSED.inside);
   assert.match(edited('$1,250.95 from ', '', 'body', page), /^The jersey costs 7:30pm on site\.com\.$/m);
 });
@@ -253,6 +369,14 @@ test('the structure of the page survives', () => {
   assert.equal(refusal('| Bunnings | $24.95 | 40 minutes |', '| Bunnings | 40 minutes |'), EDIT_REFUSED.markup);
   assert.equal(refusal('- **Kmart:**', '**Kmart:**'), EDIT_REFUSED.markup);
   assert.equal(refusal('**Kmart:** $9', '**Kmart: $9'), EDIT_REFUSED.markup);
+  const bold = { ...PAGE, body: `**It pays $9.** Buy two.\n\n${FILLER}` };
+  assert.equal(refusal('It pays $9.', '', 'body', bold), EDIT_REFUSED.markup, 'bold marks round nothing');
+  assert.match(edited('**It pays $9.** ', '', 'body', bold), /^Buy two\.\n/);
+  const around = { ...PAGE, body: `Kmart sells one (about $9), calls it "a cooler" and “the can’s friend”.\n\n${FILLER}` };
+  for (const before of ['about $9', 'a cooler', 'the can’s friend', '(about ', 'a cooler" and ', ' and “the can’s']) {
+    assert.equal(refusal(before, '', 'body', around), EDIT_REFUSED.markup, before);
+  }
+  assert.match(edited(', calls it "a cooler"', '', 'body', around), /^Kmart sells one \(about \$9\) and “the can’s friend”\.\n/);
   assert.equal(refusal('It suits a day at the beach.'), EDIT_REFUSED.emptyHeading);
   assert.equal(refusal('## Who it suits'), EDIT_REFUSED.emptyHeading);
   assert.equal(refusal('The [Bunnings holder](/go/bunnings-holder) keeps a can cold for 40 minutes.[1] '), EDIT_REFUSED.lastLink);
@@ -291,13 +415,14 @@ test('an edit listed twice, or a cut of what an earlier one took out, is made on
   const bare = applyCuts(PAGE, [edit('It costs $24.95'), sentence]);
   assert.deepEqual([bare.applied.length, bare.refused], [1, []]);
 
-  // Whatever else on the page starts with the same words.
+  // Whatever else on the page has the same words, the very same edit is made already. A wording that is not there
+  // may be about that other place, so the approver is told.
   const page = { ...PAGE, body: `${BODY}\n\nIt costs $24.95 at Kmart as well.` };
-  for (const again of [sentence, edit('It costs $24.95.'), edit('It costs $24.95')]) {
-    assert.deepEqual(applyCuts(page, [sentence, again]).refused, []);
-    assert.match(applyCuts(page, [sentence, again]).page.body, /It costs \$24\.95 at Kmart as well\.$/);
-  }
-  assert.deepEqual(applyCuts(page, [edit('It costs $24.95.'), sentence]).refused, []);
+  const twice = applyCuts(page, [sentence, sentence]);
+  assert.deepEqual([twice.applied.length, twice.refused], [1, []]);
+  assert.match(twice.page.body, /It costs \$24\.95 at Kmart as well\.$/);
+  const other = applyCuts(page, [sentence, edit('It costs $24.95.[3]')]);
+  assert.deepEqual(other.refused.map(({ reason }) => reason), [EDIT_REFUSED.notFound]);
   assert.equal(applyCuts(page, [edit('It costs $24.95 at Kmart as well.'), sentence]).applied.length, 2);
 
   // The same words in another part of the page are another cut.
@@ -309,6 +434,12 @@ test('an edit listed twice, or a cut of what an earlier one took out, is made on
     const { applied, refused } = applyCuts(PAGE, [shorter, again]);
     assert.deepEqual([applied, refused], [[shorter], []]);
   }
+
+  // A claim is cut in each place that has it, also when the first quote has all of the second.
+  const places = { ...PAGE, body: `- It costs $24.95.[2]\n- Buy one.\n\n${BODY}` };
+  const all = applyCuts(places, [edit('- It costs $24.95.[2]'), sentence]);
+  assert.deepEqual([all.applied.length, all.refused], [2, []]);
+  assert.ok(!all.page.body.includes('It costs $24.95'));
 
   // A marker on its own has no words an earlier cut could have taken out.
   assert.equal(applyCuts(PAGE, [edit('Buy two.'), edit('[1]')]).applied.length, 2);

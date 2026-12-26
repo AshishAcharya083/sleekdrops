@@ -469,6 +469,10 @@ test('what the closing check refuses stays refused until the page changes', asyn
   assert.deepEqual([gives.approval.decision, gives.readings.length], ['held', 2], 'with no edit there is nothing more to read');
   const last = await decideThen(row, [reply(), reply(), settled], once());
   assert.deepEqual([last.approval.decision, last.readings.length], ['held', 3], 'and there is no fourth reading to ask');
+  const same = { field: 'body' as const, original: said, replacement: said };
+  const idle = await decideThen(row, [settled, reply({ issues: settled.issues, edits: [same] }), settled], once());
+  assert.deepEqual([idle.approval.decision, idle.closings.length, idle.approval.edits], ['held', 1, []], 'an edit that changes nothing');
+  assert.match(idle.readings[2].notes.join('\n'), /was refused: it changes nothing\.\nCalled settled, and a second look/);
 
   const cut = reply({ edits: [cutPrize] });
   const later = await decideThen(row, [{ ...cut, issues: settled.issues }, settled], once());
@@ -994,10 +998,10 @@ test('an edit that breaks the assembled page holds it, with what broke', async (
 });
 
 test('a cut that leaves words the site may not print holds the page, and nothing is reworded to get past that', async () => {
-  const row = await pageWith('No bet is guaranteed to win.');
-  const edits = [{ field: 'body' as const, original: 'No bet is guaranteed to win.', replacement: 'Guaranteed to win.' }];
+  const row = await pageWith('It is a sure but small thing that he wins.');
+  const edits = [{ field: 'body' as const, original: 'a sure but small thing', replacement: 'a sure thing' }];
   const { approval, edited } = await decide(row, reply({ edits }));
-  assert.match(approval.summary, /^An edit it asked for breaks the page: .*guaranteed/i);
+  assert.match(approval.summary, /^An edit it asked for breaks the page: .*sure thing/i);
   assert.deepEqual([approval.decision, edited], ['held', null]);
 });
 

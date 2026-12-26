@@ -1,8 +1,9 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. What it calls settled, and what its last cuts were
-// for, it is asked about a second time, on those points alone.
+// so that the rest can go. The claims and serious faults it calls settled, and
+// what its last cuts were for, it is asked about a second time, on those points
+// alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
@@ -146,6 +147,8 @@ cuts words or says the same thing shorter without the part that is wrong.
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
   research or a suggested fix has the right one.
+- Never take out a "not" or a "never" and leave the words it was about. That
+  turns the sentence round.
 - Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
   FAQ. That is one edit for each place.
 - When a fact is right and only its citation marker is wrong, cut the marker and
