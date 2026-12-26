@@ -10,7 +10,17 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { withEnv } from '../lib/testEnv.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessCall, type WebAccessReply } from './webAccessFake.js';
-import { formatSearches, formatSerps, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
+import {
+  formatSearches,
+  formatSerps,
+  imageSearch,
+  isSearchService,
+  periodNamedIn,
+  recentWebSearchMany,
+  SEARCH_SERVICES,
+  webSearch,
+  webSearchMany,
+} from './webSearch.js';
 import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
@@ -516,6 +526,111 @@ test('with web access as the only search service, its own error is what a failed
   }
 
   assert.equal(service.calls.length, 3);
+});
+
+// [repo.mirrored-code]: apps/admin/src/platform.test.ts (scoutQueriesHint) pins the
+// words and periods an admin is told; change both together.
+test('a query names a period in its own words, and the shorter one counts', () => {
+  const named = {
+    'AFL news and fixtures this week': 'week',
+    'Premier League fixtures this weekend team news': 'week',
+    'what products are trending on social media Right Now Australia': 'week',
+    'rugby union test fixtures this month': 'month',
+    'best sellers this month and this week': 'week',
+    'this weeks best deals Australia': 'week',
+    'this weekends sales Australia': 'week',
+    'this months best sellers': 'month',
+    'NFL week preview injury report': undefined,
+    'player award markets favourites this season': undefined,
+    'closing line value explained': undefined,
+    'who to back outright now': undefined,
+  };
+
+  assert.deepEqual(Object.fromEntries(Object.keys(named).map((query) => [query, periodNamedIn(query)])), named);
+});
+
+test('a sweep for what is new keeps a query to the period it names, whichever service answers', async () => {
+  const queries = ['afl this week', 'gadgets this month', 'overround explained'];
+  const { deps, service } = bothServices(({ body }) => found([resultFor(String(body.query).split(' ')[0])]));
+  const searxng = fakeSearchService(
+    Object.fromEntries(queries.map((query) => [query, { results: [{ url: 'https://fixture.example/' }] }])),
+  );
+
+  const searches = await recentWebSearchMany(queries, 6, deps);
+  await recentWebSearchMany(queries, 6, { searxngUrl: SEARXNG, fetch: searxng.fetch });
+
+  assert.deepEqual(searches, [
+    { query: 'afl this week', results: [hitFor('afl')] },
+    { query: 'gadgets this month', results: [hitFor('gadgets')] },
+    { query: 'overround explained', results: [hitFor('overround')] },
+  ]);
+  const periods = [
+    ['afl this week', 'week'],
+    ['gadgets this month', 'month'],
+    ['overround explained', undefined],
+  ];
+  assert.deepEqual(service.calls.map(({ body }) => [body.query, body.freshness]), periods);
+  assert.deepEqual(
+    searxng.requested.map(({ searchParams }) => [searchParams.get('q'), searchParams.get('time_range') ?? undefined]),
+    periods,
+  );
+});
+
+test('a period with nothing in it is dropped, and the query is asked again without it', async () => {
+  const { deps, service } = bothServices(({ body }) => found(body.freshness ? [] : [resultFor('fixture')]));
+
+  const lines = await loggedBy(async () =>
+    assert.deepEqual(await recentWebSearchMany(['afl this week'], 6, deps), [
+      { query: 'afl this week', results: [hitFor('fixture')] },
+    ]),
+  );
+
+  assert.deepEqual(service.calls.map(({ body }) => body.freshness), ['week', undefined]);
+  assert.deepEqual(
+    lines.map(({ message, period, web_access }) => [message, period, web_access]),
+    [
+      ['nothing found within the period; asking without it', 'week', undefined],
+      ['web searches answered', undefined, 1],
+    ],
+  );
+});
+
+test('a search kept to a period that fails is asked again without it, and only the last answer counts', async () => {
+  const onlyWithoutPeriod: typeof fetch = async (input) => {
+    const { searchParams } = new URL(String(input));
+    return searchParams.has('time_range')
+      ? Response.json({ results: [], unresponsive_engines: [['bing', 'CAPTCHA']] })
+      : Response.json({ results: [{ url: 'https://fixture.example/', title: 'fixture', content: 'about fixture' }] });
+  };
+
+  const lines = await loggedBy(async () =>
+    assert.deepEqual(await recentWebSearchMany(['afl this week'], 6, { searxngUrl: SEARXNG, fetch: onlyWithoutPeriod }), [
+      { query: 'afl this week', results: [hitFor('fixture')] },
+    ]),
+  );
+
+  assert.deepEqual(
+    lines.map(({ level, message, period, error }) => [level, message, period, error]),
+    [
+      [
+        'warn',
+        'search within the period failed; asking without it',
+        'week',
+        'SearXNG general search found nothing, and these engines failed: bing (CAPTCHA)',
+      ],
+      ['info', 'web searches answered', undefined, undefined],
+    ],
+  );
+});
+
+test('any other search is never kept to a period, even when its words name one', async () => {
+  const { deps, service } = bothServices(() => found([resultFor('fixture')]));
+
+  await webSearchMany(['afl this week'], 6, deps);
+  await webSearch('afl this week', 6, deps);
+  await imageSearch('afl this week', 8, deps);
+
+  assert.deepEqual(service.calls.map(({ body }) => 'freshness' in body), [false, false, false]);
 });
 
 test('a page read beside a snippet reaches the evidence listing', () => {

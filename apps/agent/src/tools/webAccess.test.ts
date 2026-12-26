@@ -3,7 +3,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordingLogger } from '../lib/recordingLogger.js';
 import { MINUTE_MS } from '../lib/timeUnits.js';
-import { createWebAccess, isSearchCategory, SEARCH_CATEGORIES, type WebAccessDeps } from './webAccess.js';
+import { createWebAccess, isSearchCategory, isSearchPeriod, SEARCH_CATEGORIES, SEARCH_PERIODS, type WebAccessDeps } from './webAccess.js';
 import { failed, fakeWebAccess, found, paceReached, unreachable, type WebAccessReply } from './webAccessFake.js';
 
 const URL_AND_TOKEN = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
@@ -39,6 +39,20 @@ test('a search is a POST with the bearer token that asks for the live web only',
   ]);
 });
 
+test('a search kept to a period says which', async () => {
+  const { client, service } = clientAnswering(found([]));
+
+  await client.search('AFL news this week', 'general', 10, 'week');
+
+  assert.deepEqual(service.calls[0].body, {
+    query: 'AFL news this week',
+    limit: 10,
+    category: 'general',
+    scope: 'web',
+    freshness: 'week',
+  });
+});
+
 test('without a token no Authorization header is sent', async () => {
   const { client, service } = clientAnswering(found([]), { token: '' });
 
@@ -50,6 +64,11 @@ test('without a token no Authorization header is sent', async () => {
 test('a search category is one of the listed ones', () => {
   assert.ok(SEARCH_CATEGORIES.every(isSearchCategory));
   assert.ok(!['news', '', null].some(isSearchCategory));
+});
+
+test('a search period is one of the listed ones', () => {
+  assert.ok(SEARCH_PERIODS.every(isSearchPeriod));
+  assert.ok(!['day', 'this week', '', null].some(isSearchPeriod));
 });
 
 test('without an address the client is neither configured nor ready', () => {

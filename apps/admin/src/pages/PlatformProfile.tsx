@@ -14,6 +14,7 @@ import {
   profileChanges,
   profileSaveBody,
   profileToForm,
+  scoutQueriesHint,
   setProfileAuthor,
 } from '../api';
 import { ApiError, describeApiError, toApiError } from '../api-error';
@@ -241,7 +242,7 @@ export function PlatformProfileEditor() {
               Scout queries <span className="opt">ONE PER LINE</span>
             </>
           }
-          hint="Searched for every edition, before that edition's own queries below."
+          hint={scoutQueriesHint(platform)}
         >
           {(control) => (
             <textarea

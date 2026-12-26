@@ -7,7 +7,7 @@
 import { q } from '../db/pool.js';
 import { chatJson, type ChatOptions, requireKeys, UsageTracker } from '../llm/index.js';
 import { fetchPublishedPosts } from '../tools/contentStore.js';
-import { formatSearches, webSearchMany } from '../tools/webSearch.js';
+import { formatSearches, recentWebSearchMany, webSearchMany, type WebSearchDeps } from '../tools/webSearch.js';
 import { parseOffsetTimestamp, slugify } from '../content/contract.js';
 import { getPostTypes } from '../content/catalogue.js';
 import {
@@ -104,8 +104,10 @@ export async function runTopicScout(
   model: string,
   tracker: UsageTracker,
   scoutRunId: string | null = null,
+  deps: WebSearchDeps = {},
 ): Promise<TopicSuggestion[]> {
   const { platform, edition } = ctx;
+  const now = deps.now ?? Date.now;
   // Build the avoid-list: everything published on the site + every topic the
   // scout has ever suggested for this platform (approved, rejected or pending
   // alike).
@@ -121,7 +123,11 @@ export async function runTopicScout(
     ...previous.map((t) => t.title),
   ];
 
-  const searches = await webSearchMany(scoutQueries(ctx), 6);
+  // In a sports query "this week" is when the match is played. The league's own
+  // fixture page often carries an older day or none, and a period would drop it.
+  // Mirrors apps/admin/src/platform.ts (scoutQueriesHint).
+  const sweep = platform.monetisation === 'betting' ? webSearchMany : recentWebSearchMany;
+  const searches = await sweep(scoutQueries(ctx), 6, deps);
   const evidence = formatSearches(searches);
 
   const suggestions = await chatJson<{ topics: TopicSuggestion[] }>(
@@ -149,7 +155,7 @@ export async function runTopicScout(
     let eventStartsAt: Date | null = null;
     if (topic.eventStartsAt !== undefined && topic.eventStartsAt !== null) {
       eventStartsAt = parseOffsetTimestamp(topic.eventStartsAt);
-      if (!eventStartsAt || eventStartsAt.getTime() <= Date.now()) continue;
+      if (!eventStartsAt || eventStartsAt.getTime() <= now()) continue;
     }
     const rows = await q(
       `INSERT INTO topics (platform_id, edition_id, scout_run_id, title, norm_title, category, post_type,

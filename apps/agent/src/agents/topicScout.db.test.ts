@@ -1,6 +1,7 @@
 // The scout's write path, against the real topics table: suggestions are filed
 // against the platform and edition that were scouted, an event-bound one keeps
-// its start time, and one whose start time cannot be trusted is not filed.
+// its start time, and one whose start time cannot be trusted is not filed. And
+// its sweep: which queries are kept to a period, and what the model reads.
 //
 // It needs the platform columns the multi-platform schema adds to `topics`
 // (SLE-138's migration), and skips with that reason on a schema without them.
@@ -19,6 +20,7 @@ const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertPost } = await import('../db/testFixtures.js');
+const { fakeSearchService } = await import('../tools/webSearchFake.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 
@@ -115,6 +117,76 @@ test('suggestions are filed against the scouted platform and edition', { skip },
   );
   assert.deepEqual(again, []);
   assert.match(calls[1].prompt, new RegExp(`  - ${title('plain')}`));
+});
+
+/** Scouts with these queries, each answered by one page: the period every search was kept to, and what the model read. */
+async function sweepWith(scouted: ReturnType<typeof promptContextFromSeed>, pages: Record<string, string>) {
+  const service = fakeSearchService(
+    Object.fromEntries(Object.entries(pages).map(([query, url]) => [query, { results: [{ url, title: 'A page', content: 'Its text.' }] }])),
+  );
+  const scouting = {
+    platform: { ...scouted.platform, scoutQueries: Object.keys(pages) },
+    edition: { ...scouted.edition, scoutQueries: [] },
+  };
+  let prompt = '';
+  await withModelStub(
+    async (call) => {
+      prompt = call.prompt;
+      return JSON.stringify({ topics: [] });
+    },
+    () => runTopicScout(scouting, 'm', new UsageTracker(), null, { searxngUrl: 'http://searxng:8080', fetch: service.fetch }),
+  );
+  return {
+    prompt,
+    periods: service.requested.map(({ searchParams }) => [searchParams.get('q'), searchParams.get('time_range')]),
+  };
+}
+
+// [repo.mirrored-code]: apps/admin/src/platform.test.ts (scoutQueriesHint) pins on
+// which platforms an admin is told about the periods; change both together.
+test('the sweep keeps each query to the period it names, and the model reads what it found', { skip }, async () => {
+  const pages = {
+    'trending products Australia this week': 'https://news.example/fan',
+    'best selling gadgets this month': 'https://news.example/lamp',
+    'how a warranty works': 'https://law.example/warranty',
+  };
+
+  for (const monetisation of ['amazon', 'none'] as const) {
+    const { periods, prompt } = await sweepWith({ ...ctx, platform: { ...ctx.platform, monetisation } }, pages);
+
+    assert.deepEqual(periods, [
+      ['trending products Australia this week', 'week'],
+      ['best selling gadgets this month', 'month'],
+      ['how a warranty works', null],
+    ]);
+    for (const url of Object.values(pages)) assert.ok(prompt.includes(url), url);
+  }
+});
+
+test("a betting platform's sweep has no period, so the leagues' own fixture pages stay in it", { skip }, async () => {
+  const pages = {
+    'AFL news and fixtures this week': 'https://league.example/fixture',
+    'rugby union test fixtures this month': 'https://union.example/fixtures',
+  };
+
+  const { periods, prompt } = await sweepWith(promptContextFromSeed(peakoddsSeed, 'au'), pages);
+
+  assert.deepEqual(periods, Object.keys(pages).map((query) => [query, null]));
+  for (const url of Object.values(pages)) assert.ok(prompt.includes(url), url);
+});
+
+test('whether an event has started is read from the clock the scout is given', { skip }, async () => {
+  const filedOn = (day: string) =>
+    withModelStub(
+      async () =>
+        JSON.stringify({
+          topics: [{ title: title('clock'), category: 'Home', postType: 'guide', eventStartsAt: '2026-06-02T10:00:00+00:00' }],
+        }),
+      () => runTopicScout(ctx, 'm', new UsageTracker(), null, { now: () => Date.parse(day) }),
+    );
+
+  assert.equal((await filedOn('2026-06-03')).length, 0);
+  assert.equal((await filedOn('2026-06-01')).length, 1);
 });
 
 test("the list of topics already used holds only the scouting platform's posts", { skip }, async () => {
