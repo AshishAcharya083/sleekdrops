@@ -10,8 +10,9 @@
 // true about the content: running it again spends a full stage to reach the
 // same verdict.
 //
-// So: `transient` is retried here with backoff, and the other two go straight
-// to failed. `content` is a verdict on the article itself, named by its error
+// So: `transient` is retried here with backoff - unless it is the web search
+// that is down, which no backoff outlasts - and the other two go straight to
+// failed. `content` is a verdict on the article itself, named by its error
 // class; the daily scheduler answers it with another topic. `genuine` is
 // everything else, a missing credential among it, and needs a person. It is
 // also the default - transient is recognised only by an explicit signature
@@ -42,6 +43,18 @@ const RETRY_BASE_MS = 2_000;
  */
 export function stageRetryDelayMs(attempt: number): number {
   return RETRY_BASE_MS * 2 ** (attempt - 1);
+}
+
+/** The signal of a web search that is down, or whose engines refuse it. */
+const SEARCH_DOWN = 'search';
+
+/**
+ * Whether the stage is run again at once. A search that is down stays down for
+ * hours, and every retry would pay for the same research again, so that one is
+ * left to the article's next run.
+ */
+export function retriesAtOnce({ failureClass, signal }: FailureVerdict, attempt: number): boolean {
+  return failureClass === 'transient' && signal !== SEARCH_DOWN && attempt < MAX_STAGE_ATTEMPTS;
 }
 
 /**
@@ -156,7 +169,7 @@ export function classifyFailure(err: unknown): FailureVerdict {
 
   // The web search was down: nothing has been said about the topic yet.
   if (err instanceof Error && err.name === 'SearchOutageError') {
-    return { failureClass: 'transient', signal: 'search' };
+    return { failureClass: 'transient', signal: SEARCH_DOWN };
   }
 
   // A setting the agent needs and does not have: no retry supplies it.

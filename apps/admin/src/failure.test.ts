@@ -35,9 +35,10 @@ test('the board pill carries the badge text, its colour and the hover explanatio
   assert.equal(failureBadge({ ...article, status: 'running' }), null);
 });
 
-test('a single attempt is not reported as a retry count', () => {
+test('a single attempt is not reported as a retry', () => {
   const note = failureNote({ status: 'failed', failure_class: 'transient', stage_attempts: 1 });
   assert.equal(note?.badge, 'retry it');
+  assert.doesNotMatch(note?.title ?? '', /already retried/);
 });
 
 test('nothing is claimed about a card that has not failed', () => {

@@ -66,7 +66,7 @@ import {
 import { assembledColumns, assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
 import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
-import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
+import { classifyFailure, MAX_STAGE_ATTEMPTS, retriesAtOnce, stageRetryDelayMs } from './failures.js';
 import {
   LEASE_LOST_MESSAGE,
   LEASE_RELEASED,
@@ -971,8 +971,9 @@ async function runStageAttempts(
         }
 
         const message = scrubSecrets(err instanceof Error ? err.message : String(err));
-        const { failureClass, signal } = classifyFailure(err);
-        const retrying = failureClass === 'transient' && attempt < MAX_STAGE_ATTEMPTS;
+        const verdict = classifyFailure(err);
+        const { failureClass, signal } = verdict;
+        const retrying = retriesAtOnce(verdict, attempt);
 
         await finishSession(
           'failed',

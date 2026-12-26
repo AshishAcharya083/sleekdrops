@@ -28,6 +28,9 @@ interface FailedArticle {
   stage_attempts: number;
 }
 
+const RUN_AGAIN_BY_ITSELF =
+  'An article the site started itself is run again after an hour, up to 3 attempts.';
+
 export function failureNote(article: FailedArticle): FailureNote | null {
   if (article.status !== 'failed') return null;
 
@@ -41,9 +44,10 @@ export function failureNote(article: FailedArticle): FailureNote | null {
         badge: `retry it${tried}`,
         tone: 'amber',
         title:
-          'A model or network fault, not a problem with the article: malformed JSON, a timeout, ' +
-          'a dropped connection or a throttled provider. The pipeline already retried it and kept ' +
-          'hitting the same fault. Running it again is usually all it needs.',
+          'A model, search or network fault, not a problem with the article: malformed JSON, a timeout, ' +
+          'a dropped connection, a throttled provider or a web search that was down. ' +
+          (attempts > 1 ? 'The pipeline already retried it and kept hitting the same fault. ' : '') +
+          `Running it again is usually all it needs. ${RUN_AGAIN_BY_ITSELF}`,
       };
     case 'content':
       return {
@@ -62,8 +66,7 @@ export function failureNote(article: FailedArticle): FailureNote | null {
         tone: 'red',
         title:
           'Something is wrong that another run does not clear, such as a missing credential, so it ' +
-          'was not retried. Read the message, fix what it names, then retry the stage. An article the ' +
-          'site started itself is run again after an hour, up to 3 attempts.',
+          `was not retried. Read the message, fix what it names, then retry the stage. ${RUN_AGAIN_BY_ITSELF}`,
       };
     // A card that failed before the taxonomy existed carries no class. Say
     // nothing rather than guess at it - the error message is still there.
