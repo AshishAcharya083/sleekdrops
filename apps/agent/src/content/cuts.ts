@@ -58,18 +58,21 @@ const NAME = /(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}\p{N}]*|\p{L}+\d[\p{L}\p{N}]*)/gu;
 /** A figure with its sign and whatever is written onto it: "24.95", "+6.5", ".650", "40%", "7pm". "IP67" is a name and "[7]" a citation marker. */
 const FIGURE = /(?<![\p{L}\p{N}[])(?:(?<![^\s(|*])[+−-])?\.?\p{N}(?:[\p{L}\p{N}.,:%]*[\p{L}\p{N}%])?/gu;
 const AMOUNT =
-  /(?<!\p{L})(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|trillion|dozen|half|third|quarter|double|triple|twice|[ap]m)s?(?!\p{L})/giu;
+  /(?<!\p{L})(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|trillion|dozen|half|quarter|second|third|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf)th|double|triple|twice|[ap]m)s?(?!\p{L})/giu;
 /** As often a pronoun as an amount, so these count only in the place of one: "two days" said as "one day". */
 const ONE = /(?<!\p{L})(?:one|once|first|single)(?!\p{L})/giu;
 /** Plain words a shorter sentence can open with, whether or not the page has them without a capital. */
 const OPENERS = ['we', 'it', 'they', 'this', 'these', 'there', 'some', 'most', 'what', 'how', 'who', 'when', 'where', 'why'];
 const NEGATION = /^(?:not|non|no|never|none|nor|neither|nobody|nothing|nowhere|hardly|barely|scarcely|rarely|seldom)$/;
-/** Where the words a "not" is about end: at a stop, a dash, a table cell or a word that opens another clause. */
+/**
+ * Where the words a "not" is about end: at a stop, a dash, a table cell, ", only" or a word that opens another
+ * clause, as "if" does not in "does not say if". A label such as "**Not in it:**" is about what follows it.
+ */
 const DENIAL_END =
-  /[.;:!?]+(?=[\s[]|$)|\s[-–—]\s|\||\b(?:and|but|so|because|since|while|which|who|if|unless|though|although)\b/;
-/** Words of three and four letters that a "not" is never about. Shorter ones do not count either. */
+  /(?:[.;!?]+["'”’)*_]*|:)(?=\s|$)|\s[-–—]\s|\||,\s*(?:only|just)\b|\b(?:and|but|except|so|because|since|while|which|unless|though|although)\b|(?<!\b(?:know|clear|sure|say|tell)\s)\bif\b/;
+/** Words of three and four letters that count only where a "not" is about nothing else. Shorter ones are plain too. */
 const PLAIN_WORDS =
-  /^(?:the|for|has|are|was|its|can|you|any|all|had|been|have|with|from|that|this|they|your|more|than|into|.{1,2})$/u;
+  /^(?:the|for|has|are|was|its|can|you|any|all|had|been|have|with|from|that|this|they|your|more|than|into|\p{L}{1,2})$/u;
 /** What a word ends in when it is the same word: "support", "supports", "supported". */
 const WORD_ENDING = /(?:ing|ed|es|e|s)$/;
 const WORD = /[\p{L}\p{N}]+/gu;
@@ -84,7 +87,7 @@ const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
  * cell, or a stop or a label and its markers. The stop of "p.m." or "vs." is none.
  */
 const SENTENCE_BEFORE =
-  /(?:^\s*(?:#{1,6}|[-*+>]|\d+[.)])?\s*|\|\s*|(?<!\.\p{L}|\bvs)[.!?:]["'”’)*_]*(?:\s*\[\d+\])*\s+)["'“‘(*_]*$/u;
+  /(?:^\s*(?:#{1,6}|[-*+>]|\d+[.)])?\s*|\|\s*|(?<!\.\p{L}|\bvs)[.!?:]["'”’)*_]*(?:\s*\[\d+\])*\s+)$/u;
 /** The stop a sentence was cut without, with any marker before it. */
 const LEFT_STOP = /^(?:\s*\[\d+\])*[.!?]+/;
 /** The stop a clause was cut with: " and it costs $9.[3]". */
@@ -93,19 +96,22 @@ const CLAUSE_STOP = /(?<!\.\p{L}|\bvs)([.!?])["'”’*_]*(?:\s*\[\d+\])*\s*$/u;
 const SENTENCE_BREAK = /(?<!\.\p{L}|\bvs)[.!?]["'”’)*_]*(?:\s*\[\d+\])*\s+\S/u;
 /** What joins a clause to the words before it, and to the words after it. */
 const JOINT = /[\s,;:–—-]+$/;
-const NEXT_JOINT = /^\s*[,;:]+(?=\s)/;
-/** What stands close up to the words before it: punctuation, a closing mark, the end of the line. */
-const CLOSES = /^(?:[.,;:!?)"'”’*_]|$)/;
-/** A mark that stands close up to the words after it. */
-const OPENS = /["'“‘(*_]$/;
+const NEXT_JOINT = /^\s*(?:[,;:]+|[–—-]+)(?=\s)/;
+/** What needs no joint before it: punctuation, a closing mark, a dash of its own, the end of the line. */
+const CLOSES = /^(?:[.,;:!?)"'”’*_]|\s+[–—-]+\s|$)/;
+/** A mark that stands close up to the words after it, and not to any before it. */
+const OPENS = /(?:^|[\s|>–—-])["'“‘(*_]+$/;
+/** The colon of a sentence that goes on after it. That of a label has its bold marks beside it. */
+const AFTER_COLON = /:\s+$/;
 /** The stop and the markers a sentence ends on. */
 const SENTENCE_END = /(?:\s*\[\d+\]|[.!?])*\s*$/;
 /**
  * An edge of an edit, written as a zero character, inside a word, a figure or a
- * domain: "jer|sey", "can|'t", "1,|250", "site|.com", "US|$450", "+|6.5", "40|%".
+ * domain: "jer|sey", "can|'t", "1,|250", "site|.com", "US|$450", "$9|–$12", "+|6.5",
+ * "40|%".
  */
 const BROKEN_WORD =
-  /[\p{L}\p{N}][.,:'’/-]?\0[.,:'’/-]?[\p{L}\p{N}]|[\p{L}\p{Sc}+−–-]\0\p{Sc}?\p{N}|\p{N}\0(?:%|–\p{N})/u;
+  /[\p{L}\p{N}][.,:'’/–—-]?\0[.,:'’/–—-]?\p{Sc}?[\p{L}\p{N}]|[\p{Sc}+−–-]\0\p{Sc}?\p{N}|\p{N}\0[%°]/u;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -124,7 +130,10 @@ const added = (pattern: RegExp, { before, after }: ApprovalEdit): boolean => {
   return found(pattern, after).some((part) => !had.includes(part));
 };
 
-/** The text with its contractions and every "without" read out, so that a "not" is a word of its own. "No. 1" has none. */
+/**
+ * The text without its citation markers, and with its contractions and every "without" read out, so that a "not" is
+ * a word of its own. "No. 1" has none.
+ */
 const readOut = (text: string): string =>
   text
     .toLowerCase()
@@ -133,7 +142,8 @@ const readOut = (text: string): string =>
     .replace(/\b(?:can't|cannot)\b/g, 'can not')
     .replace(/n't\b/g, ' not')
     .replace(/\bwithout\b/g, 'not with')
-    .replace(/\bno\.\s*(?=\d)/g, 'number ');
+    .replace(/\bno\.\s*(?=\d)/g, 'number ')
+    .replace(MARKER, ' ');
 
 /** The words of a text without its negations. */
 function wordsBesideNot(text: string): { rest: string; negations: number } {
@@ -149,38 +159,60 @@ function negationRefusal({ before, after }: ApprovalEdit): string | null {
   return was.rest === now.rest && now.negations < was.negations ? EDIT_REFUSED.negation : null;
 }
 
-/** The words a "not" is about, which follow it in its clause or stand right before it at the end of one, and the others. */
-function saidAndDenied(line: string): { said: string[]; denied: string[] } {
-  const said: string[] = [];
-  const denied: string[] = [];
+/** The words of a line by what its "not"s have to do with them. */
+interface Sense {
+  /** What a "not" is about: the words after it in its clause, or the one right before it at the end of one. */
+  denied: string[];
+  said: string[];
+  /** Words of a clause that follow one another, with a "not" between the two or without. An "or" may stand for one. */
+  parted: string[];
+  joined: string[];
+}
+
+function senseOf(line: string): Sense {
+  const sense: Sense = { denied: [], said: [], parted: [], joined: [] };
+  const counts = (word: string): boolean => !NEGATION.test(word) && !PLAIN_WORDS.test(word);
+  const same = (word: string): string => word.replace(/ie[sd]$/, 'y').replace(WORD_ENDING, '');
   for (const clause of readOut(line).split(DENIAL_END)) {
     const all = clause.match(WORD) ?? [];
     const not = all.findIndex((word) => NEGATION.test(word));
     const from = not === -1 ? all.length : not - (not === all.length - 1 ? 1 : 0);
-    all.forEach((word, at) => {
-      if (NEGATION.test(word) || PLAIN_WORDS.test(word)) return;
-      (at < from ? said : denied).push(word.replace(/ie[sd]$/, 'y').replace(WORD_ENDING, ''));
-    });
+    const about = all.slice(from).filter((word) => !NEGATION.test(word));
+    sense.said.push(...all.slice(0, from).map(same));
+    sense.denied.push(...(about.some(counts) ? about.filter(counts) : about).map(same));
+    let [last, between] = ['', ''];
+    for (const word of all) {
+      if (word === 'or' || NEGATION.test(word)) between = word;
+      if (!counts(word)) continue;
+      if (between !== 'or') sense[between === '' ? 'joined' : 'parted'].push(`${last} ${same(word)}`);
+      [last, between] = [same(word), ''];
+    }
   }
-  return { said, denied };
+  return sense;
 }
 
-/** Whether words of a line lost the "not" they had and still stand there. */
-function losesNot(line: string, next: string): boolean {
-  const [was, now] = [saidAndDenied(line), saidAndDenied(next)];
+/** Whether something in one list of a line's words went to another. */
+function moves(was: Sense, now: Sense, from: keyof Sense, to: keyof Sense): boolean {
   const times = (all: readonly string[], word: string): number => all.filter((each) => each === word).length;
-  return was.denied.some(
-    (word) => times(now.denied, word) < times(was.denied, word) && times(now.said, word) > times(was.said, word),
+  return was[from].some(
+    (word) => times(now[from], word) < times(was[from], word) && times(now[to], word) > times(was[to], word),
   );
 }
 
 /**
- * Whether an edit turns a sentence round. A rewording can put its "not" before
+ * Whether an edit turns a sentence round: words lose the "not" they had, or the
+ * one between them, and still stand there. A rewording can put its "not" before
  * other words and be right, so that is asked of a cut alone: "not cheap but
  * light" without "cheap but".
  */
-const turnsRound = (line: string, next: string, { after }: ApprovalEdit): boolean =>
-  losesNot(line, next) || (after.trim() === '' && losesNot(next, line));
+function turnsRound(line: string, next: string, { after }: ApprovalEdit): boolean {
+  const [was, now] = [senseOf(line), senseOf(next)];
+  return (
+    moves(was, now, 'denied', 'said') ||
+    moves(was, now, 'parted', 'joined') ||
+    (after.trim() === '' && moves(now, was, 'denied', 'said'))
+  );
+}
 
 /** Whether the new words have a name the original lacks. A capital is no name when the page uses the word without one. */
 function addsName({ before, after }: ApprovalEdit, page: string): boolean {
@@ -204,7 +236,7 @@ function breaksPairs(line: string, next: string): boolean {
       square: occurrences(rest, '[') + occurrences(rest, ']'),
       empty:
         text.split('**').filter((part, at) => at % 2 === 1 && !HAS_WORDS.test(part)).length +
-        found(/\(\s*\)|""|“”/g, rest).length,
+        found(/\(\s*\)|""|“”|‘’|''/g, rest).length,
     };
   });
   return now.open !== was.open || now.square > was.square || now.empty > was.empty;
@@ -227,10 +259,10 @@ function wordingRefusal(edit: ApprovalEdit, page: string): string | null {
 }
 
 /**
- * The line with the edit made. A cut takes its own markers with it, and a whole
- * sentence its stop and the markers after that. Words that stay keep theirs,
- * and the stop they end in when the clause before it was cut with it. A cut
- * after an abbreviation such as "Ltd." counts as a whole sentence.
+ * The line with the edit made. Words that are cut take their markers with them,
+ * and a whole sentence its stop and the markers after that. Words that stay keep
+ * theirs, and the stop they end in when the clause before it was cut with it. A
+ * cut after an abbreviation such as "Ltd." counts as a whole sentence.
  */
 function editedLine(line: string, { before, after }: ApprovalEdit): string {
   if (after.trim() !== '') return line.replace(before, () => after);
@@ -239,15 +271,20 @@ function editedLine(line: string, { before, after }: ApprovalEdit): string {
   const at = line.indexOf(before) + before.indexOf(cut);
   let head = line.slice(0, at);
   let tail = line.slice(at + cut.length);
-  const whole = SENTENCE_BEFORE.test(head);
+  const stop = cut.match(CLAUSE_STOP)?.[1] ?? '';
+  const opened = OPENS.test(head);
+  // The first of two sentences inside marks is a whole one. After a colon the full stop is that of the words before it.
+  const whole = opened
+    ? stop !== '' || LEFT_STOP.test(tail)
+    : SENTENCE_BEFORE.test(head) && !(AFTER_COLON.test(head) && (stop || tail).startsWith('.'));
   if (whole) tail = tail.replace(LEFT_STOP, '');
-  // What stands after a cut that runs on into another sentence are the markers of that one, which is gone.
-  else if (SENTENCE_BREAK.test(cut)) tail = tail.replace(/^([.!?]*)(?:\s*\[\d+\])+/, '$1');
-  if (!whole) tail = (cut.match(CLAUSE_STOP)?.[1] ?? '') + tail;
-  tail = tail.replace(TRAILING_MARKERS, '');
+  else {
+    // What stands after a cut that runs on into another sentence are the markers of that one, which is gone.
+    if (SENTENCE_BREAK.test(cut)) tail = tail.replace(/^([.!?]*)(?:\s*\[\d+\])+/, '$1');
+    tail = stop + tail;
+  }
+  if (HAS_WORDS.test(cut.replace(MARKER, ''))) tail = tail.replace(TRAILING_MARKERS, '');
 
-  // Before ", and left" it is the closing mark of the words that stay.
-  const opened = OPENS.test(head) && !/^[^\p{L}\p{N}]+\s/u.test(cut);
   if (whole || opened) tail = tail.replace(NEXT_JOINT, '');
   const closed = CLOSES.test(tail);
   if (closed || /^\s*\|/.test(tail)) head = head.replace(JOINT, '');
@@ -344,6 +381,7 @@ function editHeadline(headline: string, edit: ApprovalEdit): { text: string } | 
   if (splitsWord(headline, edit)) return { reason: EDIT_REFUSED.inside };
   const replacement = editedLine(headline, edit).trim();
   if (!HAS_WORDS.test(replacement)) return { reason: EDIT_REFUSED.emptyHeadline };
+  if (breaksPairs(headline, replacement)) return { reason: EDIT_REFUSED.markup };
   if (turnsRound(headline, replacement, edit)) return { reason: EDIT_REFUSED.negation };
   return { text: changed(headline, { original: headline, replacement }) };
 }

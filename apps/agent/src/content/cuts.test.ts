@@ -130,10 +130,36 @@ test('punctuation and marks close up round a cut', () => {
   assert.equal(cutFrom('The **red, or $9 one** is best.', 'or $9 one'), 'The **red** is best.');
   assert.equal(cutFrom('Kmart calls it "cold, for $9" today.', 'for $9'), 'Kmart calls it "cold" today.');
   assert.equal(cutFrom('The **cheap red one** is best.', 'cheap'), 'The **red one** is best.');
+  assert.equal(cutFrom('Kmart sells it—“big red one”—all day.', 'big'), 'Kmart sells it—“red one”—all day.');
   assert.equal(cutFrom('He bats **.650 at home** now.', '.650'), 'He bats **at home** now.');
+  assert.equal(cutFrom('It is cold. -5 is the low.', 'It is cold.'), '-5 is the low.', 'a minus is no dash');
   assert.equal(cutFrom('- **It pays $9. Buy two.** It lasts.', 'It pays $9.'), '- **Buy two.** It lasts.');
   assert.equal(cutFrom('He said "yes", and left today.', ', and left'), 'He said "yes" today.');
   assert.equal(cutFrom('## Cheapest: the $9 one', 'Cheapest'), '## the $9 one');
+  assert.equal(cutFrom('1) It pays $9. Buy two.', 'It pays $9.'), '1) Buy two.');
+  // A closing mark opens nothing, and keeps its distance to the next word.
+  assert.equal(cutFrom('It is called "cold"[7] by Kmart.', '[7]'), 'It is called "cold" by Kmart.');
+  assert.equal(cutFrom('**It pays $9.**[7] Buy two.', '[7]'), '**It pays $9.** Buy two.');
+  assert.equal(cutFrom('**Kmart**[7], and Big W.', '[7]'), '**Kmart**, and Big W.');
+  // Of two sentences inside marks, the first goes with its stop.
+  assert.equal(cutFrom('Kmart said "It is cold. It is light." Buy two.', 'It is cold. '), 'Kmart said "It is light." Buy two.');
+  assert.equal(cutFrom('The mat (it is cold. It is light) lasts.', 'it is cold'), 'The mat (It is light) lasts.');
+  assert.equal(cutFrom('Kmart says **It pays $9. Buy two.** It lasts.', 'It pays $9.'), 'Kmart says **Buy two.** It lasts.');
+  assert.equal(cutFrom('>“It is cold. It is light,” says Kmart.', 'It is cold.'), '>“It is light,” says Kmart.');
+});
+
+test('a sentence that ran on after a colon or a dash ends where the cut began', () => {
+  const cutFrom = (line: string, before: string): string =>
+    edited(before, '', 'body', { ...PAGE, body: `${line}\n\n${FILLER}` }).split('\n')[0];
+  const line = 'The mat has one fault: it leaks.[3] Buy two.';
+  assert.equal(cutFrom(line, 'it leaks.[3]'), 'The mat has one fault. Buy two.');
+  assert.equal(cutFrom(line, 'it leaks'), 'The mat has one fault.[3] Buy two.');
+  assert.equal(cutFrom('**Kmart:** it leaks.[3] Buy two.', 'it leaks.[3]'), '**Kmart:** Buy two.', 'a label goes on');
+  assert.equal(cutFrom('## Kmart: is it cold?', 'is it cold?'), '## Kmart');
+  assert.equal(cutFrom('The mat — a gel pad — is cold.', 'a gel pad'), 'The mat — is cold.');
+  assert.equal(cutFrom('It costs $9 — but it lasts.', 'It costs $9'), 'but it lasts.');
+  assert.equal(cutFrom('- **Kmart** – $9 for one.[3]', '**Kmart**'), '- $9 for one.[3]');
+  assert.equal(cutFrom('| Kmart | red – $9 |', 'red'), '| Kmart | $9 |');
 });
 
 test('the point of a decimal is no stop, wherever the cut before it ends', () => {
@@ -199,6 +225,11 @@ test('the title and the dek can be reworded but not emptied', () => {
   const lines = { ...PAGE, dek: 'Two holders under $50,\nand the one that keeps a can cold.' };
   assert.equal(edited(' under $50', '', 'dek', lines), 'Two holders,\nand the one that keeps a can cold.');
   assert.equal(refusal('does not ', '', 'dek', { ...PAGE, dek: 'The holder does not leak.' }), EDIT_REFUSED.negation);
+  const marked = { ...PAGE, title: 'Best Stubby Holders (2026 Guide)', dek: "Why 'cold' and ‘very cold’ mean little." };
+  assert.equal(refusal('2026 Guide', '', 'title', marked), EDIT_REFUSED.markup);
+  assert.equal(refusal('cold', '', 'dek', { ...marked, dek: "Why 'cold' means little." }), EDIT_REFUSED.markup);
+  assert.equal(refusal('very cold', '', 'dek', marked), EDIT_REFUSED.markup);
+  assert.equal(edited('(2026 Guide)', '', 'title', marked), 'Best Stubby Holders');
 });
 
 test('an edit that changes nothing is no edit', () => {
@@ -242,6 +273,8 @@ test('an amount cannot be swapped for another, however it is written', () => {
   // "One" is an amount in the place of another, and a plain word anywhere else.
   assert.equal(refusedIn('It lasts two days in the shade.', 'two days', 'one day'), EDIT_REFUSED.amount);
   assert.equal(refusedIn('It lasts 24 hours in the shade.', '24 hours', 'one day'), EDIT_REFUSED.amount);
+  assert.equal(refusedIn('They finished fourth on the ladder.', 'finished fourth', 'finished fifth'), EDIT_REFUSED.amount);
+  assert.equal(refusedIn('They finished second on the ladder.', 'finished second', 'finished first'), EDIT_REFUSED.amount);
   const page = { ...PAGE, body: `If you want the cheap holder, get it before the 2 pm rush.\n\n${FILLER}` };
   assert.match(edited('If you want the cheap holder, get it', 'If you want one, get it', 'body', page), /^If you want one, get it before/);
 });
@@ -253,6 +286,7 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     ['The holder isn’t safe in a dishwasher.', 'isn’t safe', 'is safe'],
     ["The holder won't leak in a bag.", "won't leak", 'will leak'],
     ["One holder won't do.", "won't do", 'will do'],
+    ["The jug leaks. The holder won't.", "The holder won't", 'The holder will'],
     ['The holder never leaks in a bag.', 'never leaks', 'leaks'],
     ['The holder is neither cheap nor light.', 'neither cheap nor light', 'cheap, light'],
     ['The holder cannot go in a dishwasher.', 'cannot go', 'can go'],
@@ -273,9 +307,27 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     ['The mat hardly slips in the rain.', 'hardly slips', 'slips'],
     ['The lid scores nothing for grip.', 'nothing for grip', 'grip'],
     ['After the wash the lid weighs nothing.', 'the lid weighs nothing', 'it weighs'],
+    // Nor one of two, each of which is about its own words.
+    ['Never boil it, do not use it in a dishwasher.', ' do not', ''],
+    ['Never put it in the red bin, never put it in the green one.', 'the red bin, never put', 'the bin, put'],
+    ['We test nothing, we are not your adviser in this.', 'we are not your adviser in', 'we are your adviser in'],
+    ['It has 12 straps, not 14 straps.', '12 straps, not 14 straps', '14 straps, not 12 straps'],
+    // Nor when the same words stand elsewhere on the line without one.
+    ['The lid is dishwasher safe. The cup is not dishwasher safe.', 'The lid is dishwasher safe. The cup is not', 'The cup is'],
+    // Nor when it is about plain words or a figure alone.
+    ['Who should not do this: a buyer in Perth.', 'Who should not do this: a', 'Who should do this: a'],
+    ['The other lid is the one you cannot.', 'The other lid is the one you cannot', 'The lid is the one you can'],
+    // Nor when what it is about starts with "if" or "who".
+    ['The maker does not say if the mat is safe for dogs.', 'The maker does not say if the mat', 'The mat'],
+    ['Nobody who tried it says it is safe.', 'Nobody who tried it says it', 'It'],
+    ['It leaks. The label says "It is not cold." The cup leaks.', 'is not cold', 'is cold'],
+    ['**What we will not do:** name a price.', '**What we will not do:** ', ''],
     // Nor by a cut that leaves other words under it.
     ['The lid is not cheap but light.', 'cheap but ', ''],
     ['Nobody tried it, because Kmart sells it only in Perth.', ', because Kmart sells it only', ''],
+    ['Masks are not for everyone, only for old people, those who work outdoors and buyers of paint.', ', only for old people', ''],
+    ['No shop has it, except Kmart, Target and Coles.', ', except Kmart', ''],
+    ['It is not $9 but $7.', '$9 but ', ''],
   ]) {
     const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
     assert.equal(refusal(before, after, 'body', page), EDIT_REFUSED.negation, `${before} -> ${after}`);
@@ -292,12 +344,22 @@ test('a "not" can go with all it is about, and the same words can stand under an
   becomes('It leaks. The lid does not leak.[1]', ' The lid does not leak.[1]', '', 'It leaks.');
   becomes('The lid does not leak.[1] It costs $9.', 'The lid does not leak.[1] ', '', 'It costs $9.');
   becomes('It does not leak and costs $9.', ' does not leak and', '', 'It costs $9.');
+  becomes('It is not cheap: the cup leaks.', 'It is not cheap: ', '', 'the cup leaks.');
+  becomes('It melts on a day with no shade, or if the lid is open.', ' with no shade', '', 'It melts on a day, or if the lid is open.');
   becomes('It does not come with a lid for this.', 'It does not come with a lid for this', 'This has no lid', 'This has no lid.');
   // A rewording can move the "not".
   becomes('The maker says it is light, not how it works.', 'says it is light, not how it works', 'does not say how it works', 'The maker does not say how it works.');
   // One "not" for two, and a word that is denied elsewhere on the line too.
   becomes('It does not tell the size, so nothing in it tells you.', 'does not tell the size, so nothing in it tells', 'does not tell', 'It does not tell you.');
   becomes('Nothing is pending for the small one. The big one has a label.', 'has a label', 'is pending', 'Nothing is pending for the small one. The big one is pending.');
+  // Two "not"s said as one, over both, and the first of two dropped with its words.
+  becomes('The holder is neither cheap nor light.', 'neither cheap nor light', 'not cheap or light', 'The holder is not cheap or light.');
+  becomes('Never boil it, never use it in a dishwasher.', 'Never boil it, never use', 'Never use', 'Never use it in a dishwasher.');
+  becomes('It does not leak, does not smell and does not slip.', 'leak, does not smell and does not slip', 'leak, smell or slip', 'It does not leak, smell or slip.');
+  becomes('It comes in red or blue for $9.', 'in red or blue', 'in red, blue', 'It comes in red, blue for $9.');
+  becomes('It is a lab rating, not a room result. The room result is $9.', ', not a room result', '', 'It is a lab rating. The room result is $9.');
+  becomes('The label says "It is not cold." The cup leaks.', 'The label says "It is not cold." ', '', 'The cup leaks.');
+  becomes('No shop except Kmart sells it.', 'No shop except Kmart', 'Kmart', 'Kmart sells it.');
   // The "No." of a number says no "not".
   becomes('It is ranked No. 1 for a cold can.', 'ranked No. 1 for', 'ranked for', 'It is ranked for a cold can.');
 });
@@ -310,6 +372,8 @@ test('a sentence cannot be turned round by adding a "not" either, or a word that
   }
   const denied = { ...PAGE, body: `Nobody has tested it without a lid, and nothing says it is safe.\n\n${FILLER}` };
   assert.match(edited('Nobody has tested it without a lid, and nothing says it is safe.', 'It is not tested.', 'body', denied), /^It is not tested\./);
+  const answer = { ...PAGE, body: `Is it safe? No.[3] The label says so.[3]\n\n${FILLER}` };
+  assert.equal(refusal('No.[3] ', '', 'body', answer), EDIT_REFUSED.negation);
   assert.equal(refusal('without a lid', 'with a lid', 'body', denied), EDIT_REFUSED.negation);
   assert.equal(refusal('nothing says', 'says', 'body', denied), EDIT_REFUSED.negation);
 });
@@ -341,6 +405,8 @@ test('one of two citation markers side by side can go', () => {
   const page = { ...PAGE, body: `Both say it lasts.[1][3] Buy one.\n\n${FILLER}` };
   assert.match(edited('lasts.[1][3]', 'lasts.[1]', 'body', page), /^Both say it lasts\.\[1\] Buy one\./);
   assert.match(edited('lasts.[1][3]', 'lasts.[3]', 'body', page), /^Both say it lasts\.\[3\] Buy one\./);
+  assert.match(edited('[1]', '', 'body', page), /^Both say it lasts\.\[3\] Buy one\./);
+  assert.match(edited('[3]', '', 'body', page), /^Both say it lasts\.\[1\] Buy one\./);
   assert.equal(refusal('lasts.[1][3]', 'lasts.[1][2]', 'body', page), EDIT_REFUSED.marker);
 });
 
@@ -362,6 +428,10 @@ test('no edit starts or ends inside a word or a figure, which would leave anothe
     assert.equal(refusal(before, '', 'body', more), EDIT_REFUSED.inside, before);
   }
   assert.match(edited(' and is +6.5 or 3–4 up', '', 'body', more), / on US\$450\.$/m);
+  const joined = { ...PAGE, body: `The mat—a gel pad—cools to 11.5°C in the July–September quarter, for $27–$40, at −$13.\n\n${FILLER}` };
+  for (const before of ['—a gel pad—', 'a gel pad', 'cools to', 'to 11.5', '–September', 'for $', 'for $27', '–$40', 'at −']) {
+    assert.equal(refusal(before, '', 'body', joined), EDIT_REFUSED.inside, before);
+  }
   assert.equal(refusal('What $5', '', 'title'), EDIT_REFUSED.inside);
   assert.match(edited('$1,250.95 from ', '', 'body', page), /^The jersey costs 7:30pm on site\.com\.$/m);
 });
