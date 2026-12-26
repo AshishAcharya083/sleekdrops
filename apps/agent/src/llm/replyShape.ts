@@ -16,6 +16,7 @@ export function shapeOf(schema: z.ZodTypeAny, values: FieldValues = {}, key = ''
   if (schema instanceof z.ZodEffects) return shapeOf(schema.innerType(), values, key);
   if (schema instanceof z.ZodOptional) return shapeOf(schema.unwrap(), values, key);
   if (schema instanceof z.ZodDefault) return shapeOf(schema.removeDefault(), values, key);
+  if (schema instanceof z.ZodNullable) return `${shapeOf(schema.unwrap(), values, key)} | null`;
   if (schema instanceof z.ZodObject) {
     const fields = Object.entries(schema.shape as Record<string, z.ZodTypeAny>).map(([name, field]) => {
       const note = field.description ? ` (${field.description})` : '';

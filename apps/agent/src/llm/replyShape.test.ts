@@ -24,11 +24,12 @@ test('a field says what it holds, whether it may be left out, and which of its v
       why: z.string().describe('one sentence'),
       note: z.string().optional(),
       edits: z.array(z.string()).default([]),
+      pick: z.number().nullable(),
       kind: z.enum(['bar', 'line', 'pie']),
     })
     .refine(() => true);
   assert.equal(
     shapeOf(schema, { kind: ['bar', 'line'] }),
-    '{"why": text (one sentence), "note"?: text, "edits": [text, ...], "kind": "bar" | "line"}',
+    '{"why": text (one sentence), "note"?: text, "edits": [text, ...], "pick": number | null, "kind": "bar" | "line"}',
   );
 });

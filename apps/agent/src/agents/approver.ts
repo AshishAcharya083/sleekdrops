@@ -1,15 +1,15 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. When its last cuts are made, or when it calls gone
-// what cannot be seen to be, it is asked once more, about that alone.
+// so that the rest can go. When its last cuts are made, or when it calls settled
+// what code cannot see to be, it is asked once more, about that alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
 // gives, and its edits are held to content/cuts.ts.
 import { z } from 'zod';
-import { shapeOf } from '../lib/replyShape.js';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
+import { shapeOf } from '../llm/replyShape.js';
 import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';

@@ -32,7 +32,7 @@ import { parseOffsetTimestamp, RAW_MERCHANT } from './contract.js';
 import { KEY_TAKEAWAYS } from './readability.js';
 import { isCalendarDay } from '../lib/calendarDate.js';
 import { describeIssue } from '../lib/inputIssue.js';
-import { type FieldValues, shapeOf } from '../lib/replyShape.js';
+import { type FieldValues, shapeOf } from '../llm/replyShape.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS, type PeakoddsSport } from '../platform/peakodds/index.js';
 import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
