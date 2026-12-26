@@ -252,6 +252,7 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     ["The holder isn't safe in a dishwasher.", "isn't safe", 'is safe'],
     ['The holder isn’t safe in a dishwasher.', 'isn’t safe', 'is safe'],
     ["The holder won't leak in a bag.", "won't leak", 'will leak'],
+    ["One holder won't do.", "won't do", 'will do'],
     ['The holder never leaks in a bag.', 'never leaks', 'leaks'],
     ['The holder is neither cheap nor light.', 'neither cheap nor light', 'cheap, light'],
     ['The holder cannot go in a dishwasher.', 'cannot go', 'can go'],
