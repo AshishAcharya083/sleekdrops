@@ -119,6 +119,17 @@ test('suggestions are filed against the scouted platform and edition', { skip },
   assert.match(calls[1].prompt, new RegExp(`  - ${title('plain')}`));
 });
 
+test('a suggestion keeps its keywords and sources as lists of text, however the model sent them', { skip }, async () => {
+  const loose = { title: title('loose'), category: 'Home', postType: 'guide', angle: 'a', whyTrending: 'w' };
+  const page = 'https://example.com/a';
+  await withModelStub(
+    async () => JSON.stringify({ topics: [{ ...loose, keywords: 'one, two', sources: [{ url: page }, null, page] }] }),
+    () => runTopicScout(ctx, 'm', new UsageTracker()),
+  );
+  const rows = await q('SELECT keywords, sources FROM topics WHERE title = $1', [loose.title]);
+  assert.deepEqual(rows, [{ keywords: ['one, two'], sources: [page] }]);
+});
+
 /** Scouts with these queries, each answered by one page: the period every search was kept to, and what the model read. */
 async function sweepWith(scouted: ReturnType<typeof promptContextFromSeed>, pages: Record<string, string>) {
   const service = fakeSearchService(
