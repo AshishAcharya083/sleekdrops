@@ -1,9 +1,9 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. The claims and serious faults it calls settled, and
-// what its last cuts were for, it is asked about a second time, on those points
-// alone.
+// so that the rest can go. The claims, its own finds and the serious faults it
+// calls settled, and what its last cuts were for, it is asked about a second
+// time, on those points alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it

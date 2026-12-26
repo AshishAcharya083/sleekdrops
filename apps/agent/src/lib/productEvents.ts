@@ -70,7 +70,10 @@ export interface AgentEventProperties {
     review_passed: boolean;
     /** Sentences the approver cut or reworded. */
     edits: number;
-    /** Points it left for a person to settle; 0 when it approved, or when the reason it held the article is not one of them. */
+    /**
+     * Points it left for a person to settle; 0 when it approved, or held the article without a reading or on an
+     * answer that could not be used. When an edit broke the page, what was still open, which can be none.
+     */
     reasons: number;
     /** Whether the site started the article on its own. */
     daily_auto: boolean;

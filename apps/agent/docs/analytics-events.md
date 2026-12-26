@@ -63,8 +63,8 @@ With `assembly_sent_back` it makes a per-article funnel: sent back, then assembl
 Fires when the approver has decided about an article on a site whose `publish_mode` is `auto`: approved, so it goes on to publish, or held for a person ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `approveStage`).
 It is sent once the move to the publish stage has been committed, beside one `article approval decided` info line with the same properties.
 An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
-When the site is taken off `auto` while an article is at the approver, or it is run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
-Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles went out on the approver's word alone.
+When the site is off `auto` by the time the approver has decided, because it was taken off meanwhile or the article was run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
+Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles were approved on the approver's word alone.
 
 | Property | Value |
 | --- | --- |

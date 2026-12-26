@@ -68,7 +68,8 @@ Nobody reads a page after it, so it is built to hold a page rather than to
 guess (`pipeline/approval.ts`). It settles every issue the SEO review left open,
 then reads the whole printed page - title, dek, body, tables and the picks
 beside it - against the research, for anything that could mislead a reader.
-What the checks on style, keywords and readability found never holds it.
+What the checks on style, keywords and readability found never holds it, except a
+passage or an opening it shares with another article of the site (below).
 
 The model answers and code decides what the answer comes to
 (`pipeline/approvalIssues.ts`):
@@ -84,14 +85,16 @@ The model answers and code decides what the answer comes to
   are looked up. A claim it calls removed is looked up on the page and stays open
   while its words are there.
 - What the SEO reviewer itself called serious may come from a live page newer than
-  the research, so the research never settles it. A passage it quotes has to go. A
-  date or a price can also stand for something else, so when one is still there the
-  closing check decides, as it does when only some of the words have gone or an
-  earlier review raised it.
-- A verdict on a claim, or on what the reviewer itself called serious, that passes
-  this still has to be cleared by the closing check, which reads the page and the
-  research once more: words that are in the research can be about another product,
-  and what was cut in one place can stand in another.
+  the research, so the research never settles it. Called removed after a cut, a
+  passage it quotes has to be gone. A date or a price can also stand for something
+  else, so when one is still there the closing check decides, as it does when only
+  some of the words have gone or an earlier review raised it. Called a matter of
+  wording, it stays open while any of the words it quotes are there.
+- A verdict that passes this on a claim, on a problem the approver found itself or
+  on what the reviewer itself called serious still has to be cleared by the closing
+  check, which reads the page and the research once more: words that are in the
+  research can be about another product, and what was cut in one place can stand in
+  another. So does a lesser issue called removed while all its words still stand.
 - What the closing check refuses stays refused until the page changes, and then it
   is asked about it again.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
@@ -528,7 +531,8 @@ What the log says:
   - The topic picker chooses among suggestions from finished searches: articles,
     guides and roundups suggested in the last 7 days, and previews whose event is
     between 18 hours and 7 days away. If it cannot answer, the first in line is
-    taken. While the Claude usage limit is on, nothing is started.
+    taken. When it is the Claude usage limit that stops it, no topic is taken that
+    time.
   - A topic the pipeline turns down (too little evidence, no product to link, or a
     draft that keeps failing assembly) is replaced by the next pick, up to 4 tries
     for each article due so far that day, and so is an article you cancel. To stop
