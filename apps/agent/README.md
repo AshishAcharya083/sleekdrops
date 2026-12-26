@@ -91,13 +91,13 @@ The model answers and code decides what the answer comes to
   by the closing check, which reads the page and the research once more: words that
   are in the research can be about another product. The one case that needs no
   second look is words that were on the page and were cut, with no part of them and
-  no figure of theirs left.
+  no figure of theirs left, when no edit put other words in.
 - What the closing check refuses stays refused until the page changes, and then it
   is asked about it again.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
-  brings in a figure, a name, a link, a citation or a "not", that breaks a table,
-  that takes out only a "not", or that together with the others cuts more than 15% of
-  the article is refused.
+  brings in a figure, a name, a link, a citation or a "not", that starts or ends
+  inside a word, that breaks a table, that takes out only a "not", or that together
+  with the others cuts more than 15% of the article is refused.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
