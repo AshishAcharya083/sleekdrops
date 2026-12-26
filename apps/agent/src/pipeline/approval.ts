@@ -9,13 +9,14 @@
 // A page goes out only on an answer that read it as it stands and asked for
 // nothing more. After the last reading's cuts that answer is the closing check,
 // which looks only at whether they did what they were for. It is also asked
-// about what an answer calls removed and nothing here can see is gone.
+// about what an answer calls settled and nothing here can see is.
 import { type AssembledArticle, articleHeroAlt, AssemblyValidationError, withArticleHeroAlt } from '../agents/assembler.js';
 import {
   type ApproverReply,
   type ClosingReply,
   type Evidence,
   type PrintedPage,
+  researchShown,
   runApprover,
   runClosingCheck,
 } from '../agents/approver.js';
@@ -205,12 +206,15 @@ export async function decideApproval(
   // Words a person has asked for or read are theirs, and a live page is corrected by one.
   const mayEdit = !article.approval && !article.feedback_applied_at && !hasBeenLive(article);
   const evidence = evidenceOf(article.research, topic, offers);
-  const research = lookup(leaves(evidence).join('\n'));
+  // Words copied from the research as the approver is shown it can carry the names of its fields.
+  const research = lookup([...leaves(evidence), researchShown(evidence)].join('\n'));
   let current = article;
   let page = printedPage(current, ctx);
   let issues = issuesToSettle(article.seo_review, printed(page));
   const fullBody = page.body;
   let notes: string[] = [];
+  /** What the closing check did not clear on the page as it is now. */
+  let refused: string[] = [];
 
   /** What the closing check does not clear, reading the page as it is now; null when its answer cannot be used. */
   const uncleared = async (points: readonly Blocker[], changes: readonly ApprovalEdit[]): Promise<string[] | null> => {
@@ -232,17 +236,21 @@ export async function decideApproval(
       page: printed(page),
       research,
       edits: edits.length,
+      reworded: edits.some(({ after }) => after.trim() !== ''),
       editedBefore: editsBefore.length > 0,
       mayEdit,
     };
     const blockers = blockersIn(reply, issues, ground);
     const unseen = unconfirmed(reply, issues, blockers, ground);
     if (blockers.length === 0 && reply.edits.length === 0) {
+      // Asked again about the same page, the closing check could only contradict itself.
+      if (refused.length > 0) return pointsLeft(refused);
       const left = unseen.length > 0 ? await uncleared(unseen, []) : [];
       if (!left) return unusable();
       if (left.length === 0) return decided('approved', reply.summary.trim());
       if (reading === MAX_READINGS) return pointsLeft(left);
-      notes = left.map((point) => `Called removed, and a second look at the page says it is not: ${point}`);
+      refused = left;
+      notes = left.map((point) => `Called settled, and a second look at the page says it is not: ${point}`);
       continue;
     }
 
@@ -263,6 +271,7 @@ export async function decideApproval(
       }
       edits.push(...cut.applied);
       page = printedPage(current, ctx);
+      refused = [];
     }
     const refusals = cut.refused.map(
       (edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}" was refused: ${edit.reason}.`,
@@ -275,8 +284,10 @@ export async function decideApproval(
       const after = printed(page);
       const standing = [...blockers.filter((blocker) => !maybeCut(blocker, after)).map(reasonOf), ...refusals];
       if (standing.length > 0) return pointsLeft(standing);
-      // Nobody has read the page with these cuts made.
-      const left = await uncleared([...blockers, ...unseen], cut.applied);
+      // Nobody has read the page with these cuts made, and the summary may be the only place that says what else is wrong.
+      const said = reply.canGoOut ? '' : reply.summary.trim();
+      const whole: Blocker[] = said === '' ? [] : [{ issue: null, why: said, fault: null }];
+      const left = await uncleared([...blockers, ...unseen, ...whole], cut.applied);
       if (!left) return unusable();
       if (left.length > 0) return pointsLeft(left);
       return decided('approved', 'The last cuts took out what was left to settle, and the page was checked again after them.');

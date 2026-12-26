@@ -29,9 +29,9 @@ export type IssueVerdict = (typeof ISSUE_VERDICTS)[number];
 const VERDICT_MEANINGS: Readonly<Record<IssueVerdict, string>> = {
   removed: `the page no longer says it, in any words, or now says only the part of
   it that is true.`,
-  supported: `the research carries it. Put the words that carry it in "quotes",
-  copied exactly from the research, in whole phrases. Together they must hold
-  every figure in it.`,
+  supported: `the research carries it, of that very product, team or source. Put
+  the words that carry it in "quotes", copied exactly from the research, in whole
+  phrases. Together they must hold every figure in it.`,
   derived: `the page works it out, or calls it an assumption. Put in "quotes" the
   words it comes from, copied exactly from the research or the page, and give the
   working in "why".`,
@@ -105,7 +105,7 @@ export interface ApproverInput {
 export interface ClosingInput {
   page: PrintedPage;
   evidence: Evidence | null;
-  /** What the last reading found, or called removed, and the page must no longer have. */
+  /** What the last reading left open or called settled, and what it said of the page as a whole. */
   points: readonly string[];
   /** The edits it asked for, as they were made; empty when it asked for none. */
   changes: readonly ApprovalEdit[];
@@ -156,6 +156,13 @@ may change. Return an empty "edits" list.`;
 const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is. You
 have no web access, and what you remember is not evidence.`;
 
+const MAY_STAY = `- The research carries it. Loose wording and sensible rounding are fine.
+- The page works it out from figures the research carries, and the sum is right.
+- The page itself calls it an assumption or an example.`;
+
+/** The research as both requests show it. */
+export const researchShown = (evidence: Evidence | null): string => JSON.stringify(evidence, null, 2);
+
 /** The sources as the page lists them, numbered as its citation markers number them. */
 const sourceLines = (sources: PrintedPage['sources']): string =>
   sources
@@ -183,7 +190,7 @@ Body:
 ${page.body}
 
 THE RESEARCH
-${JSON.stringify(evidence, null, 2)}`;
+${researchShown(evidence)}`;
 }
 
 type Request = Pick<ChatOptions, 'system' | 'temperature' | 'prompt'>;
@@ -208,9 +215,7 @@ better. ${EVIDENCE_RULE}
 
 A fact is a figure, price, date, spec, name, quote, result, or something said to
 come from a source. A fact may stay when one of these is true:
-- The research carries it. Loose wording and sensible rounding are fine.
-- The page works it out from figures the research carries, and the sum is right.
-- The page itself calls it an assumption or an example.
+${MAY_STAY}
 
 ISSUES. Earlier readings raised the numbered issues below. The page may have
 changed since, and a reading can be wrong. Give each one a verdict:
@@ -267,25 +272,29 @@ const CHANGE_RULE = `
   true by the research, says nothing the old words did not, and reads as finished
   writing, and no other sentence leans on the words that went.`;
 
-const CALLED_REMOVED = `Your last answer called the
-faults below removed from this page, and asked for no change. Say whether they
-are gone. When they are, the page goes out as it stands, and nobody reads it
-after you.`;
+const CALLED_SETTLED = `Your last answer called the
+faults below settled, and asked for no change. Say whether they are. When they
+are, the page goes out as it stands, and nobody reads it after you.`;
 
 /** The closing check's request to the model. Pure, for the tests. */
 export function closingRequest(ctx: PromptContext, { page, evidence, points, changes }: ClosingInput): Request {
   return {
     system: systemFor(ctx),
     temperature: 0,
-    prompt: `You are the Approver for ${ctx.platform.name}. ${changes.length > 0 ? CHANGES_MADE : CALLED_REMOVED}
+    prompt: `You are the Approver for ${ctx.platform.name}. ${changes.length > 0 ? CHANGES_MADE : CALLED_SETTLED}
 
 ${EVIDENCE_RULE}
 
 Answer every numbered line below and look for nothing else:
-- A "Point" is a fault the page had. It is ok when the page no longer has it
-  anywhere, in any words, or now says only the part of it that the research
-  carries. Look at the title, dek, takeaways, body, tables, charts, image
+- A "Point" is a fault an earlier reading found. It is ok when the page no longer
+  has it anywhere, in any words, or when what the page still says of it may stay.
+  One about how the page is written, or what it leaves out, is ok when no reader
+  would be misled. Look at the title, dek, takeaways, body, tables, charts, image
   description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
+A fact may stay when one of these is true of that very product, team or source:
+${MAY_STAY}
+What a point says a live page has is newer than the research, which cannot
+settle it.
 When you are not sure, it is not ok. Say what is wrong in "why", in one plain
 sentence.
 

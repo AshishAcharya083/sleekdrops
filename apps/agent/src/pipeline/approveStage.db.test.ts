@@ -164,10 +164,14 @@ const notAsked: ModelStub = async ({ prompt }) => {
   throw new assert.AssertionError({ message: `no model should be asked here: ${prompt.slice(0, 200)}` });
 };
 
-/** The approver giving these answers in turn. */
+/** The approver giving these answers in turn, and clearing what it is asked to look at a second time. */
 function approver(...answers: object[]): ModelStub {
   let asked = 0;
   return async ({ prompt }) => {
+    if (/^You are the Approver for SleekDrops\. Your last answer called\s/.test(prompt)) {
+      const points = [...prompt.matchAll(/^(\d+)\. Point: /gm)];
+      return JSON.stringify({ checks: points.map(([, number]) => ({ number: Number(number), ok: true })) });
+    }
     assert.match(prompt, /^You are the Approver for SleekDrops\. Decide whether this page can go out\./);
     return JSON.stringify({ issues: [], problems: [], edits: [], canGoOut: true, summary: '', ...answers[Math.min(asked++, answers.length - 1)] });
   };

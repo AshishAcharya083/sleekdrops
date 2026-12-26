@@ -77,18 +77,21 @@ The model answers and code decides what the answer comes to
   and asks for nothing more. After an edit the page is assembled again and read
   again, three readings at most. The edits of the third are made as well, and
   then a closing check reads the page once more and has to clear each point that
-  was left and each change that was made.
+  was left, each change that was made and what the answer said of the whole page.
 - An issue it does not mention stays open, and so does a problem it found itself.
 - A claim it calls supported needs the words from the research that carry it, one
   it calls worked out needs what it starts from and the working, and those words
-  are looked up.
-- A claim it calls removed is looked up on the page. It stays open while its words
-  are there, and when the page cannot show that it is gone, the closing check has
-  to clear it.
+  are looked up. A claim it calls removed is looked up on the page and stays open
+  while its words are there.
 - What the SEO reviewer itself called serious may come from a live page newer than
-  the research, so the research never settles it. The words it quotes have to go.
-  When only some of them have, or when an earlier review raised it and the editor
-  may have put it right around them, the closing check has to clear it.
+  the research, so the research never settles it. The words it quotes have to go,
+  unless an earlier review raised it and the editor may have put it right around
+  them.
+- A verdict on a claim or a serious issue that passes this still has to be cleared
+  by the closing check, which reads the page and the research once more: words that
+  are in the research can be about another product. The one verdict that needs no
+  second look is a claim called removed whose words were on the page and were cut.
+- What the closing check refuses stays refused until the page changes.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
   brings in a figure, a name, a link, a citation or a "not", that breaks a table,
   that takes out only a "not", or that together with the others cuts more than 15% of

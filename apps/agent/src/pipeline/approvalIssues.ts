@@ -3,8 +3,8 @@
 // An answer is only words, so whatever can be looked up is looked up: the words
 // an issue is about, on the page; the words that are said to carry a fact, in
 // the research. An issue the answer does not mention stays open, and so does one
-// whose verdict does not hold up. What is called removed and cannot be seen to
-// be gone is put to the closing check.
+// whose verdict does not hold up. What is called settled and cannot be seen to
+// be is put to the closing check.
 import type { ApproverReply } from '../agents/approver.js';
 import { ISSUE_PREFIX } from '../agents/seoReviewer.js';
 import { numbersIn } from '../content/graphics.js';
@@ -17,6 +17,9 @@ export const REASON_CHARS = 240;
 
 /** Fewest words that prove anything, over all the quotes: "the" and "$24.95" are in any research, and on any page. */
 const PROOF_WORDS = 4;
+
+/** Whether words are enough to know again. */
+const telling = (words: string): boolean => countWords([words]) >= PROOF_WORDS;
 
 /** Issue classes about how a page is written, which never keep one from going out. */
 const STYLE_PREFIXES: readonly string[] = [
@@ -113,7 +116,7 @@ function quotedIn(text: string, orFigure = false): string[] {
   const single = [...straight.replace(/"[^"]+"/g, ' ').matchAll(/(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)];
   return [...double, ...single]
     .map(([, words]) => words)
-    .filter((words) => countWords([words]) >= PROOF_WORDS || (orFigure && /\p{N}/u.test(words)));
+    .filter((words) => telling(words) || (orFigure && /\p{N}/u.test(words)));
 }
 
 /** Whether an issue quotes words that can be looked for. */
@@ -127,17 +130,20 @@ function quotedOnPage(text: string, claim: string | null, page: Lookup): string[
   if (claim === null) return quotedIn(text).filter((words) => printed(page, words));
   if (printed(page, claim)) return [claim];
   const parts = new Set([...bare(claim).split(' / ').map(bare), ...quotedIn(claim)]);
-  return [...parts].filter((words) => countWords([words]) >= PROOF_WORDS && printed(page, words));
+  return [...parts].filter((words) => telling(words) && printed(page, words));
 }
 
 /** The issue's words that are still on the page. */
 const stillThere = ({ onPage }: OpenIssue, page: Lookup): string[] => onPage.filter((words) => printed(page, words));
 
-/** What the page still has of some words: all of them or, after a cut inside them, a run long enough to know again. */
+/**
+ * What the page still has of some words: all of them or, after a cut inside
+ * them, a run long enough to know again. Fewer words are one run.
+ */
 function leftOf(words: string, page: Lookup): string[] {
   if (printed(page, words)) return [words];
   const each = asRead(withoutMarkers(words)).split(' ');
-  const runs = each.slice(0, 1 - PROOF_WORDS).map((_, at) => each.slice(at, at + PROOF_WORDS).join(' '));
+  const runs = each.slice(0, Math.max(1, each.length + 1 - PROOF_WORDS)).map((_, at) => each.slice(at, at + PROOF_WORDS).join(' '));
   return runs.filter((run) => says(page, run)).slice(0, 1);
 }
 
@@ -231,6 +237,8 @@ export interface Ground {
   research: Lookup;
   /** The approver's edits so far, in this run. */
   edits: number;
+  /** Whether one of them put other words in place of the old ones, which can say the same thing again. */
+  reworded: boolean;
   /** Whether an earlier run's edits are in the page as well, made after the review or before it. */
   editedBefore: boolean;
   mayEdit: boolean;
@@ -299,7 +307,7 @@ const verdictsOn = (reply: ApproverReply, index: number): Verdict[] => reply.iss
 
 /** Something that keeps the page from going out. */
 export interface Blocker {
-  /** What it is about; null when it is the answer itself that cannot be relied on. */
+  /** What it is about; null when it is the page as a whole or, with a fault, the answer itself. */
   issue: OpenIssue | null;
   /** Why it does; empty when the closing check has still to say. */
   why: string;
@@ -310,8 +318,8 @@ export interface Blocker {
 const because = (title: string, why: string): string => (why ? `${title} - ${why}` : title);
 
 /** A blocker in a line a person can act on. */
-export function reasonOf({ issue, why }: Blocker): string {
-  if (issue === null) return `The approver's answer cannot be relied on: ${why}.`;
+export function reasonOf({ issue, why, fault }: Blocker): string {
+  if (issue === null) return fault === null ? why : `The approver's answer cannot be relied on: ${why}.`;
   return because(issue.claim === null ? excerpt(issue.title, REASON_CHARS) : issue.title, why);
 }
 
@@ -345,35 +353,45 @@ export function blockersIn(reply: ApproverReply, issues: readonly OpenIssue[], g
 }
 
 /**
- * What the answer calls removed and nobody can see is gone, beside what holds
- * the page already: no words of it were ever found on the page, or some of them
- * are left, or a figure of it is. Any of these can be right, so they do not
- * hold the page: the closing check reads it for them.
+ * What the answer calls settled and nobody can see is, beside what holds the
+ * page already. Any of these can be right, so they do not hold the page: the
+ * closing check reads it for them. The words of the research can be about
+ * another product, and a new wording can say the same thing again. Only words
+ * that were on the page and were cut from it, with no figure of theirs left, can
+ * be seen to be gone. What the review did not call serious is asked about when
+ * it is called removed and all the words it quotes still stand.
  */
 export function unconfirmed(
   reply: ApproverReply,
   issues: readonly OpenIssue[],
   blockers: readonly Blocker[],
-  { page, research }: Ground,
+  { page, research, reworded }: Ground,
 ): Blocker[] {
   const unseen = issues.filter((issue, index) => {
-    if (issue.about === 'other' || blockers.some((blocker) => blocker.issue === issue)) return false;
-    if (!verdictsOn(reply, index).some(({ verdict }) => verdict === 'removed')) return false;
-    const left = issue.onPage.flatMap((words) => leftOf(words, page));
-    return issue.onPage.length === 0 || left.length > 0 || figuresLeft(issue, page, research).length > 0;
+    if (blockers.some((blocker) => blocker.issue === issue)) return false;
+    const { about, onPage } = issue;
+    const verdicts = verdictsOn(reply, index).map(({ verdict }) => verdict);
+    if (about === 'other') return verdicts.includes('removed') && onPage.length > 0 && stillThere(issue, page).length === onPage.length;
+    const left = onPage.flatMap((words) => leftOf(words, page));
+    const gone = onPage.length > 0 && left.length === 0 && figuresLeft(issue, page, research).length === 0;
+    return reworded || !gone || verdicts.some((verdict) => verdict !== 'removed');
   });
   return unseen.map((issue) => ({ issue, why: '', fault: null }));
 }
 
-/** Whether the last cuts may have settled a blocker: it quotes words, and none that were on the page still are. */
+/**
+ * Whether the last cuts may have settled a blocker: it quotes words, and none of
+ * them still stand that are enough to know again. "$299" can stand there for
+ * something else.
+ */
 export function maybeCut({ issue }: Blocker, page: Lookup): boolean {
-  return issue !== null && quotesWords(issue) && stillThere(issue, page).length === 0;
+  return issue !== null && quotesWords(issue) && !stillThere(issue, page).some(telling);
 }
 
 /** A blocker as the closing check is asked about it, with any figure of its claim that is still on the page. */
 export function pointToCheck(blocker: Blocker, page: Lookup, research: Lookup): string {
   const { issue, why, fault } = blocker;
-  if (issue === null) return reasonOf(blocker);
+  if (issue === null) return `Said of the page as a whole: ${why}`;
   const left = figuresLeft(issue, page, research);
   const hint = left.length > 0 ? ` (The page still has ${left.join(', ')}, and the research does not.)` : '';
   // The issue's own text says why it was raised, when nothing has been said about the page since.

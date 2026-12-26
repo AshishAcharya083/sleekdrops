@@ -118,14 +118,10 @@ async function article(fields: Partial<ArticleRow> = {}): Promise<ArticleRow> {
 type Verdict = ApproverReply['issues'][number];
 
 /** An answer that says the page can go out, unless it lists something that keeps it from going out. */
-const reply = ({ issues = [], problems = [], edits = [], ...fields }: Partial<ApproverReply> = {}): ApproverReply => ({
-  issues,
-  problems,
-  edits,
-  canGoOut: problems.length + edits.length === 0 && issues.every(({ verdict }) => verdict !== 'open'),
-  summary: 'Every fact on the page is in the research.',
-  ...fields,
-});
+const reply = ({ issues = [], problems = [], edits = [], ...fields }: Partial<ApproverReply> = {}): ApproverReply => {
+  const canGoOut = problems.length + edits.length === 0 && issues.every(({ verdict }) => verdict !== 'open');
+  return { issues, problems, edits, canGoOut, summary: canGoOut ? 'Every fact on the page is in the research.' : '', ...fields };
+};
 const verdict = (fields: Partial<Verdict> = {}): Verdict => ({ number: 1, verdict: 'removed', quotes: [], why: '', ...fields });
 const cutPrize = { field: 'body' as const, original: `${PRIZE}[1]`, replacement: '' };
 
@@ -189,20 +185,43 @@ test('a claim the research carries stands, in the words that carry it', async ()
   // The number in a citation marker is not a figure the research has to have.
   for (const said of ['It closes on 29 August', 'It closes on 29 August.[1]']) {
     const row = await article({ seo_review: failed([claim(said, 'date')]) });
-    assert.equal((await decide(row, reply({ issues: [supported] }))).approval.decision, 'approved', said);
+    const { approval, closings } = await decideThen(row, [reply({ issues: [supported] })], clears());
+    assert.equal(approval.decision, 'approved', said);
+    assert.deepEqual(closings.map(({ points, changes }) => [points, changes]), [[[claim(said, 'date')], []]]);
+  }
+
+  // Copied from the research as it is shown, with the names of its fields.
+  const shown = verdict({ verdict: 'supported', quotes: ['"fact": "The Tour Championship finishes on 29 August 2027.",\n "sourceUrl"'] });
+  const row = await article({ seo_review: failed([claim('It closes on 29 August', 'date')]) });
+  assert.equal((await decideThen(row, [reply({ issues: [shown] })], clears())).approval.decision, 'approved');
+});
+
+test('words of the research that can be about something else do not settle a claim on their own', async () => {
+  const said = 'The Panthers are $1.85 to win.';
+  const facts = ['The Broncos are $1.85 to win.', 'The Panthers are $2.05 to win.'].map((fact) => ({ ...research.facts[0], fact }));
+  const row = { ...(await pageWith(said, [claim(said, 'price')])), research: { ...research, facts } };
+  const why = "That price is the Broncos'.";
+  for (const settled of [
+    verdict({ verdict: 'supported', quotes: [facts[0].fact] }),
+    verdict({ verdict: 'supported', quotes: facts.map(({ fact }) => fact) }),
+    verdict({ verdict: 'derived', quotes: [facts[1].fact], why: 'It follows.' }),
+  ]) {
+    const { approval, readings } = await decideThen(row, [reply({ issues: [settled] })], clears({ number: 1, why }));
+    assert.deepEqual([approval.decision, approval.reasons], ['held', [`Not in the research: "${said}" - ${why}`]]);
+    assert.match(readings[1].notes.join(), /^Called settled, and a second look at the page says it is not: /);
   }
 });
 
 test('what the page works out stands on the words it comes from, and an assumption on the words that call it one', async () => {
   const counted = verdict({ verdict: 'derived', quotes: ['Three PGA Tour events move in 2027.'], why: 'The research counts them.' });
   const sum = await article({ seo_review: failed([claim('three events')]) });
-  assert.equal((await decide(sum, reply({ issues: [counted] }))).approval.decision, 'approved');
+  assert.equal((await decideThen(sum, [reply({ issues: [counted] })], clears())).approval.decision, 'approved');
 
   const supposed = await pageWith('Suppose the favourite wins 40% of these events. That is an example, not a forecast.', [
     claim('the favourite wins 40% of these events'),
   ]);
   const assumed = verdict({ verdict: 'derived', quotes: ['That is an example, not a forecast.'], why: 'The page says so itself.' });
-  assert.equal((await decide(supposed, reply({ issues: [assumed] }))).approval.decision, 'approved');
+  assert.equal((await decideThen(supposed, [reply({ issues: [assumed] })], clears())).approval.decision, 'approved');
 });
 
 test('an unsupported sentence is cut with its marker, and the page is read again before it goes out', async () => {
@@ -370,9 +389,16 @@ test('what the reviewer called serious is not settled while the page still has t
     const { reasons } = await decision(`The page has "${short}", and the live schedule does not.`, cosmetic);
     assert.match(reasons.join(), /called cosmetic, but .*the page still says "/, short);
   }
-  // Nothing to look for: a date the page does not have, and words any page could have.
-  for (const said of ['The page has "31 August", and the live schedule does not.', 'The words "in Hawaii" read as an afterthought.']) {
-    assert.equal((await decision(said, cosmetic)).decision, 'approved', said);
+  // Nothing to look for here: a date the page does not have, words any page could have, and none in quote marks.
+  for (const said of [
+    'The page has "31 August", and the live schedule does not.',
+    'The words "in Hawaii" read as an afterthought.',
+    'The page gives 29 August as the day the season closes, and the live schedule has 5 September.',
+  ]) {
+    const row = await article({ seo_review: failed([said]) });
+    const { approval, closings } = await decideThen(row, [cosmetic], clears());
+    assert.equal(approval.decision, 'approved', said);
+    assert.deepEqual(closings.map(({ points }) => points), [[said]], 'so the closing check looks');
   }
   const trimmed = { ...cutElsewhere, edits: [{ field: 'body' as const, original: ' on 7 January', replacement: '' }] };
   const { reasons } = await decision('It says "The season opens in Hawaii on 7 January", and it opens in Florida.', trimmed, cosmetic);
@@ -397,7 +423,6 @@ test('a serious point whose words cannot be looked up is put to the closing chec
   const refused = await decideThen(row, answers, clears({ number: 1, why: 'The takeaways still have the date.' }));
   assert.equal(refused.approval.decision, 'held');
   assert.match(refused.readings[2].notes.join(), /a second look at the page says it is not: .*The takeaways still have the date\.$/);
-  assert.equal(refused.closings.length, 2, 'asked again on the last reading, and then a person is');
   assert.match(refused.approval.reasons.join(), /^The closing date is out of date\..*… - The takeaways still have the date\.$/);
 
   const unusable = await decideThen(row, answers, () => {
@@ -405,6 +430,25 @@ test('a serious point whose words cannot be looked up is put to the closing chec
   });
   assert.equal(unusable.approval.decision, 'held');
   assert.equal(unusable.approval.summary, 'The approver gave no answer that could be used.');
+});
+
+test('what the closing check refuses stays refused until the page changes', async () => {
+  const settled = reply({ issues: [verdict({ verdict: 'supported', quotes: ['The Tour Championship finishes on 29 August 2027.'] })] });
+  const said = 'It closes on 29 August';
+  // It would clear the same page the next time it is asked.
+  const once = (asked = 0) => (input: ClosingInput): ClosingReply =>
+    asked++ === 0 ? clears({ number: 1, why: 'The tour does, not the season.' })(input) : clears()(input);
+  const row = await article({ seo_review: failed([claim(said, 'date')]) });
+
+  const insists = await decideThen(row, [settled], once());
+  assert.deepEqual([insists.readings.length, insists.closings.length], [2, 1]);
+  assert.equal(insists.approval.decision, 'held');
+  assert.deepEqual(insists.approval.reasons, [`Not in the research: "${said}" - The tour does, not the season.`]);
+
+  const shorter = { field: 'body' as const, original: `${said}.[1]`, replacement: 'It closes in August.[1]' };
+  const open = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does.' })], edits: [shorter] });
+  const cuts = await decideThen(row, [settled, open, reply({ issues: [verdict()] })], once());
+  assert.deepEqual([cuts.approval.decision, cuts.closings.length], ['approved', 2]);
 });
 
 /** Whether a claim that is called removed is still found on a page with these fields. An earlier review raised it, so nothing has to be cut for it to go. */
@@ -507,9 +551,18 @@ test('what is called removed is put to the closing check when it cannot be seen 
   const inside = { field: 'body' as const, original: ' for every event this season', replacement: '' };
   assert.deepEqual(await checked(await pageWith(longer, [claim(longer)]), [inside]), [claim(longer)]);
 
-  const note = { severity: 'medium' as const, issue: 'The opening runs long.', fix: '' };
-  const noted = await article({ seo_review: { ...failed([]), pass: true, issues: [note] } });
-  assert.deepEqual(await checked(noted, [cutPrize]), [], 'what the review did not call serious needs no second look');
+  // Put in other words, it may say the same thing again.
+  const purse = 'The purse is by far the biggest in the sport.';
+  const shorter = { field: 'body' as const, original: purse, replacement: 'The purse is biggest.' };
+  assert.deepEqual(await checked(await pageWith(purse, [claim(purse)]), [shorter]), [claim(purse)]);
+
+  // What the review did not call serious needs no second look, unless all the words it quotes still stand.
+  const noted = async (issue: string) =>
+    article({ seo_review: { ...failed([]), pass: true, issues: [{ severity: 'medium' as const, issue, fix: '' }] } });
+  assert.deepEqual(await checked(await noted('The opening runs long.'), [cutPrize]), []);
+  assert.deepEqual(await checked(await noted(`"${PRIZE}" reads as an aside.`), [cutPrize]), []);
+  const dated = 'The page says "It closes on 29 August", and the live schedule has 5 September.';
+  assert.deepEqual(await checked(await noted(dated), [cutPrize]), [dated]);
 });
 
 test('a claim that went when the page was assembled is put to the closing check, with nothing cut here', async () => {
@@ -526,10 +579,13 @@ test('a claim that went when the page was assembled is put to the closing check,
 
 test('a fault put right on the next answer is no longer held against the page', async () => {
   const row = await article({ seo_review: failed([claim('It closes on 29 August', 'date')]) });
-  const { approval } = await decide(
+  const { approval } = await decideThen(
     row,
-    reply({ issues: [verdict({ verdict: 'supported', quotes: ['The season ends on 29 August.'] })] }),
-    reply({ issues: [verdict({ verdict: 'supported', quotes: ['finishes on 29 August 2027'] })] }),
+    [
+      reply({ issues: [verdict({ verdict: 'supported', quotes: ['The season ends on 29 August.'] })] }),
+      reply({ issues: [verdict({ verdict: 'supported', quotes: ['finishes on 29 August 2027'] })] }),
+    ],
+    clears(),
   );
   assert.equal(approval.decision, 'approved');
 });
@@ -540,7 +596,7 @@ test('a problem it found itself has to be settled too, not left unmentioned', as
   // Refused, so the page has not changed when it is read again.
   const refused = { field: 'body' as const, original: 'It closes on 29 August.', replacement: 'It closes on 30 August.' };
   const next = async (found: typeof problem, issues: Verdict[]) =>
-    decide(await article({ seo_review: passed }), reply({ problems: [found], edits: [refused] }), reply({ issues }));
+    decideThen(await article({ seo_review: passed }), [reply({ problems: [found], edits: [refused] }), reply({ issues })], clears());
 
   const unmentioned = await next(problem, []);
   assert.deepEqual(unmentioned.readings[1].issues, [`Found on an earlier reading - "${problem.quote}" - ${problem.why}`]);
@@ -604,21 +660,21 @@ test('a problem it found and cut is settled once the words are gone', async () =
 });
 
 test('a wrong citation marker can be cut and the words stay, once the closing check has seen that it is gone', async () => {
-  for (const sentence of ['Both sources say the finals move earlier.', 'The finals move earlier.']) {
-    const row = await pageWith(`${sentence}[1][2]`);
-    const quote = `${sentence}[1]`;
-    const marked = { quote, why: 'Source 1 says nothing about the finals.' };
+  for (const sentence of ['Both sources say the finals move earlier.', 'The finals move earlier.', 'Finals move earlier.']) {
+    const row = await pageWith(sentence);
+    const quote = `${sentence}[2]`;
+    const marked = { quote, why: 'Source 2 says nothing about the finals.' };
     const { approval, edited, closings } = await decideThen(
-      { ...row, draft_md: row.draft_md!.replace(/earlier\.(?:\[\d\])*/, 'earlier.[1]') },
+      { ...row, draft_md: row.draft_md!.replace(sentence, quote) },
       [
-        reply({ problems: [marked], edits: [{ field: 'body', original: quote, replacement: sentence }] }),
+        reply({ problems: [marked], edits: [{ field: 'body', original: '[2]', replacement: '' }] }),
         reply({ issues: [verdict()] }),
       ],
       clears(),
     );
     assert.equal(approval.decision, 'approved');
     assert.equal(closings.length, 1, sentence);
-    assert.match(edited?.article.draft_md ?? '', /the finals move earlier\.(?!\[)/i);
+    assert.match(edited?.article.draft_md ?? '', /finals move earlier\.(?!\[)/i);
   }
 });
 
@@ -714,6 +770,30 @@ test('on the last reading the closing check is asked once about each thing it ha
   // It calls the claim removed in the answer that removes it.
   const atOnce = reply({ issues: [verdict()], edits: [cutPrize] });
   assert.deepEqual(await lastPoints([PRIZE_ISSUE], reply(), reply(), atOnce), [[PRIZE_ISSUE]]);
+});
+
+test('what the last answer says of the page as a whole is put to the closing check with its cuts', async () => {
+  const summary = 'The page cannot go out: the tour has withdrawn this schedule.';
+  const why = 'The page still sets out the withdrawn schedule.';
+  const refusesIt = (input: ClosingInput) =>
+    clears({ number: input.points.indexOf(`Said of the page as a whole: ${summary}`) + 1, why })(input);
+  for (const last of [reply({ edits: [cutPrize], summary }), { ...lastCut, summary }]) {
+    const issues = last.issues.length > 0 ? [PRIZE_ISSUE] : [];
+    const row = await article({ seo_review: { ...failed(issues), pass: issues.length === 0 } });
+    const { approval, closings } = await decideThen(row, [reply({ canGoOut: false }), reply({ canGoOut: false }), last], refusesIt);
+    assert.deepEqual([approval.decision, approval.reasons], ['held', [`${summary} - ${why}`]]);
+    assert.equal(closings.length, 1);
+  }
+});
+
+test('a short claim cut on the last reading is for the closing check, when its words also stand elsewhere', async () => {
+  const short = claim('29 August', 'date');
+  const row = await article({ outline: { ...brief, dek: 'Three events move before 29 August.' }, seo_review: failed([short]) });
+  const date = { field: 'body' as const, original: ' It closes on 29 August.[1]', replacement: '' };
+  const last = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does, not the season.' })], edits: [date] });
+  const { approval, closings } = await decideThen(row, [reply(), reply(), last], clears());
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(closings.map(({ points }) => points), [['Not in the research: "29 August" - The tour does, not the season.']]);
 });
 
 test('the closing check is told when a figure cut in one place still stands in another', async () => {
@@ -992,6 +1072,7 @@ test('what a person briefed the article with counts as research', async () => {
         assert.equal(JSON.stringify(evidence).includes('The finals are in August.'), topic.source === 'manual');
         return supported(quote);
       },
+      close: async (_ctx, input) => clears()(input),
     });
     return approval.decision;
   };
@@ -1019,6 +1100,7 @@ test('an offer a person attached is research for the price the page prints from 
         assert.deepEqual(evidence?.attachedOffers?.map(({ price, priceSeenOn, enteredBy }) => [price, priceSeenOn, enteredBy]), offers.length > 0 ? [['A$1,299', '2026-12-20', "the site's own editor"]] : undefined);
         return supported;
       },
+      close: async (_ctx, input) => clears()(input),
     });
     return approval.decision;
   };
