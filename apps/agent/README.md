@@ -419,7 +419,9 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   can still carry the day it first went up. A day still to come is left out: it
   is the day of the match a page is about, not of the page.
 - A result whose address is on no real site is left out. SearXNG has handed back
-  Google's that way (`http:///url?...`), and nobody can open or cite one.
+  Google's that way (`http:///url?...`), and nobody can open or cite one. An
+  answer in which no result is usable is a failed search, as if the service had
+  not answered.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
@@ -434,7 +436,7 @@ What the log says:
 | `web access pace reached` | the pace limit was met, and when it ends |
 | `web access search failed; asking SearXNG instead` | one search web access could not answer, and why |
 | `web access set aside after repeated failures` | nobody asks web access for five minutes |
-| `web_search_failed` | how many searches no service answered, and why; a SearXNG answer counts when none of its results is usable, or when it is empty and its engines did not respond |
+| `web_search_failed` | how many searches no service answered, and why; an answer counts when none of its results is usable, and one from SearXNG also when it is empty and its engines did not respond |
 | `pages could not be read` | how many pages of a research sweep stayed unread, and the first reason |
 
 ## Autonomy: what runs by itself

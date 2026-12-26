@@ -19,7 +19,12 @@ function pageDeps(reply: WebAccessReply) {
     readDirectly.push(String(input));
     return new Response('<title>Direct</title><p>Read without the service.</p>', { headers: { 'Content-Type': 'text/html' } });
   };
-  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch });
+  const webAccess = createWebAccess({
+    url: 'https://web-access.example',
+    token: 'a-token',
+    fetch: service.fetch,
+    now: () => Date.parse(READ_AT),
+  });
   return { deps: { webAccess, fetch: fakeSite, now: () => new Date(READ_AT) }, service, readDirectly };
 }
 
@@ -99,17 +104,19 @@ test('a page web access had to cut says so, like one read directly', async () =>
   assert.equal(text, 'The first part.\n\n[truncated at 12000 characters]');
 });
 
-test('a page web access gives no time for was read just now, and a date it cannot read is left out', async () => {
-  const { deps } = pageDeps({
-    body: { final_url: 'https://example.com/spec', metadata: { title: 'Spec', published_at: 'last week' }, content: 'The spec.', fetched_at: 'earlier' },
-  });
+test('a page web access gives no time for was read just now, and a date it cannot read or still to come is left out', async () => {
+  for (const published_at of ['last week', '2026-12-27T00:00:00Z']) {
+    const { deps } = pageDeps({
+      body: { final_url: 'https://example.com/spec', metadata: { title: 'Spec', published_at }, content: 'The spec.', fetched_at: 'earlier' },
+    });
 
-  assert.deepEqual(await fetchPageText('https://example.com/spec', deps), {
-    url: 'https://example.com/spec',
-    title: 'Spec',
-    text: 'The spec.',
-    readAt: READ_AT,
-  });
+    assert.deepEqual(await fetchPageText('https://example.com/spec', deps), {
+      url: 'https://example.com/spec',
+      title: 'Spec',
+      text: 'The spec.',
+      readAt: READ_AT,
+    });
+  }
 });
 
 test('a page web access calls incomplete says so to whoever reads it', async () => {

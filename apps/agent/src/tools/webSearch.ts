@@ -41,7 +41,7 @@ export interface SearchHit {
   title: string;
   url: string;
   content: string;
-  /** The day the result is dated, YYYY-MM-DD. Absent when the search service gave none that has come. */
+  /** The day the result is dated, YYYY-MM-DD, or only its month or year when no more is known. */
   published?: string;
   /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
   page?: Pick<PageRead, 'text' | 'readAt'>;
@@ -106,14 +106,14 @@ const webResult = z.object({
   url: siteAddress,
   title: z.string().optional().default(''),
   content: z.string().optional().default(''),
-  publishedDate: publishedDay,
+  publishedDate: z.unknown(),
 });
 
 const webAccessResult = z.object({
   url: siteAddress,
   title: z.string().optional().default(''),
   snippet: z.string().optional().default(''),
-  published_at: publishedDay,
+  published_at: z.unknown(),
 });
 
 const imageResult = z.object({
@@ -133,7 +133,7 @@ const searchReply = z.object({
 
 /** One search, its ranked results only. */
 export async function webSearch(query: string, maxResults = 6, deps: WebSearchDeps = {}): Promise<SearchHit[]> {
-  return searchOnce(pageSearch(query, maxResults, MODEL_RUN), deps);
+  return searchOnce(pageSearch(query, maxResults, MODEL_RUN, deps), deps);
 }
 
 /**
@@ -142,7 +142,7 @@ export async function webSearch(query: string, maxResults = 6, deps: WebSearchDe
  * dossier is a finding, a crashed stage is not.
  */
 export async function webSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
-  const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP), deps)));
+  const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP, deps), deps)));
   logOutcomes(settled);
   return settled.map((outcome, i) => ({
     query: queries[i],
@@ -172,7 +172,11 @@ function imageHit(address: string, title: string): ImageHit[] {
   return url ? [{ url, description: title }] : [];
 }
 
-function pageSearch(query: string, maxResults: number, patience: Patience): Search<SearchHit> {
+function pageSearch(query: string, maxResults: number, patience: Patience, { now = Date.now }: WebSearchDeps): Search<SearchHit> {
+  const pageHit = (title: string, url: string, content: string, date: unknown): SearchHit => {
+    const published = publishedDay(date, now());
+    return { title, url, content, ...(published ? { published } : {}) };
+  };
   return {
     query,
     category: 'general',
@@ -185,10 +189,6 @@ function pageSearch(query: string, maxResults: number, patience: Patience): Sear
         parsedItems(results, webResult).map(({ url, title, content, publishedDate }) => pageHit(title, url, content, publishedDate)),
     },
   };
-}
-
-function pageHit(title: string, url: string, content: string, published: string | undefined): SearchHit {
-  return { title, url, content, ...(published ? { published } : {}) };
 }
 
 async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[]> {
@@ -226,7 +226,13 @@ async function askOnce<T>(
   if (client.ready() || (client.configured && !hasFallback)) {
     try {
       const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults));
-      if ('results' in answer) return { hits: read.web_access(answer.results), answeredBy: 'web_access' };
+      if ('results' in answer) {
+        const hits = read.web_access(answer.results);
+        if (hits.length === 0 && answer.results.length > 0) {
+          throw new Error(`web access ${category} search found ${nothingUsableIn(answer.results)}`);
+        }
+        return { hits, answeredBy: 'web_access' };
+      }
       if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
       if (!hasFallback) throw new Error(answer.problem);
     } catch (err) {
@@ -280,7 +286,7 @@ async function searchSearxng<T>(
     const { results, unresponsive_engines } = reply.data;
     const hits = read(results);
     if (hits.length === 0 && (results.length > 0 || unresponsive_engines.length > 0)) {
-      const found = results.length > 0 ? `nothing usable in ${plural(results.length, 'result')}` : 'nothing';
+      const found = results.length > 0 ? nothingUsableIn(results) : 'nothing';
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
       const failed = engines ? `, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}` : '';
       throw new Error(`${SEARCH_SERVICE} ${category} search found ${found}${failed}`);
@@ -293,6 +299,10 @@ async function searchSearxng<T>(
     }
     throw err;
   }
+}
+
+function nothingUsableIn(results: unknown[]): string {
+  return `nothing usable in ${plural(results.length, 'result')}`;
 }
 
 function isAbort(err: unknown): boolean {

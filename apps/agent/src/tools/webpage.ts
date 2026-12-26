@@ -22,7 +22,7 @@ export interface PageRead {
   url: string;
   title: string;
   text: string;
-  /** The day the page is dated, YYYY-MM-DD. Absent when it gives none, and on a direct read. */
+  /** The day the page is dated, YYYY-MM-DD, or only its month or year when no more is known. Absent on a direct read. */
   published?: string;
   /** When this text was read, ISO 8601: the moment a price on it was seen. */
   readAt: string;

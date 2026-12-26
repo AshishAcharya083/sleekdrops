@@ -19,8 +19,9 @@ const WEB_ACCESS = { url: 'https://web-access.example', token: 'a-token-only-the
 function bothServices(
   answer: (call: WebAccessCall) => WebAccessReply | Promise<WebAccessReply>,
   searxngAnswers: Record<string, FakeSearchAnswer> = {},
+  startsAt = '2026-12-26T00:05:00Z',
 ) {
-  let clock = 1_000_000;
+  let clock = Date.parse(startsAt);
   const waits: number[] = [];
   const now = () => clock;
   const service = fakeWebAccess(answer);
@@ -231,10 +232,18 @@ test('web access answers first, its snippets read as the hits every stage knows'
   assert.equal(searxng.requested.length, 0);
 });
 
-test('web access results on no real site are left out as well', async () => {
-  const { deps } = bothServices(() => found([{ ...resultFor('broken'), url: ON_NO_SITE }, resultFor('fixture')]));
+test('web access results on no real site are left out as well, and with nothing else SearXNG is asked', async () => {
+  const broken = { ...resultFor('broken'), url: ON_NO_SITE };
+  const { deps } = bothServices(({ body }) => found(body.query === 'mixed' ? [broken, resultFor('fixture')] : [broken, broken]), {
+    unusable: { results: [{ url: 'https://ladder.example/', title: 'ladder', content: 'about ladder' }] },
+  });
 
-  assert.deepEqual(await webSearch('afl fixture', 6, deps), [hitFor('fixture')]);
+  assert.deepEqual(await webSearch('mixed', 6, deps), [hitFor('fixture')]);
+  const lines = await loggedBy(async () => assert.deepEqual(await webSearch('unusable', 6, deps), [hitFor('ladder')]));
+  assert.equal(lines[0].error, 'web access general search found nothing usable in 2 results');
+  await assert.rejects(webSearch('unusable', 6, { ...deps, searxngUrl: '' }), {
+    message: 'web access general search found nothing usable in 2 results',
+  });
 });
 
 test('a result keeps the day it was published, whichever service answers, and a date nobody can use costs only the date', async () => {
@@ -250,19 +259,32 @@ test('a result keeps the day it was published, whichever service answers, and a 
           { ...resultFor('dated'), published_at: '2026-12-22T00:00:00Z' },
           { ...resultFor('undated'), published_at: null },
           { ...resultFor('garbled'), published_at: 'two days ago' },
-          { ...resultFor('still-to-come'), published_at: '2999-03-18T00:00:00Z' },
+          { ...resultFor('monthly'), published_at: '2026-11' },
+          { ...resultFor('still-to-come'), published_at: '2027-03-18T00:00:00Z' },
         ])
       : { status: 502, text: 'Bad Gateway' }, {
-    ladder: { results: [fromSearxng('ladder', '2026-12-23T08:30:00'), fromSearxng('final', '2999-09-25T00:00:00')] },
+    ladder: { results: [fromSearxng('ladder', '2026-12-23T08:30:00'), fromSearxng('final', '2027-09-25T00:00:00')] },
   });
 
   assert.deepEqual(await webSearch('fixture', 6, deps), [
     { ...hitFor('dated'), published: '2026-12-22' },
     hitFor('undated'),
     hitFor('garbled'),
+    { ...hitFor('monthly'), published: '2026-11' },
     hitFor('still-to-come'),
   ]);
   assert.deepEqual(await webSearch('ladder', 6, deps), [{ ...hitFor('ladder'), published: '2026-12-23' }, hitFor('final')]);
+});
+
+test('a result can be dated today and, once that day has begun somewhere, tomorrow, but never later', async () => {
+  const days = ['2026-12-26', '2026-12-27', '2026-12-28'];
+  const kept = async (at: string) => {
+    const { deps } = bothServices(() => found(days.map((day) => ({ ...resultFor('fixture'), published_at: day }))), {}, at);
+    return (await webSearch('fixture', 6, deps)).map(({ published }) => published);
+  };
+
+  assert.deepEqual(await kept('2026-12-26T09:59:59Z'), ['2026-12-26', undefined, undefined]);
+  assert.deepEqual(await kept('2026-12-26T10:00:00Z'), ['2026-12-26', '2026-12-27', undefined]);
 });
 
 test('an image search takes the images themselves, and skips results that have none to download', async () => {
