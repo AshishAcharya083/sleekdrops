@@ -53,6 +53,7 @@ import {
   Drawer,
   Elapsed,
   ExpiredBadge,
+  Notice,
   OutOfDateBadge,
   ScrollTable,
   ToneBadge,
@@ -120,11 +121,7 @@ export function Pipeline({
   return (
     <>
       <ApiErrorBanner error={error} />
-      {planNote && (
-        <div className={planNote.tone === 'warn' ? 'warn-banner' : 'info-banner'} role="status">
-          {planNote.text}
-        </div>
-      )}
+      {planNote && <Notice tone={planNote.tone}>{planNote.text}</Notice>}
       <div className="board" ref={boardRef} tabIndex={-1} role="region" aria-label="Pipeline board">
         {LANES.map((lane, index) => {
           const items = articles.filter((a) => lane.stages.includes(a.stage));

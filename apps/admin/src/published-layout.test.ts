@@ -99,7 +99,7 @@ test('the tab loads, empties and goes stale through the shared states', () => {
 });
 
 test('a notice says whether the rebuild went out in the shared ok or warn tone', () => {
-  assert.match(components, /const NOTICE_CLASS: Record<NoticeTone, string> = \{ ok: 'notice-banner', warn: 'warn-banner' \};/);
+  assert.match(components, /const NOTICE_CLASS: Record<NoticeTone \| 'info', string> = \{ ok: 'notice-banner', warn: 'warn-banner', info: 'info-banner' \};/);
   assert.match(components, /<div className=\{NOTICE_CLASS\[tone\]\} role="status">\s*<span className="banner-text">\{children\}<\/span>/);
   assert.match(page, /<Notice tone=\{notice\.tone\}>\s*\{notice\.lead\}\s*<span className="mono">\{notice\.slug\}<\/span>\s*\{notice\.outcome\}/);
 });

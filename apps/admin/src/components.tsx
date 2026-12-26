@@ -530,18 +530,19 @@ export function Drawer({
 
 export type NoticeTone = 'ok' | 'warn';
 
-const NOTICE_CLASS: Record<NoticeTone, string> = { ok: 'notice-banner', warn: 'warn-banner' };
+const NOTICE_CLASS: Record<NoticeTone | 'info', string> = { ok: 'notice-banner', warn: 'warn-banner', info: 'info-banner' };
 
 /**
  * How an operator action went: ok when it fully landed, warn when part of it
- * did not. `onDismiss` adds a Dismiss button for a notice that stays until read.
+ * did not. How things stand is info, or warn when that needs a person.
+ * `onDismiss` adds a Dismiss button for a notice that stays until read.
  */
 export function Notice({
   tone,
   onDismiss,
   children,
 }: {
-  tone: NoticeTone;
+  tone: NoticeTone | 'info';
   onDismiss?: () => void;
   children: ReactNode;
 }) {
