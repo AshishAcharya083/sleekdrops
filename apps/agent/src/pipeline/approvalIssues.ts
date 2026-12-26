@@ -158,9 +158,9 @@ function figuresLeft({ text, claim }: OpenIssue, page: Lookup): number[] {
 
 /** Whether all it quotes was on the page and can be seen to be gone from it, to the last figure. */
 function seenGone(issue: OpenIssue, page: Lookup): boolean {
-  const { claim, onPage } = issue;
-  const whole = onPage[0] === claim || quotedParts(issue).every((words) => onPage.includes(words));
-  return onPage.length > 0 && whole && onPage.every((words) => leftOf(words, page).length === 0) && figuresLeft(issue, page).length === 0;
+  const quoted = quotedParts(issue);
+  const cut = quoted.every((words) => issue.onPage.includes(words) && leftOf(words, page).length === 0);
+  return quoted.length > 0 && cut && figuresLeft(issue, page).length === 0;
 }
 
 // ── What there is to settle ─────────────────────────────────────────────────

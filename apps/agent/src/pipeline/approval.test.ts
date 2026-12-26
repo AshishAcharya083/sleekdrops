@@ -444,6 +444,9 @@ test('what the closing check refuses stays refused until the page changes', asyn
   assert.deepEqual([insists.readings.length, insists.closings.length], [2, 1]);
   assert.equal(insists.approval.decision, 'held');
   assert.deepEqual(insists.approval.reasons, [`Not in the research: "${said}" - The tour does, not the season.`]);
+  const agrees = reply({ issues: [verdict({ verdict: 'open', why: 'It is the tour.' })] });
+  const gives = await decideThen(row, [settled, agrees], once());
+  assert.deepEqual([gives.approval.decision, gives.readings.length], ['held', 2], 'with no edit there is nothing more to read');
   const last = await decideThen(row, [reply(), reply(), settled], once());
   assert.deepEqual([last.approval.decision, last.readings.length], ['held', 3], 'and there is no fourth reading to ask');
 
@@ -587,6 +590,8 @@ test('what is called removed is put to the closing check when it cannot be seen 
   const serious = (issue: string, dek = brief.dek) => article({ outline: { ...brief, dek }, seo_review: failed([issue]) });
   assert.deepEqual(await checked(await serious(live), cut(`${opens}.[1]`)), []);
   assert.deepEqual(await checked(await serious(live, 'Three events move from 7 January.'), cut(`${opens}.[1]`)), [live]);
+  const richer = `The page says "${PRIZE}", and the live one has $500 million.`;
+  assert.deepEqual(await checked(await serious(richer, 'Three events move for $450 million.'), [cutPrize]), [richer]);
   const never = `The page says "${opens}", and the live schedule says "The season opens in Fiji".`;
   assert.deepEqual(await checked(await serious(never), cut(`${opens}.[1]`)), [never]);
 

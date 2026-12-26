@@ -32,6 +32,7 @@ export interface RefusedEdit extends ApprovalEdit {
 export const EDIT_REFUSED = {
   notFound: 'those words are not there, character for character, on one line of running text',
   repeated: 'those words are there more than once: quote more of the line',
+  inside: 'it starts or ends inside a word or a figure, which would leave another one',
   lineBreak: 'it adds a line break',
   figure: 'it adds a figure the original does not have',
   amount: 'it adds an amount in words, or "am" or "pm", the original does not have',
@@ -74,11 +75,13 @@ const SENTENCE_BEFORE = /(?:^|(?<!\.\p{L})[.!?:]["'”’)*_]*(?:\s*\[\d+\])*)\s
 /** A first word in small letters, as in the middle of a sentence. "iPhone" has a capital. */
 const GOES_ON = /^[^\p{L}\p{N}]*\p{Ll}+(?!\p{L})/u;
 /** The stop a sentence was cut without, with any marker before it. */
-const LEFT_STOP = /^(?:\[\d+\])*[.!?]+(?=[\s[|]|$)/;
+const LEFT_STOP = /^(?:\[\d+\])*[.!?]+/;
 /** Punctuation that stands close up to the word before it. */
 const PUNCTUATION_FIRST = /^[.,;:!?]+(?=[\s["'”’)]|$)/;
 /** The stop and the markers a sentence ends on. */
 const SENTENCE_END = /(?:\s*\[\d+\]|[.!?])*\s*$/;
+/** A line break put inside a word, a figure or a domain: "jer|sey", "1,|250", "site|.com". */
+const BROKEN_WORD = /[\p{L}\p{N}][.,:]?\n[.,:]?[\p{L}\p{N}]/u;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -122,6 +125,12 @@ function negationRefusal({ before, after }: ApprovalEdit): string | null {
 function addsName({ before, after }: ApprovalEdit, page: string): boolean {
   const known = new Set([...OPENERS, ...(before.toLowerCase().match(WORD) ?? []), ...(page.match(WORD) ?? [])]);
   return [...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()));
+}
+
+/** Whether an edit starts or ends inside a word of the line. */
+function splitsWord(line: string, { before }: ApprovalEdit): boolean {
+  const start = line.indexOf(before);
+  return [start, start + before.length].some((at) => BROKEN_WORD.test(`${line.slice(0, at)}\n${line.slice(at)}`));
 }
 
 /** Whether an edit left bold marks or round brackets open, or half a link. */
@@ -197,6 +206,7 @@ function proseChange(prose: string, edit: ApprovalEdit): LineChange {
   const lines = prose.split('\n');
   const at = lines.findIndex((line) => line.includes(edit.before));
   const line = lines[at];
+  if (splitsWord(line, edit)) return { reason: EDIT_REFUSED.inside };
   const next = editedLine(line, edit);
   // A cut takes the space after a list item's number with it.
   const body = `${next} `.replace(LIST_ITEM, '');
@@ -249,6 +259,7 @@ function editBody(body: string, edit: ApprovalEdit, leastWords: number): { text:
 function editHeadline(headline: string, edit: ApprovalEdit): { text: string } | { reason: string } {
   const found = occurrences(headline, edit.before);
   if (found !== 1) return { reason: found === 0 ? EDIT_REFUSED.notFound : EDIT_REFUSED.repeated };
+  if (splitsWord(headline, edit)) return { reason: EDIT_REFUSED.inside };
   const replacement = editedLine(headline, edit).trim();
   if (!HAS_WORDS.test(replacement)) return { reason: EDIT_REFUSED.emptyHeadline };
   return { text: changed(headline, { original: headline, replacement }) };

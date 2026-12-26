@@ -21,7 +21,7 @@ const input: ClosingInput = {
 
 test('a closing check that leaves out a line, or answers one it was not given, is asked again', async () => {
   const cleared = (...numbers: number[]) => ({ checks: numbers.map((number) => ({ number, ok: true, why: '' })) });
-  for (const slip of [cleared(1, 3), cleared(1, 2, 3, 4), cleared()]) {
+  for (const slip of [cleared(1, 3), cleared(1, 2, 4), cleared(1, 2, 3, 4), cleared()]) {
     const prompts: string[] = [];
     const answers = [slip, cleared(3, 1, 2)];
     const reply = await withModelStub(

@@ -139,9 +139,9 @@ That is Amazon's rule for the site, not a claim the research has to carry.`,
 
 const EDIT_RULES = `EDITS. Take out what is wrong and leave everything else alone. An edit either
 cuts words or says the same thing shorter without the part that is wrong.
-- "original" is copied from the page character for character, from one line, and
-  long enough to be found there only once. Include the citation marker of a
-  claim you cut.
+- "original" is copied from the page character for character: whole words, from
+  one line, and long enough to be found there only once. Include the citation
+  marker of a claim you cut.
 - "replacement" is "" to cut the original. Otherwise it is never longer than the
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the

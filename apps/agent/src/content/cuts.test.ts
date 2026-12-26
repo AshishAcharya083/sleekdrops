@@ -87,7 +87,8 @@ test('a sentence quoted without its stop goes with it, and leaves no line of not
 });
 
 test('words that stay keep their stop and their citation, close up', () => {
-  const line = 'The season opens in Hawaii on 7 January.[1] It starts at 7 p.m. AEDT on Monday.[2] Kmart Ltd. in Perth, near home, sells one.[3]';
+  const line =
+    'The season opens in Hawaii on 7 January.[1] It starts at 7 p.m. AEDT on Monday.[2] Kmart Ltd. in Perth, near home, sells one.[3] A can holds just .5 litres.';
   const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
   const becomes = (before: string, was: string, is: string) =>
     assert.equal(edited(before, '', 'body', page), page.body.replace(was, is), before);
@@ -96,6 +97,7 @@ test('words that stay keep their stop and their citation, close up', () => {
   becomes('AEDT on Monday', ' AEDT on Monday.', '');
   becomes('in Perth', ' in Perth', '');
   becomes('in Perth, near home, sells one', ' in Perth, near home, sells one.', '');
+  becomes('just', ' just', '');
 });
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
@@ -232,6 +234,16 @@ test('the words to change have to be there once, on one line', () => {
   assert.equal(refusal('$24.95'), EDIT_REFUSED.repeated);
   assert.equal(refusal('Buy two.\n\n## What it costs'), EDIT_REFUSED.notFound);
   assert.equal(refusal('  '), EDIT_REFUSED.notFound);
+});
+
+test('no edit starts or ends inside a word or a figure, which would leave another one', () => {
+  const page = { ...PAGE, body: `The jersey costs $1,250.95 from 7:30pm on site.com.\n\n${FILLER}` };
+  for (const before of ['$1,', 'The jersey costs $1,250', '95 from', '30pm on', 'jer', 'sey costs', 'on site']) {
+    assert.equal(refusal(before, '', 'body', page), EDIT_REFUSED.inside, before);
+  }
+  assert.equal(refusal('$1,', '$', 'body', page), EDIT_REFUSED.inside);
+  assert.equal(refusal('What $5', '', 'title'), EDIT_REFUSED.inside);
+  assert.match(edited('$1,250.95 from ', '', 'body', page), /^The jersey costs 7:30pm on site\.com\.$/m);
 });
 
 test('the structure of the page survives', () => {
