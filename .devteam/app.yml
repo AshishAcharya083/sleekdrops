@@ -123,11 +123,8 @@ services:
     env:
       - SEARXNG_SECRET
     buildEnv: []
-# The optional agent-web-access service the agent searches and reads pages
-# through before SearXNG (apps/agent/src/tools/webAccess.ts).
-external:
-  web-access:
-    urlEnv: WEB_ACCESS_URL
-    credentials: [WEB_ACCESS_TOKEN]
-    purpose: Web search and page reading for the agent, asked before SearXNG
-    services: [agent]
+# No `external:` entry for the web access service behind WEB_ACCESS_URL, on
+# purpose. Hera refuses every deploy while a service listed there has no value
+# or does not answer, optionalEnv or not, and the agent runs without this one.
+# Hera also keeps a service to env: when its client takes a plain-http address,
+# as this one does on the agent's own machine (apps/agent/.env.example).

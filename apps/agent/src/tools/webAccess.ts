@@ -5,6 +5,7 @@ import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { createLogger, type Logger } from '../lib/log.js';
+import { isThisMachine } from '../lib/thisMachine.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../lib/timeUnits.js';
 
 const SERVICE = 'web access';
@@ -90,6 +91,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
   const configured = url !== '';
+  const unusable = settingsProblem(url, token);
 
   let failuresInARow = 0;
   let lastAnswerAt = 0;
@@ -124,7 +126,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
 
   async function post(operation: string, path: string, body: Record<string, unknown>, timeoutMs: number): Promise<Reply> {
     const startedAt = now();
-    if (token && !SENDABLE_TOKEN.test(token)) throw noteFailure(unsendableToken(), startedAt);
+    if (unusable) throw noteFailure(new Error(unusable), startedAt);
     const { status, ok, text } = await send(path, body, timeoutMs).catch((err: Error) => {
       throw noteFailure(err, startedAt);
     });
@@ -237,8 +239,23 @@ function isTimeout(err: unknown): boolean {
   return err instanceof Error && err.name === 'TimeoutError';
 }
 
-function unsendableToken(): Error {
-  return new Error('WEB_ACCESS_TOKEN has a space, a line break or another character a header cannot carry');
+/**
+ * Why nothing may be sent with these settings, or null when it may. The address
+ * is parsed, because fetch also reads "http:/host" as plain http to that host.
+ */
+function settingsProblem(address: string, token: string): string | null {
+  if (token && !SENDABLE_TOKEN.test(token)) {
+    return 'WEB_ACCESS_TOKEN has a space, a line break or another character a header cannot carry';
+  }
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  if (url.username || url.password) {
+    return 'WEB_ACCESS_URL has a user name or a password in it, and the service takes only WEB_ACCESS_TOKEN';
+  }
+  if (token && url.protocol === 'http:' && !isThisMachine(url)) {
+    return 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine';
+  }
+  return null;
 }
 
 function unreachable(err: unknown): Error {
