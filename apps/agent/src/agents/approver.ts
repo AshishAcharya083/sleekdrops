@@ -117,6 +117,8 @@ cuts words or says the same thing shorter without the part that is wrong.
   research or a suggested fix has the right one.
 - Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
   FAQ. That is one edit for each place.
+- When a fact is right and only its citation marker is wrong, cut the marker and
+  keep the fact.
 - To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every link with its words as they are, and enough of each
