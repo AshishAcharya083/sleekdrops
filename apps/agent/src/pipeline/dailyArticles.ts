@@ -26,7 +26,7 @@ import { ACTIVE_ARTICLE_STATUSES, PENDING_SCOUT_STATUSES, STOPPED_ARTICLE_STATUS
 /** The per-platform setting saying how many articles a day the site starts and publishes on its own. */
 export const AUTO_ARTICLES_PER_DAY_SETTING = 'auto_articles_per_day';
 
-/** What an operator may set it to: 0, which is off, up to ten. */
+/** What an operator may set it to: 0, which is off, up to ten. Mirrors apps/admin/src/daily-plan.ts (MAX_AUTO_ARTICLES_PER_DAY). */
 export const autoArticlesPerDaySchema = z.number().int().min(0).max(10);
 
 const DEFAULT_AUTO_ARTICLES_PER_DAY = 0;
@@ -43,6 +43,9 @@ export const TRIES_PER_ARTICLE = 4;
 
 /** Held articles each wanted article may leave in a day. Fewer than its tries: a held one has cost a whole run. */
 export const HELD_PER_ARTICLE = 2;
+
+// From here to RETRY_WINDOW_HOURS: when a stopped article is run again, which the panel tells an operator.
+// Mirrors apps/admin/src/failure.ts (RUN_AGAIN_BY_ITSELF, RUN_AGAIN_AFTER_OUTAGE).
 
 /** The least time after a new article, or a failure, before the next one starts. */
 export const START_GAP_HOURS = 1;
@@ -125,6 +128,8 @@ export interface DaySoFar {
  *  - scouting: the next pick waits for a topic search to finish.
  *  - no_topic: nothing suitable is waiting to be picked.
  *  - due: the next one starts now.
+ *
+ * Mirrors apps/admin/src/daily-plan.ts (DAILY_PLAN_STATES), which has a line for each.
  */
 export const DAILY_PLAN_STATES = [
   'off',

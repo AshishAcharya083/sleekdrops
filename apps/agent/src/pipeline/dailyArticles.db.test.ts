@@ -434,9 +434,14 @@ test('a run that timed out, and one that found no credential, are both tried aga
   }
 });
 
-test('an article is given up on after its last attempt, and another topic takes its place', { skip }, async () => {
+// [repo.mirrored-code]: apps/admin/src/failure.test.ts (RUN_AGAIN_BY_ITSELF) pins the same number of attempts.
+test('an article is given up on after its third attempt, and another topic takes its place', { skip }, async () => {
   await suggest('Stick vacuums');
-  await ownArticle(2, { ...ENGINE_FAULT, attempt: MAX_ARTICLE_ATTEMPTS });
+  const second = await ownArticle(2, { ...ENGINE_FAULT, attempt: 2 });
+  assert.equal((await tick()).article?.id, second);
+
+  await q('DELETE FROM articles');
+  await ownArticle(2, { ...ENGINE_FAULT, attempt: 3 });
   assert.equal(await started(), 'Stick vacuums');
 });
 
@@ -458,8 +463,13 @@ test('an article the web search stopped keeps its topic until the search is back
   assert.equal((await tick()).article?.id, stopped, 'its last attempt has not been made yet');
 });
 
+// [repo.mirrored-code]: apps/admin/src/failure.test.ts (RUN_AGAIN_AFTER_OUTAGE) pins the same day.
 test('an article the web search stopped is given up on after a day', { skip }, async () => {
   await suggest('Stick vacuums');
+  const recent = await ownArticle(23, SEARCH_DOWN);
+  assert.equal((await tick()).article?.id, recent);
+
+  await q('DELETE FROM articles');
   await ownArticle(25, SEARCH_DOWN);
   assert.equal(await started(), 'Stick vacuums');
 });

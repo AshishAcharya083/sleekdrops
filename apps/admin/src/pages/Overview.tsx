@@ -217,7 +217,7 @@ export function Overview({
 const STUCK_GROUPS: Array<{ key: string; title: string; match: (run: StuckRun) => boolean }> = [
   {
     key: 'timed_out',
-    title: 'Timed out - an article the site started itself is run again after an hour, up to 3 attempts',
+    title: 'Timed out - only an article the site started itself is run again without you',
     match: (run) => run.status === 'timed_out',
   },
   {

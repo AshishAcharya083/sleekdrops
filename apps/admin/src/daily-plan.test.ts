@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   autoArticlesBlocker,
+  DAILY_PLAN_STATES,
   dailyPlanNote,
   MAX_AUTO_ARTICLES_PER_DAY,
   type DailyPlan,
@@ -20,9 +21,26 @@ const plan = (state: DailyPlanState, over: Partial<DailyPlan> = {}): DailyPlan =
 const note = (state: DailyPlanState, over: Partial<DailyPlan> = {}) =>
   dailyPlanNote(plan(state, over), (iso) => `<${iso}>`);
 
-// [repo.mirrored-code]: the same literal as apps/agent/src/pipeline/dailyArticles.test.ts.
+// [repo.mirrored-code]: the same literal as apps/agent/src/pipeline/dailyArticles.test.ts (autoArticlesPerDaySchema).
 test('Settings offers as many articles a day as the agent takes', () => {
   assert.equal(MAX_AUTO_ARTICLES_PER_DAY, 10);
+});
+
+// [repo.mirrored-code]: the same literals as apps/agent/src/pipeline/dailyArticles.test.ts (DAILY_PLAN_STATES).
+test('every state the agent declares has a line, except that a site set to none says nothing', () => {
+  assert.deepEqual(DAILY_PLAN_STATES, [
+    'off',
+    'needs_auto',
+    'paused',
+    'running',
+    'done',
+    'waiting',
+    'out_of_tries',
+    'scouting',
+    'no_topic',
+    'due',
+  ]);
+  assert.deepEqual(DAILY_PLAN_STATES.filter((state) => !note(state)?.text), ['off']);
 });
 
 test('a site that starts none of its own says nothing about them', () => {

@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import {
   autoArticlesPerDaySchema,
+  DAILY_PLAN_STATES,
   type DailyPlanState,
   dailyPlan,
   type DailySettings,
   type DaySoFar,
   HELD_PER_ARTICLE,
-  SEARCH_GAP_HOURS,
   START_GAP_HOURS,
   TRIES_PER_ARTICLE,
 } from './dailyArticles.js';
@@ -97,22 +97,25 @@ test('an article held for a person is replaced, until enough of them wait', () =
   assert.equal(stateOf({ perDay: 2 }, held(HELD_PER_ARTICLE)), 'due', 'the second article is not held back by the first');
 });
 
+// [repo.mirrored-code]: apps/admin/src/failure.test.ts (RUN_AGAIN_BY_ITSELF) pins the same hour.
 test('an article that stopped for a passing reason goes first, whatever has gone out', () => {
   const stopped = { retryId: 'an-article', lastEventAt: at(9) };
   assert.equal(stateOf({}, day(12, { ...stopped, published: 1, tries: 2, topics: 0 })), 'due');
-  assert.equal(stateOf({}, day(9.5, stopped)), 'waiting', 'after the same gap as any other start');
+  const early = dailyPlan(ON, day(9.5, stopped));
+  assert.deepEqual([early.state, early.next_at], ['waiting', at(10).toISOString()], 'after the same gap as any other start');
 });
 
+// [repo.mirrored-code]: apps/admin/src/failure.test.ts (RUN_AGAIN_AFTER_OUTAGE) pins the same hours.
 test('an article the web search stopped waits longer, and nothing starts in its place', () => {
   const stopped = { retryId: 'an-article', searchWasDown: true, lastEventAt: at(9), tries: 1 };
-  assert.deepEqual(dailyPlan(ON, day(9 + START_GAP_HOURS, stopped)), {
+  assert.deepEqual(dailyPlan(ON, day(10, stopped)), {
     state: 'waiting',
     per_day: 1,
     published: 0,
     held: 0,
-    next_at: at(9 + SEARCH_GAP_HOURS).toISOString(),
+    next_at: at(12).toISOString(),
   });
-  assert.equal(stateOf({}, day(9 + SEARCH_GAP_HOURS, stopped)), 'due');
+  assert.equal(stateOf({}, day(12, stopped)), 'due');
 });
 
 test('a pick waits for a topic search, and says when there is nothing to pick', () => {
@@ -120,6 +123,23 @@ test('a pick waits for a topic search, and says when there is nothing to pick', 
   assert.equal(stateOf({}, day(12, { topics: 0 })), 'no_topic');
 });
 
+// [repo.mirrored-code]: the same literals as apps/admin/src/daily-plan.test.ts (DAILY_PLAN_STATES).
+test('the panel has a line for each state a plan can be in', () => {
+  assert.deepEqual(DAILY_PLAN_STATES, [
+    'off',
+    'needs_auto',
+    'paused',
+    'running',
+    'done',
+    'waiting',
+    'out_of_tries',
+    'scouting',
+    'no_topic',
+    'due',
+  ]);
+});
+
+// [repo.mirrored-code]: the same literal as apps/admin/src/daily-plan.test.ts (MAX_AUTO_ARTICLES_PER_DAY).
 test('the setting is a whole number from none to ten', () => {
   for (const accepted of [0, 1, 10]) assert.ok(autoArticlesPerDaySchema.safeParse(accepted).success, String(accepted));
   for (const refused of [-1, 11, 1.5, '2', true, null]) {

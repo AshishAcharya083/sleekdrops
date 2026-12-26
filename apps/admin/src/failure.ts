@@ -28,9 +28,18 @@ interface FailedArticle {
   stage_attempts: number;
 }
 
-/** What becomes of a stopped article without anybody's help. */
+/**
+ * What becomes of a stopped article without anybody's help. Mirrors
+ * apps/agent/src/pipeline/dailyArticles.ts (START_GAP_HOURS, MAX_ARTICLE_ATTEMPTS).
+ */
 export const RUN_AGAIN_BY_ITSELF =
   'An article the site started itself is run again after an hour, up to 3 attempts.';
+
+/**
+ * And of one the web search stopped. Mirrors
+ * apps/agent/src/pipeline/dailyArticles.ts (SEARCH_GAP_HOURS, RETRY_WINDOW_HOURS).
+ */
+const RUN_AGAIN_AFTER_OUTAGE = 'An article the site started itself is run again every 3 hours, for up to a day.';
 
 export function failureNote(article: FailedArticle): FailureNote | null {
   if (article.status !== 'failed') return null;
@@ -57,7 +66,7 @@ export function failureNote(article: FailedArticle): FailureNote | null {
         tone: 'amber',
         title:
           'The web search was down, which says nothing about the topic. Running it again works once the ' +
-          'search is back. An article the site started itself is run again every 3 hours, for up to a day.',
+          `search is back. ${RUN_AGAIN_AFTER_OUTAGE}`,
       };
     case 'content':
       return {

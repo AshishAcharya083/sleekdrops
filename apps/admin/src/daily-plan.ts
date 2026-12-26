@@ -8,21 +8,24 @@
 import type { Settings } from './api.ts';
 import { plural } from './format.ts';
 
-/** The most articles a day a site may be set to. Mirrors autoArticlesPerDaySchema in the agent app. */
+/** The most articles a day a site may be set to. Mirrors apps/agent/src/pipeline/dailyArticles.ts (autoArticlesPerDaySchema). */
 export const MAX_AUTO_ARTICLES_PER_DAY = 10;
 
-/** Where a site stands with today's automated articles. Mirrors DAILY_PLAN_STATES in the agent app. */
-export type DailyPlanState =
-  | 'off'
-  | 'needs_auto'
-  | 'paused'
-  | 'running'
-  | 'done'
-  | 'waiting'
-  | 'out_of_tries'
-  | 'scouting'
-  | 'no_topic'
-  | 'due';
+/** Where a site stands with today's automated articles. Mirrors apps/agent/src/pipeline/dailyArticles.ts (DAILY_PLAN_STATES). */
+export const DAILY_PLAN_STATES = [
+  'off',
+  'needs_auto',
+  'paused',
+  'running',
+  'done',
+  'waiting',
+  'out_of_tries',
+  'scouting',
+  'no_topic',
+  'due',
+] as const;
+
+export type DailyPlanState = (typeof DAILY_PLAN_STATES)[number];
 
 export interface DailyPlan {
   state: DailyPlanState;
