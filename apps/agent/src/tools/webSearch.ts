@@ -16,7 +16,7 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { plural } from '../lib/plural.js';
 import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
-import { publishedDay, type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
+import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
 import type { PageRead } from './webpage.js';
 
 /**
@@ -29,6 +29,14 @@ const SEARCH_SERVICE = 'SearXNG';
 const SEARCHES_AT_ONCE = 3;
 const LONGEST_TURN_MS = 60 * SECOND_MS;
 const RESULTS_ASKED_FOR = 10;
+/**
+ * The words a query names a period with, the shorter period first. Mirrors
+ * apps/admin/src/platform.ts (scoutQueriesHint), which explains them to an admin.
+ */
+const NAMED_PERIODS: ReadonlyArray<readonly [RegExp, SearchPeriod]> = [
+  [/\b(?:this\s+week(?:end)?s?|right\s+now)\b/i, 'week'],
+  [/\bthis\s+months?\b/i, 'month'],
+];
 /** How much of a result's snippet a search listing quotes. */
 const SNIPPET_CHARS = 400;
 /** How much of SearXNG's list of engines that failed an empty search quotes. */
@@ -86,6 +94,7 @@ const MODEL_RUN: Patience = { paceWaitMs: 10 * SECOND_MS, goesFirst: true };
 interface Search<T> {
   query: string;
   category: SearchCategory;
+  within?: SearchPeriod;
   maxResults: number;
   patience: Patience;
   read: Record<SearchService, (results: unknown[]) => T[]>;
@@ -138,7 +147,32 @@ export async function webSearch(query: string, maxResults = 6, deps: WebSearchDe
  * dossier is a finding, a crashed stage is not.
  */
 export async function webSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
-  const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP, deps), deps)));
+  return sweep(queries, maxResults, () => undefined, deps);
+}
+
+/**
+ * webSearchMany for what is new: a query that names a period is searched within
+ * it, and without it only when that finds nothing or fails. To a search engine
+ * "this week" is only two words, and it answers with pages that are months old.
+ */
+export async function recentWebSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
+  return sweep(queries, maxResults, periodNamedIn, deps);
+}
+
+/** The period a query asks about in its own words, as in "best sellers this month"; undefined when it names none. */
+export function periodNamedIn(query: string): SearchPeriod | undefined {
+  return NAMED_PERIODS.find(([words]) => words.test(query))?.[1];
+}
+
+async function sweep(
+  queries: string[],
+  maxResults: number,
+  periodOf: (query: string) => SearchPeriod | undefined,
+  deps: WebSearchDeps,
+): Promise<SerpRead[]> {
+  const settled = await Promise.allSettled(
+    queries.map((query) => searchPeriodFirst({ ...pageSearch(query, maxResults, SWEEP, deps), within: periodOf(query) }, deps)),
+  );
   logOutcomes(settled);
   return settled.map((outcome, i) => ({
     query: queries[i],
@@ -195,6 +229,25 @@ async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[
   return outcome.value.hits;
 }
 
+/**
+ * A search kept to its period, and asked again without it when that finds
+ * nothing or fails: fewer engines can search by date, and an older result is
+ * still better than none.
+ */
+async function searchPeriodFirst<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answered<T>> {
+  const { within, ...anyTime } = wanted;
+  if (within) {
+    try {
+      const recent = await search(wanted, deps);
+      if (recent.hits.length > 0) return recent;
+      log.info('nothing found within the period; asking without it', { period: within });
+    } catch (err) {
+      log.warn('search within the period failed; asking without it', { period: within, error: errorText(err) });
+    }
+  }
+  return search(anyTime, deps);
+}
+
 async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answered<T>> {
   const now = deps.now ?? Date.now;
   const giveUpAt = now() + wanted.patience.paceWaitMs;
@@ -214,7 +267,7 @@ async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answer
 }
 
 async function askOnce<T>(
-  { query, category, maxResults, read }: Search<T>,
+  { query, category, within, maxResults, read }: Search<T>,
   patienceMs: number,
   deps: WebSearchDeps,
 ): Promise<Answered<T> | { retryInMs: number }> {
@@ -222,7 +275,7 @@ async function askOnce<T>(
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
   if (client.ready() || (client.configured && !hasFallback)) {
     try {
-      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults));
+      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within);
       if ('results' in answer) {
         const hits = read.web_access(answer.results);
         if (hits.length === 0 && answer.results.length > 0) {
@@ -237,7 +290,7 @@ async function askOnce<T>(
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
   }
-  return { hits: await searchSearxng(query, category, read.searxng, deps), answeredBy: 'searxng' };
+  return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
 }
 
 function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
@@ -258,13 +311,19 @@ function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): 
 async function searchSearxng<T>(
   query: string,
   category: SearchCategory,
+  within: SearchPeriod | undefined,
   read: (results: unknown[]) => T[],
   deps: WebSearchDeps,
 ): Promise<T[]> {
   const base = deps.searxngUrl ?? config.searxngUrl;
   if (!base) throw new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
   const url = new URL(`${base}/search`);
-  url.search = new URLSearchParams({ q: query, format: 'json', categories: category }).toString();
+  url.search = new URLSearchParams({
+    q: query,
+    format: 'json',
+    categories: category,
+    ...(within ? { time_range: within } : {}),
+  }).toString();
   try {
     const res = await (deps.fetch ?? fetch)(url, {
       headers: { Accept: 'application/json' },

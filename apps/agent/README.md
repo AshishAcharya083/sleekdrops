@@ -411,6 +411,14 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   all. After that SearXNG answers it.
 - Searches ask for the live web only (`scope: web`). The service's own index
   holds the pages this agent has read, and would hand them back as new results.
+- To a search engine the words "this week" are only words, and it answers with
+  pages that are months old. The topic scout looks for what is new, so one of its
+  queries that says "this week", "this weekend" or "right now" is kept to the
+  last week, and one that says "this month" to the last month. When that finds
+  nothing or fails, the query is asked again without the period. A betting
+  platform's queries are never kept to a period: there the words are about the
+  match, and a period drops the leagues' own fixture pages, which often carry an
+  older day or none.
 - A result carries the day it was published where a service knows it, and a page
   the moment it was read, so a stage can tell news from an old page and time the
   price it saw. Web access keeps a page for a few hours, so that moment can be
@@ -433,10 +441,12 @@ What the log says:
 
 | Line | Meaning |
 | --- | --- |
-| `web searches answered` | how many searches each service answered, and how many of them without results; one line per sweep, model search or image search |
+| `web searches answered` | how many searches each service answered, and how many of them without results; one line per sweep, model search or image search. A query asked again without its period counts once, by the last answer |
 | `web access pace reached` | the pace limit was met, and when it ends |
 | `web access search failed; asking SearXNG instead` | one search web access could not answer, and why |
 | `web access set aside after repeated failures` | nobody asks web access for five minutes |
+| `nothing found within the period; asking without it` | a topic scout query found nothing in the week or month it names |
+| `search within the period failed; asking without it` | a topic scout query could not be searched within the week or month it names, and why |
 | `web_search_failed` | how many searches no service answered, and why; an answer counts when none of its results is usable, and one from SearXNG also when it is empty and its engines did not respond |
 | `pages could not be read` | how many pages of a research sweep stayed unread, and the first reason |
 
