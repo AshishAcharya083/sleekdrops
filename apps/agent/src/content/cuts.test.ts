@@ -74,6 +74,28 @@ test('a sentence quoted without its stop goes with it, and leaves no line of not
   assert.equal(refusal('It pays $9', '', 'body', alone), EDIT_REFUSED.emptyHeading);
   // Inside a sentence the stop is the sentence's own.
   assert.equal(edited(' for 40 minutes'), BODY.replace(' for 40 minutes', ''));
+
+  assert.equal(edited(' It costs $24.95'), BODY.replace(' It costs $24.95.[2]', ''));
+  assert.equal(edited('$9 for one'), BODY.replace(' $9 for one.[3]', ''));
+  const more = 'She said “buy two.” Kmart sells one.[1] iPhone cases cost $9.[2]';
+  const page = { ...PAGE, body: `${more}\n\n- up to 40 minutes.[1]\n- longer in shade.[3]\n\n| Kmart | sold out.[2] |\n\n${FILLER}` };
+  const without = (before: string, gone: string) => assert.equal(edited(before, '', 'body', page), page.body.replace(gone, ''));
+  without('Kmart sells one', ' Kmart sells one.[1]');
+  without('iPhone cases cost $9', ' iPhone cases cost $9.[2]');
+  without('up to 40 minutes', '- up to 40 minutes.[1]\n');
+  without('sold out', 'sold out.[2] ');
+});
+
+test('words that stay keep their stop and their citation, close up', () => {
+  const line = 'The season opens in Hawaii on 7 January.[1] It starts at 7 p.m. AEDT on Monday.[2] Kmart Ltd. in Perth, near home, sells one.[3]';
+  const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
+  const becomes = (before: string, was: string, is: string) =>
+    assert.equal(edited(before, '', 'body', page), page.body.replace(was, is), before);
+  becomes('on 7 January', ' on 7 January', '');
+  becomes(' on 7 January', ' on 7 January', '');
+  becomes('AEDT on Monday', ' AEDT on Monday.', '');
+  becomes('in Perth', ' in Perth', '');
+  becomes('in Perth, near home, sells one', ' in Perth, near home, sells one.', '');
 });
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
@@ -250,6 +272,10 @@ test('an edit listed twice, or a cut inside a longer one, is made once and not r
     assert.equal(page.body, BODY.replace(' It costs $24.95.[2]', ''));
   }
 
+  // The first took the stop and the marker along.
+  const bare = applyCuts(PAGE, [edit('It costs $24.95'), sentence]);
+  assert.deepEqual([bare.applied.length, bare.refused], [1, []]);
+
   const shorter = edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.[2]');
   const twice = applyCuts(PAGE, [shorter, shorter]);
   assert.deepEqual([twice.applied, twice.refused], [[shorter], []]);
@@ -258,6 +284,8 @@ test('an edit listed twice, or a cut inside a longer one, is made once and not r
   const kept = applyCuts(PAGE, [edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.'), edit('It costs $24.95.')]);
   assert.deepEqual([kept.applied.length, kept.refused], [2, []]);
   assert.ok(!kept.page.body.includes('It costs'));
+  const unmarked = applyCuts(PAGE, [edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.'), sentence]);
+  assert.deepEqual(unmarked.refused.map(({ reason }) => reason), [EDIT_REFUSED.notFound]);
 
   // The other way round, part of what was to go is still there.
   const wider = applyCuts(PAGE, [edit('Buy two.'), edit('It costs $24.95.[2] Buy two.')]);

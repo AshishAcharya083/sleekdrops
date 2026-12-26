@@ -67,10 +67,18 @@ const ADDRESS =
 const LINK = /\[[^\]]*\]\([^)]*\)/g;
 const MARKER = /\[\d{1,3}\]/g;
 const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
-/** What a whole sentence follows: the start of a line, a list item or a table cell, or a sentence and its markers. */
-const SENTENCE_BEFORE = /(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|[.!?]["')*_]*(?:\s*\[\d+\])*\s+)$/;
+/** Where a list item or a table cell starts. */
+const ITEM_BEFORE = /(?:^\s*(?:[-*+]|\d+[.)])|\|)\s*$/;
+/** What a whole sentence follows: nothing, or a stop or a label, and its markers. The stop of "p.m." is none. */
+const SENTENCE_BEFORE = /(?:^|(?<!\.\p{L})[.!?:]["'”’)*_]*(?:\s*\[\d+\])*)\s+$|^$/u;
+/** A first word in small letters, as in the middle of a sentence. "iPhone" has a capital. */
+const GOES_ON = /^[^\p{L}\p{N}]*\p{Ll}+(?!\p{L})/u;
 /** The stop a sentence was cut without, with any marker before it. */
 const LEFT_STOP = /^(?:\[\d+\])*[.!?]+(?=[\s[|]|$)/;
+/** Punctuation that stands close up to the word before it. */
+const PUNCTUATION_FIRST = /^[.,;:!?]+(?=[\s["'”’)]|$)/;
+/** The stop and the markers a sentence ends on. */
+const SENTENCE_END = /(?:\s*\[\d+\]|[.!?])*\s*$/;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -141,16 +149,24 @@ function additionRefusal(edit: ApprovalEdit, page: string): string | null {
   return negationRefusal(edit) ?? (after.length > before.length ? EDIT_REFUSED.longer : null);
 }
 
-/** The line with the edit made, its spacing closed up and the stop and the markers of a cut claim gone with it. */
+/**
+ * The line with the edit made. A cut takes its own markers with it, and a whole
+ * sentence its stop and the markers after that. Words that stay keep theirs.
+ */
 function editedLine(line: string, { before, after }: ApprovalEdit): string {
   const at = line.indexOf(before);
   const head = line.slice(0, at);
   let tail = line.slice(at + before.length);
   if (after.trim() !== '') return head + after + tail;
-  if (SENTENCE_BEFORE.test(head)) tail = tail.replace(LEFT_STOP, '');
+  const lead = /^\s/.test(before) ? `${head} ` : head;
+  const whole = ITEM_BEFORE.test(lead) || (SENTENCE_BEFORE.test(lead) && !GOES_ON.test(before));
+  if (whole) tail = tail.replace(LEFT_STOP, '');
   tail = tail.replace(TRAILING_MARKERS, '');
   if (head === '' || /\s$/.test(head)) tail = tail.trimStart();
-  return (head + tail).trimEnd();
+  if (!PUNCTUATION_FIRST.test(tail)) return (head + tail).trimEnd();
+  const kept = head.trimEnd();
+  // "7 p.m." has its stop already.
+  return kept + (/[.!?]$/.test(kept) ? tail.replace(/^[.!?]/, '') : tail);
 }
 
 function emptySections(body: string): number {
@@ -258,13 +274,15 @@ export function applyCuts(
       refuse(EDIT_REFUSED.notFound);
       continue;
     }
-    // Made above already, or a cut inside an edit made above and gone with it: there is nothing left to do.
+    // A cut takes the stop and the markers along, so only the words can say whether it is made.
+    const cut = edit.after.trim() === '';
+    const sought = cut ? edit.before.replace(SENTENCE_END, '') : edit.before;
     const covered = applied.some(
       ({ field, before, after }) =>
-        field === edit.field &&
-        (edit.after.trim() === '' ? before.includes(edit.before) : before === edit.before && after === edit.after),
+        field === edit.field && (cut ? before.includes(sought) : before === edit.before && after === edit.after),
     );
-    if (covered && !current[edit.field].includes(edit.before)) continue;
+    // Made above already, or a cut inside an edit made above and gone with it: there is nothing left to do.
+    if (covered && !current[edit.field].includes(sought)) continue;
     const addition = additionRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
     if (addition) {
       refuse(addition);
