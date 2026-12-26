@@ -223,6 +223,8 @@ test('without SEARXNG_URL every search fails closed, naming the setting', async 
 
   await assert.rejects(webSearch('anything', 6, { searxngUrl: '', fetch: service.fetch }), missing);
   await assert.rejects(imageSearch('anything', 8, { searxngUrl: '', fetch: service.fetch }), missing);
+  const swept = await webSearchMany(['anything'], 6, { searxngUrl: '', fetch: service.fetch });
+  assert.deepEqual(swept.map(({ failed, missing: unset }) => [failed, unset?.setting]), [[true, 'SEARXNG_URL']]);
   assert.equal(service.requested.length, 0);
 });
 

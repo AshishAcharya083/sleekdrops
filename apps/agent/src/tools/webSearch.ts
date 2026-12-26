@@ -61,6 +61,8 @@ export interface SerpRead {
   results: SearchHit[];
   /** Set when the search failed, which says nothing about what there is to find. */
   failed?: true;
+  /** The setting it failed for, when there is no search service to ask. */
+  missing?: MissingConfigError;
 }
 
 export interface ImageHit {
@@ -175,11 +177,11 @@ async function sweep(
     queries.map((query) => searchPeriodFirst({ ...pageSearch(query, maxResults, SWEEP, deps), within: periodOf(query) }, deps)),
   );
   logOutcomes(settled);
-  return settled.map((outcome, i) =>
-    outcome.status === 'fulfilled'
-      ? { query: queries[i], results: outcome.value.hits }
-      : { query: queries[i], results: [], failed: true },
-  );
+  return settled.map((outcome, i) => {
+    if (outcome.status === 'fulfilled') return { query: queries[i], results: outcome.value.hits };
+    const missing = outcome.reason instanceof MissingConfigError ? { missing: outcome.reason } : {};
+    return { query: queries[i], results: [], failed: true, ...missing };
+  });
 }
 
 /** Image results for a query - candidate hero images for the image agent: the full image and its title. */

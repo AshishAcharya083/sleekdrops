@@ -1,7 +1,6 @@
 // The one way a topic becomes an article, whether a person approves it or the
 // site picks it for itself.
-import type pg from 'pg';
-import { pool } from '../db/pool.js';
+import { pool, type Queryable } from '../db/pool.js';
 import type { ArticleRow, TopicRow } from './types.js';
 
 /** The queued article, as far as whoever started it reports on it. */
@@ -26,9 +25,9 @@ export interface TopicApproval {
  */
 export async function createArticleFromTopic(
   { platformId, topicId, from, dailyAuto = false }: TopicApproval,
-  db: pg.Pool | pg.PoolClient = pool,
+  db: Queryable = pool,
 ): Promise<StartedArticle | null> {
-  const { rows } = await (db as pg.Pool).query<StartedArticle>(
+  const { rows } = await db.query<StartedArticle>(
     `WITH approved AS (
        UPDATE topics SET status = 'approved', updated_at = now()
         WHERE id = $1 AND platform_id = $2 AND status = $3

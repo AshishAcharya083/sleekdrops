@@ -50,7 +50,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import { ODDS_SHAPE, SPORTS_FIELDS, SPORTS_RESEARCH_RULES, sportsSearchPlan } from './sportsResearch.js';
-import { assertSearchWorked, mostlyFailed, SearchOutageError } from '../tools/searchOutage.js';
+import { assertSearchWorked, mostlyFailed, searchFailure } from '../tools/searchOutage.js';
 import type { Edition } from '../platform/types.js';
 import type {
   ArticleRow,
@@ -552,7 +552,7 @@ Example shape: {${strata.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
   const blameSearch = (err: unknown): never => {
     const fellShort = err instanceof EvidenceGateError || err instanceof UnusableJsonError;
     const down = fellShort ? sweeps.find(mostlyFailed) : undefined;
-    throw down ? new SearchOutageError(down) : err;
+    throw down ? searchFailure(down) : err;
   };
 
   // De-duped: two strata can land on the same phrasing, and a repeated query
@@ -1059,7 +1059,7 @@ Return JSON:
   // non-Amazon URLs dropped are what the assembler's link contract assumes. An
   // event-bound piece quotes no price it cannot cite, whatever came back.
   const found = normaliseDossier({ products }).products;
-  if (found.length === 0 && mostlyFailed(searches)) throw new SearchOutageError(searches);
+  if (found.length === 0 && mostlyFailed(searches)) throw searchFailure(searches);
   return eventBound ? found.map((product) => ({ ...product, approxPrice: '' })) : found;
 }
 

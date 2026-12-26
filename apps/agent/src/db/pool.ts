@@ -278,6 +278,9 @@ function requirePlatformId(platformId: string): string {
   return platformId;
 }
 
+/** What a statement can run on: the pool, or the client of a transaction that is open. */
+export type Queryable = Pick<pg.Pool, 'query'>;
+
 /**
  * Run `fn` on one pooled client inside BEGIN/COMMIT, rolling back and
  * rethrowing when it throws. A client whose ROLLBACK also fails is destroyed
