@@ -66,6 +66,13 @@ test('the word count target respects the post type floor', () => {
   );
 });
 
+test("a betting site's guide is held to the floor of an article, the depth it is researched to", () => {
+  const target = (wordCountTarget: number) =>
+    normalizePlan(plan({ wordCountTarget }), { ...opts, monetisation: 'betting' }).wordCountTarget;
+  assert.equal(target(400), 700);
+  assert.equal(target(1100), 1100);
+});
+
 test('a runaway word count target is capped', () => {
   assert.equal(normalizePlan(plan({ wordCountTarget: 25000 }), opts).wordCountTarget, 4000);
 });

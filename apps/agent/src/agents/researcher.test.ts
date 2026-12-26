@@ -10,14 +10,17 @@ import {
   planStrata,
   researchSweep,
   resweepPlan,
+  runResearcher,
   sweepUntilSufficient,
 } from './researcher.js';
 import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
 import { captureConsole } from '../lib/captureConsole.js';
-import { editionMarket } from './context.js';
+import { UsageTracker } from '../llm/index.js';
+import { withModelStub } from '../llm/modelStub.js';
+import { editionMarket, promptContextFromSeed } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
-import type { ArticleRow, ResearchDossier } from '../pipeline/types.js';
+import type { ArticleRow, ResearchDossier, TopicRow } from '../pipeline/types.js';
 
 const AU = editionMarket({ ...sleekdropsSeed.editions[0], platformId: sleekdropsSeed.platform.id });
 
@@ -217,6 +220,29 @@ function sufficient(): ResearchDossier {
 }
 
 const guideArticle = { title: 'Best cordless stick vacuums', post_type: 'guide', category: 'Home' } as ArticleRow;
+
+test('when no search finds anything, research stops unless a person supplied the material', async () => {
+  const prompts: string[] = [];
+  const research = (topic: TopicRow | null) =>
+    withModelStub(
+      async ({ prompt }) => {
+        prompts.push(prompt);
+        return '{}';
+      },
+      () =>
+        runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, topic, 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query) => ({ query, results: [] })),
+        }),
+    );
+
+  await assert.rejects(research(null), { name: 'SearchOutageError' });
+  assert.equal(prompts.length, 1, 'the searches were planned, and no dossier was asked for');
+
+  await assert.rejects(research({ source: 'manual', instructions: 'Use the attached test results.' } as TopicRow), {
+    name: 'UnusableJsonError',
+  });
+  assert.ok(prompts.some((prompt) => prompt.startsWith('Synthesize a research dossier')));
+});
 
 test('a dossier that already clears the bar never pays for a second sweep', async () => {
   let sweeps = 0;

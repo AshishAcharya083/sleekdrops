@@ -48,7 +48,7 @@ deployment; only an automated article is run again by itself (see
 publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
-A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
+A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx, a research sweep in which no search found anything - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
 Any other failure goes straight to `failed` on the first attempt, because another run reaches the same verdict.
 It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
 The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.
@@ -74,7 +74,9 @@ The model answers and code decides what the answer comes to:
 - It may only take words out (`content/cuts.ts`). An edit that brings in a
   figure, a name, a link or a citation, that breaks a table, or that together
   with the others cuts more than a tenth of the article is refused. After an
-  edit the page is assembled again and read again, three readings at most.
+  edit the page is assembled again and read again, three readings at most. The
+  edits of the third are made as well, and the page goes out on them only when
+  every one was accepted and nothing that reading found is left.
 - A page that has been live, or that it has held before, is never edited.
 - Some reviews hold the page without a reading: nothing in it that the top
   search results do not already say, no position taken, no fact to check, or
@@ -490,8 +492,9 @@ What the log says:
     guides and roundups suggested in the last 7 days, and previews whose event is
     between 18 hours and 7 days away. If it cannot answer, the first in line is taken.
   - A topic whose evidence falls short is replaced by the next pick, up to 4 tries
-    for each article due so far that day. Any other failure is run again after an
-    hour, 3 attempts in all.
+    for each article due so far that day, and so is an article you cancel. To stop
+    for the day, set the number to 0. Any other failure is run again after an hour,
+    3 attempts in all.
   - An article the approver holds waits for you and does not count as published.
     Another topic takes its place, until 2 wait for each article due so far that day.
   - With no suitable topic waiting, the topic scout searches again after 6 hours

@@ -5,8 +5,10 @@
 // not mention stays open, and so does a problem it found itself. A quote that is
 // not where it says it is counts for nothing, and an answer that cannot be used
 // holds the article. What can be fixed by taking words out is fixed that way
-// (content/cuts.ts), and the page is then assembled and read again from the
-// top, so nothing goes out that has not been read as it stands.
+// (content/cuts.ts), and the page is then assembled and read again from the top.
+// The last reading's cuts are made too: the page goes out after them when every
+// one was made and nothing that reading found is left, and waits for a person
+// otherwise.
 import { runAssembler, type AssembledArticle, articleHeroAlt, AssemblyValidationError } from '../agents/assembler.js';
 import {
   type ApproverInput,
@@ -34,7 +36,7 @@ import type {
   SeoReview,
 } from './types.js';
 
-/** Times the approver may answer: the first reading, and one after each round of edits. */
+/** Times the approver may answer. A fresh reading nearly always finds one more thing to cut, so it has to end somewhere. */
 const MAX_READINGS = 3;
 
 /** Characters of a claim or an issue a reason quotes. */
@@ -199,38 +201,64 @@ function named(issue: string): string {
   return issue.startsWith(FOUND_PREFIX) ? quoted : `Not in the research: ${quoted}`;
 }
 
-/**
- * What still keeps the page from going out, in words a person can act on, and
- * which of it is a fault in the answer instead of in the page.
- */
+/** Everything a reader sees on the page, as quotes are looked up in it. */
+function printedText({ title, dek, tags, heroAlt, body, beside }: PrintedPage): string {
+  return comparable([title, dek, tags.join(' '), heroAlt ?? '', body, ...leaves(beside)].join('\n'));
+}
+
+/** Something that keeps the page from going out. */
+interface Blocker {
+  /** In words a person can act on. */
+  reason: string;
+  /** The words of the page it is about; null when it names none. */
+  quote: string | null;
+  /** What was wrong with the answer, when the fault is there; null when it is in the page. */
+  fault: string | null;
+}
+
 function blockersIn(
   reply: ApproverReply,
-  input: ApproverInput,
+  issues: readonly string[],
+  printed: string,
   research: string,
   pageChanged: boolean,
-): { all: string[]; faults: string[] } {
-  const { page, issues } = input;
-  const printed = comparable(
-    [page.title, page.dek, page.tags.join(' '), page.heroAlt ?? '', page.body, ...leaves(page.beside)].join('\n'),
-  );
+): Blocker[] {
   const verdicts = new Map(reply.issues.map((verdict) => [verdict.number, verdict]));
-  const all: string[] = [];
-  const faults: string[] = [];
-  issues.forEach((issue, index) => {
+  const unsettled = issues.flatMap((issue, index): Blocker[] => {
     const verdict = verdicts.get(index + 1);
+    const about = { quote: claimIn(issue) };
     if (verdict?.verdict === 'open') {
-      all.push(`${named(issue)} - ${verdict.why.trim() || 'the approver left it open'}`);
-      return;
+      return [{ ...about, reason: `${named(issue)} - ${verdict.why.trim() || 'the approver left it open'}`, fault: null }];
     }
     const fault = verdict
       ? verdictFault(issue, verdict, printed, research, pageChanged)
       : 'the approver gave no verdict on it';
-    if (fault === null) return;
-    all.push(`${named(issue)} - ${fault}`);
-    faults.push(`Issue ${index + 1}: ${fault}.`);
+    return fault === null
+      ? []
+      : [{ ...about, reason: `${named(issue)} - ${fault}`, fault: `Issue ${index + 1}: ${fault}.` }];
   });
-  all.push(...reply.problems.map(({ quote, why }) => `"${excerpt(quote, REASON_CHARS)}" - ${why}`));
-  return { all, faults };
+  const found = reply.problems.map(
+    ({ quote, why }): Blocker => ({ quote, reason: `"${excerpt(quote, REASON_CHARS)}" - ${why}`, fault: null }),
+  );
+  return [...unsettled, ...found];
+}
+
+const reasonsOf = (blockers: readonly Blocker[]): string[] => blockers.map(({ reason }) => reason);
+
+/** What is left of the blockers after an edit: a cut settles one whose words were on the page and are no longer. */
+function leftAfter(blockers: readonly Blocker[], before: string, after: string): Blocker[] {
+  return blockers.filter(({ quote }) => {
+    const words = comparable(quote ?? '');
+    return words === '' || !before.includes(words) || after.includes(words);
+  });
+}
+
+/** Why the page waits, in one line. */
+function heldBecause(reply: ApproverReply, blockers: readonly Blocker[]): string {
+  if (blockers.every(({ fault }) => fault !== null)) {
+    return `The approver found nothing wrong, but could not back that up on ${plural(blockers.length, 'point')}.`;
+  }
+  return reply.summary.trim() || blockers[0].reason;
 }
 
 /** The issues the next reading settles: these, and what this reading found that is not among them. */
@@ -285,13 +313,9 @@ export async function decideApproval(
       if (!(err instanceof UnusableJsonError)) throw err;
       return decided('held', 'The approver gave no answer that could be used.');
     }
-    const blockers = blockersIn(reply, input, research, pageChanged);
-    if (blockers.all.length === 0) return decided('approved', reply.summary.trim());
-    const summary =
-      blockers.faults.length === blockers.all.length
-        ? `The approver found nothing wrong, but could not back that up on ${plural(blockers.all.length, 'point')}.`
-        : reply.summary.trim() || blockers.all[0];
-    if (reading === MAX_READINGS) return decided('held', summary, blockers.all);
+    const before = printedText(page);
+    const blockers = blockersIn(reply, issues, before, research, pageChanged);
+    if (blockers.length === 0) return decided('approved', reply.summary.trim());
 
     const proposed = mayEdit
       ? reply.edits.map(({ field, original, replacement }) => ({ field, before: original, after: replacement }))
@@ -306,18 +330,30 @@ export async function decideApproval(
       } catch (err) {
         if (!(err instanceof AssemblyValidationError)) throw err;
         const [problem] = err.problems;
-        return decided('held', `${summary} Cutting it breaks the page: ${problem.message}.`, blockers.all);
+        return decided(
+          'held',
+          `${heldBecause(reply, blockers)} Cutting it breaks the page: ${problem.message}.`,
+          reasonsOf(blockers),
+        );
       }
       edits.push(...cut.applied);
       page = printedPage(current, ctx);
     }
-    notes = [
-      ...blockers.faults,
-      ...cut.refused.map((edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}" was refused: ${edit.reason}.`),
-    ];
     pageChanged = cut.applied.length > 0;
+    const refusals = cut.refused.map(
+      (edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}" was refused: ${edit.reason}.`,
+    );
+    if (reading === MAX_READINGS) {
+      const left = [...reasonsOf(leftAfter(blockers, before, printedText(page))), ...refusals];
+      if (left.length === 0) {
+        return decided('approved', `The last reading found ${plural(blockers.length, 'more thing')} to take out, and all of it was cut.`);
+      }
+      // Its own words are about the page before these cuts.
+      return decided('held', pageChanged ? `${plural(left.length, 'point')} left after the last cuts. ${left[0]}` : heldBecause(reply, blockers), left);
+    }
+    notes = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
     // The same page and nothing to tell the approver: it would answer the same.
-    if (!pageChanged && notes.length === 0) return decided('held', summary, blockers.all);
+    if (!pageChanged && notes.length === 0) return decided('held', heldBecause(reply, blockers), reasonsOf(blockers));
     issues = withFound(issues, reply.problems);
   }
 }

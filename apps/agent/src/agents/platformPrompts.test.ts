@@ -34,6 +34,7 @@ const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 const { selectShape, shapeRecord, structureBrief } = await import('../content/shapes.js');
 
+import type { SweepDeps } from './researcher.js';
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { AgentId, PlatformSeed } from '../platform/types.js';
 import type {
@@ -221,6 +222,13 @@ const replies: Array<[RegExp, string]> = [
   ],
 ];
 
+/** A search with one result for every query and no page behind it: research stops at a search that finds nothing. */
+const found: SweepDeps = {
+  search: async (queries) =>
+    queries.map((query) => ({ query, results: [{ title: 'Found', url: 'https://found.example', content: 'A page about it.' }] })),
+  readPage: () => Promise.reject(new Error('there is no page to read in this test')),
+};
+
 /** Every call one agent run makes, with the clock at NOW. */
 async function callsOf(
   run: () => Promise<unknown>,
@@ -286,7 +294,7 @@ test('the scout searches the platform queries, then the edition queries', () => 
 
 test('every stage tells the model about this platform, with its goal', async () => {
   const runs: Array<[AgentId, () => Promise<unknown>]> = [
-    ['research', () => researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker())],
+    ['research', () => researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker(), found)],
     ['keyword', () => runKeywordStrategist(ctx, article(), null, 'm', tracker())],
     ['angle', () => runAngleEditor(ctx, article(), null, 'm', tracker())],
     ['outline', () => runOutliner(ctx, article(), 'm', tracker())],
@@ -324,7 +332,7 @@ test('the angle stage and the outline choose only among the platform shapes', as
 
 test('an edition with no currency is never asked for one', async () => {
   const research = await callsOf(() =>
-    researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker()),
+    researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker(), found),
   );
   const synthesis = research.find((call) => /^Synthesize/.test(call.prompt));
   assert.ok(synthesis);
@@ -424,7 +432,7 @@ for (const [name, seedForMode, editionId] of [
     const scout = scoutRequest(modeCtx, [], '');
     const others: Array<[AgentId, () => Promise<Array<Pick<StubbedCall, 'system' | 'prompt'>>>]> = [
       ['scout', async () => [{ system: scout.system, prompt: scout.prompt ?? '' }]],
-      ['research', () => callsOf(() => researcher.runResearcher(modeCtx, article({ research: null }), null, 'm', tracker()))],
+      ['research', () => callsOf(() => researcher.runResearcher(modeCtx, article({ research: null }), null, 'm', tracker(), found))],
       ['keyword', () => callsOf(() => runKeywordStrategist(modeCtx, article(), null, 'm', tracker()))],
       ['angle', () => callsOf(() => runAngleEditor(modeCtx, article(), null, 'm', tracker()))],
       ['outline', () => callsOf(() => runOutliner(modeCtx, article(), 'm', tracker()))],
@@ -507,6 +515,7 @@ test('an event-bound piece is researched under the event rules', async () => {
         null,
         'm',
         tracker(),
+        found,
       ),
     (call) =>
       /^Synthesize/.test(call.prompt) && !/could not be used/.test(call.prompt)
@@ -530,7 +539,7 @@ test('an event-bound piece is researched under the event rules', async () => {
 
 test('a piece that is not event-bound is not held to the event rules', async () => {
   const calls = await callsOf(() =>
-    researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker()),
+    researcher.runResearcher(ctx, article({ research: null }), null, 'm', tracker(), found),
   );
   for (const call of calls) assert.doesNotMatch(call.prompt, /EVENT-BOUND|eventStart|observedAt/);
   assert.equal(researcher.dossierCheck('article')(dossier), null);

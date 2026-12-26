@@ -17,19 +17,24 @@ article is researched, written and published from it.
 Weigh these, the first one most:
 1. Can it be researched? Before anything is written, a check counts the evidence
    the research found, and drops the topic when it falls short. Choose a topic
-   that named, independent sources have already tested, measured or reported on.
+   that both kinds of source described below have already published facts on.
    Leave a rumour, a product too new for anyone to have tested, and a question
    nobody has published an answer to.
 2. Do readers want it now? A real question people are searching for, or an event
    coming up, beats a topic that was only briefly in the news.
 3. Is it new here? Leave a topic that PunterGang has already published or has in
    progress, even under a different title.
-4. Does it add variety? Between two equal topics, take the category or post type
-   that has appeared least in the recent articles.
+4. Does it add variety? Between two equal topics, take the post type that has
+   appeared least in the recent articles, then the category.
 
-What the check needs from each post type:
+What the check needs from each post type. Hold each topic to the list for its own
+type: a shorter list is no reason to choose a topic.
 - guide: facts from a primary source (4), facts from independent expert reviews (2), competing-coverage read (1)
 - preview: facts from a primary source (4), facts from independent expert reviews (2), sourced decimal odds with an observation time (1), competing-coverage read (1)
+
+Most topics fall short of these two. What counts as each:
+- a primary source: the organiser's official schedule, competition rules, team sheets or governing body's match reports
+- an independent expert review: independent sports analysis or original reporting with dated statistics, named sources and a stated sample
 
 Topics the check dropped lately, and what they were short of. Leave a topic that
 would fall short the same way:

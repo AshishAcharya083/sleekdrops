@@ -46,6 +46,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import { ODDS_SHAPE, SPORTS_FIELDS, SPORTS_RESEARCH_RULES, sportsSearchPlan } from './sportsResearch.js';
+import { assertSearchWorked } from '../tools/searchOutage.js';
 import type { Edition } from '../platform/types.js';
 import type {
   ArticleRow,
@@ -535,6 +536,8 @@ Example shape: {${strata.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
   // De-duped: two strata can land on the same phrasing, and a repeated query
   // is a search that returns what we already have.
   const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], deps);
+  // An operator's own material can carry a piece when the search cannot.
+  if (!brief) assertSearchWorked(searches);
   const evidence = groupEvidence(planned, searches);
 
   // Pass 2: synthesize the dossier, each stratum filled from its own evidence.

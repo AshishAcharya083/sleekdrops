@@ -314,6 +314,70 @@ test('the approver is asked three times at most', async () => {
   assert.equal(approval.decision, 'held');
 });
 
+test('what the last reading asks to cut is cut, and the page goes out when that was all it found', async () => {
+  const { approval, edited, readings } = await decide(
+    await article(),
+    reply(),
+    reply(),
+    reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
+  );
+  assert.equal(readings.length, 3);
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(approval.reasons, []);
+  assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original]);
+  assert.doesNotMatch(edited?.article.draft_md ?? PRIZE, /450 million/);
+  assert.equal(describeApproval(approval), 'approved after 1 edit: The last reading found 1 more thing to take out, and all of it was cut.');
+});
+
+test('what the last cuts leave standing holds the page, and is all a person is told about', async () => {
+  const DEK_ISSUE = 'The dek promises a betting guide the body does not give.';
+  const lastReading = async (problems: ApproverReply['problems'], dek: Verdict['verdict']) => {
+    const last = reply({
+      issues: [verdict({ verdict: 'open', why: 'Not in the research.' }), verdict({ number: 2, verdict: dek, why: 'It still does.' })],
+      problems,
+      edits: [cutPrize],
+    });
+    const { approval } = await decide(await article({ seo_review: failed([PRIZE_ISSUE, DEK_ISSUE]) }), reply(), reply(), last);
+    assert.deepEqual(approval.edits.map(({ before }) => before), [cutPrize.original], 'the cut it could make is made');
+    return approval;
+  };
+
+  // Nothing left but the cut claim, for comparison.
+  assert.equal((await lastReading([], 'cosmetic')).decision, 'approved');
+
+  const uncut = await lastReading([{ quote: 'It closes on 29 August.', why: 'The season runs on to November.' }], 'cosmetic');
+  assert.equal(uncut.decision, 'held');
+  assert.deepEqual(uncut.reasons, ['"It closes on 29 August." - The season runs on to November.']);
+
+  // An issue that names no words cannot be seen to be gone, nor can words that were never there.
+  assert.deepEqual((await lastReading([], 'open')).reasons, [`${DEK_ISSUE} - It still does.`]);
+  assert.equal((await lastReading([{ quote: 'A line nobody wrote.', why: 'Not in the research.' }], 'cosmetic')).decision, 'held');
+});
+
+test('a last cut that is refused holds the page, even when another one changed the same words', async () => {
+  const place = { field: 'body' as const, original: 'opens in Hawaii', replacement: 'opens' };
+  const day = { field: 'body' as const, original: 'on 7 January', replacement: 'on 6 January' };
+  const lastReading = async (edits: ApproverReply['edits']) => {
+    const last = reply({
+      issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
+      problems: [
+        { quote: 'The season opens in Hawaii on 7 January.', why: 'It opens a day earlier.' },
+        { quote: 'in Hawaii', why: 'The research does not say where.' },
+      ],
+      edits: [cutPrize, ...edits],
+    });
+    return (await decide(await article(), reply(), reply(), last)).approval;
+  };
+
+  const refused = await lastReading([place, day]);
+  assert.equal(refused.decision, 'held');
+  assert.deepEqual(refused.edits.map(({ before }) => before), [cutPrize.original, place.original]);
+  assert.match(refused.reasons.join('\n'), /^The edit of "on 7 January" was refused: it adds a figure/);
+  assert.match(refused.summary, /^1 point left after the last cuts\. The edit of /);
+  // With the day taken out instead of swapped, nothing is left to hold it for.
+  assert.equal((await lastReading([place, { ...day, replacement: 'in early January' }])).decision, 'approved');
+});
+
 test('an edit that breaks the assembled page holds it, with what broke', async () => {
   const row = await article();
   const { approval, edited } = await decideApproval(ctx, row, [], 'approver-model', new UsageTracker(), {

@@ -154,6 +154,11 @@ export function classifyFailure(err: unknown): FailureVerdict {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
   }
 
+  // Every search came back empty: nothing has been said about the topic yet.
+  if (err instanceof Error && err.name === 'SearchOutageError') {
+    return { failureClass: 'transient', signal: 'search' };
+  }
+
   // A setting the agent needs and does not have: no retry supplies it.
   if (err instanceof MissingConfigError || (err instanceof Error && err.name === 'MissingConfigError')) {
     return { failureClass: 'genuine', signal: null };

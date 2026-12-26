@@ -23,6 +23,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, KeywordPlan, TopicRow } from '../pipeline/types.js';
+import type { MonetisationMode } from '../platform/types.js';
 
 /** How many candidates get a live SERP read. Each one is a search. */
 const CANDIDATES_TO_CHECK = 4;
@@ -167,11 +168,21 @@ Return JSON:
   return normalizePlan(plan, {
     fallbackKeyword: dossier?.keywords?.primary || article.title,
     postType: article.post_type,
+    monetisation: ctx.platform.monetisation,
   });
 }
 
 /** Word-count floors by post type, matching the site's content contract. */
 const WORD_FLOOR: Record<string, number> = { guide: 1500, roundup: 1200, article: 700 };
+
+/**
+ * The fewest words a plan may ask for. A betting site's guide compares no
+ * products: it is researched to an article's depth, so it is not stretched
+ * past an article's floor.
+ */
+function wordFloor(postType: string, monetisation?: MonetisationMode): number {
+  return (monetisation === 'betting' ? undefined : WORD_FLOOR[postType]) ?? WORD_FLOOR.article;
+}
 
 /**
  * Defensive normalization — the plan drives four downstream prompts and one
@@ -180,10 +191,10 @@ const WORD_FLOOR: Record<string, number> = { guide: 1500, roundup: 1200, article
  */
 export function normalizePlan(
   plan: KeywordPlan,
-  opts: { fallbackKeyword: string; postType: string },
+  opts: { fallbackKeyword: string; postType: string; monetisation?: MonetisationMode },
 ): KeywordPlan {
   const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
-  const floor = WORD_FLOOR[opts.postType] ?? WORD_FLOOR.article;
+  const floor = wordFloor(opts.postType, opts.monetisation);
   const target = Number(plan?.wordCountTarget);
 
   return {

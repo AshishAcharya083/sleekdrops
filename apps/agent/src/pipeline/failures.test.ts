@@ -10,6 +10,7 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import { dossierCheck } from '../agents/researcher.js';
 import { extractJson, repromptJson, requireKeys, type ShapeCheck } from '../llm/index.js';
+import { assertSearchWorked } from '../tools/searchOutage.js';
 
 const classOf = (err: unknown): string => classifyFailure(err).failureClass;
 
@@ -21,6 +22,20 @@ test('the parse failure that killed a card is transient', () => {
   );
   assert.equal(classOf(err), 'transient');
   assert.equal(classifyFailure(err).signal, 'parse');
+});
+
+test('a sweep in which no search found anything is transient, and one with a single result is not a fault', () => {
+  const hit = { title: 'A test', url: 'https://example.com/test', content: 'Measured.' };
+  let err: unknown;
+  try {
+    assertSearchWorked([{ query: 'specs', results: [] }, { query: 'owners', results: [] }]);
+  } catch (outage) {
+    err = outage;
+  }
+  assert.deepEqual(classifyFailure(err), { failureClass: 'transient', signal: 'search' });
+  // Thin results are a finding about the topic, and the evidence check's to judge.
+  assert.doesNotThrow(() => assertSearchWorked([{ query: 'specs', results: [] }, { query: 'owners', results: [hit] }]));
+  assert.doesNotThrow(() => assertSearchWorked([]), 'nothing was searched for');
 });
 
 test("extractJson's own two refusals are transient", () => {

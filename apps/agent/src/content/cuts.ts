@@ -30,7 +30,7 @@ export const EDIT_REFUSED = {
   marker: 'it adds a citation marker',
   link: 'it adds or changes a link',
   lastLink: 'it removes the only link to a product',
-  longer: 'it is longer than the original',
+  longer: 'it has more words than the original',
   markup: 'it breaks the markup of the line',
   emptyHeadline: 'it leaves the title or the dek empty',
   emptyHeading: 'it leaves a heading with nothing under it',

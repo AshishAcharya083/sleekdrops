@@ -8,7 +8,7 @@
 // the site has published lately and which topics its research had to drop.
 import { z } from 'zod';
 import { getPostTypes } from '../content/catalogue.js';
-import { barNeeds } from '../content/evidence.js';
+import { barNeeds, SPORT_SOURCES } from '../content/evidence.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import type { Platform } from '../platform/types.js';
@@ -61,8 +61,10 @@ export interface TopicPickerInput {
 const bullets = (lines: readonly string[]): string =>
   lines.length > 0 ? lines.map((line) => `- ${line}`).join('\n') : '- (none)';
 
+/** The site an address is on; null for one on no real site, which a search can hand back. */
 function hostOf(url: string): string | null {
-  return URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : null;
+  const host = URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '';
+  return host.includes('.') ? host : null;
 }
 
 function describeTopic(topic: PickableTopic, number: number, now: Date): string {
@@ -80,14 +82,30 @@ function describeTopic(topic: PickableTopic, number: number, now: Date): string 
   ].join('\n');
 }
 
+/** Who counts as a source on a site that writes about products, in the researcher's own terms. */
+const PRODUCT_SOURCES = {
+  primary: "the maker, the standards body or the retailer's own listing",
+  expert: 'an independent reviewer who measured something',
+};
+
+/** What the check asks of each post type on offer, and of a category where it asks something else. */
+function evidenceNeeds(topics: readonly PickableTopic[], platform: Platform, sport: boolean): string[] {
+  const needs = (postType: string, category?: string): string => barNeeds(postType, category, sport).join(', ');
+  return getPostTypes(platform).flatMap(({ id }) => {
+    const offered = topics.filter((topic) => topic.post_type === id);
+    if (offered.length === 0) return [];
+    const eased = [...new Set(offered.map((topic) => topic.category))].filter((category) => needs(id, category) !== needs(id));
+    return [`${id}: ${needs(id)}`, ...eased.map((category) => `${id} in ${category}: ${needs(id, category)}`)];
+  });
+}
+
 /** The picker's request to the model, without the model and the platform id. Pure, for the tests. */
 export function topicPickerRequest(
   platform: Platform,
   { topics, published, inProgress, failures, now }: TopicPickerInput,
 ): Pick<ChatOptions, 'system' | 'temperature' | 'prompt'> {
   const sport = platform.monetisation === 'betting';
-  const offered = new Set(topics.map((topic) => topic.post_type));
-  const postTypes = getPostTypes(platform).filter((type) => offered.has(type.id));
+  const counted = sport ? SPORT_SOURCES : PRODUCT_SOURCES;
   return {
     system: `You are the Topic Picker for ${platform.name}. ${platform.brandText} ${platform.audience}
 
@@ -102,18 +120,23 @@ article is researched, written and published from it.
 Weigh these, the first one most:
 1. Can it be researched? Before anything is written, a check counts the evidence
    the research found, and drops the topic when it falls short. Choose a topic
-   that named, independent sources have already tested, measured or reported on.
+   that both kinds of source described below have already published facts on.
    Leave a rumour, a product too new for anyone to have tested, and a question
    nobody has published an answer to.
 2. Do readers want it now? A real question people are searching for, or an event
    coming up, beats a topic that was only briefly in the news.
 3. Is it new here? Leave a topic that ${platform.name} has already published or has in
    progress, even under a different title.
-4. Does it add variety? Between two equal topics, take the category or post type
-   that has appeared least in the recent articles.
+4. Does it add variety? Between two equal topics, take the post type that has
+   appeared least in the recent articles, then the category.
 
-What the check needs from each post type:
-${bullets(postTypes.map((type) => `${type.id}: ${barNeeds(type.id, undefined, sport).join(', ')}`))}
+What the check needs from each post type. Hold each topic to the list for its own
+type: a shorter list is no reason to choose a topic.
+${bullets(evidenceNeeds(topics, platform, sport))}
+
+Most topics fall short of these two. What counts as each:
+- a primary source: ${counted.primary}
+- an independent expert review: ${counted.expert}
 
 Topics the check dropped lately, and what they were short of. Leave a topic that
 would fall short the same way:

@@ -11,6 +11,7 @@ import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../l
 import { APPROVAL_FIELDS, type ResearchDossier } from '../pipeline/types.js';
 import type { EditableText } from '../content/cuts.js';
 import type { ArticleSource } from '../content/sources.js';
+import type { MonetisationMode } from '../platform/types.js';
 import { type PromptContext, siteContext, SOURCE_DISCIPLINE_BY_MODE } from './context.js';
 
 /** The agent id its sessions and its model override carry. */
@@ -69,21 +70,28 @@ export interface ApproverInput {
   notes: readonly string[];
 }
 
+/** What the site prints around every article by itself, which the page below therefore lacks. */
+const PRINTED_AROUND: Readonly<Record<MonetisationMode, string>> = {
+  amazon: 'the date, the byline and, where there are links to shops, a notice that it earns a commission from them',
+  betting: 'the date, the byline and a responsible gambling notice',
+  none: 'the date and the byline',
+};
+
 const EDIT_RULES = `EDITS. Take out what is wrong and leave everything else alone. An edit either
 cuts words or says the same thing shorter without the part that is wrong.
 - "original" is copied from the page character for character, from one line, and
   long enough to be found there only once. Include the citation marker of a
   claim you cut.
-- "replacement" is "" to cut the original. Otherwise it is never longer than the
-  original, and it never brings in a figure, a name, a link or a citation marker
-  the original does not have. Never swap one figure for another, even when the
-  research has the right one.
+- "replacement" is "" to cut the original. Otherwise it never has more words than
+  the original, and it never brings in a figure, a name, a link or a citation
+  marker the original does not have. Never swap one figure for another, even when
+  the research has the right one.
 - Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
   FAQ. That is one edit for each place.
 - To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every /go/ link and enough of each sentence to read well.
-  The title and the dek can be reworded, never emptied.
+  A heading, the title and the dek can be reworded, never emptied.
 - A block that starts with \`\`\` cannot be edited.
 Edit only what you called open or listed as a problem. When cutting would leave
 the page without its point, make no edit and leave the problem standing.`;
@@ -104,8 +112,8 @@ Nobody reads it after you: what you clear is published as it stands, and what
 you leave open waits for a person.
 
 Ask one question: could a reader be misled? Not whether the writing could be
-better. The research below is the only evidence there is. You have no web access,
-and what you remember is not evidence.
+better. The research below, every field of it, is the only evidence there is. You
+have no web access, and what you remember is not evidence.
 
 A fact is a figure, price, date, spec, name, quote, result, or something said to
 come from a source. A fact may stay when one of these is true:
@@ -152,6 +160,8 @@ Issues to settle:
 ${issues.map((issue, index) => `${index + 1}. ${issue}`).join('\n') || '(none)'}
 
 THE PAGE
+Around it ${ctx.platform.name} itself prints ${PRINTED_AROUND[ctx.platform.monetisation]}.
+Nothing is wrong when one of those is missing here.
 Title: ${page.title}
 Dek: ${page.dek}
 Tags: ${page.tags.join(', ') || '(none)'}
