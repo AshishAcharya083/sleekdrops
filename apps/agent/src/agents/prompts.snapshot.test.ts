@@ -3,7 +3,8 @@
 // Each case drives a real agent entry point with fixed inputs, a fixed clock
 // and a model stub that records what the agent sent - system text and prompt -
 // instead of calling an engine. The recording is compared with a fixture under
-// __snapshots__/prompts/. The fixtures were captured before prompts became
+// __snapshots__/prompts/, as are the instructions that come with the Claude
+// engine's search tools. The fixtures were captured before prompts became
 // platform-aware, so a difference here is a change to what SleekDrops' agents
 // are told, not a refactor.
 //
@@ -29,6 +30,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'prompt-snapshot-key';
 
 const { UsageTracker } = await import('../llm/index.js');
 const { withModelStub } = await import('../llm/modelStub.js');
+const { VERIFICATION_INSTRUCTIONS } = await import('../llm/searchTools.js');
 const { promptContextFromSeed } = await import('./context.js');
 const { runTopicScout } = await import('./topicScout.js');
 const { pool } = await import('../db/pool.js');
@@ -365,7 +367,10 @@ async function capture(name: string, run: () => Promise<unknown>): Promise<void>
   } finally {
     mock.timers.reset();
   }
-  const actual = render(calls, outcome);
+  pin(name, render(calls, outcome));
+}
+
+function pin(name: string, actual: string): void {
   const file = join(SNAPSHOT_DIR, `${name}.txt`);
   if (UPDATE) {
     mkdirSync(SNAPSHOT_DIR, { recursive: true });
@@ -757,3 +762,5 @@ test('puntergang graphics repair', async () => {
   );
   await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
 });
+
+test('search tool instructions', () => pin('search_tools', `${VERIFICATION_INSTRUCTIONS}\n`));

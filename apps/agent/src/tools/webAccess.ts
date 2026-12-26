@@ -39,8 +39,15 @@ const failureBody = z.object({ error: z.object({ kind: z.string(), message: z.st
 
 const searchBody = z.object({ results: z.array(z.unknown()) });
 
-/** The day a search service or a page gives for itself; undefined when it gives none that can be read. */
-export const publishedDay = z.unknown().transform((date) => normaliseDate(date) ?? undefined);
+/**
+ * The day a search service or a page gives for itself; undefined when it gives
+ * none that can be read, or one still to come - the day of the match a page is
+ * about, not of the page. Tomorrow counts: it is today already east of UTC.
+ */
+export const publishedDay = z.unknown().transform((date) => {
+  const day = normaliseDate(date);
+  return day && day <= new Date(Date.now() + DAY_MS).toISOString().slice(0, 10) ? day : undefined;
+});
 
 const pageBody = z.object({
   final_url: z.string(),
@@ -48,7 +55,12 @@ const pageBody = z.object({
   content: z.string(),
   next_offset: z.number().nullish(),
   warnings: z.array(z.string()).catch([]),
-  fetched_at: z.string().datetime({ offset: true }).optional().catch(undefined),
+  fetched_at: z
+    .string()
+    .datetime({ offset: true })
+    .transform((time) => new Date(time).toISOString())
+    .optional()
+    .catch(undefined),
 });
 
 export const SEARCH_CATEGORIES = ['general', 'images'] as const;

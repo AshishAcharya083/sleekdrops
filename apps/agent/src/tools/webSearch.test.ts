@@ -160,8 +160,10 @@ test('an empty answer from SearXNG is a failed search only when engines did not 
   assert.deepEqual(await webSearch('no such thing', 6, deps), []);
 });
 
+const ON_NO_SITE = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
+
 test('a result whose address is on no real site is left out, and an answer with nothing else is a failed search', async () => {
-  const unusable = { url: 'http:///url?opi=89978449&q=CAESUgHEIkXX', title: 'AFL fixture', content: 'Every round.' };
+  const unusable = { url: ON_NO_SITE, title: 'AFL fixture', content: 'Every round.' };
   const service = fakeSearchService({
     mixed: {
       results: [unusable, { ...unusable, url: 'http://go/v1/fixture' }, { ...unusable, url: 'https://www.afl.com.au/fixture' }],
@@ -177,6 +179,14 @@ test('a result whose address is on no real site is left out, and an answer with 
   await assert.rejects(webSearch('unusable', 6, deps), { message: 'SearXNG general search found nothing usable in 2 results' });
   await assert.rejects(webSearch('unusable, with an engine down', 6, deps), {
     message: 'SearXNG general search found nothing usable in 2 results, and these engines failed: bing (HTTP connection error)',
+  });
+});
+
+test('an image search whose results hold no image to download is a failed search too', async () => {
+  const service = fakeSearchService({ 'air fryer': { results: [{ url: 'https://shop.example/air-fryer', title: 'Air fryer' }] } });
+
+  await assert.rejects(imageSearch('air fryer', 8, { searxngUrl: SEARXNG, fetch: service.fetch }), {
+    message: 'SearXNG images search found nothing usable in 1 result',
   });
 });
 
@@ -221,24 +231,38 @@ test('web access answers first, its snippets read as the hits every stage knows'
   assert.equal(searxng.requested.length, 0);
 });
 
-test('a result keeps the day it was published, whichever service answers, and a date nobody can read costs only the date', async () => {
+test('web access results on no real site are left out as well', async () => {
+  const { deps } = bothServices(() => found([{ ...resultFor('broken'), url: ON_NO_SITE }, resultFor('fixture')]));
+
+  assert.deepEqual(await webSearch('afl fixture', 6, deps), [hitFor('fixture')]);
+});
+
+test('a result keeps the day it was published, whichever service answers, and a date nobody can use costs only the date', async () => {
+  const fromSearxng = (name: string, publishedDate: string) => ({
+    url: `https://${name}.example/`,
+    title: name,
+    content: `about ${name}`,
+    publishedDate,
+  });
   const { deps } = bothServices(({ body }) =>
     body.query === 'fixture'
       ? found([
           { ...resultFor('dated'), published_at: '2026-12-22T00:00:00Z' },
           { ...resultFor('undated'), published_at: null },
           { ...resultFor('garbled'), published_at: 'two days ago' },
+          { ...resultFor('still-to-come'), published_at: '2999-03-18T00:00:00Z' },
         ])
       : { status: 502, text: 'Bad Gateway' }, {
-    ladder: { results: [{ url: 'https://ladder.example/', title: 'ladder', content: 'about ladder', publishedDate: '2026-12-23T08:30:00' }] },
+    ladder: { results: [fromSearxng('ladder', '2026-12-23T08:30:00'), fromSearxng('final', '2999-09-25T00:00:00')] },
   });
 
   assert.deepEqual(await webSearch('fixture', 6, deps), [
     { ...hitFor('dated'), published: '2026-12-22' },
     hitFor('undated'),
     hitFor('garbled'),
+    hitFor('still-to-come'),
   ]);
-  assert.deepEqual(await webSearch('ladder', 6, deps), [{ ...hitFor('ladder'), published: '2026-12-23' }]);
+  assert.deepEqual(await webSearch('ladder', 6, deps), [{ ...hitFor('ladder'), published: '2026-12-23' }, hitFor('final')]);
 });
 
 test('an image search takes the images themselves, and skips results that have none to download', async () => {

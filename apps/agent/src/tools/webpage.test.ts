@@ -74,7 +74,7 @@ test('a page read through web access keeps its final address, title, text and da
       content: '## Battery\n\n30 hours with ANC on.',
       next_offset: null,
       warnings: [],
-      fetched_at: '2026-12-25T21:14:03.120Z',
+      fetched_at: '2026-12-26T08:14:03.120+11:00',
     },
   });
 

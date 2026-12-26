@@ -13,6 +13,7 @@ import { excerpt } from '../lib/excerpt.js';
 import { httpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
+import { plural } from '../lib/plural.js';
 import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
@@ -40,7 +41,7 @@ export interface SearchHit {
   title: string;
   url: string;
   content: string;
-  /** The day the result is dated, YYYY-MM-DD. Absent when the search service gave none. */
+  /** The day the result is dated, YYYY-MM-DD. Absent when the search service gave none that has come. */
   published?: string;
   /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
   page?: Pick<PageRead, 'text' | 'readAt'>;
@@ -109,7 +110,7 @@ const webResult = z.object({
 });
 
 const webAccessResult = z.object({
-  url: z.string(),
+  url: siteAddress,
   title: z.string().optional().default(''),
   snippet: z.string().optional().default(''),
   published_at: publishedDay,
@@ -279,7 +280,7 @@ async function searchSearxng<T>(
     const { results, unresponsive_engines } = reply.data;
     const hits = read(results);
     if (hits.length === 0 && (results.length > 0 || unresponsive_engines.length > 0)) {
-      const found = results.length > 0 ? `nothing usable in ${results.length} results` : 'nothing';
+      const found = results.length > 0 ? `nothing usable in ${plural(results.length, 'result')}` : 'nothing';
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
       const failed = engines ? `, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}` : '';
       throw new Error(`${SEARCH_SERVICE} ${category} search found ${found}${failed}`);

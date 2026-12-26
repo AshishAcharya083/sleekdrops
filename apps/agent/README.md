@@ -416,9 +416,10 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   price it saw. Web access keeps a page for a few hours, so that moment can be
   earlier than the request. Where a search and the page itself give different
   days a research sweep keeps the later one, because a page that is kept current
-  can still carry the day it first went up.
-- A SearXNG result whose address is on no real site is left out. Google's have
-  come back that way (`http:///url?...`), and nobody can open or cite one.
+  can still carry the day it first went up. A day still to come is left out: it
+  is the day of the match a page is about, not of the page.
+- A result whose address is on no real site is left out. SearXNG has handed back
+  Google's that way (`http:///url?...`), and nobody can open or cite one.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
