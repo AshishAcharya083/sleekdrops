@@ -9,7 +9,7 @@
 // A page goes out only on an answer that read it as it stands and asked for
 // nothing more. After the last reading's cuts that answer is the closing check,
 // which looks only at whether they did what they were for. It is also asked
-// about what an answer calls settled and nothing here can see is.
+// about every fact and serious fault that an answer calls settled.
 import { type AssembledArticle, articleHeroAlt, AssemblyValidationError, withArticleHeroAlt } from '../agents/assembler.js';
 import {
   type ApproverReply,
@@ -249,17 +249,16 @@ export async function decideApproval(
       page: printed(page),
       research,
       edits: edits.length,
-      reworded: edits.some(({ after }) => after.trim() !== ''),
       editedBefore: editsBefore.length > 0,
       refused: refused.map(({ issue }) => issue),
       mayEdit,
     };
     const blockers = blockersIn(reply, issues, ground);
-    const unseen = unconfirmed(reply, issues, blockers, ground);
+    const settled = unconfirmed(reply, issues, blockers, ground);
     if (blockers.length === 0 && reply.edits.length === 0) {
       // Asked again about the same page, the closing check could only contradict itself.
       if (refused.length > 0 && !changedSince) return pointsLeft(reasonsOf(refused));
-      const left = unseen.length > 0 ? await uncleared(unseen, []) : [];
+      const left = settled.length > 0 ? await uncleared(settled, []) : [];
       if (!left) return unusable();
       if (left.length === 0) return decided('approved', reply.summary.trim());
       if (reading === MAX_READINGS) return pointsLeft(reasonsOf(left));
@@ -302,7 +301,7 @@ export async function decideApproval(
       // Nobody has read the page with these cuts made, and the summary may be the only place that says what else is wrong.
       const said = reply.canGoOut ? '' : reply.summary.trim();
       const whole: Blocker[] = said === '' ? [] : [{ issue: null, why: said, fault: null }];
-      const left = await uncleared([...blockers, ...unseen, ...whole], cut.applied);
+      const left = await uncleared([...blockers, ...settled, ...whole], cut.applied);
       if (!left) return unusable();
       if (left.length > 0) return pointsLeft(reasonsOf(left));
       return decided('approved', 'The last cuts took out what was left to settle, and the page was checked again after them.');

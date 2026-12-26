@@ -226,10 +226,13 @@ test('what the page works out stands on the words it comes from, and an assumpti
 
 test('an unsupported sentence is cut with its marker, and the page is read again before it goes out', async () => {
   const row = await article();
-  const { approval, edited, readings } = await decide(
+  const { approval, edited, readings } = await decideThen(
     row,
-    reply({ issues: [verdict({ verdict: 'open', why: 'No prize money in the research.' })], edits: [cutPrize] }),
-    reply({ issues: [verdict()] }),
+    [
+      reply({ issues: [verdict({ verdict: 'open', why: 'No prize money in the research.' })], edits: [cutPrize] }),
+      reply({ issues: [verdict()] }),
+    ],
+    clears(),
   );
   assert.equal(approval.decision, 'approved');
   assert.deepEqual(approval.edits, [{ field: 'body', before: `${PRIZE}[1]`, after: '' }]);
@@ -243,13 +246,16 @@ test('an unsupported sentence is cut with its marker, and the page is read again
 test('a claim in the title or the dek is taken out there, and the page is assembled with the new one', async () => {
   const dek = 'Three events move and prize money hits $450 million, and the futures markets move with them.';
   const row = await article({ outline: { ...brief, dek } });
-  const { approval, edited } = await decide(
+  const { approval, edited } = await decideThen(
     row,
-    reply({
-      issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
-      edits: [cutPrize, { field: 'dek', original: ' and prize money hits $450 million', replacement: '' }],
-    }),
-    reply({ issues: [verdict()] }),
+    [
+      reply({
+        issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
+        edits: [cutPrize, { field: 'dek', original: ' and prize money hits $450 million', replacement: '' }],
+      }),
+      reply({ issues: [verdict()] }),
+    ],
+    clears(),
   );
   assert.equal(approval.decision, 'approved');
   assert.equal(edited?.article.outline?.dek, brief.dek);
@@ -379,9 +385,14 @@ test('what the reviewer called serious is not settled while the page still has t
       const { reasons } = await decision(issue, cutElsewhere, reply({ issues: [settled] }));
       assert.match(reasons.join(), new RegExp(`called ${name}, but .*the page still says "${quoted}`), issue);
     }
-    // Cut, it is settled, and nobody has to look twice.
     const cutThere = { field: 'body' as const, original: ` ${quoted}.[1]`, replacement: '' };
-    assert.equal((await decision(issue, { ...cutElsewhere, edits: [cutThere] }, reply({ issues: [verdict()] }))).decision, 'approved');
+    const { approval, closings } = await decideThen(
+      await article({ seo_review: failed([issue]) }),
+      [{ ...cutElsewhere, edits: [cutThere] }, reply({ issues: [wrong.removed] })],
+      clears(),
+    );
+    assert.equal(approval.decision, 'approved');
+    assert.deepEqual(closings.map(({ points }) => points), [[issue]], 'cut there, it can stand elsewhere in other words');
   }
 
   const cosmetic = reply({ issues: [wrong.cosmetic] });
@@ -400,9 +411,18 @@ test('what the reviewer called serious is not settled while the page still has t
     assert.equal(approval.decision, 'approved', said);
     assert.deepEqual(closings.map(({ points }) => points), [[said]], 'so the closing check looks');
   }
-  const trimmed = { ...cutElsewhere, edits: [{ field: 'body' as const, original: ' on 7 January', replacement: '' }] };
-  const { reasons } = await decision('It says "The season opens in Hawaii on 7 January", and it opens in Florida.', trimmed, cosmetic);
-  assert.match(reasons.join(), /called cosmetic, but .*the page still says "the season opens in"/);
+  for (const [said, original, replacement, left] of [
+    ['The season opens in Hawaii on 7 January', ' on 7 January', '', 'the season opens in'],
+    ['Hawaii on 7 January.[1]', '7 January.[1]', '7 January.', 'hawaii on 7 january'],
+  ]) {
+    const trimmed = { ...cutElsewhere, edits: [{ field: 'body' as const, original, replacement }] };
+    const { reasons } = await decision(`It says "${said}", and it opens in Florida.`, trimmed, cosmetic);
+    assert.match(reasons.join(), new RegExp(`called cosmetic, but .*the page still says "${left}`));
+  }
+  // The words that are left here could be from any sentence.
+  const most = { ...cutElsewhere, edits: [{ field: 'body' as const, original: ' in Hawaii on 7', replacement: '' }] };
+  const row = await article({ seo_review: failed(['It says "The season opens in Hawaii on 7 January", and it opens in Florida.']) });
+  assert.equal((await decideThen(row, [most, cosmetic], clears())).approval.decision, 'approved');
 });
 
 test('a serious point whose words cannot be looked up is put to the closing check, in full', async () => {
@@ -550,7 +570,7 @@ test('a claim is found on the page behind what the audit wrote around it', async
   }
 });
 
-test('what is called removed is put to the closing check when it cannot be seen to be gone', async () => {
+test('a fact or a serious fault that is called removed is put to the closing check, also when its words are gone', async () => {
   const checked = async (row: ArticleRow, edits: ApproverReply['edits']) => {
     const open = reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits });
     const { approval, closings } = await decideThen(row, [open, reply({ issues: [verdict()] })], clears());
@@ -560,45 +580,33 @@ test('what is called removed is put to the closing check when it cannot be seen 
   const about = async (said: string, dek = brief.dek) =>
     article({ outline: { ...brief, dek }, seo_review: failed([claim(said)]) });
 
-  assert.deepEqual(await checked(await about(PRIZE), [cutPrize]), [], 'words that were there and are gone are gone');
-  assert.deepEqual(await checked(await about('The purse is worth more than ever'), [cutPrize]), [claim('The purse is worth more than ever')]);
-
-  const inTheDek = await about(PRIZE, 'Three events move, and the money reaches $450 million.');
-  assert.deepEqual(await checked(inTheDek, [cutPrize]), [
-    `${claim(PRIZE)} (The page still has 450, and the research does not.)`,
-  ]);
+  for (const said of [PRIZE, 'The purse is worth more than ever']) {
+    assert.deepEqual(await checked(await about(said), [cutPrize]), [claim(said)]);
+  }
+  const dek = 'Three events move in 3 weeks, and the money reaches $450 million.';
+  for (const said of [PRIZE, `${PRIZE}[3]`]) {
+    assert.deepEqual(await checked(await about(said, dek), [cutPrize]), [
+      `${claim(said)} (The page still has 450, and the research does not.)`,
+    ]);
+  }
+  // Which of the figures a serious fault names is the wrong one, only its words say.
+  const richer = `The page says "${PRIZE}", and the live one has $500 million.`;
+  const live = await article({ outline: { ...brief, dek }, seo_review: failed([richer]) });
+  assert.deepEqual(await checked(live, [cutPrize]), [richer]);
 
   // One of the two places it quotes is still there, and only one may have been wrong.
   const twice = `${PRIZE} / It closes on 29 August.`;
   assert.deepEqual(await checked(await about(twice), [cutPrize]), [claim(twice)]);
 
+  // Too short to be looked for, what it quotes from the dek is still there.
+  const short = `The body says "${PRIZE}" and the dek has a "record purse"; the live page has neither.`;
+  const serious = await article({ outline: { ...brief, dek: 'Three events move for a record purse.' }, seo_review: failed([short]) });
+  assert.deepEqual(await checked(serious, [cutPrize]), [short]);
+
   // Cut inside the words, it may be the wrong part that is left.
   const longer = 'The tour drops the Friday cut for every event this season.';
   const inside = { field: 'body' as const, original: ' for every event this season', replacement: '' };
   assert.deepEqual(await checked(await pageWith(longer, [claim(longer)]), [inside]), [claim(longer)]);
-
-  // What only part of a claim can be looked up in is not seen to go with that part.
-  const parts = `${PRIZE} / Kids go free`;
-  assert.deepEqual(await checked(await pageWith('Kids go free.', [claim(parts)]), [cutPrize]), [claim(parts)]);
-
-  // A figure of theirs stands elsewhere, and the research has it for something else.
-  const paid = 'The purse is paid out over 29 days this season.';
-  const cut = (original: string) => [{ field: 'body' as const, original, replacement: '' }];
-  assert.deepEqual(await checked(await pageWith(paid, [claim(paid)]), cut(paid)), [claim(paid)]);
-  const opens = 'The season opens in Hawaii on 7 January';
-  const live = `The page says "${opens}", and the live schedule has 14 January.`;
-  const serious = (issue: string, dek = brief.dek) => article({ outline: { ...brief, dek }, seo_review: failed([issue]) });
-  assert.deepEqual(await checked(await serious(live), cut(`${opens}.[1]`)), []);
-  assert.deepEqual(await checked(await serious(live, 'Three events move from 7 January.'), cut(`${opens}.[1]`)), [live]);
-  const richer = `The page says "${PRIZE}", and the live one has $500 million.`;
-  assert.deepEqual(await checked(await serious(richer, 'Three events move for $450 million.'), [cutPrize]), [richer]);
-  const never = `The page says "${opens}", and the live schedule says "The season opens in Fiji".`;
-  assert.deepEqual(await checked(await serious(never), cut(`${opens}.[1]`)), [never]);
-
-  // Put in other words, it may say the same thing again.
-  const purse = 'The purse is by far the biggest in the sport.';
-  const shorter = { field: 'body' as const, original: purse, replacement: 'The purse is biggest.' };
-  assert.deepEqual(await checked(await pageWith(purse, [claim(purse)]), [shorter]), [claim(purse)]);
 
   // What the review did not call serious needs no second look, unless all the words it quotes still stand.
   const noted = async (issue: string) =>
@@ -696,14 +704,18 @@ test('a problem in words an issue is about is another one when the same answer s
   assert.deepEqual(approval.reasons, [`"${quote}" - the approver gave no verdict on it`]);
 });
 
-test('a problem it found and cut is settled once the words are gone', async () => {
-  const { approval } = await decide(
+test('a problem it found and cut is settled once the closing check finds it gone', async () => {
+  const { approval, closings } = await decideThen(
     await article({ seo_review: { ...failed([]), pass: true } }),
-    reply({ problems: [{ quote: PRIZE, why: 'Not in the research.' }], edits: [cutPrize] }),
-    reply({ issues: [verdict()] }),
+    [
+      reply({ problems: [{ quote: PRIZE, why: 'Not in the research.' }], edits: [cutPrize] }),
+      reply({ issues: [verdict()] }),
+    ],
+    clears(),
   );
   assert.equal(approval.decision, 'approved');
   assert.equal(approval.edits.length, 1);
+  assert.deepEqual(closings.map(({ points }) => points), [[`Found on an earlier reading - "${PRIZE}" - Not in the research.`]]);
 });
 
 test('a wrong citation marker can be cut and the words stay, once the closing check has seen that it is gone', async () => {
@@ -741,11 +753,14 @@ test('an edit asked for with nothing open is made, and the page read again befor
 
 test('a cut settles what it took out for good, also when a later edit is refused', async () => {
   const refused = { field: 'body' as const, original: 'It closes on 29 August.', replacement: 'It closes on 30 August.' };
-  const { approval, readings } = await decide(
+  const { approval, readings } = await decideThen(
     await article(),
-    reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
-    reply({ issues: [verdict()], edits: [refused] }),
-    reply({ issues: [verdict()] }),
+    [
+      reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
+      reply({ issues: [verdict()], edits: [refused] }),
+      reply({ issues: [verdict()] }),
+    ],
+    clears(),
   );
   assert.equal(readings.length, 3);
   assert.equal(approval.decision, 'approved');

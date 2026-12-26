@@ -293,8 +293,8 @@ copied from the page.
 EDITS. This page is already live, or a person has worked on it, so nothing in it
 may change. Return an empty "edits" list.
 
-YOUR LAST ANSWER had these faults. The page below already has the edits that were
-accepted. Put these right:
+STILL TO PUT RIGHT after your last answer. The page below already has the edits
+that were accepted.
 - Issue 1: the approver gave no verdict on it.
 
 Issues to settle:

@@ -116,14 +116,18 @@ function pick(prompt: string) {
   return { choice: Number(number), reason: 'Choice has timed both.' };
 }
 
-/** Cuts the claim nobody can support, and settles its issue once the page no longer says it. */
+/** Cuts the claim nobody can support, and settles its issue once the page no longer says it, also when asked twice. */
 function approve(prompt: string) {
   const [asked, page] = prompt.split('\nTHE PAGE\n');
   const printed = page.includes(UNSUPPORTED);
+  const lines = [...asked.matchAll(/^(\d+)\. (.*)$/gm)].map(([, number, line]) => ({ number: Number(number), line }));
+  if (/^You are the Approver .* Your last answer called\s/.test(asked)) {
+    return { checks: lines.map(({ number, line }) => ({ number, ok: line.includes(UNSUPPORTED) && !printed, why: '' })) };
+  }
   return {
-    issues: [...asked.matchAll(/^(\d+)\. (.*)$/gm)].map(([, number, issue]) => ({
-      number: Number(number),
-      verdict: issue.includes(UNSUPPORTED) ? (printed ? 'open' : 'removed') : 'cosmetic',
+    issues: lines.map(({ number, line }) => ({
+      number,
+      verdict: line.includes(UNSUPPORTED) ? (printed ? 'open' : 'removed') : 'cosmetic',
       why: 'No reader is misled.',
     })),
     problems: [],

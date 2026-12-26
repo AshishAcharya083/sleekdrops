@@ -148,6 +148,7 @@ test('a test run of approve returns the decision and its edits, and writes none 
   const answers = [
     { problems: [{ quote: claim, why: 'Not in the research.' }], edits: [{ field: 'body', original: claim, replacement: '' }] },
     { issues: [{ number: 1, verdict: 'removed' }], summary: 'Nothing else needs research.' },
+    { checks: [{ number: 1, ok: true }] },
   ];
 
   const result = await withModelStub(

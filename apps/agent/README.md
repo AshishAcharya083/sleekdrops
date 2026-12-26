@@ -89,9 +89,8 @@ The model answers and code decides what the answer comes to
   them.
 - A verdict on a claim or a serious issue that passes this still has to be cleared
   by the closing check, which reads the page and the research once more: words that
-  are in the research can be about another product. The one case that needs no
-  second look is words that were on the page and were cut, with no part of them and
-  no figure of theirs left, when no edit put other words in.
+  are in the research can be about another product, and what was cut in one place
+  can stand in another.
 - What the closing check refuses stays refused until the page changes, and then it
   is asked about it again.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that

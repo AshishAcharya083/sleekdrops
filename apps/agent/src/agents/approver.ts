@@ -1,8 +1,8 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. When it calls settled what code cannot see to be, and
-// after its last cuts, it is asked a second time, about those points alone.
+// so that the rest can go. What it calls settled, and what its last cuts were
+// for, it is asked about a second time, on those points alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
@@ -108,7 +108,7 @@ export interface ApproverInput {
   issues: readonly string[];
   /** Whether words may be taken out; false once the page is live or a person has it. */
   mayEdit: boolean;
-  /** What was wrong with the answer before this one; empty on the first. */
+  /** What the answers before this one left to put right; empty on the first. */
   notes: readonly string[];
 }
 
@@ -257,8 +257,8 @@ ${mayEdit ? EDIT_RULES : NO_EDITS}
 ${
   notes.length > 0
     ? `
-YOUR LAST ANSWER had these faults. The page below already has the edits that were
-accepted. Put these right:
+STILL TO PUT RIGHT after your last answer. The page below already has the edits
+that were accepted.
 ${notes.map((note) => `- ${note}`).join('\n')}
 `
     : ''
