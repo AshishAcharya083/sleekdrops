@@ -64,6 +64,14 @@ export function isSearchCategory(value: unknown): value is SearchCategory {
   return typeof value === 'string' && (SEARCH_CATEGORIES as readonly string[]).includes(value);
 }
 
+/** How far back a search may look, in the words both search services take. */
+export const SEARCH_PERIODS = ['week', 'month'] as const;
+export type SearchPeriod = (typeof SEARCH_PERIODS)[number];
+
+export function isSearchPeriod(value: unknown): value is SearchPeriod {
+  return typeof value === 'string' && (SEARCH_PERIODS as readonly string[]).includes(value);
+}
+
 /**
  * The day a search service or a page gives for itself, or only its month or
  * year when it gives no more. Undefined when that cannot be read, or has not
@@ -93,7 +101,8 @@ export type PageAnswer = { page: ServicePage } | { unreadable: string };
 export interface WebAccess {
   readonly configured: boolean;
   ready(): boolean;
-  search(query: string, category: SearchCategory, limit: number): Promise<SearchAnswer>;
+  /** `within` keeps the results to that long before now. */
+  search(query: string, category: SearchCategory, limit: number, within?: SearchPeriod): Promise<SearchAnswer>;
   readPage(url: string, maxChars: number): Promise<PageAnswer>;
 }
 
@@ -198,9 +207,10 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
 
     ready: () => configured && now() >= setAsideUntil,
 
-    async search(query, category, limit) {
+    async search(query, category, limit, within) {
       const operation = `${category} search`;
-      const reply = await post(operation, '/v1/search', { query, limit, category, scope: 'web' }, SEARCH_TIMEOUT_MS);
+      const body = { query, limit, category, scope: 'web', ...(within ? { freshness: within } : {}) };
+      const reply = await post(operation, '/v1/search', body, SEARCH_TIMEOUT_MS);
       if (reply.ok) {
         const parsed = searchBody.safeParse(reply.body);
         if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a results list`);

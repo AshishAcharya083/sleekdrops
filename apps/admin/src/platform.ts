@@ -160,6 +160,18 @@ export const channelsEnabled = (platform: PlatformInfo): boolean => platform.dis
 export const bettingLinksEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'betting';
 
 /**
+ * What the platform's scout queries do. The agent keeps a query to the period
+ * it names, except on a betting platform, where the words are about the match.
+ * Mirrors apps/agent/src/tools/webSearch.ts (NAMED_PERIODS) and
+ * apps/agent/src/agents/topicScout.ts (runTopicScout).
+ */
+export function scoutQueriesHint(platform: PlatformInfo): string {
+  const order = "Searched for every edition, before that edition's own queries below.";
+  if (platform.monetisation === 'betting') return order;
+  return `${order} In both, a query that says "this week", "this weekend" or "right now" gets pages from the last week only, and one that says "this month" from the last month. Older pages are used only when that finds none or fails.`;
+}
+
+/**
  * The tabs the selected platform shows: Channels only while it distributes,
  * Betting links only while it earns through betting links.
  */
