@@ -161,6 +161,20 @@ test('while the token is held, the claim passes over Claude stages and still tak
   assert.equal(probesSent(), 1, 'the hold came from one probe and the claim read it, not another');
 });
 
+test('a site that draws its own artwork asks Claude for no photo, so its image stage does not wait', { skip }, async () => {
+  await holdTheToken();
+  await saveLlmSettings('peakodds', { prose_engine: 'claude' });
+  clearSettingsCaches();
+  const writing = await queueArticle('peakodds', 'write');
+  const atImage = await queueArticle('peakodds', 'image');
+
+  const held = await stagesOnClaudeHold(PLATFORMS);
+
+  assert.equal((await claimNext(PLATFORMS, held))?.id, atImage);
+  assert.equal(await claimNext(PLATFORMS, held), null);
+  assert.equal((await row(writing)).status, 'queued');
+});
+
 test('when the hold ends the next poll claims the Claude stage', { skip }, async () => {
   await holdTheToken();
   const onClaude = await queueArticle('sleekdrops', 'research');

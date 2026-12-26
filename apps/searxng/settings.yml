@@ -26,8 +26,9 @@ search:
   # The agent reads JSON only; nobody browses this instance.
   formats:
     - json
-  # Seconds an engine is left alone after a check for robots stops it. Upstream
-  # waits between 1 and 15 days, and there is no second engine for each kind of photo.
+  # Seconds an engine is left alone once Cloudflare or reCAPTCHA takes it for a
+  # robot. Upstream waits 1 to 15 days then, though an hour at most after any other
+  # refusal, and there is no second engine for each kind of photo.
   suspended_times:
     cf_SearxEngineAccessDenied: 3600
     cf_SearxEngineCaptcha: 3600

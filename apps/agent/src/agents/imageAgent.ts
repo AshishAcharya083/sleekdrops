@@ -28,7 +28,7 @@ import { createLogger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { productSearchTerm } from '../tools/amazon.js';
-import { listPosts } from '../tools/contentStore.js';
+import { listPosts, type PublishedPostRow } from '../tools/contentStore.js';
 import { pipelineHeroObjectName } from '../tools/heroImages.js';
 import { storageConfigured, uploadPublicImage } from '../tools/storage.js';
 import {
@@ -72,7 +72,10 @@ export interface ImageAgentDeps extends WebPhotoDeps {
  * stored for one would fail its social posts: each waits for the page to serve
  * the hero as its share image, and gives up (distribution/readiness.ts).
  */
-const DRAWS_ITS_OWN_ARTWORK: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID]);
+const OWN_ARTWORK_SITES: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID]);
+
+/** Whether the image stage has nothing to do for a site, and so no model to ask. */
+export const drawsOwnArtwork = (platformId: string): boolean => OWN_ARTWORK_SITES.has(platformId);
 
 const ROUNDS = 2;
 const SEARCHES_PER_ROUND = 3;
@@ -262,11 +265,21 @@ A wrong photo is worse than none, so do not settle for one that breaks a rule.`,
   );
 }
 
+/** The site's other posts, or none when they cannot be read: a photo used twice is better than no photo. */
+async function otherPosts({ ctx, article }: ModelRun, readPosts = listPosts): Promise<PublishedPostRow[]> {
+  try {
+    return (await readPosts(ctx.platform.id)).filter((post) => post.slug !== article.slug);
+  } catch (err) {
+    log.warn('the photos other articles have could not be read', { article_id: article.id, error: err });
+    return [];
+  }
+}
+
 type WebPick = { photo: WebPhoto; alt: string; reason: string } | { noPhoto: string };
 
 async function pickWebPhoto(run: ModelRun, deps: ImageAgentDeps): Promise<WebPick> {
-  const { ctx, article } = run;
-  const others = (await (deps.listPosts ?? listPosts)(ctx.platform.id)).filter((post) => post.slug !== article.slug);
+  const { article } = run;
+  const others = await otherPosts(run, deps.listPosts);
   const recentHeroes = others.flatMap((post) => post.hero_alt ?? []).slice(0, RECENT_HEROES);
   const turnedDown = new Set<string>();
   const isTaken = (fingerprint: string) =>
@@ -296,7 +309,7 @@ export async function runImageAgent(
   tracker: UsageTracker,
   deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
-  if (DRAWS_ITS_OWN_ARTWORK.has(ctx.platform.id)) {
+  if (drawsOwnArtwork(ctx.platform.id)) {
     return noHero(`skipped — ${ctx.platform.name} draws its own artwork for every article`);
   }
   if (!(deps.storageConfigured ?? storageConfigured)()) {

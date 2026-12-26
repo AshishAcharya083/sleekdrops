@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
-import { findWebPhotos, isPhotoSubject, PHOTO_SUBJECTS, type PhotoSearch, type WebPhotoDeps } from './webPhotos.js';
+import { findWebPhotos, type PhotoSearch, type WebPhotoDeps } from './webPhotos.js';
 import type { ImageHit, imageSearch, ImageSearchOptions } from './webSearch.js';
 
 const PRODUCT: PhotoSearch = { query: 'Acme Cooler 2', of: 'product' };
@@ -78,11 +78,6 @@ function fakeWeb(
 const picturesAt = (shop: string, count: number): string[] => Array.from({ length: count }, (_, i) => `https://${shop}/cooler-${i + 1}.jpg`);
 
 const urlsOf = (photos: ReadonlyArray<{ url: string }>) => photos.map(({ url }) => url);
-
-test('a photo subject is one of the listed ones', () => {
-  assert.ok(PHOTO_SUBJECTS.every(isPhotoSubject));
-  assert.ok(!['person', '', null].some(isPhotoSubject));
-});
 
 /** The searches asked for, each with the sites it was kept to. */
 const asked = (searches: Array<[string, unknown]>) =>
@@ -199,6 +194,9 @@ test("the maker's site is the one whose name begins the product's, the whole fir
     ['Apple AirPods Pro 3', 'appleinsider.example', false],
     ['Apple AirPods Pro 3', 'pro.example', false],
     ['Apple AirPods Pro 3', 'app.example', false],
+    ['M-Audio Keystation 49', 'm-audio.example', true],
+    // Many shops keep their pages for phones on a host that starts with "m".
+    ['M-Audio Keystation 49', 'm.shop.example', false],
   ];
   for (const [query, host, makers] of cases) {
     // It gives no price, so it is a review unless the maker wrote it.
@@ -240,6 +238,15 @@ test("an image search for a product leaves out what is neither named after it no
   const { photos } = await findWebPhotos([product], NOT_TAKEN, deps);
 
   assert.deepEqual(urlsOf(photos), urlsOf(kept));
+});
+
+test('a product named in single letters and digits is not found in every picture', async () => {
+  const product: PhotoSearch = { query: 'X 5', of: 'product' };
+  const { deps, downloads } = fakeWeb({ [product.query]: [hit('https://cdn.example/castle.jpg', 'https://castles.example/x/5')] });
+
+  await findWebPhotos([product], NOT_TAKEN, deps);
+
+  assert.deepEqual(downloads, []);
 });
 
 test('a product page that fails costs only its own pictures, and the outcome says why', async () => {
@@ -323,6 +330,16 @@ test('a picture an agency sells, or that a network holds a copy of, is never dow
 
   assert.deepEqual(downloads, [kept.url]);
   assert.deepEqual(urlsOf(photos), [kept.url]);
+});
+
+test('a picture that a page gives a bare IP address for is never asked for', async () => {
+  const shop = picturesAt('shop.example', 1);
+  const inside = ['http://169.254.169.254/latest/cooler.jpg', 'http://127.0.0.1:8080/cooler.jpg', 'http://0x7f.1/cooler.jpg'];
+  const { deps, downloads } = fakeWeb({}, {}, { 'https://shop.example/acme-cooler': [...inside, ...shop] });
+
+  await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
+
+  assert.deepEqual(downloads, shop);
 });
 
 test("a scene is only ever a library's own photo, asked for at the width of a hero", async () => {

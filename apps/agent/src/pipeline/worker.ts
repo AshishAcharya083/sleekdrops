@@ -21,6 +21,7 @@
 // queued exactly as they are, and the first poll after the hold ends claims
 // them again.
 import { randomUUID } from 'node:crypto';
+import { drawsOwnArtwork } from '../agents/imageAgent.js';
 import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
 import { q } from '../db/pool.js';
@@ -142,6 +143,7 @@ export async function stagesOnClaudeHold(
     if (!(await claudeUsageApplies(platformId))) continue;
     const models = await agentModels(platformId, PROMPT_STAGES.map(modelAgent));
     for (const stage of PROMPT_STAGES) {
+      if (stage === 'image' && drawsOwnArtwork(platformId)) continue;
       if (engineOf(models.get(modelAgent(stage)) ?? '') === 'claude') onClaude.push({ platformId, stage });
     }
   }

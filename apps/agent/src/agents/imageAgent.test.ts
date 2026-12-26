@@ -175,6 +175,23 @@ test("a photo another article has is not offered again, but this article's own m
   assert.deepEqual(own.calls[1].images?.length, 2);
 });
 
+test('a photo is still found while the photos of the other articles cannot be read', async () => {
+  const world = fakeWorld({
+    listPosts: async () => {
+      throw new Error('the connection was closed');
+    },
+  });
+  const output = captureConsole(['warn']);
+  try {
+    const { result } = await runWith([PLAN, PICK], world);
+    assert.equal(result.source, 'found');
+  } finally {
+    output.restore();
+  }
+  assert.equal(output.lines.length, 1);
+  assert.match(output.lines[0], /photos other articles have could not be read.*the connection was closed/);
+});
+
 test('when none will do, the next searches are told what was tried and why, and only new photos are shown', async () => {
   const another = { url: 'https://cdn.alcoholder.example/stubzero.jpg', page: 'https://www.alcoholder.example/', description: 'StubZero' };
   const world = fakeWorld();

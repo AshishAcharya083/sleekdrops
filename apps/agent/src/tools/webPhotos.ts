@@ -3,6 +3,7 @@
 // photo libraries. The pictures that are never used are left out, and the rest
 // downloaded and cut to the frame the site shows them in. Which of them suits
 // the article is the image agent's call.
+import { isIP } from 'node:net';
 import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { KIB_BYTES } from '../lib/byteUnits.js';
@@ -159,6 +160,8 @@ const isNeverUsed = (address: string): boolean => hostNames(address).some((name)
 function usable(hit: ImageHit, of: PhotoSubject): ImageHit[] {
   if (isNeverUsed(hit.url) || isNeverUsed(hit.page)) return [];
   const image = new URL(hit.url);
+  // A page can give any address as its picture's, even one inside the agent's own network.
+  if (isIP(image.hostname)) return [];
   const library = PHOTO_LIBRARIES.find(({ site }) => isOn(image, site));
   // Not every engine keeps to the sites it is asked for.
   if (!library) return of === 'scene' ? [] : [hit];
@@ -188,7 +191,8 @@ const wordsOf = (text: string): string[] =>
  * host has to be how the product's name begins, with the whole first word at
  * least: dyson for "Dyson V15 Detect", frankgreen for "Frank Green Ceramic Cup".
  * A host that adds a word of its own is as often a fan's or a reviewer's:
- * appleinsider.com is not Apple's.
+ * appleinsider.com is not Apple's. A single letter names nobody: "m" is any
+ * shop's site for phones, not M-Audio's.
  */
 function isMakers(page: string, product: string): boolean {
   const words = wordsOf(product);
@@ -196,7 +200,7 @@ function isMakers(page: string, product: string): boolean {
   const productName = words.join('');
   return hostNames(page)
     .map((name) => name.replaceAll('-', ''))
-    .some((name) => name.length >= brand.length && productName.startsWith(name));
+    .some((name) => name.length >= Math.max(brand.length, 2) && productName.startsWith(name));
 }
 
 /**
@@ -208,7 +212,7 @@ function isOfProduct({ description, page, url }: ImageHit, product: string): boo
   // A single letter or digit turns up in an address by chance.
   const words = wordsOf(product).filter((word) => word.length > 1);
   const about = wordsOf(`${description} ${page} ${url}`).join(' ');
-  return isMakers(page, product) || words.filter((word) => about.includes(word)).length >= words.length / 2;
+  return isMakers(page, product) || words.filter((word) => about.includes(word)).length >= Math.max(words.length / 2, 1);
 }
 
 /**
