@@ -283,7 +283,8 @@ ${EVIDENCE_RULE}
 
 Answer every numbered line below and look for nothing else:
 - A "Point" is a fault the page had. It is ok when the page no longer has it
-  anywhere, in any words: title, dek, takeaways, body, tables, charts, image
+  anywhere, in any words, or now says only the part of it that the research
+  carries. Look at the title, dek, takeaways, body, tables, charts, image
   description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
 When you are not sure, it is not ok. Say what is wrong in "why", in one plain
 sentence.

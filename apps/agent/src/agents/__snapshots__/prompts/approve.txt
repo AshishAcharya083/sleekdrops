@@ -414,7 +414,8 @@ have no web access, and what you remember is not evidence.
 
 Answer every numbered line below and look for nothing else:
 - A "Point" is a fault the page had. It is ok when the page no longer has it
-  anywhere, in any words: title, dek, takeaways, body, tables, charts, image
+  anywhere, in any words, or now says only the part of it that the research
+  carries. Look at the title, dek, takeaways, body, tables, charts, image
   description and the facts printed beside the body.
 - "Cut" and "Reworded" are the changes. One is ok when what stands there now is
   true by the research, says nothing the old words did not, and reads as finished
@@ -546,7 +547,8 @@ have no web access, and what you remember is not evidence.
 
 Answer every numbered line below and look for nothing else:
 - A "Point" is a fault the page had. It is ok when the page no longer has it
-  anywhere, in any words: title, dek, takeaways, body, tables, charts, image
+  anywhere, in any words, or now says only the part of it that the research
+  carries. Look at the title, dek, takeaways, body, tables, charts, image
   description and the facts printed beside the body.
 When you are not sure, it is not ok. Say what is wrong in "why", in one plain
 sentence.
