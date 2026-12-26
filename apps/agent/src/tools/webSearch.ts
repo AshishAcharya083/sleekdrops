@@ -33,6 +33,7 @@ const RESULTS_ASKED_FOR = 10;
 const SNIPPET_CHARS = 400;
 /** How much of SearXNG's list of engines that failed an empty search quotes. */
 const FAILED_ENGINES_CHARS = 300;
+const NAMES_A_HOST = /^https?:\/\/[^/]/i;
 
 const log = createLogger('web-search');
 const searchTurn = atMostAtOnce(SEARCHES_AT_ONCE);
@@ -95,12 +96,7 @@ interface Answered<T> {
   answeredBy: SearchService;
 }
 
-/**
- * An address on a real site. SearXNG can hand back a Google result as
- * "http:///url?...", which URL parsing takes for a page on a host called "url":
- * nobody can open it, and no article can cite it.
- */
-const siteAddress = z.string().refine((url) => isWebUrl(url) && new URL(url).hostname.includes('.'));
+const siteAddress = z.string().trim().refine((address) => siteUrl(address) !== null);
 
 const webResult = z.object({
   url: siteAddress,
@@ -167,9 +163,10 @@ export async function imageSearch(query: string, maxResults = 8, deps: WebSearch
   );
 }
 
+/** An image to download, a scheme-relative address read as https; none when the address is on no real site. */
 function imageHit(address: string, title: string): ImageHit[] {
-  const url = webUrl(address);
-  return url ? [{ url, description: title }] : [];
+  const url = siteUrl(address.startsWith('//') ? `https:${address}` : address);
+  return url ? [{ url: url.toString(), description: title }] : [];
 }
 
 function pageSearch(query: string, maxResults: number, patience: Patience, { now = Date.now }: WebSearchDeps): Search<SearchHit> {
@@ -317,14 +314,16 @@ function parsedItems<T>(items: unknown[], schema: z.ZodType<T, z.ZodTypeDef, unk
   });
 }
 
-/** An absolute http(s) URL, with a scheme-relative one read as https; anything else is no image to download. */
-function webUrl(value: string): string | null {
-  try {
-    const url = new URL(value.startsWith('//') ? `https:${value}` : value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
+/**
+ * An http(s) address as a URL, or null when it is on no real site. SearXNG can
+ * hand back a Google result as "http:///url?...", which URL parsing takes for a
+ * page on a host called "url": nobody can open it, and no article can cite it.
+ */
+function siteUrl(address: string): URL | null {
+  const text = address.trim();
+  if (!isWebUrl(text) || !NAMES_A_HOST.test(text)) return null;
+  const url = new URL(text);
+  return url.hostname.includes('.') ? url : null;
 }
 
 /**

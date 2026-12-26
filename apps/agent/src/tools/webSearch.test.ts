@@ -15,6 +15,7 @@ import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
 const WEB_ACCESS = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
+const ON_NO_SITE = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
 
 function bothServices(
   answer: (call: WebAccessCall) => WebAccessReply | Promise<WebAccessReply>,
@@ -89,6 +90,7 @@ test('image results come back as the full image URL and its title', async () => 
         { url: 'https://shop.example/page', img_src: 'https://cdn.example/fryer.jpg', thumbnail_src: 'https://cdn.example/t.jpg', title: 'Ninja air fryer' },
         { url: 'https://shop.example/inline', img_src: 'data:image/png;base64,AAAA', title: 'Inline image' },
         { img_src: '//images.example/basket.png' },
+        { img_src: ON_NO_SITE, title: 'On no real site' },
         { url: 'https://shop.example/no-image', title: 'No image at all' },
       ],
     },
@@ -161,13 +163,16 @@ test('an empty answer from SearXNG is a failed search only when engines did not 
   assert.deepEqual(await webSearch('no such thing', 6, deps), []);
 });
 
-const ON_NO_SITE = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
-
 test('a result whose address is on no real site is left out, and an answer with nothing else is a failed search', async () => {
   const unusable = { url: ON_NO_SITE, title: 'AFL fixture', content: 'Every round.' };
   const service = fakeSearchService({
     mixed: {
-      results: [unusable, { ...unusable, url: 'http://go/v1/fixture' }, { ...unusable, url: 'https://www.afl.com.au/fixture' }],
+      results: [
+        unusable,
+        { ...unusable, url: 'http:///2026/12/22/fixture' },
+        { ...unusable, url: 'http://go/v1/fixture' },
+        { ...unusable, url: 'https://www.afl.com.au\u00a0' },
+      ],
     },
     unusable: { results: [unusable, unusable] },
     'unusable, with an engine down': { results: [unusable, unusable], unresponsive_engines: [['bing', 'HTTP connection error']] },
@@ -175,7 +180,7 @@ test('a result whose address is on no real site is left out, and an answer with 
   const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
 
   assert.deepEqual(await webSearch('mixed', 6, deps), [
-    { title: 'AFL fixture', url: 'https://www.afl.com.au/fixture', content: 'Every round.' },
+    { title: 'AFL fixture', url: 'https://www.afl.com.au', content: 'Every round.' },
   ]);
   await assert.rejects(webSearch('unusable', 6, deps), { message: 'SearXNG general search found nothing usable in 2 results' });
   await assert.rejects(webSearch('unusable, with an engine down', 6, deps), {

@@ -6,12 +6,14 @@ import { createWebAccess } from '../tools/webAccess.js';
 import { fakeWebAccess, found, type WebAccessReply } from '../tools/webAccessFake.js';
 import { verificationServer } from './searchTools.js';
 
+const now = () => Date.parse('2026-12-26T00:05:00Z');
+
 type Transport = Parameters<ReturnType<typeof verificationServer>['instance']['connect']>[0];
 
 /** The text one tool call answers with, sent the way the Claude engine sends it, when web access gives `reply`. */
 function answerTo(tool: string, args: Record<string, string>, reply: WebAccessReply): Promise<string> {
   const { fetch } = fakeWebAccess(() => reply);
-  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch });
+  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch, now });
   return new Promise((resolve, reject) => {
     const transport: Transport = {
       start: async () => {},
@@ -21,7 +23,7 @@ function answerTo(tool: string, args: Record<string, string>, reply: WebAccessRe
         resolve(result.content[0].text);
       },
     };
-    verificationServer({ webAccess })
+    verificationServer({ webAccess, now })
       .instance.connect(transport)
       .then(() => transport.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }))
       .catch(reject);

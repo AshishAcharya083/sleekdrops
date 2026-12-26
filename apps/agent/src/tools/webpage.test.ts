@@ -6,26 +6,28 @@ import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captureConsole } from '../lib/captureConsole.js';
+import { SECOND_MS } from '../lib/timeUnits.js';
 import { createWebAccess } from './webAccess.js';
 import { failed, fakeWebAccess, unreachable, type WebAccessReply } from './webAccessFake.js';
 import { fetchPageText, htmlToText } from './webpage.js';
 
 const READ_AT = '2026-12-26T00:05:00.000Z';
 
-function pageDeps(reply: WebAccessReply) {
-  const service = fakeWebAccess(() => reply);
+function pageDeps(reply: WebAccessReply, secondsPerRead = 0) {
+  let clock = Date.parse(READ_AT);
+  const now = () => clock;
+  const service = fakeWebAccess(() => {
+    clock += secondsPerRead * SECOND_MS;
+    return reply;
+  });
   const readDirectly: string[] = [];
   const fakeSite: typeof fetch = async (input) => {
+    clock += secondsPerRead * SECOND_MS;
     readDirectly.push(String(input));
     return new Response('<title>Direct</title><p>Read without the service.</p>', { headers: { 'Content-Type': 'text/html' } });
   };
-  const webAccess = createWebAccess({
-    url: 'https://web-access.example',
-    token: 'a-token',
-    fetch: service.fetch,
-    now: () => Date.parse(READ_AT),
-  });
-  return { deps: { webAccess, fetch: fakeSite, now: () => new Date(READ_AT) }, service, readDirectly };
+  const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch, now });
+  return { deps: { webAccess, fetch: fakeSite, now }, service, readDirectly };
 }
 
 test('script, style and comment contents never reach the prompt', () => {
@@ -166,6 +168,16 @@ test('with the service switched off pages are read directly, and after two it is
   assert.equal(readDirectly.length, 4);
   assert.equal(service.calls.length, 2);
   assert.match(output.lines.join('\n'), /reading the page directly/);
+});
+
+test('a page read directly after web access failed is timed when it was read, not when web access was asked', async () => {
+  const { deps } = pageDeps(unreachable(), 30);
+  const output = captureConsole(['warn']);
+  try {
+    assert.equal((await fetchPageText('https://example.com/spec', deps)).readAt, '2026-12-26T00:06:00.000Z');
+  } finally {
+    output.restore();
+  }
 });
 
 test('an address that is not http(s) never reaches web access', async () => {

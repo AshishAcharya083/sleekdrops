@@ -31,7 +31,7 @@ export interface PageRead {
 export interface PageReadDeps {
   webAccess?: WebAccess;
   fetch?: typeof fetch;
-  now?: () => Date;
+  now?: () => number;
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -110,9 +110,9 @@ export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promi
   }
 
   const client = deps.webAccess ?? webAccess;
-  const readAt = (deps.now?.() ?? new Date()).toISOString();
-  const page = client.ready() ? await readThroughWebAccess(client, parsed) : null;
-  return { readAt, ...(page ?? (await readDirectly(parsed, deps.fetch ?? fetch))) };
+  const fromService = client.ready() ? await readThroughWebAccess(client, parsed) : null;
+  const page = fromService ?? (await readDirectly(parsed, deps.fetch ?? fetch));
+  return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
 
 /** A page as one of the two readers returns it: without a time of its own it was read just now. */

@@ -420,8 +420,9 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   is the day of the match a page is about, not of the page.
 - A result whose address is on no real site is left out. SearXNG has handed back
   Google's that way (`http:///url?...`), and nobody can open or cite one. An
-  answer in which no result is usable is a failed search, as if the service had
-  not answered.
+  answer in which no result is usable is a failed search, and after web access
+  SearXNG is asked. The service did answer, so this does not count towards
+  leaving it alone.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
