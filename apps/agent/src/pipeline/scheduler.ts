@@ -13,7 +13,14 @@ import { HOUR_MS, MINUTE_MS } from '../lib/timeUnits.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
 import { UsageTracker } from '../llm/index.js';
 import type { Platform } from '../platform/types.js';
-import { autoArticlesPerDay, dailyPlan, dailyPublishingOn, dailySettings, daySoFar } from './dailyArticles.js';
+import {
+  autoArticlesPerDay,
+  dailyPlan,
+  dailyPublishingOn,
+  dailySettings,
+  type DaySoFar,
+  daySoFar,
+} from './dailyArticles.js';
 import { anyTopicEligible, pickerBackground, rotationTurn, topicCandidates } from './dailyTopics.js';
 import { explainerRotationOn } from './explainerRotation.js';
 import { activePlatforms } from './platforms.js';
@@ -79,7 +86,7 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
   const day = await daySoFar(platform);
   if (dailyPlan(settings, day).state !== 'due') return null;
   if (day.retryId !== null) return tryAgain(platform, day.retryId, deps);
-  const choice = await chooseTopic(platform, day.startsAt, deps);
+  const choice = await chooseTopic(platform, day, deps);
   return choice && commissionArticle(platform, choice, deps);
 }
 
@@ -102,8 +109,8 @@ async function tryAgain(platform: Platform, articleId: string, deps: SchedulerDe
  * best topic for it. Null when no topic waits, or when the Claude usage hold
  * stops the picker, since the article could not be researched either.
  */
-async function chooseTopic(platform: Platform, dayStart: Date, deps: SchedulerDeps): Promise<TopicChoice | null> {
-  const turn = await rotationTurn(platform.id, await explainerRotationOn(platform.id), dayStart);
+async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDeps): Promise<TopicChoice | null> {
+  const turn = await rotationTurn(platform.id, await explainerRotationOn(platform.id), day.startsAt);
   const topics = await topicCandidates(platform.id, turn);
   const [first] = topics;
   if (!first) return null;
@@ -128,7 +135,7 @@ async function chooseTopic(platform: Platform, dayStart: Date, deps: SchedulerDe
     const background = await pickerBackground(platform.id);
     const { topic, reason } = await withDeadline(
       PICK_TIMEOUT_MINUTES * MINUTE_MS,
-      () => runTopicPicker(platform, { topics, ...background, now: startedAt }, pickerModel, usage),
+      () => runTopicPicker(platform, { topics, ...background, now: day.now }, pickerModel, usage),
       () => new Error(`the topic picker did not answer within ${PICK_TIMEOUT_MINUTES} minutes`),
     );
     return {
