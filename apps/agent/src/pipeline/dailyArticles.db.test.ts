@@ -367,6 +367,25 @@ test('a topic its evidence stopped is replaced by the next one, an hour later, u
   assert.equal(await planState(), 'out_of_tries');
 });
 
+test('every run counts as a try, and only the runs of today', { skip }, async () => {
+  await suggest('Stick vacuums');
+  await ownArticle(5, { ...THIN, attempt: TRIES_PER_ARTICLE });
+  assert.equal(await started(), null);
+  assert.equal(await planState(), 'out_of_tries');
+
+  await q('DELETE FROM articles');
+  await ownArticle(14, { ...THIN, attempt: TRIES_PER_ARTICLE });
+  assert.equal(await started(), 'Stick vacuums');
+});
+
+test('the gap counts from when an article failed, not from when it was started', { skip }, async () => {
+  await suggest('Stick vacuums');
+  const failed = await ownArticle(5, THIN);
+  await q("UPDATE articles SET updated_at = now() - interval '10 minutes' WHERE id = $1", [failed]);
+  assert.equal(await started(), null);
+  assert.equal(await planState(), 'waiting');
+});
+
 test('an article held for a person is replaced, until enough of them wait', { skip }, async () => {
   await suggest('Stick vacuums');
   await ownArticle(2, HELD);
@@ -377,6 +396,9 @@ test('an article held for a person is replaced, until enough of them wait', { sk
   for (let held = 0; held < HELD_PER_ARTICLE; held++) await ownArticle(2 + held, HELD);
   assert.equal(await started(), null);
   assert.equal(await planState(), 'out_of_tries');
+
+  await q("UPDATE articles SET created_at = created_at - interval '14 hours'");
+  assert.equal(await started(picking('Air fryers')), 'Air fryers', 'what waits from yesterday stops nothing');
 });
 
 test('an article stopped by something other than its content runs again before a new topic', { skip }, async () => {
@@ -411,7 +433,7 @@ test('an article is given up on after its last attempt, and another topic takes 
   assert.equal(await started(), 'Stick vacuums');
 });
 
-test('a stopped preview is not run again once its event is too close to finish it', { skip }, async () => {
+test('a stopped preview is not run again once no stage may start before its event', { skip }, async () => {
   await suggest('Stick vacuums');
   await ownArticle(2, { ...ENGINE_FAULT, post_type: 'preview', event_starts_at: new Date(Date.now() + 5 * HOUR_MS) });
   assert.equal(await started(), 'Stick vacuums');
@@ -440,16 +462,27 @@ test('with the rotation on, an explainer follows each preview that went out', { 
   await suggest('How the market works', { postType: 'guide' });
 
   assert.equal(await started(), 'Match in two days', 'nothing out yet: a preview, and no need to ask');
-  // It failed: a preview is still what the site is due.
-  await q('UPDATE articles SET status = $1, failure_class = $2, created_at = created_at - $3::interval, updated_at = updated_at - $3::interval', [
-    'failed', 'content', '2 hours',
-  ]);
-  await suggest('Match in three days', { postType: 'preview', eventIn: 72 });
-  assert.equal(await started(), 'Match in three days');
-
   await q("UPDATE articles SET status = 'done', stage = 'done', pub_date = now(), created_at = created_at - interval '1 day'");
-  await suggest('Match in four days', { postType: 'preview', eventIn: 96 });
+  await suggest('Match in three days', { postType: 'preview', eventIn: 72 });
   assert.equal(await started(), 'How the market works');
+});
+
+test('the kind that is due gives way for the day once one of it was started and did not go out', { skip }, async () => {
+  await setSetting(SITE, EXPLAINER_ROTATION_SETTING, true);
+  for (const stop of [THIN, HELD]) {
+    await q('DELETE FROM articles');
+    await q('DELETE FROM topics');
+    await suggest('Match in two days', { postType: 'preview', eventIn: 48 });
+    await suggest('How the market works', { postType: 'guide' });
+    const preview = await ownArticle(2, { ...stop, post_type: 'preview' });
+    assert.equal(await started(picking('How the market works')), 'How the market works', 'both are offered');
+
+    // The next day a preview is due again.
+    await q("DELETE FROM articles WHERE id <> $1", [preview]);
+    await q("UPDATE articles SET created_at = created_at - interval '1 day', updated_at = updated_at - interval '1 day'");
+    await suggest('How odds move', { postType: 'guide' });
+    assert.equal(await started(), 'Match in two days');
+  }
 });
 
 test('no day is skipped for want of the kind that is due', { skip }, async () => {

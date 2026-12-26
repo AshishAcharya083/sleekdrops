@@ -330,9 +330,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
       <Panel title="Article writing" unsaved={unsaved('writing')}>
         <p className="panel-help">
-          The engine every stage that writes or judges the article runs on: topic scout, researcher,
-          keyword strategist, angle editor, outliner, writer, SEO reviewer and editor. The image agent
-          always runs on Gemini.
+          The engine every stage that writes or judges the article runs on: topic scout, topic picker,
+          researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor and
+          approver. The image agent always runs on Gemini.
         </p>
         <div className="fields">
           <Field id="settings-prose-engine" label="Every article stage uses">

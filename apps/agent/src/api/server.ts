@@ -1438,16 +1438,16 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json(await offerCoverageResponse(article));
   });
 
-  // Rebuild the page from the offers now attached. Assembly is deterministic
-  // and LLM-free, so this costs nothing but the pass itself — and it is the
-  // only way an offer attached after the card was assembled reaches the
-  // reader, which is why the panel asks for it explicitly rather than
-  // re-queueing a card behind the operator's back.
+  // Rebuild the page from the offers now attached. It is the only way an offer
+  // attached after the card was assembled reaches the reader, which is why the
+  // panel asks for it explicitly rather than re-queueing a card behind the
+  // operator's back.
   //
   // Only a card that has already been assembled once: sending a piece still in
   // review forward to assemble would skip the stages it has not had yet, and a
   // card that has never been assembled will pick the offers up on its first
-  // pass anyway. In approval mode the rebuilt card comes back to the gate.
+  // pass anyway. In approval mode the rebuilt card comes back to the gate; on a
+  // site that publishes on its own the approver reads it again.
   app.post('/api/articles/:id/reassemble', async (c) => {
     const id = c.req.param('id');
     if (!(await articleBelongs(c.get('platform').id, id))) return c.json({ error: 'not found' }, 404);

@@ -79,7 +79,8 @@ Counted per site per week, `held` is how often a person is still needed, and `ap
 ### `daily_auto_topic_enabled`
 
 Fires when a save of `PUT /api/settings` turns daily publishing on for a site ([`src/api/server.ts`](../src/api/server.ts)).
-Daily publishing is on when `auto_articles_per_day` is above 0 and `publish_mode` is `auto`, the rule the scheduler commissions by (`dailyPublishingOn` in [`src/pipeline/dailyArticles.ts`](../src/pipeline/dailyArticles.ts)).
+Daily publishing is on when `auto_articles_per_day` is above 0 and `publish_mode` is `auto` (`dailyPublishingOn` in [`src/pipeline/dailyArticles.ts`](../src/pipeline/dailyArticles.ts)).
+An article also needs the site's worker and its topic scout, which the last two properties of the event report.
 It is sent once the save has been written, and only on a save that switches it from off to on: a save that leaves it on, changes only the number, leaves it off or turns it off sends nothing.
 
 | Property | Value |

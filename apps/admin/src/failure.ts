@@ -62,7 +62,8 @@ export function failureNote(article: FailedArticle): FailureNote | null {
         tone: 'red',
         title:
           'Something is wrong that another run does not clear, such as a missing credential, so it ' +
-          'was not retried. Read the message, fix what it names, then retry the stage.',
+          'was not retried. Read the message, fix what it names, then retry the stage. An article the ' +
+          'site started itself is run again after an hour, up to 3 attempts.',
       };
     // A card that failed before the taxonomy existed carries no class. Say
     // nothing rather than guess at it - the error message is still there.

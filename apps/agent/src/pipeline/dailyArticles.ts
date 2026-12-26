@@ -32,13 +32,16 @@ export function autoArticlesPerDay(platformId: string): Promise<number> {
   return getSetting<number>(platformId, AUTO_ARTICLES_PER_DAY_SETTING, DEFAULT_AUTO_ARTICLES_PER_DAY);
 }
 
-/** Tries each wanted article gets in a day, first runs and re-runs together. */
+/**
+ * Tries each wanted article gets in a day, first runs and re-runs together. A
+ * topic started on the last of them still gets its own re-runs.
+ */
 export const TRIES_PER_ARTICLE = 4;
 
 /** Held articles each wanted article may leave in a day. Fewer than its tries: a held one has cost a whole run. */
 export const HELD_PER_ARTICLE = 2;
 
-/** The least time between one start, or one failure, and the next start. */
+/** The least time after a new article, or a failure, before the next one starts. */
 export const START_GAP_HOURS = 1;
 
 /** Runs one article gets on its own, when what stopped it was not its content. */

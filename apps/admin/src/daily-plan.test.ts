@@ -46,6 +46,7 @@ test('Settings says which of the other controls stops the automated articles', (
   assert.match(autoArticlesBlocker({ ...ready, publish_mode: 'approval' }) ?? '', /Publish mode is auto/);
   assert.match(autoArticlesBlocker({ ...ready, scout_interval_hours: 0 }) ?? '', /topic scout is off/);
   assert.match(autoArticlesBlocker({ ...ready, worker_enabled: false }) ?? '', /worker is off/);
+  assert.equal(autoArticlesBlocker({ ...ready, worker_enabled: undefined }), null, 'never saved, which is on');
   assert.equal(
     autoArticlesBlocker({ ...ready, auto_articles_per_day: 0, publish_mode: 'approval' }),
     null,

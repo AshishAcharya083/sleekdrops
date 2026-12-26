@@ -62,13 +62,13 @@ export function dailyPlanNote(plan: DailyPlan, showTime: (iso: string | null) =>
     case 'waiting':
       return today(`The next one starts from ${showTime(plan.next_at)}.`);
     case 'out_of_tries':
-      return today(`The tries for the next one are used up. It tries again from ${showTime(plan.next_at)}.`);
+      return today(`No other topic is started before ${showTime(plan.next_at)}.`);
     case 'scouting':
       return today('The next topic is picked once the topic search under way finishes.');
     case 'no_topic':
       return today('No suitable topic is waiting, so the topic scout will search again.');
     case 'due':
-      return today('The next one is about to start.');
+      return today('The next one is due. It starts within a few minutes, or once a Claude usage pause ends (see Settings).');
     default: {
       const unknownState: never = plan.state;
       throw new Error(`unknown daily plan state ${String(unknownState)}`);
@@ -83,6 +83,7 @@ export function autoArticlesBlocker(
   if ((settings.auto_articles_per_day ?? 0) <= 0) return null;
   if (settings.publish_mode !== 'auto') return 'None start until Publish mode is auto.';
   if ((settings.scout_interval_hours ?? 24) <= 0) return 'None start while the topic scout is off.';
-  if (!settings.worker_enabled) return 'None start while the worker is off.';
+  // A site that never saved this one runs its worker, and the agent sends no value for it.
+  if (settings.worker_enabled === false) return 'None start while the worker is off.';
   return null;
 }

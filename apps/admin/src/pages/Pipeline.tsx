@@ -593,7 +593,7 @@ function PlanList({ label, items }: { label: string; items: string[] }) {
 }
 
 /** What the approver decided about the finished page, and every change it made to it. */
-function ApprovalSection({ approval }: { approval: ArticleApproval }) {
+function ApprovalSection({ approval, waiting }: { approval: ArticleApproval; waiting: boolean }) {
   return (
     <PanelSection
       heading={
@@ -603,7 +603,7 @@ function ApprovalSection({ approval }: { approval: ArticleApproval }) {
             value={
               approval.decision === 'approved'
                 ? { tone: 'green', label: 'approved' }
-                : { tone: 'amber', label: 'held for you' }
+                : { tone: 'amber', label: waiting ? 'held for you' : 'was held' }
             }
           />
         </>
@@ -611,7 +611,7 @@ function ApprovalSection({ approval }: { approval: ArticleApproval }) {
     >
       <div className="ap-card">
         <p>{approval.summary}</p>
-        <PlanList label="To settle before it goes out" items={approval.reasons} />
+        <PlanList label={waiting ? 'To settle before it goes out' : 'What it was held for'} items={approval.reasons} />
         {approval.edits.map((edit, i) => (
           <p className="ap-issue" key={i}>
             <ToneBadge
@@ -882,7 +882,7 @@ function ArticlePanel({
     : null;
   const primary = article ? primaryAction(article.status, article.stage) : null;
   const awaitingApproval = article?.status === 'waiting_approval';
-  const approval = article?.approval && <ApprovalSection approval={article.approval} />;
+  const approval = article?.approval && <ApprovalSection approval={article.approval} waiting={awaitingApproval} />;
   const primaryControl = controls && primary && controls[primary].button ? controls[primary] : null;
 
   return (
@@ -995,7 +995,7 @@ function ArticlePanel({
                         Send to editor
                       </button>
                       <span className="ahint">
-                        re-runs edit → SEO review → assemble → publish with your notes applied
+                        re-runs every stage from edit on, with your notes applied
                       </span>
                       <span className="fb-ok" role="status">
                         {feedbackSent && (
@@ -1723,8 +1723,8 @@ function AttemptHistory({
             </table>
           </ScrollTable>
           <p className="sessions-note">
-            Topic searches, and runs recorded before attempts were tracked per stage. The panel does
-            not guess which stage they belonged to.
+            Topic searches and topic picks, and runs recorded before attempts were tracked per stage.
+            The panel does not guess which stage they belonged to.
           </p>
         </PanelSection>
       )}

@@ -730,7 +730,8 @@ export interface Settings {
   max_revision_rounds: number;
   /** How often assembly sends one article back to the writer before it needs a person. */
   max_assembly_rewrite_rounds: number;
-  worker_enabled: boolean;
+  /** Absent until it is first saved, which counts as on. */
+  worker_enabled?: boolean;
   llm: LlmSettings;
   /** Derived server-side, read-only — the API ignores it on save. */
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;

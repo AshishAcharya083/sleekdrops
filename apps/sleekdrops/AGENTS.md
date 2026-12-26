@@ -133,7 +133,8 @@ In-page anchor CTAs are therefore derived from the state that renders their targ
 The rule that script enforces lives in [`src/lib/anchor-integrity.ts`](src/lib/anchor-integrity.ts), unit-tested by its sibling `.test.ts`.
 
 **Nothing on this site claims testing, experience or a person that does not exist.**
-There is no lab, no tester and no named author: the byline is one accountable editorial team, the articles are AI-assisted and human-reviewed, and both facts are stated on the page rather than implied away.
+There is no lab, no tester and no named author: the byline is one accountable editorial team.
+The articles are AI-assisted, and the pipeline can publish one that no person has read, so no page says an editor reviewed it.
 The two standing documents behind that are [`/how-we-research`](src/pages/how-we-research.astro) (the evidence standard, the review cadence, what we do not do) and [`/ai-disclosure`](src/pages/ai-disclosure.astro), and every article links to both from its byline block and its sources block.
 A source with no date or no identifiable publisher is shown as such - a sources list that hides its weak rows is not evidence.
 

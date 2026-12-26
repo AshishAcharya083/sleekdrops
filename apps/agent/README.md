@@ -66,18 +66,27 @@ then reads the whole printed page - title, dek, body, tables and the picks
 beside it - against the research, for anything that could mislead a reader.
 How well a page is written never holds it.
 
-The model answers and code decides what the answer comes to:
+The model answers and code decides what the answer comes to
+(`pipeline/approvalIssues.ts`):
 
+- A page goes out only on an answer that read it as it stands and asked for
+  nothing more. After an edit the page is assembled again and read again, three
+  readings at most. The edits of the third are made as well, and then a closing
+  check reads the page once more and has to clear each point that was left and
+  each change that was made.
 - An issue it does not mention stays open, and so does a problem it found itself.
-- A claim it calls supported needs the words from the research that carry it,
-  and those words are looked up. A claim it calls removed must be gone from the page.
-- It may only take words out (`content/cuts.ts`). An edit that brings in a
-  figure, a name, a link or a citation, that breaks a table, or that together
-  with the others cuts more than 15% of the article is refused. After an
-  edit the page is assembled again and read again, three readings at most. The
-  edits of the third are made as well, and the page goes out on them only when
-  every one was accepted and nothing that reading found is left.
-- A page that has been live, or that it has held before, is never edited.
+- A claim it calls supported needs the words from the research that carry it, one
+  it calls worked out needs what it starts from and the working, and those words
+  are looked up. A claim it calls removed must be gone from the page.
+- What the SEO reviewer itself called serious may come from a live page newer than
+  the research, so the research never settles it. The words have to go.
+- An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
+  brings in a figure, a name, a link or a citation, that breaks a table, that
+  takes out only a "not", or that together with the others cuts more than 15% of
+  the article is refused.
+- A page that has been live, that it has held before, or that a person's feedback
+  was worked into is read but never edited.
+- What a person wrote when they briefed a topic by hand counts as research.
 - Some reviews hold the page without a reading: nothing in it that the top
   search results do not already say, no position taken, no fact to check, or
   more than 12 facts the research does not support.
@@ -118,7 +127,8 @@ Admin extras: the **Published** tab lists every post the site builds from and ca
 post (plus its orphaned pipeline-authored affiliate links) with an automatic
 site rebuild; the article panel has a **feedback box** that requeues the piece
 through `edit → seo_review → assemble → image → publish` with your notes
-applied (original pubDate is kept, `updatedDate` is stamped).
+applied, with `approve` before `publish` on a site set to `auto` (original
+pubDate is kept, `updatedDate` is stamped).
 
 **Hero images by hand.** The image agent's automatic pick is often not good
 enough, so three admin surfaces take a dropped image file (JPEG/PNG/WebP,
@@ -484,17 +494,21 @@ What the log says:
   process is put back on the queue automatically.
 - **Starting articles**: off by default. Set *Automated articles per day*
   (`auto_articles_per_day`, 0-10) with *Publish mode* on `auto` and the scheduler
-  starts that many a day on its own (`pipeline/dailyArticles.ts`). The day is the
-  calendar day of the site's first edition, cut into one slot per article: a site
-  set to 3 gets one in each eight hours. One is in progress at a time, and a new
-  one starts at least an hour after the last start or failure.
+  starts that many a day on its own (`pipeline/dailyArticles.ts`), as long as the
+  worker and the topic scout are on. The day is the calendar day of the site's
+  first edition, cut into one slot per article: a site set to 3 gets one in each
+  eight hours. One is in progress at a time, and a new one starts at least an hour
+  after the last new article or failure.
   - The topic picker chooses among suggestions from finished searches: articles,
     guides and roundups suggested in the last 7 days, and previews whose event is
     between 18 hours and 7 days away. If it cannot answer, the first in line is taken.
-  - A topic whose evidence falls short is replaced by the next pick, up to 4 tries
+  - A topic the pipeline turns down (too little evidence, no product to link, or a
+    draft that keeps failing assembly) is replaced by the next pick, up to 4 tries
     for each article due so far that day, and so is an article you cancel. To stop
-    for the day, set the number to 0. Any other failure is run again after an hour,
-    3 attempts in all.
+    for the day, set the number to 0.
+  - Any other failure, such as an engine fault, a timeout or a missing credential,
+    is run again after an hour, 3 attempts in all. The day's last topic still gets
+    its own, so a day can end up to two tries over.
   - An article the approver holds waits for you and does not count as published.
     Another topic takes its place, until 2 wait for each article due so far that day.
   - With no suitable topic waiting, the topic scout searches again after 6 hours

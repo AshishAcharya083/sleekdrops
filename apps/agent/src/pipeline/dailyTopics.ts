@@ -41,11 +41,16 @@ export async function anyTopicEligible(platformId: string): Promise<boolean> {
   return row.eligible;
 }
 
-/** Which side of the explainer rotation is due; null when the site does not rotate. */
+/** Which side of the explainer rotation is due; null when either may be taken. */
 export type RotationTurn = 'preview' | 'explainer' | null;
 
-/** The turn after the last of the site's own articles that went out: an explainer after a preview, otherwise a preview. */
-export async function rotationTurn(platformId: string, rotates: boolean): Promise<RotationTurn> {
+/**
+ * The turn after the last of the site's own articles that went out: an
+ * explainer after a preview, otherwise a preview. Either, once one of the kind
+ * that is due was started since `dayStart` and did not go out: topics of one
+ * kind tend to fall short together, and the day would pass on them.
+ */
+export async function rotationTurn(platformId: string, rotates: boolean, dayStart: Date): Promise<RotationTurn> {
   if (!rotates) return null;
   const [last] = await q<{ post_type: string }>(
     `SELECT post_type FROM articles
@@ -53,7 +58,14 @@ export async function rotationTurn(platformId: string, rotates: boolean): Promis
       ORDER BY created_at DESC, id DESC LIMIT 1`,
     [platformId],
   );
-  return last?.post_type === 'preview' ? 'explainer' : 'preview';
+  const turn = last?.post_type === 'preview' ? 'explainer' : 'preview';
+  const missed = await q(
+    `SELECT 1 FROM articles
+      WHERE platform_id = $1 AND daily_auto AND pub_date IS NULL AND created_at >= $2
+        AND (post_type = 'preview') = $3 LIMIT 1`,
+    [platformId, dayStart, turn === 'preview'],
+  );
+  return missed.length > 0 ? null : turn;
 }
 
 /**

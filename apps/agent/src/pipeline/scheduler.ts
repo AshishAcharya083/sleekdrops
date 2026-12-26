@@ -79,7 +79,7 @@ export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = 
   const day = await daySoFar(platform);
   if (dailyPlan(settings, day).state !== 'due') return null;
   if (day.retryId !== null) return tryAgain(platform, day.retryId, deps);
-  const choice = await chooseTopic(platform, deps);
+  const choice = await chooseTopic(platform, day.startsAt, deps);
   return choice && commissionArticle(platform, choice, deps);
 }
 
@@ -99,11 +99,12 @@ async function tryAgain(platform: Platform, articleId: string, deps: SchedulerDe
 /**
  * The topic picker's choice. The first topic in line when there is only one,
  * or when the picker cannot answer: a day's article is worth more than the
- * best topic for it. Null when no topic waits, or while the Claude usage hold
- * is on, since the article could not be researched either.
+ * best topic for it. Null when no topic waits, or when the Claude usage hold
+ * stops the picker, since the article could not be researched either.
  */
-async function chooseTopic(platform: Platform, deps: SchedulerDeps): Promise<TopicChoice | null> {
-  const topics = await topicCandidates(platform.id, await rotationTurn(platform.id, await explainerRotationOn(platform.id)));
+async function chooseTopic(platform: Platform, dayStart: Date, deps: SchedulerDeps): Promise<TopicChoice | null> {
+  const turn = await rotationTurn(platform.id, await explainerRotationOn(platform.id), dayStart);
+  const topics = await topicCandidates(platform.id, turn);
   const [first] = topics;
   if (!first) return null;
   if (topics.length === 1) return { topic: first, pickedBy: 'order', session: null };
