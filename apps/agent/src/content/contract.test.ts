@@ -21,6 +21,7 @@ import {
   parseOffsetTimestamp,
   PROVENANCES,
   sourceSchema,
+  storedHeroImage,
   SUB_SCORE_TOLERANCE,
   validateArticle,
   voiceById,
@@ -156,6 +157,14 @@ test("the trust vocabulary mirrors the site's", () => {
     trust.BADGE_KINDS.filter((kind) => trust.BADGE_REGISTRY[kind].enabled),
   );
   assert.equal(SUB_SCORE_TOLERANCE, trust.SUB_SCORE_TOLERANCE);
+});
+
+test('an article has a hero only when its frontmatter stores one that can be published', () => {
+  const hero = 'https://images.example/hero.jpg';
+  assert.equal(storedHeroImage({ title: 'A piece', heroImage: hero }), hero);
+  for (const frontmatter of [null, {}, { heroImage: '' }, { heroImage: 'hero.jpg' }, { heroImage: 7 }]) {
+    assert.equal(storedHeroImage(frontmatter), null);
+  }
 });
 
 // Pinned by the same example in apps/peakodds/src/lib/unresolved-go-links.ts's test.

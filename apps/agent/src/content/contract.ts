@@ -451,6 +451,12 @@ export const frontmatterSchema = z.object({
 
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
 
+/** The hero image stored frontmatter carries; null when it carries none that can be published. */
+export function storedHeroImage(frontmatter: Record<string, unknown> | null): string | null {
+  const heroImage = frontmatterSchema.shape.heroImage.safeParse(frontmatter?.heroImage);
+  return heroImage.success ? (heroImage.data ?? null) : null;
+}
+
 /** The hero alt text stored frontmatter carries; null when it carries none. */
 export function storedHeroAlt(frontmatter: Record<string, unknown> | null): string | null {
   const heroAlt = frontmatterSchema.shape.heroAlt.safeParse(frontmatter?.heroAlt);

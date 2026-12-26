@@ -8,6 +8,7 @@
 // keeps. The rebuild takes roughly 90 seconds, so the gate polls rather than
 // waits once, and gives up long after the slowest plausible build instead of
 // holding an item forever.
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import type { RenderedPayload } from './types.js';
 
 /**
@@ -143,7 +144,7 @@ export const fetchPage: PageFetcher = async (url) => {
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SleekDropsBot/1.0; +https://sleekdrops.com)' },
+      headers: { 'User-Agent': BOT_USER_AGENT },
     });
     return { status: res.status, body: await res.text() };
   } finally {

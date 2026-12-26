@@ -16,6 +16,7 @@ import {
   isFinalResponse,
   stringifyContent,
 } from '@google/adk';
+import type { Part } from '@google/genai';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
 import type { ChatOptions, LlmResult, LlmSettings } from './index.js';
@@ -52,7 +53,7 @@ function geminiModel(model: string, settings: LlmSettings): Gemini {
 }
 
 /** What a call is asked: each picture after its label, then the prompt. */
-export function geminiParts({ prompt, images = [] }: Pick<ChatOptions, 'prompt' | 'images'>) {
+export function geminiParts({ prompt, images = [] }: Pick<ChatOptions, 'prompt' | 'images'>): Part[] {
   return [
     ...images.flatMap(({ label, jpeg }) => [
       { text: label },

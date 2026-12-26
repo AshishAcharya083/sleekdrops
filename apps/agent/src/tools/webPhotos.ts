@@ -4,10 +4,15 @@
 // downloaded and cut to the frame the site shows them in. Which of them suits
 // the article is the image agent's call.
 import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
-import { MIB_BYTES } from '../lib/byteUnits.js';
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
+import { KIB_BYTES } from '../lib/byteUnits.js';
 import { errorText } from '../lib/errorText.js';
+import { hostLabel } from '../lib/hostLabel.js';
+import { httpStatusErrorOf } from '../lib/httpStatusError.js';
+import { isTimeout } from '../lib/isTimeout.js';
 import { plural } from '../lib/plural.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
+import { unreachableError } from '../lib/unreachableError.js';
 import { imageFingerprint, MAX_HERO_IMAGE_BYTES, sniffImageMime } from './heroImages.js';
 import { productReader } from './webpage.js';
 import { imageSearch, type ImageHit, type ImageSearchOptions, type ImageSite, webSearch } from './webSearch.js';
@@ -15,6 +20,10 @@ import { imageSearch, type ImageHit, type ImageSearchOptions, type ImageSite, we
 /** What a search is after: a product, anywhere on the web, or an everyday scene, in the free photo libraries. */
 export const PHOTO_SUBJECTS = ['product', 'scene'] as const;
 export type PhotoSubject = (typeof PHOTO_SUBJECTS)[number];
+
+export function isPhotoSubject(value: unknown): value is PhotoSubject {
+  return typeof value === 'string' && (PHOTO_SUBJECTS as readonly string[]).includes(value);
+}
 
 export interface PhotoSearch {
   query: string;
@@ -45,9 +54,9 @@ const HERO_FRAME: JpegFit = {
   minAspect: HERO_ASPECT,
   maxAspect: HERO_ASPECT,
   maxWidth: 1920,
-  maxBytes: 600_000,
+  maxBytes: 600 * KIB_BYTES,
   // The site loads the whole file on every card that shows the article.
-  goodBytes: 300_000,
+  goodBytes: 300 * KIB_BYTES,
   extendPlainBackground: true,
 };
 /** Narrower than this a hero is blurred across the top of an article. */
@@ -141,7 +150,10 @@ const NEVER_USED: ReadonlySet<string> = new Set([
 
 const isOn = (url: URL, site: string): boolean => url.hostname === site || url.hostname.endsWith(`.${site}`);
 
-const isNeverUsed = (address: string): boolean => new URL(address).hostname.split('.').some((name) => NEVER_USED.has(name));
+/** The names an address's host is made of, such as "shop", "acme" and "com". */
+const hostNames = (address: string): string[] => hostLabel(new URL(address)).split('.');
+
+const isNeverUsed = (address: string): boolean => hostNames(address).some((name) => NEVER_USED.has(name));
 
 /** The hit at the address its photo is downloaded from, or nothing when it is not one to use. */
 function usable(hit: ImageHit, of: PhotoSubject): ImageHit[] {
@@ -167,15 +179,24 @@ function firstOfEach<T>(items: readonly T[], key: (item: T) => string): T[] {
 /** Takes one step of a sweep. A step that fails finds nothing, and the sweep's outcome says why. */
 type Attempt = <T>(step: string, take: () => Promise<T[]>) => Promise<T[]>;
 
-const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The words of a text as an address spells them: in lower case, without accents or apostrophes. */
+const wordsOf = (text: string): string[] =>
+  text.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
-/** The words of a product's name to look for in an address, where a single letter or digit turns up by chance. */
-const longWordsOf = (product: string): string[] => wordsOf(product).filter((word) => word.length > 1);
-
-/** Whether a page is on the site of the product's maker: one of the site's names starts with a word of the product's. */
+/**
+ * Whether a page is on the site of the product's maker. One of the names in its
+ * host has to be how the product's name begins, with the whole first word at
+ * least: dyson for "Dyson V15 Detect", frankgreen for "Frank Green Ceramic Cup".
+ * A host that adds a word of its own is as often a fan's or a reviewer's:
+ * appleinsider.com is not Apple's.
+ */
 function isMakers(page: string, product: string): boolean {
-  const words = longWordsOf(product);
-  return new URL(page).hostname.split('.').some((name) => words.some((word) => name.startsWith(word)));
+  const words = wordsOf(product);
+  const [brand = ''] = words;
+  const productName = words.join('');
+  return hostNames(page)
+    .map((name) => name.replaceAll('-', ''))
+    .some((name) => name.length >= brand.length && productName.startsWith(name));
 }
 
 /**
@@ -184,8 +205,9 @@ function isMakers(page: string, product: string): boolean {
  * answer with twenty pictures of something else, as Bing does.
  */
 function isOfProduct({ description, page, url }: ImageHit, product: string): boolean {
-  const words = longWordsOf(product);
-  const about = `${description} ${page} ${url}`.toLowerCase();
+  // A single letter or digit turns up in an address by chance.
+  const words = wordsOf(product).filter((word) => word.length > 1);
+  const about = wordsOf(`${description} ${page} ${url}`).join(' ');
   return isMakers(page, product) || words.filter((word) => about.includes(word)).length >= words.length / 2;
 }
 
@@ -253,24 +275,33 @@ async function picturesFor({ query, of }: PhotoSearch, attempt: Attempt, deps: W
   return [...pictures, ...anywhere];
 }
 
-async function download(url: string, request: typeof fetch): Promise<Buffer> {
+/** What an address answers with, read only until it is more than a hero may have. */
+async function read(url: string, request: typeof fetch): Promise<{ status: number; data: Buffer | null }> {
   const res = await request(url, {
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; SleekDropsBot/1.0)',
-      Accept: 'image/jpeg,image/png,image/webp',
-    },
+    headers: { 'User-Agent': BOT_USER_AGENT, Accept: 'image/jpeg,image/png,image/webp' },
   });
-  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} fetching ${url}`);
+  if (!res.ok || !res.body) return { status: res.status, data: null };
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   for await (const chunk of res.body) {
-    bytes += chunk.length;
-    if (bytes > MAX_HERO_IMAGE_BYTES) throw new Error(`${url} is larger than ${MAX_HERO_IMAGE_BYTES / MIB_BYTES} MB`);
     chunks.push(chunk);
+    bytes += chunk.length;
+    if (bytes > MAX_HERO_IMAGE_BYTES) break;
   }
-  const data = Buffer.concat(chunks);
-  if (!sniffImageMime(data)) throw new Error(`${url} is not a JPEG, PNG or WebP`);
+  return { status: res.status, data: Buffer.concat(chunks) };
+}
+
+/** The image at an address. The model reads why one failed as well, so an error names the site but never quotes it. */
+async function download(url: string, request: typeof fetch): Promise<Buffer> {
+  const site = hostLabel(new URL(url));
+  const { status, data } = await read(url, request).catch((err: unknown) => {
+    if (!isTimeout(err)) throw unreachableError(site, err);
+    throw new Error(`${site} photo download did not finish within ${DOWNLOAD_TIMEOUT_MS / SECOND_MS}s`, { cause: err });
+  });
+  if (!data) throw httpStatusErrorOf(site, 'photo download', status, '');
+  if (data.length > MAX_HERO_IMAGE_BYTES) throw new Error(`${site} photo download is larger than a hero may be`);
+  if (!sniffImageMime(data)) throw new Error(`${site} photo download is not a JPEG, PNG or WebP`);
   return data;
 }
 

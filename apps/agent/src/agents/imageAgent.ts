@@ -19,8 +19,11 @@ import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
 import { generateImageWithFallback, imageMadeBy, type ImageGenerator } from '../llm/genai.js';
 import { chatJson, schemaCheck, type ImageModel, type UsageTracker } from '../llm/index.js';
+import { shapeOf } from '../llm/replyShape.js';
+import { KIB_BYTES } from '../lib/byteUnits.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
+import { hostLabel } from '../lib/hostLabel.js';
 import { createLogger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
@@ -28,7 +31,14 @@ import { productSearchTerm } from '../tools/amazon.js';
 import { listPosts } from '../tools/contentStore.js';
 import { pipelineHeroObjectName } from '../tools/heroImages.js';
 import { storageConfigured, uploadPublicImage } from '../tools/storage.js';
-import { findWebPhotos, PHOTO_SUBJECTS, type PhotoSearch, type WebPhoto, type WebPhotoDeps } from '../tools/webPhotos.js';
+import {
+  findWebPhotos,
+  PHOTO_SUBJECTS,
+  type PhotoSearch,
+  type PhotoSubject,
+  type WebPhoto,
+  type WebPhotoDeps,
+} from '../tools/webPhotos.js';
 import { agentGoalBlock, withAgentGoal, type PromptContext } from './context.js';
 import type { HeroImageSource } from '../distribution/types.js';
 import type { ArticleRow } from '../pipeline/types.js';
@@ -66,14 +76,36 @@ const DRAWS_ITS_OWN_ARTWORK: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID
 
 const ROUNDS = 2;
 const SEARCHES_PER_ROUND = 3;
+/** The rest look for a scene, so there is something to show when no photo of a product will do. */
+const MAX_PRODUCT_SEARCHES = 2;
 /** How many of the site's latest heroes the plan steers away from. */
 const RECENT_HEROES = 12;
 const MAX_PRODUCTS = 8;
 const MAX_REASON_CHARS = 240;
-const MAX_ALT_CHARS = 200;
+/** Some screen readers break a longer one into pieces. */
+const MAX_ALT_CHARS = 125;
+const MAX_ADDRESS_CHARS = 140;
+const MAX_CAPTION_CHARS = 200;
 
 /** What the model is shown of each photo: enough to read a watermark by, at a fraction of the tokens. */
-const PREVIEW: JpegFit = { minAspect: 1.7, maxAspect: 1.8, maxWidth: 768, maxBytes: 200_000 };
+const PREVIEW: JpegFit = { minAspect: 1.7, maxAspect: 1.8, maxWidth: 768, maxBytes: 200 * KIB_BYTES };
+
+/** What the model is told of each kind of search. */
+const SUBJECT_GUIDE: Readonly<Record<PhotoSubject, string>> = {
+  product: `looks across the whole web for photos of one product. Write its name,
+  brand and model as its maker writes them, such as "Dyson V15 Detect". What is not
+  part of the name would lose photos: the kind of thing it is, a price, a year,
+  "best" or "review".`,
+  scene: `looks in free photo libraries. Write two to five plain words for
+  something a camera can see, such as "suitcase open on bed" or "kettle on gas
+  stove": the everyday thing the article is about, never a brand, a policy, a
+  figure or a date. When the scene looks different from one country to the next,
+  as houses, streets, money and beaches do, name a place the article is about, or
+  else the readers' country.`,
+};
+
+/** A kind of search as a prompt names it: always one the reply may give. */
+const kind = (subject: PhotoSubject): string => `"${subject}"`;
 
 const photoPlanSchema = z.object({
   searches: z.array(z.object({ query: z.string().trim().min(1), of: z.enum(PHOTO_SUBJECTS) })).min(1),
@@ -81,10 +113,15 @@ const photoPlanSchema = z.object({
 
 const photoChoiceSchema = (photos: number) =>
   z.object({
-    /** The photo's number, or null when none will do. */
-    pick: z.number().int().min(1).max(photos).nullable(),
-    alt: z.string().nullable(),
-    reason: z.string(),
+    pick: z.number().int().min(1).max(photos).nullable().describe("the photo's number, or null when every photo is ruled out"),
+    alt: z
+      .string()
+      .nullable()
+      .describe(
+        `what the photo shows, for someone who cannot see it, in one plain sentence of at most ${MAX_ALT_CHARS} characters; ` +
+          'name a product only when the photo, its caption or its page names it; null without a pick',
+      ),
+    reason: z.string().describe('one sentence: why this one, or why none will do'),
   });
 
 type PhotoChoice = z.infer<ReturnType<typeof photoChoiceSchema>>;
@@ -107,8 +144,8 @@ const asList = (lines: readonly string[]): string => lines.map((line) => `- ${li
 
 /** Where a photo was found and what it is called there. Often only the page's address names the product. */
 function foundAt({ page, description }: WebPhoto): string {
-  const { hostname, pathname } = new URL(page);
-  return `${excerpt(`${hostname}${pathname}`, 140)} - "${excerpt(description, 200)}"`;
+  const address = new URL(page);
+  return `${excerpt(`${hostLabel(address)}${address.pathname}`, MAX_ADDRESS_CHARS)} - "${excerpt(description, MAX_CAPTION_CHARS)}"`;
 }
 
 function pictureEditor({ platform }: PromptContext): string {
@@ -146,24 +183,15 @@ async function planSearches(
 
 ${articleBrief(article)}
 
-Give ${SEARCHES_PER_ROUND} searches. Each is one of two kinds:
-- "product" looks across the whole web for photos of one product. Write its name,
-  brand and model as its maker writes them, such as "Dyson V15 Detect". What is not
-  part of the name would lose photos: the kind of thing it is, a price, a year,
-  "best" or "review".
-- "scene" looks in free photo libraries. Write two to five plain words for
-  something a camera can see, such as "suitcase open on bed" or "kettle on gas
-  stove": the everyday thing the article is about, never a brand, a policy, a
-  figure or a date. When the scene looks different from one country to the next,
-  as houses, streets, money and beaches do, name a place the article is about, or
-  else the readers' country.
+Give ${SEARCHES_PER_ROUND} searches. Each is one of these kinds:
+${PHOTO_SUBJECTS.map((subject) => `- ${kind(subject)} ${SUBJECT_GUIDE[subject]}`).join('\n')}
 
 Would a reader use this article to choose or buy a physical product that is named
-above? If so, make up to two of the searches "product", first for products named in
+above? If so, make up to ${MAX_PRODUCT_SEARCHES} of the searches ${kind('product')}, first for products named in
 the title or the summary and then in the order they are listed, and the rest
-"scene". If not, as with a rule, a bill, a plan or a service, make them all
-"scene", even when products are listed. A prescription medicine is never a
-"product" search: showing its name to the public can count as advertising it,
+${kind('scene')}. If not, as with a rule, a bill, a plan or a service, make them all
+${kind('scene')}, even when products are listed. A prescription medicine is never a
+${kind('product')} search: showing its name to the public can count as advertising it,
 which many countries forbid. Every search is for a different picture.`,
         ...(recentHeroes.length > 0
           ? [`These pictures are already on the site's latest articles, so look for something else:\n${asList(recentHeroes)}`]
@@ -172,7 +200,7 @@ which many countries forbid. Every search is for a different picture.`,
           ? [`These searches found nothing that can be used, so try different ones, plainer and wider:\n${asList(tried)}`]
           : []),
         `Reply with JSON only:
-{"searches": [{"query": "...", "of": "product" or "scene"}]}`,
+${shapeOf(photoPlanSchema)}`,
       ].join('\n\n'),
     },
     tracker,
@@ -184,6 +212,7 @@ which many countries forbid. Every search is for a different picture.`,
 /** One look at every photo, for the one a picture editor would run. */
 async function choosePhoto({ ctx, article, model, tracker }: ModelRun, photos: readonly WebPhoto[]): Promise<PhotoChoice> {
   const previews = await Promise.all(photos.map((photo) => toJpeg(photo.jpeg, PREVIEW)));
+  const schema = photoChoiceSchema(photos.length);
   return chatJson<PhotoChoice>(
     {
       platformId: ctx.platform.id,
@@ -225,13 +254,11 @@ a product few readers know by sight may lose to a lively photo of the same kind 
 thing in use.
 
 Reply with JSON only:
-{"pick": <the photo's number, or null when every photo is ruled out>,
- "alt": "<what the photo shows, for someone who cannot see it, in one plain sentence of at most 125 characters; name a product only when the photo, its caption or its page names it; null without a pick>",
- "reason": "<one sentence: why this one, or why none will do>"}
+${shapeOf(schema)}
 A wrong photo is worse than none, so do not settle for one that breaks a rule.`,
     },
     tracker,
-    schemaCheck(photoChoiceSchema(photos.length)),
+    schemaCheck(schema),
   );
 }
 

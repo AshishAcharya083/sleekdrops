@@ -13,7 +13,7 @@
 // same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
-import { MONETISED_INTENTS } from '../content/contract.js';
+import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { offersForArticle } from '../db/offers.js';
@@ -104,9 +104,12 @@ export { STAGE_TIMEOUT_SECONDS } from './budgets.js';
 /** Stages that run deterministic code — no LLM chat, no model to pick. */
 export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
 
+/** Whether an article has its hero already: the operator's, or one an earlier pass stored. The image stage keeps it. */
+const hasHero = (article: ArticleRow): boolean => Boolean(article.hero_image_url || storedHeroImage(article.frontmatter));
+
 /** Whether this run needs a model. An article that has its hero asks the image agent nothing. */
 function needsModel(article: ArticleRow, stage: Exclude<Stage, 'done'>): boolean {
-  if (stage === 'image' && (article.hero_image_url || article.frontmatter?.heroImage)) return false;
+  if (stage === 'image' && hasHero(article)) return false;
   return !NO_LLM_AGENTS.has(STAGE_AGENT[stage]);
 }
 
@@ -470,7 +473,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         // already stamped it into frontmatter. Searching would be waste.
         await updateArticle(article, { hero_image_source: 'operator' });
         summary = 'operator-supplied hero image — image search skipped';
-      } else if (existing.heroImage) {
+      } else if (hasHero(article)) {
         summary = 'hero image already set — keeping it';
       } else {
         const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);

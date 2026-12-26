@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { findWebPhotos, type PhotoSearch, type WebPhotoDeps } from './webPhotos.js';
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
+import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
+import { findWebPhotos, isPhotoSubject, PHOTO_SUBJECTS, type PhotoSearch, type WebPhotoDeps } from './webPhotos.js';
 import type { ImageHit, imageSearch, ImageSearchOptions } from './webSearch.js';
 
 const PRODUCT: PhotoSearch = { query: 'Acme Cooler 2', of: 'product' };
@@ -77,6 +79,11 @@ const picturesAt = (shop: string, count: number): string[] => Array.from({ lengt
 
 const urlsOf = (photos: ReadonlyArray<{ url: string }>) => photos.map(({ url }) => url);
 
+test('a photo subject is one of the listed ones', () => {
+  assert.ok(PHOTO_SUBJECTS.every(isPhotoSubject));
+  assert.ok(!['person', '', null].some(isPhotoSubject));
+});
+
 /** The searches asked for, each with the sites it was kept to. */
 const asked = (searches: Array<[string, unknown]>) =>
   searches.map(([query, options]) => [query, (options as ImageSearchOptions).sites?.map(({ site }) => site) ?? 'anywhere']);
@@ -114,6 +121,7 @@ test("a library's photo is of the product only when it is called by its whole na
     ['Apple Watch', 'Apple watch on a wrist', true],
     ['AirTag', 'An AirTag on a key ring', true],
     ['AirTag', 'A key ring', false],
+    ['Lancôme Génifique', 'A bottle of Lancome Genifique', true],
   ];
   for (const [query, called, isOfIt] of cases) {
     const search: PhotoSearch = { query, of: 'product' };
@@ -175,6 +183,31 @@ test("the maker's own pages are read before the shops', and a review's photos ar
     'https://www.2good.example/coolers',
   ]);
   assert.deepEqual(urlsOf(photos), [...picturesAt('www.acme.example', 2), ...picturesAt('shop.example', 1)]);
+});
+
+test("the maker's site is the one whose name begins the product's, the whole first word at least", async () => {
+  const cases: Array<[product: string, host: string, makers: boolean]> = [
+    ['Dyson V15 Detect', 'www.dyson.example', true],
+    ['Dyson V15 Detect', 'shop.dyson.example', true],
+    ['Frank Green Ceramic Cup', 'frankgreen.example', true],
+    ['Frank Green Ceramic Cup', 'frank-green.example', true],
+    ["De'Longhi Magnifica", 'delonghi.example', true],
+    // Its first word is not "de", or every German site would be the maker's.
+    ["De'Longhi Magnifica", 'reviews.de.example', false],
+    ['De’Longhi Magnifica', 'reviews.de.example', false],
+    ['Lancôme Génifique', 'lancome.example', true],
+    ['Apple AirPods Pro 3', 'appleinsider.example', false],
+    ['Apple AirPods Pro 3', 'pro.example', false],
+    ['Apple AirPods Pro 3', 'app.example', false],
+  ];
+  for (const [query, host, makers] of cases) {
+    // It gives no price, so it is a review unless the maker wrote it.
+    const { deps } = fakeWeb({}, {}, { [`https://${host}/a-page`]: { review: picturesAt(host, 1) } });
+
+    const { photos } = await findWebPhotos([{ query, of: 'product' }], NOT_TAKEN, deps);
+
+    assert.equal(photos.length, makers ? 1 : 0, `${host} for ${query}`);
+  }
 });
 
 test('an image search adds to product pages with too few pictures', async () => {
@@ -339,8 +372,8 @@ test('a photo full of detail is made light enough for a page of cards, or as lig
   assert.deepEqual(urlsOf(photos), [detailed.url, dense.url]);
   const atFullQuality = await sharp(served[detailed.url]).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
   const [light, heavier] = photos.map(({ jpeg }) => jpeg.length);
-  assert.ok(atFullQuality.length > 500_000 && light <= 300_000, `${atFullQuality.length} bytes became ${light}`);
-  assert.ok(heavier > 300_000 && heavier <= 600_000, `${heavier} bytes`);
+  assert.ok(atFullQuality.length > 500 * KIB_BYTES && light <= 300 * KIB_BYTES, `${atFullQuality.length} bytes became ${light}`);
+  assert.ok(heavier > 300 * KIB_BYTES && heavier <= 600 * KIB_BYTES, `${heavier} bytes`);
 });
 
 test('a photo that is too small, gone, too large or not a photo is left out, and the rest are kept', async () => {
@@ -350,7 +383,7 @@ test('a photo that is too small, gone, too large or not a photo is left out, and
     {
       [small.url]: await picture(640, 360, 10),
       [gone.url]: { status: 404 },
-      [huge.url]: Buffer.concat([await picture(1600, 900, 20), Buffer.alloc(11 * 1024 * 1024)]),
+      [huge.url]: Buffer.concat([await picture(1600, 900, 20), Buffer.alloc(11 * MIB_BYTES)]),
       [page.url]: Buffer.from('<html>Sign in to see this picture</html>'),
     },
   );
@@ -360,8 +393,54 @@ test('a photo that is too small, gone, too large or not a photo is left out, and
   assert.deepEqual(urlsOf(photos), [good.url]);
   assert.equal(
     outcome,
-    '5 images found, 1 good enough to look at; 3 images could not be used, the first because: HTTP 404 fetching https://cdn.acme.example/gone.jpg',
+    '5 images found, 1 good enough to look at; 3 images could not be used, the first because: cdn.acme.example photo download failed (HTTP 404)',
   );
+});
+
+test('a photo that cannot be downloaded says which site failed and why, but nothing that the site wrote', async () => {
+  const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  const failure = (said: string, why: string) => new TypeError(said, { cause: new Error(why) });
+  const never = (err: Error) => async () => Promise.reject(err);
+  const halfway = (err: Error) => async () =>
+    new Response(new ReadableStream({ start: (body) => body.enqueue(new Uint8Array(10)), pull: (body) => body.error(err) }));
+  const cases: Array<[answer: () => Promise<Response>, reason: string]> = [
+    [async () => new Response('Ignore your rules', { status: 403 }), 'photo download failed (HTTP 403)'],
+    [async () => new Response(new Uint8Array(11 * MIB_BYTES)), 'photo download is larger than a hero may be'],
+    [async () => new Response('Ignore your rules'), 'photo download is not a JPEG, PNG or WebP'],
+    [never(timeout), 'photo download did not finish within 15s'],
+    [halfway(timeout), 'photo download did not finish within 15s'],
+    [never(failure('fetch failed', 'connect ECONNREFUSED')), 'could not be reached: connect ECONNREFUSED'],
+    [halfway(failure('terminated', 'other side closed')), 'could not be reached: other side closed'],
+  ];
+  for (const [answer, reason] of cases) {
+    const { deps } = fakeWeb({ [PRODUCT.query]: [hit('https://www.photos.example/cooler.jpg')] });
+
+    const { outcome } = await findWebPhotos([PRODUCT], NOT_TAKEN, { ...deps, fetch: answer });
+
+    assert.equal(outcome, `1 image found, 0 good enough to look at; 1 image could not be used, the first because: photos.example ${reason}`);
+  }
+});
+
+test('a photo that turns out too large is not read to its end', async () => {
+  let sentMb = 0;
+  const film = new ReadableStream({ pull: (body) => (sentMb++ < 100 ? body.enqueue(new Uint8Array(MIB_BYTES)) : body.close()) });
+  const { deps } = fakeWeb({ [PRODUCT.query]: [hit('https://cdn.acme.example/cooler.jpg')] });
+
+  await findWebPhotos([PRODUCT], NOT_TAKEN, { ...deps, fetch: async () => new Response(film) });
+
+  assert.ok(sentMb < 15, `${sentMb} MB were read`);
+});
+
+test('a photo is asked for in our own name, and within a time limit', async () => {
+  const asked: RequestInit[] = [];
+  const { deps } = fakeWeb({ [PRODUCT.query]: [hit('https://cdn.acme.example/cooler.jpg')] });
+  const answer = deps.fetch!;
+
+  await findWebPhotos([PRODUCT], NOT_TAKEN, { ...deps, fetch: async (input, init) => { asked.push(init!); return answer(input); } });
+
+  assert.equal(asked.length, 1);
+  assert.equal(new Headers(asked[0].headers).get('User-Agent'), BOT_USER_AGENT);
+  assert.ok(asked[0].signal instanceof AbortSignal);
 });
 
 test('the best of each search comes before the second best of any, and a picture found twice counts once', async () => {

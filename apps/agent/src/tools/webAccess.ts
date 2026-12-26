@@ -6,9 +6,11 @@ import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
+import { isTimeout } from '../lib/isTimeout.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { isThisMachine } from '../lib/thisMachine.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../lib/timeUnits.js';
+import { unreachableError } from '../lib/unreachableError.js';
 
 const SERVICE = 'web access';
 const SEARCH_TIMEOUT_MS = 30 * SECOND_MS;
@@ -218,7 +220,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
     // on time even when the abort never reaches the body read.
     return withDeadline(
       timeoutMs,
-      () => exchange().catch((err: unknown) => Promise.reject(isTimeout(err) ? timedOut() : unreachable(err))),
+      () => exchange().catch((err: unknown) => Promise.reject(isTimeout(err) ? timedOut() : unreachableError(SERVICE, err))),
       timedOut,
     );
   }
@@ -319,10 +321,6 @@ function unreadableReason(reason: string): string {
   return `${SERVICE} could not read the page: ${excerpt(reason, UNREADABLE_REASON_CHARS)}`;
 }
 
-function isTimeout(err: unknown): boolean {
-  return err instanceof Error && err.name === 'TimeoutError';
-}
-
 /**
  * Why nothing may be sent with these settings, or null when it may. The address
  * is parsed, because fetch also reads "http:/host" as plain http to that host.
@@ -340,11 +338,4 @@ function settingsProblem(address: string, token: string): string | null {
     return 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine';
   }
   return null;
-}
-
-function unreachable(err: unknown): Error {
-  const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
-  const code = cause instanceof Error && 'code' in cause ? String(cause.code) : '';
-  const reason = cause instanceof Error ? cause.message || code || cause.name : String(cause);
-  return new Error(`${SERVICE} could not be reached: ${reason}`, { cause: err });
 }

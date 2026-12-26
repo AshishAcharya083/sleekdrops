@@ -83,19 +83,29 @@ test('a Claude pick without an Anthropic key refuses to start when the site sign
   );
 });
 
-test('an article needs the image agent to sign in only while it has no hero', { skip }, async () => {
+test('an article keeps the hero it has, and only one without needs the image agent to sign in', { skip }, async () => {
   await configure({ prose_engine: 'claude', claude_auth: 'api_key' });
-  const imageStage = async (hero: Partial<ArticleRow>) => {
-    const queued = await insertArticle({ platform_id: SITE, stage: 'image', status: 'queued', ...hero });
+  const outcomeOf = async (fields: Partial<ArticleRow>) => {
+    const queued = await insertArticle({ platform_id: SITE, stage: 'image', status: 'queued', ...fields });
     await runStage(queued);
     const [ran] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [queued.id]);
-    return [ran.stage, ran.status, ran.error?.split('.')[0] ?? null];
+    const [session] = await q<{ summary: string }>('SELECT summary FROM agent_sessions WHERE article_id = $1', [queued.id]);
+    return [ran.stage, ran.status, ran.error?.split('.')[0] ?? session.summary];
   };
   const HERO = 'https://images.example/hero.jpg';
 
-  assert.deepEqual(await imageStage({ hero_image_url: HERO }), ['publish', 'waiting_approval', null]);
-  assert.deepEqual(await imageStage({ frontmatter: { heroImage: HERO } }), ['publish', 'waiting_approval', null]);
-  assert.deepEqual(await imageStage({}), ['image', 'failed', 'image_agent is set to run on claude-opus-5']);
+  assert.deepEqual(await outcomeOf({ hero_image_url: HERO }), [
+    'publish',
+    'waiting_approval',
+    'operator-supplied hero image — image search skipped',
+  ]);
+  assert.deepEqual(await outcomeOf({ frontmatter: { heroImage: HERO } }), [
+    'publish',
+    'waiting_approval',
+    'hero image already set — keeping it',
+  ]);
+  assert.deepEqual(await outcomeOf({}), ['image', 'failed', 'image_agent is set to run on claude-opus-5']);
+  assert.deepEqual(await outcomeOf({ stage: 'edit', hero_image_url: HERO }), ['edit', 'failed', 'editor is set to run on claude-opus-5']);
 });
 
 test('an override is held to the engine its model id names, not the toggle', { skip }, async () => {

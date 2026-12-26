@@ -7,6 +7,7 @@
 // cookies. Markup is stripped and the text is capped, because this lands in a
 // model prompt and an uncapped page would eat the context window the evidence
 // needs.
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { type WebAccess, webAccess } from './webAccess.js';
@@ -146,7 +147,7 @@ async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadTex
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; SleekDropsBot/1.0; +https://sleekdrops.com)',
+        'User-Agent': BOT_USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
       },
     });
