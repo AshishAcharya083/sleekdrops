@@ -347,7 +347,7 @@ export interface ArticleApproval {
   decision: 'approved' | 'held';
   /** Why, in a line. */
   summary: string;
-  /** The points a person has to settle; empty when it was approved, or held without a reading. */
+  /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
   reasons: string[];
   /** `after` is empty where the words were cut. */
   edits: Array<{ field: 'title' | 'dek' | 'body'; before: string; after: string }>;

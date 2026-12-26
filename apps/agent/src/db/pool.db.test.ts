@@ -49,6 +49,18 @@ test('a transaction that returns commits and hands back its result', { skip }, a
   assert.deepEqual(await q('SELECT id FROM committed'), [{ id: 7 }]);
 });
 
+test('a connection that drops inside a transaction fails that transaction and nothing else', { skip }, async () => {
+  await assert.rejects(
+    withTransaction(async (client) => {
+      const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      await q('SELECT pg_terminate_backend($1)', [rows[0].pid]);
+      await client.query('SELECT 1');
+    }),
+    /connection/i,
+  );
+  assert.deepEqual(await q('SELECT 1 AS answers'), [{ answers: 1 }]);
+});
+
 test('more queries than the pool has clients all succeed, queued behind the clients it holds', { skip }, async () => {
   const max = pool.options.max;
   const extra = 3;

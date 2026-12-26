@@ -93,8 +93,16 @@ test("another article's slug is taken, and another site's post is not", { skip }
 });
 
 test('an article that is live keeps its slug when it is written again', { skip }, async () => {
+  // The oldest ones have no pub_date.
+  for (const [slug, live] of Object.entries({ [WANTED]: { pub_date: new Date() }, 'cot-mattresses': { published_at: new Date() } })) {
+    await insertPost(q, { platform_id: 'sleekdrops', edition_id: 'au', slug });
+    assert.equal(await slugFor(slug, { slug, ...live }), slug);
+  }
+});
+
+test('an article that never went out has no claim to the post at its slug', { skip }, async () => {
   await insertPost(q, { platform_id: 'sleekdrops', edition_id: 'au', slug: WANTED });
-  assert.equal(await slugFor(WANTED, { slug: WANTED, pub_date: new Date() }), WANTED);
+  assert.equal(await slugFor(WANTED, { slug: WANTED }), `${WANTED}-2`);
 });
 
 test("an article is not given the address of one of the site's own pages", { skip }, async () => {

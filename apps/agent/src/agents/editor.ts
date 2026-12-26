@@ -18,6 +18,7 @@
 // unverified", the fix is to cut or hedge it — not to go and find a number
 // nobody reviewed and slide it into a draft on its way out.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
+import { stripComplianceFooter } from '../content/compliance.js';
 import { voiceFor } from '../content/contract.js';
 import { articleGraphicMenu, GRAPHIC_EDIT_RULE, graphicWritingBrief } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
@@ -141,9 +142,9 @@ export async function runEditor(
   const issues = issuesForEditor(article.seo_review);
   // Same corpus the reviewer scanned against, and the article's own published
   // body excluded for the same reason: a feedback round on a live piece is not
-  // a near-duplicate of itself.
+  // a near-duplicate of itself, and nor is the footer every page carries.
   const corpus = await loadPublishedCorpus(ctx.platform.id, { excludeSlug: article.slug });
-  const slopReport = voiceScanBrief(draft, corpus);
+  const slopReport = voiceScanBrief(stripComplianceFooter(draft, ctx.edition), corpus);
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
   // that are not in the list is prompt the model has to read past.

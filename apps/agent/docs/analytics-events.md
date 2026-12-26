@@ -33,7 +33,7 @@ It tells the agent's events apart from the admin panel's (`admin`) and the sites
 
 Fires when the assemble stage's check rejects a draft and the article has rewrite rounds left (`max_assembly_rewrite_rounds`), so it goes back to the edit stage with the problems as `Assembly - ` issues ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `sendBackFromAssembly`).
 It is sent once per send-back, after the move back to edit has been committed, beside one `assembly sent back` info line with the same ids and counts.
-It is not sent when the stage's result is dropped (its lease was lost or the article moved on), nor when the rounds are spent and the stage fails for a person.
+It is not sent when the stage's result is dropped (its lease was lost or the article moved on), nor when the rounds are spent and the article is turned down.
 
 | Property | Value |
 | --- | --- |
@@ -49,7 +49,7 @@ It is not sent when the stage's result is dropped (its lease was lost or the art
 
 Fires when an article that was sent back from assembly passes the assemble stage and its move to the image stage has been committed.
 It is sent once per send-back cycle: passing clears the pending `Assembly - ` issues, so assembling the same article again sends nothing, and an article that assembles first time never sends it.
-With `assembly_sent_back` it makes a per-article funnel: sent back, then assembled cleanly instead of stalling for a person.
+With `assembly_sent_back` it makes a per-article funnel: sent back, then assembled cleanly instead of being turned down.
 
 | Property | Value |
 | --- | --- |
@@ -72,7 +72,7 @@ Counted per site per week, `held` is how often a person is still needed, and `ap
 | `decision` | `approved` or `held`. |
 | `review_passed` | Whether the SEO review had passed it before the approver saw it. |
 | `edits` | How many sentences the approver cut or reworded. |
-| `reasons` | How many points it left for a person to settle, `0` when it approved or held the article without a reading. |
+| `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article for something else: without a reading, on an answer that could not be used, or because an edit broke the page. |
 | `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |
 

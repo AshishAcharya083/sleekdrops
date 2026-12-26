@@ -20,6 +20,7 @@ import type {
   ProductOffer,
   ResearchDossier,
 } from '../pipeline/types.js';
+import { isCalendarDay } from '../lib/calendarDate.js';
 import { amazonSearchUrl, goSlugsIn, HOME_CURRENCY, parseAmazonUrl } from './contract.js';
 
 /**
@@ -45,7 +46,6 @@ const CURRENCY_PREFIX: Record<string, string> = {
   EUR: '€',
 };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A /go/ slug: lowercase words and digits joined by single hyphens. */
 export const GO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -243,7 +243,7 @@ export function validateOfferUrl(raw: unknown): Validated<string> {
 
 function validateDate(raw: unknown, label: string): Validated<string | null> {
   if (raw === undefined || raw === null || raw === '') return { ok: true, value: null };
-  if (typeof raw !== 'string' || !ISO_DATE.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`))) {
+  if (typeof raw !== 'string' || !isCalendarDay(raw)) {
     return { ok: false, error: `${label} must be a date (YYYY-MM-DD)` };
   }
   return { ok: true, value: raw };

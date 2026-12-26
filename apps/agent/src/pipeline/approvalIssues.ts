@@ -106,20 +106,21 @@ function printed(page: Lookup, words: string): boolean {
   return parts.length > 0 && parts.every((part) => says(page, part));
 }
 
-/** What a text quotes, in double marks or single, where it is enough to know again. */
-function quotedIn(text: string): string[] {
+/** What a text quotes, in double marks or single, where it is enough to know again: with `orFigure`, a date or a price too. */
+function quotedIn(text: string, orFigure = false): string[] {
   const straight = straightQuotes(text);
   const double = [...straight.matchAll(/"([^"]+)"/g)];
   const single = [...straight.replace(/"[^"]+"/g, ' ').matchAll(/(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)];
-  return [...double, ...single].map(([, words]) => words).filter((words) => countWords([words]) >= PROOF_WORDS);
+  return [...double, ...single]
+    .map(([, words]) => words)
+    .filter((words) => countWords([words]) >= PROOF_WORDS || (orFigure && /\p{N}/u.test(words)));
 }
 
-/** A claim without what the audit wrote around the page's words: "Table row:", "(FAQ)", a second pair of quote marks. */
-const bare = (claim: string): string =>
-  straightQuotes(claim)
-    .replace(/^\p{L}[\p{L} ]{0,30}: /u, '')
-    .replace(/\s*\([^()]*\)$/, '')
-    .replace(/^(["'])(.*)\1$/s, '$2');
+/** Whether an issue quotes words that can be looked for. */
+const quotesWords = ({ claim, text }: OpenIssue): boolean => claim !== null || quotedIn(text).length > 0;
+
+/** A claim without what the audit wrote around the page's words: "Table row:", "(FAQ)". */
+const bare = (claim: string): string => claim.replace(/^\p{L}[\p{L} ]{0,30}: /u, '').replace(/\s*\([^()]*\)$/, '');
 
 /** The words an issue quotes that this page has: a claim whole when it is there whole, or else what it quotes. */
 function quotedOnPage(text: string, claim: string | null, page: Lookup): string[] {
@@ -131,6 +132,14 @@ function quotedOnPage(text: string, claim: string | null, page: Lookup): string[
 
 /** The issue's words that are still on the page. */
 const stillThere = ({ onPage }: OpenIssue, page: Lookup): string[] => onPage.filter((words) => printed(page, words));
+
+/** What the page still has of some words: all of them or, after a cut inside them, a run long enough to know again. */
+function leftOf(words: string, page: Lookup): string[] {
+  if (printed(page, words)) return [words];
+  const each = asRead(withoutMarkers(words)).split(' ');
+  const runs = each.slice(0, 1 - PROOF_WORDS).map((_, at) => each.slice(at, at + PROOF_WORDS).join(' '));
+  return runs.filter((run) => says(page, run)).slice(0, 1);
+}
 
 /** The figures of its claim that are on the page and not in the research: the claim again, or a sum the page works out. */
 function figuresLeft({ claim }: OpenIssue, page: Lookup, research: Lookup): number[] {
@@ -179,9 +188,12 @@ const foundIssue = ({ quote, why }: Problem, raisedAfter: number, page: Lookup):
 export function issuesToSettle(review: SeoReview | null, page: Lookup): OpenIssue[] {
   const own = ofSubstance(review?.issues ?? []);
   const earlier = ofSubstance(review?.earlierIssues ?? []).filter(({ issue }) => !own.some((other) => other.issue === issue));
-  // This review read the page as it stands, so only the approver can have changed it since.
   return [
-    ...own.map((issue) => reviewIssue(issue, 0, page)),
+    // Since this review only assembly has touched the page. It drops a graphic and rewords a sentence, so words
+    // that are not there may have gone with it.
+    ...own
+      .map((issue) => reviewIssue(issue, 0, page))
+      .map((issue) => (quotesWords(issue) && issue.onPage.length === 0 ? { ...issue, raisedAfter: null } : issue)),
     // An earlier count of claims names none, and this review has counted again.
     ...earlier.map((issue) => reviewIssue(issue, null, page)).filter(({ about, claim }) => about !== 'fact' || claim !== null),
   ];
@@ -198,13 +210,15 @@ export function asked({ text, fix, about }: OpenIssue): string {
   return `${about === 'finding' ? '[serious] ' : ''}${text}${fix ? ` Suggested fix: ${fix}` : ''}`;
 }
 
-/** The issues the next reading settles: these, and what this one found that is not among them. */
+/** The issues the next reading settles: these, and what this one found that is not about the words of one still open. */
 export function withFound(
   issues: readonly OpenIssue[],
+  blockers: readonly Blocker[],
   problems: readonly Problem[],
   { edits, page }: Pick<Ground, 'edits' | 'page'>,
 ): OpenIssue[] {
-  const known = new Set(issues.map(({ claim }) => claim !== null && asRead(claim)));
+  const open = issues.filter((issue) => blockers.some((blocker) => blocker.issue === issue));
+  const known = new Set(open.map(({ claim }) => claim !== null && asRead(claim)));
   const found = problems.filter(({ quote }) => !known.has(asRead(quote)));
   return [...issues, ...found.map((problem) => foundIssue(problem, edits, page))];
 }
@@ -221,9 +235,6 @@ export interface Ground {
   editedBefore: boolean;
   mayEdit: boolean;
 }
-
-/** Whether nothing has changed on the page since the issue was raised, as far as this run can tell. */
-const untouched = ({ raisedAfter }: OpenIssue, { edits }: Ground): boolean => raisedAfter !== null && edits <= raisedAfter;
 
 /** Words the quotes have besides the claim they are to prove. */
 function wordsBeside(quotes: readonly string[], claim: string | null): number {
@@ -253,11 +264,12 @@ function verdictFault(issue: OpenIssue, { verdict, quotes: given, why }: Verdict
       // all are left of what an earlier review called serious, which the editor may have put right around them.
       const standing = about === 'fact' || (about === 'finding' && raisedAfter !== null);
       if (standing && left.length > 0 && left.length === onPage.length) return `called removed, but ${saysStill(left)}`;
-      return untouched(issue, ground) && !ground.editedBefore ? 'called removed, but nothing has been cut since it was raised' : null;
+      const uncut = raisedAfter !== null && ground.edits <= raisedAfter && !ground.editedBefore;
+      return uncut ? 'called removed, but nothing has been cut since it was raised' : null;
     }
     case 'cosmetic': {
       if (about === 'fact') return 'called cosmetic, but it is about a fact';
-      const left = stillThere(issue, page);
+      const left = [...onPage.flatMap((words) => leftOf(words, page)), ...quotedIn(issue.text, true).filter((words) => printed(page, words))];
       if (about === 'finding' && left.length > 0) return `called cosmetic, but the review called it serious and ${saysStill(left)}`;
       return why.trim() === '' ? 'called cosmetic, without saying why' : null;
     }
@@ -333,37 +345,37 @@ export function blockersIn(reply: ApproverReply, issues: readonly OpenIssue[], g
 }
 
 /**
- * What the answer calls removed and nobody can see is gone: no words of it were
- * ever found on the page, or some of them are left, or a figure of it is, or no
- * cut of this run can have done it. Any of these can be right, so they do not
+ * What the answer calls removed and nobody can see is gone, beside what holds
+ * the page already: no words of it were ever found on the page, or some of them
+ * are left, or a figure of it is. Any of these can be right, so they do not
  * hold the page: the closing check reads it for them.
  */
-export function unconfirmed(reply: ApproverReply, issues: readonly OpenIssue[], ground: Ground): Blocker[] {
+export function unconfirmed(
+  reply: ApproverReply,
+  issues: readonly OpenIssue[],
+  blockers: readonly Blocker[],
+  { page, research }: Ground,
+): Blocker[] {
   const unseen = issues.filter((issue, index) => {
-    const verdicts = verdictsOn(reply, index);
-    if (issue.about === 'other' || !verdicts.some(({ verdict }) => verdict === 'removed')) return false;
-    return (
-      issue.onPage.length === 0 ||
-      stillThere(issue, ground.page).length > 0 ||
-      figuresLeft(issue, ground.page, ground.research).length > 0 ||
-      untouched(issue, ground)
-    );
+    if (issue.about === 'other' || blockers.some((blocker) => blocker.issue === issue)) return false;
+    if (!verdictsOn(reply, index).some(({ verdict }) => verdict === 'removed')) return false;
+    const left = issue.onPage.flatMap((words) => leftOf(words, page));
+    return issue.onPage.length === 0 || left.length > 0 || figuresLeft(issue, page, research).length > 0;
   });
   return unseen.map((issue) => ({ issue, why: '', fault: null }));
 }
 
 /** Whether the last cuts may have settled a blocker: it quotes words, and none that were on the page still are. */
 export function maybeCut({ issue }: Blocker, page: Lookup): boolean {
-  if (issue === null || (issue.claim === null && quotedIn(issue.text).length === 0)) return false;
-  return stillThere(issue, page).length === 0;
+  return issue !== null && quotesWords(issue) && stillThere(issue, page).length === 0;
 }
 
 /** A blocker as the closing check is asked about it, with any figure of its claim that is still on the page. */
 export function pointToCheck(blocker: Blocker, page: Lookup, research: Lookup): string {
-  const { issue, why } = blocker;
+  const { issue, why, fault } = blocker;
   if (issue === null) return reasonOf(blocker);
   const left = figuresLeft(issue, page, research);
   const hint = left.length > 0 ? ` (The page still has ${left.join(', ')}, and the research does not.)` : '';
-  // The issue's own text says why it was raised, when nothing has been said about it since.
-  return `${why ? because(issue.title, why) : issue.text}${hint}`;
+  // The issue's own text says why it was raised, when nothing has been said about the page since.
+  return `${why && fault === null ? because(issue.title, why) : issue.text}${hint}`;
 }

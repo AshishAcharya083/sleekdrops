@@ -8,7 +8,7 @@
 // TRIES_PER_ARTICLE tries for each article wanted, of which HELD_PER_ARTICLE
 // may end held. One that stopped for a reason other than its content is tried
 // again before a new topic is picked, and one the web search stopped keeps its
-// topic until the search is back.
+// topic until the search is back, for up to a day.
 //
 // dailyPlan decides all of that from the numbers alone. The scheduler acts on
 // its answer and the panel prints it, so the two cannot disagree.

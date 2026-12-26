@@ -131,8 +131,13 @@ function statedTier(tier: string | null | undefined): SourceTier | undefined {
  * from search results), and `new URL()` percent-encodes the characters that
  * would otherwise let one break out of the `<script type="application/ld+json">`
  * block it is rendered into.
+ *
+ * Looser than lib/siteUrl.ts on purpose. Research is cleared of an address
+ * nobody can open when it is filed, but older research still holds some, and
+ * the markers in its article are numbered against this list: a row left out
+ * would move every later marker to the wrong source.
  */
-function parseSourceUrl(stated: string | null | undefined): URL | null {
+export function parseSourceUrl(stated: string | null | undefined): URL | null {
   const raw = stated?.trim();
   if (!raw) return null;
   let parsed: URL;

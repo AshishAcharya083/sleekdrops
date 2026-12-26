@@ -26,6 +26,7 @@
 // Asking a model whether prose "sounds like AI" gets you an opinion; grepping
 // for "delve" gets you an answer.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
+import { stripComplianceFooter } from '../content/compliance.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
@@ -431,7 +432,9 @@ export async function runSeoReviewer(
   model: string,
   tracker: UsageTracker,
 ): Promise<SeoReview> {
-  const draft = article.draft_md ?? '';
+  // Sent back after assembly, a page carries the site's own footer, which every page of the site has.
+  const draft = stripComplianceFooter(article.draft_md ?? '', ctx.edition);
+  const reviewed: ArticleRow = { ...article, draft_md: draft };
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
   const angle = article.editorial_angle;
@@ -453,8 +456,8 @@ export async function runSeoReviewer(
   // The two graded passes are independent of each other and of the rubric, so
   // they run together and land in the scoring prompt as established facts.
   const [competitors, claims] = await Promise.all([
-    auditCompetitorDelta(ctx, article, model, tracker),
-    auditClaims(ctx, article, model, tracker),
+    auditCompetitorDelta(ctx, reviewed, model, tracker),
+    auditClaims(ctx, reviewed, model, tracker),
   ]);
 
   const review = await chatJson<SeoReview & { position?: unknown }>(

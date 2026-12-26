@@ -1,5 +1,5 @@
 // Assembly send-backs - an article the assembly check rejects goes back to the
-// edit stage with the reasons, instead of stopping for a person.
+// edit stage with the reasons before it is turned down.
 //
 // Compliance repair (complianceRepair.ts) rewords flagged sentences inside the
 // assemble stage, and that is all it can do: a picks table with the wrong

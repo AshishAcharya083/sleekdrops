@@ -45,6 +45,7 @@ import {
   withFound,
 } from './approvalIssues.js';
 import { assembleAfterCuts } from './checkedAssembly.js';
+import { hasBeenLive } from './types.js';
 import type {
   ApprovalDecision,
   ApprovalEdit,
@@ -202,7 +203,7 @@ export async function decideApproval(
   if (unfixable.length > 0) return decided('held', `Held without a reading: ${unfixable.join('; ')}.`);
 
   // Words a person has asked for or read are theirs, and a live page is corrected by one.
-  const mayEdit = !article.approval && !article.feedback_applied_at && article.pub_date === null;
+  const mayEdit = !article.approval && !article.feedback_applied_at && !hasBeenLive(article);
   const evidence = evidenceOf(article.research, topic, offers);
   const research = lookup(leaves(evidence).join('\n'));
   let current = article;
@@ -235,7 +236,7 @@ export async function decideApproval(
       mayEdit,
     };
     const blockers = blockersIn(reply, issues, ground);
-    const unseen = unconfirmed(reply, issues, ground);
+    const unseen = unconfirmed(reply, issues, blockers, ground);
     if (blockers.length === 0 && reply.edits.length === 0) {
       const left = unseen.length > 0 ? await uncleared(unseen, []) : [];
       if (!left) return unusable();
@@ -283,7 +284,7 @@ export async function decideApproval(
     notes = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
     // The same page and nothing to tell the approver: it would answer the same.
     if (!changed && notes.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
-    issues = withFound(issues, reply.problems, ground);
+    issues = withFound(issues, blockers, reply.problems, ground);
   }
 }
 

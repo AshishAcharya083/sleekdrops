@@ -331,16 +331,17 @@ test('a fact counts only with a page to check it on, unless a person supplied th
 });
 
 test('finding no product while the searches fail says nothing about the topic', async () => {
-  const discover = (searches: Omit<SerpRead, 'query'>) =>
+  const discover = (...searches: Array<Omit<SerpRead, 'query'>>) =>
     withModelStub(
       async () => '{"products": []}',
       () =>
         runProductDiscovery(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, null, 'stick vacuum', 'm', new UsageTracker(), {
-          search: async (queries) => queries.map((query) => ({ query, ...searches })),
+          search: async (queries) => queries.map((query, i) => ({ query, ...searches[i % searches.length] })),
         }),
     );
   await assert.rejects(discover(REFUSED), { name: 'SearchOutageError' });
   assert.deepEqual(await discover(NOTHING), []);
+  assert.deepEqual(await discover(REFUSED, FOUND), [], 'one of its two searches answered');
 });
 
 test('a dossier that already clears the bar never pays for a second sweep', async () => {

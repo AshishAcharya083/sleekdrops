@@ -23,7 +23,11 @@ const { pool, q, setSetting } = await withEnv(
 );
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
+const { saveOffer } = await import('../db/offers.js');
+const { deleteInsertedArticles, insertArticle, insertPost } = await import('../db/testFixtures.js');
+const { getEdition } = await import('../platform/registry.js');
+const { appendComplianceFooter } = await import('../content/compliance.js');
+const { COPIED_PASSAGE_RULES } = await import('../content/slop.js');
 const { createApp } = await import('../api/server.js');
 const { APPROVER_AGENT } = await import('../agents/approver.js');
 const { ISSUE_PREFIX } = await import('../agents/seoReviewer.js');
@@ -41,6 +45,7 @@ import type { PublishMode } from './publishMode.js';
 import type { ArticleRow, SeoReview } from './types.js';
 
 const SITE = 'sleekdrops';
+const PUNTERGANG = 'peakodds';
 /** A model that needs no credential, so the stub answers wherever the suite runs. */
 const MODEL = 'gemini-2.5-flash';
 const CHOICE_URL = 'https://www.choice.com.au/stick-vacuums';
@@ -105,12 +110,14 @@ before(async () => {
   if (!reachable) return;
   await migrate();
   await seedPlatforms();
-  await setSetting(SITE, 'models', { [APPROVER_AGENT]: MODEL, editor: MODEL, seo_reviewer: MODEL });
+  for (const site of [SITE, PUNTERGANG]) {
+    await setSetting(site, 'models', { [APPROVER_AGENT]: MODEL, editor: MODEL, seo_reviewer: MODEL });
+  }
 });
 
 afterEach(async () => {
   if (!reachable) return;
-  await q("DELETE FROM posts WHERE slug = 'approve-stage-stick-vacuum-battery'");
+  await q('DELETE FROM posts');
   await deleteInsertedArticles();
 });
 
@@ -167,8 +174,8 @@ function approver(...answers: object[]): ModelStub {
 }
 
 /** Claim the queued article the way the worker does and run its stage. */
-async function runNext(model: ModelStub = notAsked) {
-  const claimed = await claimNext([SITE]);
+async function runNext(model: ModelStub = notAsked, site = SITE) {
+  const claimed = await claimNext([site]);
   assert.ok(claimed, 'the worker claims the article');
   const events: AgentEvent[] = [];
   await withModelStub(model, () => runStage(claimed, undefined, { trackEvent: (event) => events.push(event) }));
@@ -227,6 +234,42 @@ test('an approved article is queued to publish, with what was cut kept beside it
       },
     },
   ]);
+});
+
+test('the approver has what a person gave the article, and a cut keeps the offers they attached', { skip }, async () => {
+  const [topic] = await q<{ id: string }>(
+    `INSERT INTO topics (platform_id, edition_id, title, norm_title, category, source, status, instructions)
+     VALUES ($1, 'au', $2, 'approve-stage-brief', 'Home', 'manual', 'approved', 'Say who should skip both.') RETURNING id`,
+    [SITE, outline.seoTitle],
+  );
+  const shop = 'https://www.jbhifi.com.au/products/shark-detect-pro';
+  const id = await queued('approve', 'auto', {
+    topic_id: topic.id,
+    draft_md: BODY.replace('The Shark Detect Pro ran', 'The [Shark Detect Pro](/go/shark-detect-pro) ran'),
+  });
+  await saveOffer(id, {
+    goSlug: 'shark-detect-pro',
+    productName: 'Shark Detect Pro',
+    url: shop,
+    price: '799.00',
+    currency: 'AUD',
+    priceObservedOn: '2026-12-20',
+    preorder: false,
+    releaseDate: null,
+    merchant: 'JB Hi-Fi',
+    source: 'editor',
+    enteredBy: 'operator',
+  });
+  const prompts: string[] = [];
+  const answers = approver(...CUT_AND_CLEAR);
+  const { row } = await runNext(async (call) => {
+    prompts.push(call.prompt);
+    return answers(call);
+  });
+  assert.match(prompts[0], /"instructions": "Say who should skip both\."/);
+  assert.match(prompts[0], /"merchant": "JB Hi-Fi",\s+"price": "A\$799"/);
+  assert.equal(row.approval?.edits.length, 1, row.approval?.summary);
+  assert.deepEqual(row.affiliate_links?.map(({ default_url }) => default_url), [shop]);
 });
 
 test('a held article waits for a person, who sees why on its card', { skip }, async () => {
@@ -323,6 +366,52 @@ test('what a person asked for in feedback is read and never cut', { skip }, asyn
   const { row } = await runNext(approver(CUT_AND_CLEAR[0]));
   assert.deepEqual([row.stage, row.status, row.approval?.edits], ['publish', 'waiting_approval', []]);
   assert.equal(row.draft_md, BODY, 'untouched');
+});
+
+test('the footer on every PunterGang page is not a copied passage when a person sends one back', { skip }, async () => {
+  const edition = await getEdition(PUNTERGANG, 'au');
+  const page = (body: string) => appendComplianceFooter(body, edition);
+  await insertPost(q, { platform_id: PUNTERGANG, edition_id: 'au', slug: 'another-preview', body_md: page('Collingwood start as favourites on Saturday.') });
+  const draft = page('Carlton have won four of their last five at the ground.');
+  await insertArticle({
+    platform_id: PUNTERGANG,
+    category: 'AFL',
+    title: 'Carlton against Collingwood',
+    slug: 'sent-back-preview',
+    stage: 'edit',
+    status: 'queued',
+    lease_expires_at: null,
+    feedback: 'Say who won.',
+    draft_md: draft,
+    keyword_plan: JSON.stringify({
+      primaryKeyword: 'carlton v collingwood',
+      secondaryKeywords: [],
+      serpFeatures: [],
+      paaQuestions: [],
+      entities: [],
+      contentGaps: [],
+      snippetTarget: { question: '', format: 'paragraph', answer: '' },
+      competitors: [{ url: 'https://example.com/preview' }],
+    }),
+  });
+  const prompts: string[] = [];
+  const passing: ModelStub = async ({ prompt }) => {
+    prompts.push(prompt);
+    if (prompt.startsWith('Revise this draft')) return draft;
+    if (prompt.startsWith('Audit every specific')) return '{"claims": [], "notes": ""}';
+    if (prompt.startsWith('Grade one thing')) return '{"additions": [], "verdict": "adds-substantially"}';
+    return '{"dimensions": {}, "score": 92, "pass": true, "issues": [], "position": {"takesStance": true}, "summary": ""}';
+  };
+  await runNext(passing, PUNTERGANG);
+  const { row } = await runNext(passing, PUNTERGANG);
+
+  const copied = (text: string) => Object.values(COPIED_PASSAGE_RULES).some((rule) => text.includes(rule));
+  assert.ok(row.seo_review, 'it was reviewed again');
+  assert.deepEqual(row.seo_review.issues.filter(({ issue }) => copied(issue)), []);
+  const [edit, ...reviews] = prompts;
+  assert.ok(!copied(edit), 'nor is the editor told to rewrite it');
+  assert.ok(edit.includes(edition.complianceFooter) && row.draft_md?.includes(edition.complianceFooter), 'the draft keeps it');
+  assert.deepEqual(reviews.map((prompt) => prompt.includes(edition.complianceFooter)), [false, false, false]);
 });
 
 test('a new draft owes the old one nothing: not its decision, nor the feedback worked into it', { skip }, async () => {

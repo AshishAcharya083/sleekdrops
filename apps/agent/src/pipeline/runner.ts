@@ -78,7 +78,7 @@ import {
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
 import { type PublishMode, publishModeOf } from './publishMode.js';
-import { StageTimeoutError } from './types.js';
+import { hasBeenLive, StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
@@ -293,7 +293,7 @@ async function finishArticle(article: ArticleRow, fields: Record<string, unknown
  * from before this platform has no article to go by.
  */
 async function uniqueSlug(article: ArticleRow, want: string): Promise<string> {
-  const ownPost = article.pub_date ? article.slug : null;
+  const ownPost = hasBeenLive(article) ? article.slug : null;
   for (let n = 0; n < 20; n++) {
     const candidate = n === 0 ? want : `${want}-${n + 1}`;
     if (isSitePage(article.platform_id, candidate)) continue;

@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoArticlesBlocker, dailyPlanNote, type DailyPlan, type DailyPlanState } from './daily-plan.ts';
+import {
+  autoArticlesBlocker,
+  dailyPlanNote,
+  MAX_AUTO_ARTICLES_PER_DAY,
+  type DailyPlan,
+  type DailyPlanState,
+} from './daily-plan.ts';
 
 const plan = (state: DailyPlanState, over: Partial<DailyPlan> = {}): DailyPlan => ({
   state,
@@ -13,6 +19,11 @@ const plan = (state: DailyPlanState, over: Partial<DailyPlan> = {}): DailyPlan =
 
 const note = (state: DailyPlanState, over: Partial<DailyPlan> = {}) =>
   dailyPlanNote(plan(state, over), (iso) => `<${iso}>`);
+
+// [repo.mirrored-code]: the same literal as apps/agent/src/pipeline/dailyArticles.test.ts.
+test('Settings offers as many articles a day as the agent takes', () => {
+  assert.equal(MAX_AUTO_ARTICLES_PER_DAY, 10);
+});
 
 test('a site that starts none of its own says nothing about them', () => {
   assert.equal(note('off', { per_day: 0, published: 0 }), null);

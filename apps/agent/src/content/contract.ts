@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { CLAIM_TIERS, claimProblems } from './claims.js';
 
-import { SOURCE_TIERS } from './sources.js';
+import { parseSourceUrl, SOURCE_TIERS } from './sources.js';
 import { isCalendarDate } from '../lib/calendarDate.js';
 import { siteUrl } from '../lib/siteUrl.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
@@ -250,9 +250,9 @@ const sourceDate = () =>
  *
  * `z.string().url()` is not this check: it accepts `javascript:` and `data:`,
  * so a schema that only calls it hands a click-to-execute href to whatever
- * renders the field. Every source, claim and launch URL below is rendered as
- * an `href` on the published page, and all of them originate in search-result
- * text nobody controls - so the scheme is checked here rather than assumed.
+ * renders the field. Every claim and launch URL below is rendered as an `href`
+ * on the published page, and all of them originate in search-result text nobody
+ * controls - so the scheme is checked here rather than assumed.
  */
 export function isWebUrl(value: string): boolean {
   return siteUrl(value) !== null;
@@ -276,7 +276,8 @@ export function parseOffsetTimestamp(value: unknown): Date | null {
 const webUrl = () => z.string().url().refine(isWebUrl, { message: 'must be an http(s) URL on a site a reader can open' });
 
 export const sourceSchema = z.object({
-  url: webUrl(),
+  // As the assembler lists it: the scheme is checked, and a row of older research keeps its place, also when nobody can open it.
+  url: z.string().url().refine((url) => parseSourceUrl(url) !== null, { message: 'must be an http(s) URL' }),
   publisher: z.string().min(1).optional(),
   date: sourceDate().optional(),
   tier: z.enum(SOURCE_TIERS).optional(),

@@ -248,10 +248,13 @@ export function applyCuts(
   const refused: RefusedEdit[] = [];
   for (const edit of edits) {
     const refuse = (reason: string): void => void refused.push({ ...edit, reason });
-    if (!HAS_WORDS.test(edit.before) || edit.before.includes('\n')) {
+    if (!HAS_WORDS.test(edit.before)) {
       refuse(EDIT_REFUSED.notFound);
       continue;
     }
+    // Repeats an edit made above, or lies inside one, and is gone with it: there is nothing left to do.
+    const covered = applied.some(({ field, before }) => field === edit.field && before.includes(edit.before));
+    if (covered && edit.after.trim() === '' && !current[edit.field].includes(edit.before)) continue;
     const addition = additionRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
     if (addition) {
       refuse(addition);

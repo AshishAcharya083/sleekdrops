@@ -8,8 +8,8 @@ export function isCalendarDate(value: string): boolean {
   const match = DATE.exec(value);
   if (!match) return false;
   const [year, month, day] = [match[1], match[2] ?? '01', match[3] ?? '01'].map(Number);
-  const at = new Date(Date.UTC(year, month - 1, day));
-  return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+  // A day its month does not have lands in another month, and so does a thirteenth month.
+  return new Date(Date.UTC(year, month - 1, day)).getUTCMonth() === month - 1;
 }
 
 /** Whether this is a day that exists, written YYYY-MM-DD. */

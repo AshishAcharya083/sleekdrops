@@ -1,8 +1,8 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. When its last cuts are made it is asked once more,
-// only whether they did what they were for.
+// so that the rest can go. When its last cuts are made, or when it calls gone
+// what cannot be seen to be, it is asked once more, about that alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
@@ -105,9 +105,9 @@ export interface ApproverInput {
 export interface ClosingInput {
   page: PrintedPage;
   evidence: Evidence | null;
-  /** What the last reading found, which its edits were to take out. */
+  /** What the last reading found, or called removed, and the page must no longer have. */
   points: readonly string[];
-  /** The edits it asked for, as they were made. */
+  /** The edits it asked for, as they were made; empty when it asked for none. */
   changes: readonly ApprovalEdit[];
 }
 
@@ -258,24 +258,33 @@ ${shapeOf(approverReplySchema)}`,
 const changeLine = ({ field, before, after }: ApprovalEdit): string =>
   after.trim() === '' ? `Cut from the ${field}: "${before}"` : `Reworded in the ${field}: "${before}" now reads "${after}"`;
 
+const CHANGES_MADE = `The last changes you asked for on this
+page are made. Say whether they did what they were for. Nobody reads the page
+after you: it goes out as it stands, or it waits for a person.`;
+
+const CHANGE_RULE = `
+- "Cut" and "Reworded" are the changes. One is ok when what stands there now is
+  true by the research, says nothing the old words did not, and reads as finished
+  writing, and no other sentence leans on the words that went.`;
+
+const CALLED_REMOVED = `Your last answer called the
+faults below removed from this page, and asked for no change. Say whether they
+are gone. When they are, the page goes out as it stands, and nobody reads it
+after you.`;
+
 /** The closing check's request to the model. Pure, for the tests. */
 export function closingRequest(ctx: PromptContext, { page, evidence, points, changes }: ClosingInput): Request {
   return {
     system: systemFor(ctx),
     temperature: 0,
-    prompt: `You are the Approver for ${ctx.platform.name}. The last changes you asked for on this
-page are made. Say whether they did what they were for. Nobody reads the page
-after you: it goes out as it stands, or it waits for a person.
+    prompt: `You are the Approver for ${ctx.platform.name}. ${changes.length > 0 ? CHANGES_MADE : CALLED_REMOVED}
 
 ${EVIDENCE_RULE}
 
 Answer every numbered line below and look for nothing else:
 - A "Point" is a fault the page had. It is ok when the page no longer has it
   anywhere, in any words: title, dek, takeaways, body, tables, charts, image
-  description and the facts printed beside the body.
-- "Cut" and "Reworded" are the changes. One is ok when what stands there now is
-  true by the research, says nothing the old words did not, and reads as finished
-  writing, and no other sentence leans on the words that went.
+  description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
 When you are not sure, it is not ok. Say what is wrong in "why", in one plain
 sentence.
 
@@ -312,7 +321,7 @@ export const runApprover = (
   tracker: UsageTracker,
 ): Promise<ApproverReply> => ask(ctx, approverRequest(ctx, input), approverReplySchema, model, tracker);
 
-/** Whether the last edits did what they were for: the one answer given on the page after them. */
+/** Whether what was wrong is gone, and what the last edits left is true: the one answer given on the page after them. */
 export const runClosingCheck = (
   ctx: PromptContext,
   input: ClosingInput,

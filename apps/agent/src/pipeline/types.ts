@@ -59,6 +59,9 @@ export type ArticleStatus =
   | 'cancelled'
   | 'done';
 
+/** From assembly on: the stages of an article that has a built page, or is getting one. */
+export const ASSEMBLED_STAGES: readonly Stage[] = STAGE_ORDER.slice(STAGE_ORDER.indexOf('assemble'));
+
 /** The pipeline still has work to do on the article by itself. */
 export const ACTIVE_ARTICLE_STATUSES: readonly ArticleStatus[] = ['queued', 'running'];
 
@@ -157,7 +160,7 @@ export interface ArticleApproval {
   decision: ApprovalDecision;
   /** Why, in a line: what the card of a held article says. */
   summary: string;
-  /** The points a person has to settle; empty when it was approved, or held without a reading. */
+  /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
   reasons: string[];
   edits: ApprovalEdit[];
   /** ISO 8601. */
@@ -273,6 +276,11 @@ export interface ArticleRow {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Whether the article has been live. The ones from before `pub_date` was kept have only `published_at`. */
+export function hasBeenLive({ pub_date, published_at }: Pick<ArticleRow, 'pub_date' | 'published_at'>): boolean {
+  return pub_date !== null || published_at !== null;
 }
 
 /** A markdown reference the operator supplied (uploaded file or pasted block). */

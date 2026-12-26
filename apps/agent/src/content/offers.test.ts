@@ -147,6 +147,11 @@ test('a price without the day it was seen is exactly what this feature refuses',
   assert.match((parsed as { error: string }).error, /date it was observed/);
 });
 
+test('a date the calendar does not have is refused', () => {
+  const offer = { goSlug: 'pixel-11-pro', url: 'https://example.com.au/p', price: '1699', priceObservedOn: '2026-02-30' };
+  assert.match((validateOfferInput(offer, TODAY) as { error: string }).error, /must be a date/);
+});
+
 test('a pre-order needs its release date', () => {
   const parsed = validateOfferInput(
     { goSlug: 'pixel-11-pro', url: 'https://example.com.au/p', preorder: true },

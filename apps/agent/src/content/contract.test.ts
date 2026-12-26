@@ -64,19 +64,15 @@ test('a beat id the site cannot render never reaches frontmatter', () => {
 test('a URL that opens no page never reaches frontmatter', () => {
   // `z.string().url()` accepts `javascript:` and `data:`, so the field that
   // ends up in an `href` on the published page has to check the scheme
-  // itself. The assembler drops such a link before it gets here; this is the
-  // contract saying so, for the values that arrive any other way - an
-  // operator edit, a re-assembly over prior frontmatter, a hand-written post.
-  const hostile = [
-    'javascript:alert(1)',
-    'data:text/html,<script>alert(1)</script>',
-    'file:///etc/passwd',
-    'http:///url?opi=89978449',
-    'https://notebookcheck/review',
-  ];
-  for (const url of hostile) {
+  // itself. Research is cleared of such an address when it is filed; this is
+  // the contract saying so, for the values that arrive any other way - an
+  // operator edit, a re-assembly over older research, a hand-written post.
+  const hostile = ['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd'];
+  const onNoSite = ['http:///url?opi=89978449', 'https://notebookcheck/review'];
+  for (const url of [...hostile, ...onNoSite]) {
     assert.equal(launchSchema.safeParse({ product: 'iPhone 18 Pro', releaseDate: '2026-09-11', sourceUrl: url }).success, false, url);
-    assert.equal(sourceSchema.safeParse({ url }).success, false, url);
+    // The list of sources is what the page's citation markers are numbered against, so older research keeps its rows.
+    assert.equal(sourceSchema.safeParse({ url }).success, onNoSite.includes(url), url);
     const claim = { subject: 'iPhone 18 Pro', metric: 'Peak brightness', tier: 'manufacturer' as const, value: '3,000 nits', attribution: 'Apple' };
     assert.equal(claimSchema.safeParse({ ...claim, sourceUrl: url }).success, false, url);
     assert.equal(
@@ -100,10 +96,16 @@ test('a source is dated to a day the calendar has', () => {
 });
 
 test('the facts beside a stored page are read field by field, without one that breaks the contract', () => {
-  const sources = [{ url: 'https://www.choice.com.au/mats', publisher: 'Choice' }];
-  const { picks, claims, launch, sources: read } = storedPageFacts({ sources, picks: 'none', title: 'Dog cooling mats' });
-  assert.deepEqual(read, sources);
-  assert.deepEqual([picks, claims, launch], [undefined, undefined, undefined]);
+  const facts = {
+    picks: [{ name: 'Coleman mat', goSlug: 'coleman-mat', price: 'A$49' }],
+    claims: [{ subject: 'Coleman mat', metric: 'Cool for', tier: 'manufacturer', value: '3 hours', attribution: 'Coleman' }],
+    launch: { product: 'Coleman mat', releaseDate: '2026-11-02' },
+    sources: [{ url: 'https://www.choice.com.au/mats', publisher: 'Choice' }],
+  };
+  assert.deepEqual(storedPageFacts({ ...facts, title: 'Dog cooling mats' }), facts);
+  for (const field of Object.keys(facts)) {
+    assert.deepEqual(storedPageFacts({ ...facts, [field]: 'none' }), { ...facts, [field]: undefined }, field);
+  }
   assert.deepEqual(Object.values(storedPageFacts(null)), [undefined, undefined, undefined, undefined]);
 });
 

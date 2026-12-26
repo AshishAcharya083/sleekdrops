@@ -58,6 +58,9 @@ function refusal(before: string, after = '', field: ApprovalField = 'body', page
 test('a cut sentence goes with its citation marker, and every other byte stays', () => {
   assert.equal(edited('It costs $24.95.'), BODY.replace(' It costs $24.95.[2]', ''));
   assert.equal(edited('It costs $24.95.[2] '), BODY.replace(' It costs $24.95.[2]', ''));
+  assert.equal(edited('Buy two.'), BODY.replace(' Buy two.', ''));
+  const page = { ...PAGE, body: `Save $$ on ice. Buy two.\n\n${FILLER}` };
+  assert.equal(edited('Buy two.', '', 'body', page), page.body.replace(' Buy two.', ''));
 });
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
@@ -93,6 +96,8 @@ test('the title and the dek can be reworded but not emptied', () => {
   assert.equal(edited(': What $50 Buys', '', 'title'), 'Best Stubby Holders');
   assert.equal(edited('Two holders under $50, and the one', 'The holder', 'dek'), 'The holder that keeps a can cold longest.');
   assert.equal(refusal(PAGE.dek, '', 'dek'), EDIT_REFUSED.emptyHeadline);
+  assert.equal(refusal('cold ', '', 'title', { ...PAGE, title: 'A cold can is a cold drink' }), EDIT_REFUSED.repeated);
+  assert.equal(refusal(':', '', 'title'), EDIT_REFUSED.notFound, 'a stop alone is no words');
 });
 
 test('nothing new comes in with an edit', () => {
@@ -131,6 +136,10 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
   for (const [line, before, after] of [
     ['The holder is not safe in a dishwasher.', 'is not safe', 'is safe'],
     ["The holder isn't safe in a dishwasher.", "isn't safe", 'is safe'],
+    ['The holder isn’t safe in a dishwasher.', 'isn’t safe', 'is safe'],
+    ["The holder won't leak in a bag.", "won't leak", 'will leak'],
+    ['The holder never leaks in a bag.', 'never leaks', 'leaks'],
+    ['The holder is neither cheap nor light.', 'neither cheap nor light', 'cheap, light'],
     ['The holder cannot go in a dishwasher.', 'cannot go', 'can go'],
     ['The holder is not safe in a dishwasher.', 'not ', ''],
   ]) {
@@ -144,7 +153,7 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
 test('a sentence cannot be turned round by adding a "not" either, or a word that says one', () => {
   const page = { ...PAGE, body: `The holder is safe in a dishwasher, and everybody who tried it says so.\n\n${FILLER}` };
   const whole = 'is safe in a dishwasher, and everybody who tried it says so.';
-  for (const after of ['is not safe in a dishwasher.', "isn't safe in a dishwasher.", 'is safe, and nobody says so.', 'is safe without a dishwasher.']) {
+  for (const after of ['is not safe in a dishwasher.', "isn't safe in a dishwasher.", 'is safe, and nobody says so.', 'is safe, and none says so.', 'is safe without a dishwasher.']) {
     assert.equal(refusal(whole, after, 'body', page), EDIT_REFUSED.negated, after);
   }
   const denied = { ...PAGE, body: `Nobody has tested it without a lid, and nothing says it is safe.\n\n${FILLER}` };
@@ -220,10 +229,33 @@ test('the edits of every round together share one allowance', () => {
   assert.deepEqual(two.refused, [{ ...edit(second), reason: EDIT_REFUSED.tooMuch }]);
 });
 
+test('a cut listed twice, or inside a longer one, is made once and not refused', () => {
+  const sentence = edit('It costs $24.95.[2]');
+  for (const again of [sentence, edit('costs $24.95')]) {
+    const { page, applied, refused } = applyCuts(PAGE, [sentence, again]);
+    assert.deepEqual([applied, refused], [[sentence], []]);
+    assert.equal(page.body, BODY.replace(' It costs $24.95.[2]', ''));
+  }
+
+  // Words an earlier edit was about and kept are still to be cut.
+  const kept = applyCuts(PAGE, [edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.'), edit('It costs $24.95.')]);
+  assert.deepEqual([kept.applied.length, kept.refused], [2, []]);
+  assert.ok(!kept.page.body.includes('It costs'));
+
+  // The other way round, part of what was to go is still there.
+  const wider = applyCuts(PAGE, [edit('Buy two.'), edit('It costs $24.95.[2] Buy two.')]);
+  assert.deepEqual(wider.refused.map(({ reason }) => reason), [EDIT_REFUSED.notFound]);
+  assert.ok(wider.page.body.includes('It costs $24.95.[2]'));
+
+  // A new wording that found no words to replace is not a cut that is already made.
+  const reworded = applyCuts(PAGE, [sentence, edit('It costs $24.95.[2]', 'It costs little.')]);
+  assert.deepEqual(reworded.refused.map(({ reason }) => reason), [EDIT_REFUSED.notFound]);
+});
+
 test('edits land in order, each on what the one before left, and a refused one stops nothing', () => {
   const { page, applied, refused } = applyCuts(PAGE, [
     edit('It costs $24.95.'),
-    edit('It costs $24.95.'),
+    edit('It costs $24.95.[2] Buy two.', 'Buy two.'),
     edit('**Bunnings:** $24.95 for one.[2]', '**Bunnings:** one.'),
   ]);
   assert.equal(applied.length, 2);

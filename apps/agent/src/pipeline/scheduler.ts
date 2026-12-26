@@ -39,6 +39,9 @@ const TICK_INTERVAL_MS = 60_000;
 /** How soon a site that starts its own articles searches again once it has no topic left to pick. */
 const EMPTY_SCOUT_INTERVAL_HOURS = 6;
 
+/** How far back the backlog counts on a daily site; an older topic has had its chance. */
+const DAILY_BACKLOG_HOURS = 24;
+
 /**
  * How long the topic picker may think before the first topic in line is taken
  * instead. Far less than the engine gives a call: the clock waits for it.
@@ -217,8 +220,8 @@ export async function scheduleScout(
     daily && !(await anyTopicEligible(platform.id)) ? Math.min(hours, EMPTY_SCOUT_INTERVAL_HOURS) : hours;
   const [pending] = await q<{ n: string }>(
     `SELECT count(*) n FROM topics WHERE platform_id = $1 AND status = 'suggested'
-       AND (NOT $2::boolean OR created_at > now() - interval '24 hours')`,
-    [platform.id, daily],
+       AND (NOT $2::boolean OR created_at > now() - make_interval(hours => $3))`,
+    [platform.id, daily, DAILY_BACKLOG_HOURS],
   );
   const limit = await getSetting<number>(platform.id, 'max_pending_suggestions', MAX_PENDING_SUGGESTIONS);
   if (Number(pending.n) >= limit) return [];

@@ -134,6 +134,7 @@ import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { parseTestStageParam, runTestStage } from '../pipeline/testStage.js';
 import { createArticleFromTopic } from '../pipeline/topicArticle.js';
 import {
+  ASSEMBLED_STAGES,
   STAGE_ORDER,
   type AffiliateLinkRow,
   type ArticleRow,
@@ -1397,10 +1398,10 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const rows = await q<{ id: string }>(
       `UPDATE articles SET stage = 'assemble', status = 'queued', error = NULL, updated_at = now()
        WHERE id = $1 AND status <> 'running'
-         AND stage IN ('assemble', 'image', 'approve', 'publish', 'done')
+         AND stage = ANY($2::text[])
          AND draft_md IS NOT NULL AND outline IS NOT NULL AND frontmatter IS NOT NULL
        RETURNING id`,
-      [id],
+      [id, ASSEMBLED_STAGES],
     );
     if (rows.length === 0) {
       return c.json(
