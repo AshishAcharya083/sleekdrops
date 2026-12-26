@@ -411,6 +411,14 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   all. After that SearXNG answers it.
 - Searches ask for the live web only (`scope: web`). The service's own index
   holds the pages this agent has read, and would hand them back as new results.
+- A result carries the day it was published where a service knows it, and a page
+  the moment it was read, so a stage can tell news from an old page and time the
+  price it saw. Web access keeps a page for a few hours, so that moment can be
+  earlier than the request. Where a search and the page itself give different
+  days a research sweep keeps the later one, because a page that is kept current
+  can still carry the day it first went up.
+- A SearXNG result whose address is on no real site is left out. Google's have
+  come back that way (`http:///url?...`), and nobody can open or cite one.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
@@ -425,7 +433,7 @@ What the log says:
 | `web access pace reached` | the pace limit was met, and when it ends |
 | `web access search failed; asking SearXNG instead` | one search web access could not answer, and why |
 | `web access set aside after repeated failures` | nobody asks web access for five minutes |
-| `web_search_failed` | how many searches no service answered, and why; an empty SearXNG answer counts when its engines did not respond |
+| `web_search_failed` | how many searches no service answered, and why; a SearXNG answer counts when none of its results is usable, or when it is empty and its engines did not respond |
 | `pages could not be read` | how many pages of a research sweep stayed unread, and the first reason |
 
 ## Autonomy: what runs by itself

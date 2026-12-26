@@ -10,7 +10,7 @@ import { MissingConfigError } from '../lib/missingConfigError.js';
 import { withEnv } from '../lib/testEnv.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessCall, type WebAccessReply } from './webAccessFake.js';
-import { formatSearches, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
+import { formatSearches, formatSerps, imageSearch, isSearchService, SEARCH_SERVICES, webSearch, webSearchMany } from './webSearch.js';
 import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 
 const SEARXNG = 'http://searxng:8080';
@@ -160,6 +160,26 @@ test('an empty answer from SearXNG is a failed search only when engines did not 
   assert.deepEqual(await webSearch('no such thing', 6, deps), []);
 });
 
+test('a result whose address is on no real site is left out, and an answer with nothing else is a failed search', async () => {
+  const unusable = { url: 'http:///url?opi=89978449&q=CAESUgHEIkXX', title: 'AFL fixture', content: 'Every round.' };
+  const service = fakeSearchService({
+    mixed: {
+      results: [unusable, { ...unusable, url: 'http://go/v1/fixture' }, { ...unusable, url: 'https://www.afl.com.au/fixture' }],
+    },
+    unusable: { results: [unusable, unusable] },
+    'unusable, with an engine down': { results: [unusable, unusable], unresponsive_engines: [['bing', 'HTTP connection error']] },
+  });
+  const deps = { searxngUrl: SEARXNG, fetch: service.fetch };
+
+  assert.deepEqual(await webSearch('mixed', 6, deps), [
+    { title: 'AFL fixture', url: 'https://www.afl.com.au/fixture', content: 'Every round.' },
+  ]);
+  await assert.rejects(webSearch('unusable', 6, deps), { message: 'SearXNG general search found nothing usable in 2 results' });
+  await assert.rejects(webSearch('unusable, with an engine down', 6, deps), {
+    message: 'SearXNG general search found nothing usable in 2 results, and these engines failed: bing (HTTP connection error)',
+  });
+});
+
 test('a long list of engines that failed an empty search is cut short', async () => {
   const engines = Array.from({ length: 40 }, (_, i): [string, string] => [`engine${i}`, 'access denied']);
   const service = fakeSearchService({ refused: { results: [], unresponsive_engines: engines } });
@@ -199,6 +219,26 @@ test('web access answers first, its snippets read as the hits every stage knows'
     [{ query: 'sony xm6 battery', limit: 10, category: 'general', scope: 'web' }],
   );
   assert.equal(searxng.requested.length, 0);
+});
+
+test('a result keeps the day it was published, whichever service answers, and a date nobody can read costs only the date', async () => {
+  const { deps } = bothServices(({ body }) =>
+    body.query === 'fixture'
+      ? found([
+          { ...resultFor('dated'), published_at: '2026-12-22T00:00:00Z' },
+          { ...resultFor('undated'), published_at: null },
+          { ...resultFor('garbled'), published_at: 'two days ago' },
+        ])
+      : { status: 502, text: 'Bad Gateway' }, {
+    ladder: { results: [{ url: 'https://ladder.example/', title: 'ladder', content: 'about ladder', publishedDate: '2026-12-23T08:30:00' }] },
+  });
+
+  assert.deepEqual(await webSearch('fixture', 6, deps), [
+    { ...hitFor('dated'), published: '2026-12-22' },
+    hitFor('undated'),
+    hitFor('garbled'),
+  ]);
+  assert.deepEqual(await webSearch('ladder', 6, deps), [{ ...hitFor('ladder'), published: '2026-12-23' }]);
 });
 
 test('an image search takes the images themselves, and skips results that have none to download', async () => {
@@ -432,7 +472,7 @@ test('a page read beside a snippet reaches the evidence listing', () => {
     {
       query: 'xm6 battery',
       results: [
-        { title: 'Read', url: 'https://a.example', content: 'snippet a', pageText: 'The full page says 30 hours.' },
+        { title: 'Read', url: 'https://a.example', content: 'snippet a', page: { text: 'The full page says 30 hours.', readAt: '2026-12-25T21:14:03Z' } },
         { title: 'Snippet only', url: 'https://b.example', content: 'snippet b' },
       ],
     },
@@ -444,10 +484,48 @@ test('a page read beside a snippet reaches the evidence listing', () => {
       '- Read',
       '  URL: https://a.example',
       '  snippet a',
-      '  Page text: The full page says 30 hours.',
+      '  Page text (read at 2026-12-25T21:14:03Z): The full page says 30 hours.',
       '- Snippet only',
       '  URL: https://b.example',
       '  snippet b',
+    ].join('\n'),
+  );
+});
+
+test('both evidence listings date a result, and leave an undated one as it was', () => {
+  const searches = [
+    {
+      query: 'afl fixture',
+      results: [
+        { title: 'Dated', url: 'https://a.example/news', content: 'snippet a', published: '2026-12-22' },
+        { title: 'Undated', url: 'https://b.example/page', content: 'snippet b' },
+      ],
+    },
+  ];
+  assert.equal(
+    formatSearches(searches),
+    [
+      '### Search: "afl fixture"',
+      '- Dated',
+      '  URL: https://a.example/news',
+      '  Published: 2026-12-22',
+      '  snippet a',
+      '- Undated',
+      '  URL: https://b.example/page',
+      '  snippet b',
+    ].join('\n'),
+  );
+  assert.equal(
+    formatSerps(searches),
+    [
+      '### SERP: "afl fixture"',
+      '1. Dated',
+      '   a.example — https://a.example/news',
+      '   Published: 2026-12-22',
+      '   snippet a',
+      '2. Undated',
+      '   b.example — https://b.example/page',
+      '   snippet b',
     ].join('\n'),
   );
 });

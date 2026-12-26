@@ -22,11 +22,16 @@ export interface PageRead {
   url: string;
   title: string;
   text: string;
+  /** The day the page is dated, YYYY-MM-DD. Absent when it gives none, and on a direct read. */
+  published?: string;
+  /** When this text was read, ISO 8601: the moment a price on it was seen. */
+  readAt: string;
 }
 
 export interface PageReadDeps {
   webAccess?: WebAccess;
   fetch?: typeof fetch;
+  now?: () => Date;
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -105,23 +110,27 @@ export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promi
   }
 
   const client = deps.webAccess ?? webAccess;
+  const readAt = (deps.now?.() ?? new Date()).toISOString();
   const page = client.ready() ? await readThroughWebAccess(client, parsed) : null;
-  return page ?? readDirectly(parsed, deps.fetch ?? fetch);
+  return { readAt, ...(page ?? (await readDirectly(parsed, deps.fetch ?? fetch))) };
 }
 
-async function readThroughWebAccess(client: WebAccess, url: URL): Promise<PageRead | null> {
+/** A page as one of the two readers returns it: without a time of its own it was read just now. */
+type ReadText = Omit<PageRead, 'readAt'> & Partial<Pick<PageRead, 'readAt'>>;
+
+async function readThroughWebAccess(client: WebAccess, url: URL): Promise<ReadText | null> {
   const answer = await client.readPage(url.toString(), MAX_TEXT_CHARS).catch((err: unknown) => {
     log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
     return null;
   });
   if (!answer) return null;
   if ('unreadable' in answer) throw new Error(answer.unreadable);
-  const { url: finalUrl, title, content, truncated, warnings } = answer.page;
+  const { content, truncated, warnings, ...page } = answer.page;
   const notes = warnings.map((warning) => `\n\n[${warning}]`).join('');
-  return { url: finalUrl, title, text: content + notes + (truncated ? TRUNCATED_NOTE : '') };
+  return { ...page, text: content + notes + (truncated ? TRUNCATED_NOTE : '') };
 }
 
-async function readDirectly(parsed: URL, request: typeof fetch): Promise<PageRead> {
+async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadText> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {

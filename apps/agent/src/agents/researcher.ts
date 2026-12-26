@@ -19,7 +19,7 @@ import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
 import { withoutLinkAddresses } from '../lib/markdownText.js';
-import { fetchPageText } from '../tools/webpage.js';
+import { fetchPageText, type PageRead } from '../tools/webpage.js';
 import { formatSearches, type SerpRead, webSearchMany } from '../tools/webSearch.js';
 import {
   assertEvidenceSufficient,
@@ -241,26 +241,28 @@ const PAGE_EXCERPT_CHARS = 1_500;
 /** What a research sweep reaches, each defaulting to the real call. */
 export interface SweepDeps {
   search?: (queries: string[], maxResults: number) => Promise<SerpRead[]>;
-  readPage?: (url: string) => Promise<{ text: string }>;
+  readPage?: (url: string) => Promise<Pick<PageRead, 'text' | 'readAt' | 'published'>>;
 }
 
 /**
  * One research sweep: the searches, then the full text of the top results of
- * each, filed beside their snippets. A page that fails to load keeps its
- * snippet only, and a page two searches share is read once.
+ * each, filed beside their snippets with the moment it was read. A page that
+ * fails to load keeps its snippet only, and a page two searches share is read
+ * once. Of the days the search and the page give, the later one stands: a page
+ * that is kept current can still carry the day it first went up.
  */
 export async function researchSweep(queries: string[], deps: SweepDeps = {}): Promise<SerpRead[]> {
   const search = deps.search ?? webSearchMany;
   const readPage = deps.readPage ?? fetchPageText;
   const searches = await search(queries, RESULTS_PER_SEARCH);
   const urls = [...new Set(searches.flatMap((s) => s.results.slice(0, PAGES_READ_PER_SEARCH).map((hit) => hit.url)))];
-  const texts = new Map<string, string>();
+  const pages = new Map<string, Pick<PageRead, 'text' | 'readAt' | 'published'>>();
   const readTurn = atMostAtOnce(PAGE_READS_AT_ONCE);
   const reads = await Promise.allSettled(
     urls.map(async (url) => {
-      const { text } = await readTurn(() => readPage(url));
-      const kept = excerpt(withoutLinkAddresses(text), PAGE_EXCERPT_CHARS);
-      if (kept) texts.set(url, kept);
+      const page = await readTurn(() => readPage(url));
+      const text = excerpt(withoutLinkAddresses(page.text), PAGE_EXCERPT_CHARS);
+      if (text) pages.set(url, { ...page, text });
     }),
   );
   const unread = reads.filter((read) => read.status === 'rejected');
@@ -270,8 +272,10 @@ export async function researchSweep(queries: string[], deps: SweepDeps = {}): Pr
   return searches.map((s) => ({
     ...s,
     results: s.results.map((hit, i) => {
-      const pageText = i < PAGES_READ_PER_SEARCH ? texts.get(hit.url) : undefined;
-      return pageText ? { ...hit, pageText } : hit;
+      const page = i < PAGES_READ_PER_SEARCH ? pages.get(hit.url) : undefined;
+      if (!page) return hit;
+      const published = [hit.published, page.published].filter((day) => day !== undefined).sort().at(-1);
+      return { ...hit, ...(published ? { published } : {}), page: { text: page.text, readAt: page.readAt } };
     }),
   }));
 }

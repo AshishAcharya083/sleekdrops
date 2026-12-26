@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { config } from '../config.js';
+import { normaliseDate } from '../content/evidence.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
@@ -38,12 +39,16 @@ const failureBody = z.object({ error: z.object({ kind: z.string(), message: z.st
 
 const searchBody = z.object({ results: z.array(z.unknown()) });
 
+/** The day a search service or a page gives for itself; undefined when it gives none that can be read. */
+export const publishedDay = z.unknown().transform((date) => normaliseDate(date) ?? undefined);
+
 const pageBody = z.object({
   final_url: z.string(),
-  metadata: z.object({ title: z.string().nullish() }).catch({}),
+  metadata: z.object({ title: z.string().nullish(), published_at: publishedDay }).catch({}),
   content: z.string(),
   next_offset: z.number().nullish(),
   warnings: z.array(z.string()).catch([]),
+  fetched_at: z.string().datetime({ offset: true }).optional().catch(undefined),
 });
 
 export const SEARCH_CATEGORIES = ['general', 'images'] as const;
@@ -61,6 +66,9 @@ export interface ServicePage {
   content: string;
   truncated: boolean;
   warnings: string[];
+  published?: string;
+  /** When the service read the page, which can be hours ago: it keeps pages for a while. */
+  readAt?: string;
 }
 
 export type PageAnswer = { page: ServicePage } | { unreadable: string };
@@ -197,10 +205,18 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
       }
       const parsed = pageBody.safeParse(reply.body);
       if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a page`);
-      const { final_url, metadata, content, next_offset, warnings } = parsed.data;
+      const { final_url, metadata, content, next_offset, warnings, fetched_at } = parsed.data;
       if (content.trim() === '') return { unreadable: unreadableReason('the page has no readable text') };
       return {
-        page: { url: final_url, title: metadata.title ?? '', content, truncated: typeof next_offset === 'number', warnings },
+        page: {
+          url: final_url,
+          title: metadata.title ?? '',
+          content,
+          truncated: typeof next_offset === 'number',
+          warnings,
+          ...(metadata.published_at ? { published: metadata.published_at } : {}),
+          ...(fetched_at ? { readAt: fetched_at } : {}),
+        },
       };
     },
   };

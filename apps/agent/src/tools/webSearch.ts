@@ -5,6 +5,7 @@
 // looked up the same way research looked it up.
 import { z } from 'zod';
 import { config } from '../config.js';
+import { isWebUrl } from '../content/contract.js';
 import { atMostAtOnce } from '../lib/atMostAtOnce.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
@@ -14,7 +15,8 @@ import { createLogger } from '../lib/log.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
-import { type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
+import { publishedDay, type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
+import type { PageRead } from './webpage.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -38,8 +40,10 @@ export interface SearchHit {
   title: string;
   url: string;
   content: string;
-  /** Text a caller read from the page itself, already cut to its own limit. Absent when only the snippet is known. */
-  pageText?: string;
+  /** The day the result is dated, YYYY-MM-DD. Absent when the search service gave none. */
+  published?: string;
+  /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
+  page?: Pick<PageRead, 'text' | 'readAt'>;
 }
 
 export interface SerpRead {
@@ -90,16 +94,25 @@ interface Answered<T> {
   answeredBy: SearchService;
 }
 
+/**
+ * An address on a real site. SearXNG can hand back a Google result as
+ * "http:///url?...", which URL parsing takes for a page on a host called "url":
+ * nobody can open it, and no article can cite it.
+ */
+const siteAddress = z.string().refine((url) => isWebUrl(url) && new URL(url).hostname.includes('.'));
+
 const webResult = z.object({
-  url: z.string(),
+  url: siteAddress,
   title: z.string().optional().default(''),
   content: z.string().optional().default(''),
+  publishedDate: publishedDay,
 });
 
 const webAccessResult = z.object({
   url: z.string(),
   title: z.string().optional().default(''),
   snippet: z.string().optional().default(''),
+  published_at: publishedDay,
 });
 
 const imageResult = z.object({
@@ -166,10 +179,15 @@ function pageSearch(query: string, maxResults: number, patience: Patience): Sear
     patience,
     read: {
       web_access: (results) =>
-        parsedItems(results, webAccessResult).map(({ url, title, snippet }) => ({ title, url, content: snippet })),
-      searxng: (results) => parsedItems(results, webResult).map(({ url, title, content }) => ({ title, url, content })),
+        parsedItems(results, webAccessResult).map(({ url, title, snippet, published_at }) => pageHit(title, url, snippet, published_at)),
+      searxng: (results) =>
+        parsedItems(results, webResult).map(({ url, title, content, publishedDate }) => pageHit(title, url, content, publishedDate)),
     },
   };
+}
+
+function pageHit(title: string, url: string, content: string, published: string | undefined): SearchHit {
+  return { title, url, content, ...(published ? { published } : {}) };
 }
 
 async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[]> {
@@ -215,7 +233,7 @@ async function askOnce<T>(
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
   }
-  return { hits: read.searxng(await searchSearxng(query, category, deps)), answeredBy: 'searxng' };
+  return { hits: await searchSearxng(query, category, read.searxng, deps), answeredBy: 'searxng' };
 }
 
 function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
@@ -232,8 +250,13 @@ function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): 
   });
 }
 
-/** One bounded call to SearXNG's JSON search, its results as it sent them. */
-async function searchSearxng(query: string, category: SearchCategory, deps: WebSearchDeps): Promise<unknown[]> {
+/** One bounded call to SearXNG's JSON search, its results as `read` makes them out. */
+async function searchSearxng<T>(
+  query: string,
+  category: SearchCategory,
+  read: (results: unknown[]) => T[],
+  deps: WebSearchDeps,
+): Promise<T[]> {
   const base = deps.searxngUrl ?? config.searxngUrl;
   if (!base) throw new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
   const url = new URL(`${base}/search`);
@@ -254,13 +277,14 @@ async function searchSearxng(query: string, category: SearchCategory, deps: WebS
     const reply = searchReply.safeParse(body);
     if (!reply.success) throw new Error(`${SEARCH_SERVICE} ${category} search answered without a results list`);
     const { results, unresponsive_engines } = reply.data;
-    if (results.length === 0 && unresponsive_engines.length > 0) {
+    const hits = read(results);
+    if (hits.length === 0 && (results.length > 0 || unresponsive_engines.length > 0)) {
+      const found = results.length > 0 ? `nothing usable in ${results.length} results` : 'nothing';
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
-      throw new Error(
-        `${SEARCH_SERVICE} ${category} search found nothing, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}`,
-      );
+      const failed = engines ? `, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}` : '';
+      throw new Error(`${SEARCH_SERVICE} ${category} search found ${found}${failed}`);
     }
-    return results;
+    return hits;
   } catch (err) {
     // The abort arrives as a DOMException nobody can act on; say what happened.
     if (isAbort(err)) {
@@ -303,7 +327,10 @@ export function formatSerps(serps: SerpRead[]): string {
         serp.results.length === 0
           ? '(no results)'
           : serp.results
-              .map((r, i) => `${i + 1}. ${r.title}\n   ${domainOf(r.url)} — ${r.url}\n   ${excerpt(r.content, SNIPPET_CHARS)}`)
+              .map(
+                (r, i) =>
+                  `${i + 1}. ${r.title}\n   ${domainOf(r.url)} — ${r.url}\n${publishedLine(r, '   ')}   ${excerpt(r.content, SNIPPET_CHARS)}`,
+              )
               .join('\n');
       return `### SERP: "${serp.query}"\n${ranked}`;
     })
@@ -321,12 +348,17 @@ export function formatSearches(searches: SerpRead[]): string {
           : s.results
               .map(
                 (r) =>
-                  `- ${r.title}\n  URL: ${r.url}\n  ${excerpt(r.content, SNIPPET_CHARS)}` +
-                  (r.pageText ? `\n  Page text: ${r.pageText}` : ''),
+                  `- ${r.title}\n  URL: ${r.url}\n${publishedLine(r, '  ')}  ${excerpt(r.content, SNIPPET_CHARS)}` +
+                  (r.page ? `\n  Page text (read at ${r.page.readAt}): ${r.page.text}` : ''),
               )
               .join('\n')),
     )
     .join('\n\n');
+}
+
+/** The line a listing dates a result with, so a model can tell news from an old page; empty when it has no date. */
+export function publishedLine({ published }: Pick<SearchHit, 'published'>, indent: string): string {
+  return published ? `${indent}Published: ${published}\n` : '';
 }
 
 function domainOf(url: string): string {
