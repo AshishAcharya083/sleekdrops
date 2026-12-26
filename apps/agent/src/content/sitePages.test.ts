@@ -5,6 +5,8 @@ import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
 import { slugify } from './contract.js';
 import { isSitePage } from './sitePages.js';
 
+// [repo.mirrored-code]: apps/peakodds/src/lib/edition-pages.test.ts holds the
+// site's own pages to these same addresses.
 test('PunterGang keeps the addresses of its sports, its calculators and its standing pages', () => {
   const pages = [
     ...PEAKODDS_SPORTS.map(slugify),

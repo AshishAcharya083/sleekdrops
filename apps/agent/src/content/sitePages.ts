@@ -7,7 +7,7 @@
 import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS } from '../platform/peakodds/index.js';
 import { slugify } from './contract.js';
 
-/** Mirrors apps/peakodds/src/pages/[edition]. */
+/** Mirrors apps/peakodds/src/pages/[edition]; that app's edition-pages.test.ts asserts the same literals. */
 const PUNTERGANG_PAGES: ReadonlySet<string> = new Set([
   ...PEAKODDS_SPORTS.map(slugify),
   'advertise',
@@ -17,7 +17,7 @@ const PUNTERGANG_PAGES: ReadonlySet<string> = new Set([
   'responsible-gambling',
 ]);
 
-/** Every calculator page's address ends like this (apps/peakodds/src/data/calculators.ts). */
+/** Every calculator page's address ends like this. Mirrors apps/peakodds/src/data/calculators.ts (CALCULATOR_PAGES). */
 const PUNTERGANG_CALCULATOR = '-calculator';
 
 /** Whether `slug` is the address of one of the site's own pages. */
