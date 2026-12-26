@@ -53,6 +53,20 @@ test('a search kept to a period says which', async () => {
   });
 });
 
+test('a search kept to sites names them', async () => {
+  const { client, service } = clientAnswering(found([]));
+
+  await client.search('dog on tiles', 'images', 20, undefined, ['unsplash.com', 'pexels.com']);
+
+  assert.deepEqual(service.calls[0].body, {
+    query: 'dog on tiles',
+    limit: 20,
+    category: 'images',
+    scope: 'web',
+    include_domains: ['unsplash.com', 'pexels.com'],
+  });
+});
+
 test('without a token no Authorization header is sent', async () => {
   const { client, service } = clientAnswering(found([]), { token: '' });
 
@@ -212,6 +226,45 @@ test('trouble that need not be the page is a failure', async () => {
       message: `web access page read failed (HTTP ${status}): trouble: ${kind}`,
     });
   }
+});
+
+test('a product comes back with its name and the pictures that have a web address', async () => {
+  const product = {
+    name: 'Huski Beer Cooler 2.0',
+    url: 'https://www.huskicoolers.com.au/products/huski-beer-cooler-2',
+    images: ['https://cdn.shopify.com/cooler-1.jpg', 'data:image/png;base64,AAAA', 'https://cdn.shopify.com/cooler-2.jpg'],
+    price: '49.99',
+  };
+  const { client, service } = clientAnswering({ body: { url: product.url, final_url: product.url, product } });
+
+  assert.deepEqual(await client.readProduct(product.url), {
+    name: 'Huski Beer Cooler 2.0',
+    images: ['https://cdn.shopify.com/cooler-1.jpg', 'https://cdn.shopify.com/cooler-2.jpg'],
+    sold: true,
+  });
+  assert.deepEqual(
+    service.calls.map(({ path, body }) => [path, body]),
+    [['/v1/product', { url: product.url }]],
+  );
+});
+
+test('a page that gives no price for the product does not sell it', async () => {
+  const review = { name: 'Huski Beer Cooler 2.0', images: ['https://reviews.example/tested.jpg'], price: null };
+  const { client } = clientAnswering({ body: { product: review } });
+  assert.equal((await client.readProduct('https://reviews.example/best-coolers'))?.sold, false);
+});
+
+test('a page about no product is an answer, and a page that turns the service away is a failure', async () => {
+  const none = clientAnswering(failed(422, 'empty', 'This page has no product data')).client;
+  assert.equal(await none.readProduct('https://example.com/'), null);
+
+  const refused = clientAnswering(failed(503, 'rate_limited', 'example.com asked this server to slow down.')).client;
+  await assert.rejects(refused.readProduct('https://example.com/'), {
+    message: 'web access product read failed (HTTP 503): example.com asked this server to slow down.',
+  });
+
+  const odd = clientAnswering({ body: { product: null } }).client;
+  await assert.rejects(odd.readProduct('https://example.com/'), { message: 'web access product read answered without a product' });
 });
 
 test('two failures in a row set the service aside for five minutes, with one line in the log', async () => {

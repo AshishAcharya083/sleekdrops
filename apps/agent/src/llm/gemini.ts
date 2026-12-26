@@ -51,6 +51,17 @@ function geminiModel(model: string, settings: LlmSettings): Gemini {
   throw new Error(GEMINI_NOT_CONFIGURED);
 }
 
+/** What a call is asked: each picture after its label, then the prompt. */
+export function geminiParts({ prompt, images = [] }: Pick<ChatOptions, 'prompt' | 'images'>) {
+  return [
+    ...images.flatMap(({ label, jpeg }) => [
+      { text: label },
+      { inlineData: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } },
+    ]),
+    { text: prompt },
+  ];
+}
+
 export async function geminiChat(opts: ChatOptions, settings: LlmSettings): Promise<LlmResult> {
   const agent = new LlmAgent({
     name: 'sleekdrops_stage',
@@ -70,7 +81,7 @@ export async function geminiChat(opts: ChatOptions, settings: LlmSettings): Prom
   let tokensOutput = 0;
   const events = runner.runEphemeral({
     userId: 'pipeline',
-    newMessage: { role: 'user', parts: [{ text: opts.prompt }] },
+    newMessage: { role: 'user', parts: geminiParts(opts) },
   });
   await withDeadline(
     REQUEST_TIMEOUT_MS,

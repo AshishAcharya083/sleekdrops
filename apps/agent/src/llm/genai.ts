@@ -1,5 +1,5 @@
-// Direct @google/genai client for the multimodal work the ADK text wrapper
-// doesn't cover: vision checks on candidate hero images and image generation.
+// Direct @google/genai client for the one thing no other engine here does:
+// generating an image. Looking at one is a chat like any other (ChatOptions.images).
 // Credential resolution mirrors llm/gemini.ts — the admin-set AI Studio key
 // every platform shares, else Vertex ADC, else GEMINI_API_KEY from .env.
 import {
@@ -13,7 +13,7 @@ import {
 import { config } from '../config.js';
 import { errorText } from '../lib/errorText.js';
 import { settingsCache } from '../lib/settingsCache.js';
-import { extractJson, llmCredentials, NANO_BANANA, type ImageModel } from './index.js';
+import { llmCredentials, NANO_BANANA, type ImageModel } from './index.js';
 import { activeModelStub } from './modelStub.js';
 
 /** The slice of a GoogleGenAI client the image work calls. */
@@ -21,7 +21,7 @@ export interface GenaiClient {
   models: {
     generateContent(
       params: GenerateContentParameters,
-    ): Promise<Partial<Pick<GenerateContentResponse, 'text' | 'candidates'>>>;
+    ): Promise<Partial<Pick<GenerateContentResponse, 'candidates'>>>;
     generateImages(params: GenerateImagesParameters): Promise<Pick<GenerateImagesResponse, 'generatedImages'>>;
   };
 }
@@ -51,37 +51,6 @@ async function client(deps: GenaiDeps): Promise<GenaiClient> {
         'GEMINI_API_KEY in apps/agent/.env, or run with GOOGLE_GENAI_USE_VERTEXAI=true on GCP',
     );
   });
-}
-
-/**
- * Ask a vision-capable Gemini model a question about one image and parse the
- * JSON reply. `mimeType` must be a real image mime (image/jpeg, image/png, …).
- */
-export async function visionJson<T>(
-  model: string,
-  image: { data: Buffer; mimeType: string },
-  prompt: string,
-  deps: GenaiDeps = {},
-): Promise<T> {
-  const stub = activeModelStub();
-  if (stub) return extractJson<T>(await stub({ kind: 'vision', model, prompt }));
-  const ai = await client(deps);
-  const res = await ai.models.generateContent({
-    model,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType: image.mimeType, data: image.data.toString('base64') } },
-          { text: prompt },
-        ],
-      },
-    ],
-    config: { temperature: 0.1, responseMimeType: 'application/json' },
-  });
-  const text = res.text ?? '';
-  if (!text) throw new Error('vision model returned an empty response');
-  return extractJson<T>(text);
 }
 
 export interface GeneratedImage {

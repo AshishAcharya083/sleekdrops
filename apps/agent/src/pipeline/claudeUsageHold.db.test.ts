@@ -137,7 +137,7 @@ const row = async (id: string): Promise<ArticleRow & Record<string, unknown>> =>
 test('while the token is held, the claim passes over Claude stages and still takes the rest', { skip }, async () => {
   await holdTheToken();
   const onClaude = await queueArticle('sleekdrops', 'research');
-  const imageStage = await queueArticle('sleekdrops', 'image');
+  const choosingPhoto = await queueArticle('sleekdrops', 'image');
   const publishStage = await queueArticle('sleekdrops', 'publish');
   const onGemini = await queueArticle('peakodds', 'research');
   const before = await row(onClaude);
@@ -145,7 +145,7 @@ test('while the token is held, the claim passes over Claude stages and still tak
   const held = await stagesOnClaudeHold(PLATFORMS);
   assert.deepEqual(
     held.map((h) => `${h.platformId}:${h.stage}`).sort(),
-    ['angle', 'assemble', 'edit', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
+    ['angle', 'assemble', 'edit', 'image', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
     "SleekDrops' prompt stages on Claude - assemble's compliance repair runs on the editor's - and none of PeakOdds' Gemini ones",
   );
 
@@ -155,7 +155,8 @@ test('while the token is held, the claim passes over Claude stages and still tak
     if (!next) break;
     claimed.push(next.id);
   }
-  assert.deepEqual(claimed.sort(), [imageStage, publishStage, onGemini].sort());
+  assert.deepEqual(claimed.sort(), [publishStage, onGemini].sort());
+  assert.equal((await row(choosingPhoto)).status, 'queued', 'the photo is chosen on Claude too, so it waits as well');
   assert.deepEqual(await row(onClaude), before, 'the Claude stage waits in the queue exactly as it was');
   assert.equal(probesSent(), 1, 'the hold came from one probe and the claim read it, not another');
 });

@@ -26,6 +26,10 @@ import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 const SEARXNG = 'http://searxng:8080';
 const WEB_ACCESS = { url: 'https://web-access.example', token: 'a-token-only-the-tests-know' };
 const ON_NO_SITE = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
+const LIBRARIES = [
+  { site: 'unsplash.com', engine: 'unsplash' },
+  { site: 'pexels.com', engine: 'pexels' },
+];
 
 function bothServices(
   answer: (call: WebAccessCall) => WebAccessReply | Promise<WebAccessReply>,
@@ -93,24 +97,31 @@ test('web results come back as ranked hits, capped, with malformed results skipp
   assert.equal(request.searchParams.get('categories'), 'general');
 });
 
-test('image results come back as the full image URL and its title', async () => {
+test('image results come back as the full image URL, its title and caption, and the page it is on', async () => {
   const service = fakeSearchService({
     'air fryer': {
       results: [
         { url: 'https://shop.example/page', img_src: 'https://cdn.example/fryer.jpg', thumbnail_src: 'https://cdn.example/t.jpg', title: 'Ninja air fryer' },
+        { url: 'https://photos.example/1', img_src: 'https://cdn.example/1.jpg', title: 'black round plastic', content: ' Ninja air fryer on my bench ' },
+        { url: 'https://photos.example/2', img_src: 'https://cdn.example/2.jpg', title: '', content: 'Only a caption' },
+        { url: 'https://photos.example/3', img_src: 'https://cdn.example/3.jpg', title: 'Said twice', content: 'Said twice' },
         { url: 'https://shop.example/inline', img_src: 'data:image/png;base64,AAAA', title: 'Inline image' },
-        { img_src: '//images.example/basket.png' },
-        { img_src: ON_NO_SITE, title: 'On no real site' },
+        { url: 'https://shop.example/basket', img_src: '//images.example/basket.png' },
+        { url: 'https://shop.example/redirect', img_src: ON_NO_SITE, title: 'On no real site' },
+        { url: ON_NO_SITE, img_src: 'https://cdn.example/lost.jpg', title: 'On a page nobody can open' },
         { url: 'https://shop.example/no-image', title: 'No image at all' },
       ],
     },
   });
 
-  const hits = await imageSearch('air fryer', 8, { searxngUrl: SEARXNG, fetch: service.fetch });
+  const hits = await imageSearch('air fryer', {}, { searxngUrl: SEARXNG, fetch: service.fetch });
 
   assert.deepEqual(hits, [
-    { url: 'https://cdn.example/fryer.jpg', description: 'Ninja air fryer' },
-    { url: 'https://images.example/basket.png', description: '' },
+    { url: 'https://cdn.example/fryer.jpg', description: 'Ninja air fryer', page: 'https://shop.example/page' },
+    { url: 'https://cdn.example/1.jpg', description: 'black round plastic - Ninja air fryer on my bench', page: 'https://photos.example/1' },
+    { url: 'https://cdn.example/2.jpg', description: 'Only a caption', page: 'https://photos.example/2' },
+    { url: 'https://cdn.example/3.jpg', description: 'Said twice', page: 'https://photos.example/3' },
+    { url: 'https://images.example/basket.png', description: '', page: 'https://shop.example/basket' },
   ]);
   assert.equal(service.requested[0].searchParams.get('categories'), 'images');
 });
@@ -201,7 +212,7 @@ test('a result whose address is on no real site is left out, and an answer with 
 test('an image search whose results hold no image to download is a failed search too', async () => {
   const service = fakeSearchService({ 'air fryer': { results: [{ url: 'https://shop.example/air-fryer', title: 'Air fryer' }] } });
 
-  await assert.rejects(imageSearch('air fryer', 8, { searxngUrl: SEARXNG, fetch: service.fetch }), {
+  await assert.rejects(imageSearch('air fryer', {}, { searxngUrl: SEARXNG, fetch: service.fetch }), {
     message: 'SearXNG images search found nothing usable in 1 result',
   });
 });
@@ -222,7 +233,7 @@ test('without SEARXNG_URL every search fails closed, naming the setting', async 
   const missing = (err: unknown) => err instanceof MissingConfigError && err.setting === 'SEARXNG_URL' && /SEARXNG_URL/.test(err.message);
 
   await assert.rejects(webSearch('anything', 6, { searxngUrl: '', fetch: service.fetch }), missing);
-  await assert.rejects(imageSearch('anything', 8, { searxngUrl: '', fetch: service.fetch }), missing);
+  await assert.rejects(imageSearch('anything', {}, { searxngUrl: '', fetch: service.fetch }), missing);
   assert.equal(service.requested.length, 0);
 });
 
@@ -305,7 +316,7 @@ test('a result can be dated today and, once that day has begun somewhere, tomorr
 test('an image search takes the images themselves, and skips results that have none to download', async () => {
   const { deps, service } = bothServices(() =>
     found([
-      { title: 'Ninja air fryer', url: 'https://shop.example/page', image_url: 'https://cdn.example/fryer.jpg' },
+      { title: 'Ninja air fryer', snippet: 'On my bench', url: 'https://shop.example/page', image_url: 'https://cdn.example/fryer.jpg' },
       { title: 'No image at all', url: 'https://shop.example/no-image', image_url: null },
       { title: 'Inline image', url: 'https://shop.example/inline', image_url: 'data:image/png;base64,AAAA' },
       { title: 'Basket', url: 'https://shop.example/basket', image_url: 'https://cdn.example/basket.png' },
@@ -313,11 +324,68 @@ test('an image search takes the images themselves, and skips results that have n
     ]),
   );
 
-  assert.deepEqual(await imageSearch('air fryer', 2, deps), [
-    { url: 'https://cdn.example/fryer.jpg', description: 'Ninja air fryer' },
-    { url: 'https://cdn.example/basket.png', description: 'Basket' },
+  assert.deepEqual(await imageSearch('air fryer', { maxResults: 2 }, deps), [
+    { url: 'https://cdn.example/fryer.jpg', description: 'Ninja air fryer - On my bench', page: 'https://shop.example/page' },
+    { url: 'https://cdn.example/basket.png', description: 'Basket', page: 'https://shop.example/basket' },
   ]);
   assert.deepEqual(service.calls[0].body, { query: 'air fryer', limit: 10, category: 'images', scope: 'web' });
+});
+
+test('an image that is not one of those asked for is left out, and a service with no other has not answered', async () => {
+  const image = (name: string) => ({ title: name, url: `https://${name}.example/`, image_url: `https://${name}.example/1.jpg` });
+  const { deps } = bothServices(({ body }) => found(body.query === 'mixed' ? [image('logo'), image('kettle')] : [image('logo'), image('logo')]), {
+    logos: { results: ['logo', 'kettle'].map((name) => ({ url: `https://${name}.example/`, img_src: `https://${name}.example/2.jpg`, title: name })) },
+  });
+  const search = (query: string, over = {}) => imageSearch(query, { fits: ({ description }) => description === 'kettle' }, { ...deps, ...over });
+
+  assert.deepEqual(await search('mixed'), [{ url: 'https://kettle.example/1.jpg', description: 'kettle', page: 'https://kettle.example/' }]);
+  assert.deepEqual(await search('logos'), [{ url: 'https://kettle.example/2.jpg', description: 'kettle', page: 'https://kettle.example/' }]);
+  await assert.rejects(search('logos', { searxngUrl: '' }), { message: 'web access images search found nothing usable in 2 results' });
+});
+
+test("an image search kept to sites asks the sites' own searches, and nothing else once they answer", async () => {
+  const photo = { url: 'https://www.pexels.com/photo/88/', img_src: 'https://images.pexels.com/photos/88/88.jpeg', title: 'Dog on tiles' };
+  const { deps, service, searxng } = bothServices(() => found([]), { 'dog on tiles': { results: [photo] } });
+
+  const hits = await imageSearch('dog on tiles', { maxResults: 20, sites: LIBRARIES }, deps);
+
+  assert.deepEqual(hits, [{ url: photo.img_src, description: 'Dog on tiles', page: photo.url }]);
+  assert.deepEqual(
+    searxng.requested.map((request) => Object.fromEntries(request.searchParams)),
+    [{ q: 'dog on tiles', engines: 'unsplash,pexels', format: 'json' }],
+    'engines on their own: SearXNG asks every engine of a category named beside them',
+  );
+  assert.equal(service.calls.length, 0);
+});
+
+test("when the sites' own searches fail, web access is asked for the same sites", async () => {
+  const photo = { url: 'https://unsplash.com/photos/dog', image_url: 'https://images.unsplash.com/photo-1', title: 'Dog on tiles' };
+  const { deps, service } = bothServices(() => found([photo]), { 'dog on tiles': { status: 500, body: '' } });
+
+  const hits = await imageSearch('dog on tiles', { maxResults: 20, sites: LIBRARIES }, deps);
+
+  assert.deepEqual(hits, [{ url: photo.image_url, description: 'Dog on tiles', page: photo.url }]);
+  assert.deepEqual(service.calls[0].body, {
+    query: 'dog on tiles',
+    limit: 20,
+    category: 'images',
+    scope: 'web',
+    include_domains: ['unsplash.com', 'pexels.com'],
+  });
+});
+
+test("SearXNG's general engines are asked last, for the same sites in the words of the query", async () => {
+  const { deps, searxng } = bothServices(unreachable, { 'dog on tiles': { status: 500, body: '' } });
+
+  await imageSearch('dog on tiles', { sites: LIBRARIES }, deps);
+
+  assert.deepEqual(
+    searxng.requested.map(({ searchParams }) => [searchParams.get('engines'), searchParams.get('categories'), searchParams.get('q')]),
+    [
+      ['unsplash,pexels', null, 'dog on tiles'],
+      [null, 'images', 'dog on tiles (site:unsplash.com OR site:pexels.com)'],
+    ],
+  );
 });
 
 test('a sweep over the pace limit waits for the next minute and still fills every search', async () => {
@@ -435,7 +503,7 @@ test('without web access the log counts the searches SearXNG answered, of a swee
   const lines = await loggedBy(async () => {
     await webSearchMany(['one', 'two'], 6, deps);
     await webSearch('three', 6, deps);
-    await imageSearch('four', 8, deps);
+    await imageSearch('four', {}, deps);
   });
 
   assert.deepEqual(
@@ -456,7 +524,7 @@ test('a search nobody answered is logged, whoever asked for it', async () => {
 
   const lines = await loggedBy(async () => {
     await assert.rejects(webSearch('model', 6, deps), /engines are rate limited/);
-    await assert.rejects(imageSearch('image', 8, deps), /engines are rate limited/);
+    await assert.rejects(imageSearch('image', {}, deps), /engines are rate limited/);
   });
 
   assert.deepEqual(
@@ -628,7 +696,7 @@ test('any other search is never kept to a period, even when its words name one',
 
   await webSearchMany(['afl this week'], 6, deps);
   await webSearch('afl this week', 6, deps);
-  await imageSearch('afl this week', 8, deps);
+  await imageSearch('afl this week', {}, deps);
 
   assert.deepEqual(service.calls.map(({ body }) => 'freshness' in body), [false, false, false]);
 });

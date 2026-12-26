@@ -52,11 +52,11 @@ export function stageRetryDelayMs(attempt: number): number {
 const TRANSIENT_SIGNATURES: ReadonlyArray<{ signal: string; pattern: RegExp }> = [
   // A chatJson stage that runs out of reprompts throws UnusableJsonError and
   // is recognised by name in classifyFailure; ShapeCheck complaints only ever
-  // reach the runner that way, so they need no entry here. This catches the
-  // JSON that is parsed outside chatJson (visionJson): extractJson's own two
-  // refusals, plus whatever JSON.parse says about a reply that is malformed
-  // rather than merely cut short ("Expected ',' or ']' after array element in
-  // JSON at position 2546" is the one that killed a card).
+  // reach the runner that way, so they need no entry here. This catches any
+  // JSON that is parsed outside chatJson: extractJson's own two refusals, plus
+  // whatever JSON.parse says about a reply that is malformed rather than
+  // merely cut short ("Expected ',' or ']' after array element in JSON at
+  // position 2546" is the one that killed a card).
   //
   // Matched on JSON.parse's own phrasings rather than on the words "not valid
   // JSON", which also appear in deliberate refusals to overwrite stored data.

@@ -11,6 +11,7 @@ import '../lib/testOffline.js';
 import '../db/noDatabase.js';
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 
 // The image stage stands down without somewhere to upload to; nothing is ever
 // uploaded here, because the model stub answers before any image exists.
@@ -201,6 +202,8 @@ const article = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
   }) as ArticleRow;
 
 const replies: Array<[RegExp, string]> = [
+  [/^Name the image searches/, '{"searches": [{"query": "football under lights", "of": "product"}]}'],
+  [/^Pick the photograph/, '{"pick": null, "alt": null, "reason": "It shows no football."}'],
   [/^Plan web research/, '{"primary": ["carlton team news"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
   [/^Propose the search queries/, '{"candidates": ["carlton vs collingwood tips"]}'],
@@ -220,6 +223,17 @@ const replies: Array<[RegExp, string]> = [
     }),
   ],
 ];
+
+/** The image agent with a web that has a new photo for every search, and a model that turns them all down. */
+async function lookForAPhoto(): Promise<unknown> {
+  let shade = 0;
+  const photo = () => sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: (shade += 40), g: 90, b: 160 } } }).jpeg().toBuffer();
+  return runImageAgent(ctx, article(), 'm', 'gemini-2.5-flash-image', tracker(), {
+    listPosts: async () => [],
+    searchImages: async () => [{ url: 'https://cdn.example/photo.jpg', page: 'https://www.example.com/', description: 'A photo' }],
+    fetch: async () => new Response(new Uint8Array(await photo())),
+  });
+}
 
 /** Every call one agent run makes, with the clock at NOW. */
 async function callsOf(
@@ -293,9 +307,10 @@ test('every stage tells the model about this platform, with its goal', async () 
     ['write', () => runWriter(ctx, article(), null, 'm', tracker())],
     ['seo_review', () => runSeoReviewer(ctx, article(), 'm', tracker())],
     ['edit', () => runEditor(ctx, article(), 'm', tracker())],
+    ['image', lookForAPhoto],
   ];
   for (const [agent, run] of runs) {
-    for (const call of await callsOf(run)) {
+    for (const call of (await callsOf(run)).filter(({ kind }) => kind === 'chat')) {
       assert.match(call.system ?? '', /^Testbrand \(testbrand\.example\)/, `${agent} system text`);
       assert.ok(call.system?.endsWith(goal(agent)), `${agent} carries its goal`);
       assert.doesNotMatch(`${call.system}\n${call.prompt}`, AUSTRALIAN, agent);
@@ -303,10 +318,19 @@ test('every stage tells the model about this platform, with its goal', async () 
   }
 });
 
-test('the hero image prompt carries the image goal', async () => {
-  const [call] = await callsOf(() => runImageAgent(ctx, article(), 'm', 'gemini-2.5-flash-image'));
-  assert.equal(call.kind, 'image');
-  assert.ok(call.prompt.endsWith(goal('image')));
+test('the picture made when no photo will do carries the image goal', async () => {
+  const calls = await callsOf(lookForAPhoto);
+  assert.deepEqual(
+    calls.map(({ kind, images }) => [kind, images?.length ?? 0]),
+    [
+      ['chat', 0],
+      ['chat', 1],
+      ['chat', 0],
+      ['chat', 1],
+      ['image', 0],
+    ],
+  );
+  assert.ok(calls.at(-1)?.prompt.endsWith(goal('image')));
 });
 
 test('the angle stage and the outline choose only among the platform shapes', async () => {

@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 
 // No search, no published content and no image upload: every external read
 // fails fast and the agents fall through to their empty-evidence paths, which
@@ -52,6 +53,7 @@ const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { AssemblyProblem } from './assembler.js';
+import type { PublishedPostRow } from '../tools/contentStore.js';
 import type {
   ArticleRow,
   ContentBrief,
@@ -330,6 +332,9 @@ const replies: Array<[RegExp, string | (() => string)]> = [
   ],
   [/^Reword each flagged sentence/, '{"replacements": []}'],
   [/^Repair each graphic below/, '{"graphics": [{"block": 1, "graphic": null}]}'],
+  [/^Name the image searches[\s\S]*These searches found nothing/, '{"searches": [{"query": "Dyson V15 Detect", "of": "product"}]}'],
+  [/^Name the image searches/, '{"searches": [{"query": "Shark Detect Pro", "of": "product"}]}'],
+  [/^Pick the photograph/, '{"pick": null, "alt": null, "reason": "Every photo has words laid over it."}'],
   [/products/i, '{"products": []}'],
 ];
 
@@ -346,7 +351,8 @@ function render(calls: StubbedCall[], outcome: string): string {
   const blocks = calls.map((call, i) =>
     [
       `=== call ${i + 1}: ${call.kind} model=${call.model} temperature=${call.temperature ?? '-'} ` +
-        `maxTokens=${call.maxTokens ?? '-'} json=${call.jsonMode ?? false} search=${call.search ?? false}`,
+        `maxTokens=${call.maxTokens ?? '-'} json=${call.jsonMode ?? false} search=${call.search ?? false}` +
+        (call.images ? ` images=${call.images.map(({ label }) => label).join(', ')}` : ''),
       '--- system',
       call.system ?? '',
       '--- prompt',
@@ -505,8 +511,19 @@ test('edit', async () => {
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
+// Both rounds of looking for a photo, and the picture asked for when neither finds one.
 test('image', async () => {
-  await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image'));
+  const photo = (shade: number) => sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: shade, g: 90, b: 160 } } }).jpeg().toBuffer();
+  let shade = 0;
+  await capture('image', () =>
+    runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image', tracker(), {
+      listPosts: async () => [{ slug: 'pet-shampoo', hero_image: null, hero_alt: 'A small shaggy dog in a bath' } as PublishedPostRow],
+      searchImages: async (query) => [
+        { url: `https://cdn.example/${encodeURIComponent(query)}.jpg`, page: 'https://www.example.com/page', description: `${query} | Example` },
+      ],
+      fetch: async () => new Response(new Uint8Array(await photo((shade += 40)))),
+    }),
+  );
 });
 
 // PeakOdds is the platform with compliance rules, so it is the one whose

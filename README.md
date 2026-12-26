@@ -41,13 +41,14 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 ```
 
 - **Three LLM engines.** Every stage that runs a prompt — scout, researcher,
-  keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — runs on your
-  Claude plan through the Claude Agent SDK at $0 marginal cost, Opus 5 by
-  default, with an admin toggle to put them on OpenAI Codex or Gemini instead.
-  Claude and Codex each sign in with a subscription or an API key, as chosen in
-  Settings. Only the image agent is pinned to Gemini, for its vision and image
-  generation. Without the chosen credential those stages fail with that message
-  rather than silently downgrading. See [`apps/agent/README.md`](apps/agent/README.md).
+  keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, image
+  agent — runs on your Claude plan through the Claude Agent SDK at $0 marginal
+  cost, Opus 5 by default, with an admin toggle to put them on OpenAI Codex or
+  Gemini instead. Claude and Codex each sign in with a subscription or an API key,
+  as chosen in Settings. Only making a picture, for an article that no photo from
+  the web suits, always takes a Gemini key. Without the chosen credential those
+  stages fail with that message rather than silently downgrading. See
+  [`apps/agent/README.md`](apps/agent/README.md).
 - **The fact-checking stages can search.** The scout, the researcher and the
   SEO reviewer get live web search and a page reader so specifics get verified
   against primary sources. The writer and editor deliberately do not: they work

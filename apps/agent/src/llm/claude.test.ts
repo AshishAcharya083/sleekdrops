@@ -4,8 +4,14 @@
 // can read the host's files or settings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { queryOptions, readClaudeRun } from './claude.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import sharp from 'sharp';
+import { claudePrompt, queryOptions, readClaudeRun } from './claude.js';
 import { isUsageLimitError } from './claudeUsage.js';
 import { READ_PAGE_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
 
@@ -178,4 +184,84 @@ test('a failed run with no limit reading keeps its own message', async () => {
     readClaudeRun(stream({ type: 'result', subtype: 'error_max_turns', is_error: true, usage: USAGE }), run()),
     /hit its 6-turn budget before answering/,
   );
+});
+
+type ContentBlock = { type: string; text?: string; source?: { media_type: string; data: string } };
+
+/** A stand-in for Anthropic's API on this machine: keeps what each request asks, and answers it with `text`. */
+async function messagesStub(text: string) {
+  const asked: ContentBlock[][] = [];
+  const events = [
+    ['message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5', content: [], usage: { input_tokens: 9, output_tokens: 1 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'text', text: '' } }],
+    ['content_block_delta', { index: 0, delta: { type: 'text_delta', text } }],
+    ['content_block_stop', { index: 0 }],
+    ['message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 4 } }],
+    ['message_stop', {}],
+  ] as const;
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      if (!req.url?.startsWith('/v1/messages')) return void res.writeHead(404).end('{}');
+      asked.push((JSON.parse(body) as { messages: Array<{ content: ContentBlock[] }> }).messages[0].content);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''));
+    });
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  return { asked, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
+}
+
+test('a prompt with no pictures is the text itself', () => {
+  assert.equal(claudePrompt('Write the intro.'), 'Write the intro.');
+  assert.equal(claudePrompt('Write the intro.', []), 'Write the intro.');
+});
+
+test('the bundled CLI sends the model every picture as it was given, each after its label, then the prompt', async () => {
+  // The CLI reads each picture before it sends it, and one it cannot read
+  // reaches the model as a line of text saying so, with no error anywhere.
+  const pictures = await Promise.all(
+    [10, 200].map((shade) =>
+      sharp({ create: { width: 768, height: 432, channels: 3, background: { r: shade, g: 90, b: 160 } } }).jpeg().toBuffer(),
+    ),
+  );
+  const stub = await messagesStub('{"pick": 2}');
+  const home = await mkdtemp(join(tmpdir(), 'claude-test-'));
+  // Only the stand-in is reachable: anything else the CLI tries goes to a
+  // proxy on a port nothing listens on.
+  const nowhere = 'http://127.0.0.1:9';
+  const cliEnv = {
+    PATH: process.env.PATH ?? '',
+    HOME: home,
+    ANTHROPIC_API_KEY: 'sk-ant-test-key-not-real',
+    ANTHROPIC_BASE_URL: stub.url,
+    HTTPS_PROXY: nowhere,
+    HTTP_PROXY: nowhere,
+    NO_PROXY: '127.0.0.1',
+  };
+  try {
+    const images = pictures.map((jpeg, i) => ({ label: `Photo ${i + 1}`, jpeg }));
+    const options = queryOptions({ system: 'You are the picture editor.' }, 'claude-opus-5', cliEnv);
+    const run = query({ prompt: claudePrompt('Pick one.', images), options });
+    const answer = await readClaudeRun(run, { model: 'claude-opus-5', turnBudget: options.maxTurns });
+
+    assert.equal(answer.text, '{"pick": 2}');
+    // The CLI also asks for a title for the session, and adds the date to the prompt.
+    const sent = stub.asked.find((content) => content.at(-1)?.text === 'Pick one.');
+    assert.ok(sent, 'no request ended in the prompt');
+    assert.deepEqual(
+      sent.filter(({ text }) => !text?.startsWith('<system-reminder>')).map(({ type, text, source }) => (source ? [type, source.media_type, source.data] : [type, text])),
+      [
+        ['text', 'Photo 1'],
+        ['image', 'image/jpeg', pictures[0].toString('base64')],
+        ['text', 'Photo 2'],
+        ['image', 'image/jpeg', pictures[1].toString('base64')],
+        ['text', 'Pick one.'],
+      ],
+    );
+  } finally {
+    stub.close();
+    await rm(home, { recursive: true, force: true });
+  }
 });

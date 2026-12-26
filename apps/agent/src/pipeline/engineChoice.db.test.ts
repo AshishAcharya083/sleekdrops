@@ -6,7 +6,7 @@
 // model id names. A database of this file's own, because the credentials are
 // shared by every site and other suites read them.
 import '../lib/testOffline.js';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 
@@ -23,10 +23,12 @@ const { seedPlatforms } = await import('../platform/profiles.js');
 const { clearSettingsCaches } = await import('../lib/settingsCache.js');
 const { config } = await import('../config.js');
 const { saveLlmSettings } = await import('../llm/index.js');
-const { modelFor } = await import('./runner.js');
+const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
+const { modelFor, runStage } = await import('./runner.js');
 const { socialCopyModel } = await import('../distribution/render/copy.js');
 
 import type { LlmSettings } from '../llm/index.js';
+import type { ArticleRow } from './types.js';
 
 const SITE = 'sleekdrops';
 const LOGIN = JSON.stringify({ tokens: { refresh_token: 'rt-engine-choice' } });
@@ -42,6 +44,10 @@ beforeEach(async () => {
   await q("DELETE FROM shared_settings WHERE key = 'llm_credentials'");
   await setSetting(SITE, 'models', {});
   clearSettingsCaches();
+});
+
+afterEach(async () => {
+  if (reachable) await deleteInsertedArticles();
 });
 
 after(async () => {
@@ -77,13 +83,28 @@ test('a Claude pick without an Anthropic key refuses to start when the site sign
   );
 });
 
+test('an article needs the image agent to sign in only while it has no hero', { skip }, async () => {
+  await configure({ prose_engine: 'claude', claude_auth: 'api_key' });
+  const imageStage = async (hero: Partial<ArticleRow>) => {
+    const queued = await insertArticle({ platform_id: SITE, stage: 'image', status: 'queued', ...hero });
+    await runStage(queued);
+    const [ran] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [queued.id]);
+    return [ran.stage, ran.status, ran.error?.split('.')[0] ?? null];
+  };
+  const HERO = 'https://images.example/hero.jpg';
+
+  assert.deepEqual(await imageStage({ hero_image_url: HERO }), ['publish', 'waiting_approval', null]);
+  assert.deepEqual(await imageStage({ frontmatter: { heroImage: HERO } }), ['publish', 'waiting_approval', null]);
+  assert.deepEqual(await imageStage({}), ['image', 'failed', 'image_agent is set to run on claude-opus-5']);
+});
+
 test('an override is held to the engine its model id names, not the toggle', { skip }, async () => {
   await configure({ prose_engine: 'claude', claude_token: 'sk-ant-oat-set' });
   await setSetting(SITE, 'models', { writer: 'gpt-5.5', outliner: 'gemini-2.5-pro' });
   await assert.rejects(modelFor('writer', SITE), /^Error: writer is set to run on gpt-5\.5\. Codex engine not configured/);
   assert.equal(await modelFor('outliner', SITE), 'gemini-2.5-pro', 'a Gemini pick still fails at its first call, not here');
   assert.equal(await modelFor('editor', SITE), config.claude.modelDefault);
-  assert.equal(await modelFor('image_agent', SITE), config.geminiModelDefault, 'the image agent stays on Gemini');
+  assert.equal(await modelFor('image_agent', SITE), config.claude.modelDefault, 'the image agent looks at photos on the same engine');
 });
 
 test('the social copy runs on the engine the toggle names, and its own override wins', { skip }, async () => {

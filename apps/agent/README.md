@@ -18,7 +18,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
-| 10 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 10 | `image_agent` | image | Hero image: a real photo from the web, see [Hero photos](#hero-photos) → else, with a Gemini key, one generated with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself for PunterGang, whose pages draw their own artwork, and when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`, with `assemble → edit` when assembly sends a draft back.
@@ -88,8 +88,28 @@ site rebuild; the article panel has a **feedback box** that requeues the piece
 through `edit → seo_review → assemble → image → publish` with your notes
 applied (original pubDate is kept, `updatedDate` is stamped).
 
-**Hero images by hand.** The image agent's automatic pick is often not good
-enough, so three admin surfaces take a dropped image file (JPEG/PNG/WebP,
+<a id="hero-photos"></a>**Hero photos.** The image agent's model names three
+searches, each for a product or for an everyday scene (`src/tools/webPhotos.ts`):
+
+- A product's pictures come from its own pages, which an ordinary web search
+  finds and web access reads: its maker's first, then the shops', never a
+  review's. The free photo libraries add photos that people took of theirs, when
+  the title or caption has the product's whole name. When all these are fewer than
+  six, an image search adds to them, and only results that name the product count,
+  because Bing can answer with pictures of something else.
+- A scene comes from the libraries alone. They are Unsplash and Pexels, asked
+  through their own searches in our SearXNG, or through a general image search when
+  those fail.
+
+Pictures from photo agencies, Amazon, social networks and marketplaces are never
+used. The others are cut to 16:9, except that a product on a plain background gets
+more background instead. A photo is dropped when it is too small or the cut would
+take more than half of it. The model looks at up to twelve of them side by side and
+picks one, or says why none will do. Then it searches once more. An article without
+a photo still goes out, and its image stage says what failed.
+
+**Hero images by hand.** When you want another picture than the image agent's
+pick, three admin surfaces take a dropped image file (JPEG/PNG/WebP,
 ≤ 10 MB), vetted by magic bytes — not by the content type the browser claims —
 and uploaded to the same public bucket:
 
@@ -203,8 +223,8 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
-| **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | image agent, plus every other stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
+| **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | making a picture — a hero no web photo suits, a social card — plus every stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
+| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, image agent — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
 | **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` → paste `~/.codex/auth.json` once in admin Settings, then stop using that login on the machine it came from (or `CODEX_AUTH_JSON`, see below). **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
@@ -272,10 +292,10 @@ weaker writer does. On a subscription the marginal cost of the better model is
 zero. The topic scout joined them for the same reason: it decides what
 everything downstream then spends its budget on.
 
-The **image agent is the one exception** and always runs on Gemini. It
-vision-checks candidate photos and generates a hero when none is usable — a
-capability boundary, not a preference — so it is not offered as an override
-either.
+**Making a picture is the one exception** and always takes a Gemini key, because
+neither other engine can. The image agent looks at photos and picks one on the
+same engine as every other stage; only when none will do does it ask Gemini for
+a picture.
 
 Stages follow the admin **Settings → Every article stage uses** toggle (Claude
 by default; OpenAI Codex and Gemini are the alternatives). Per-agent model
@@ -308,8 +328,7 @@ paused:
 
 - the worker does not claim a stage that would run on Claude, and leaves it
   queued exactly as it is - no attempt counted, nothing failed or timed out -
-  while it still claims the stages on other engines, the image stage and
-  publishing;
+  while it still claims the stages on other engines and publishing;
 - the topic scout does not start a sweep on Claude, and its request stays
   queued;
 - a social post whose copy is still to be written waits for the reset, with no
@@ -402,6 +421,10 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
 2. **SearXNG** at `SEARXNG_URL`, the private service in `apps/searxng`, for
    every search web access cannot answer. Without `WEB_ACCESS_URL` it answers
    them all.
+
+One kind of search turns that order around: a photo from the free libraries is
+looked for in the libraries' own searches first, which SearXNG asks, because a
+general engine blocks after a few image searches in a row and those do not.
 
 - At most three searches run at once in one process, and one a model asked for
   goes ahead of the sweeps in the queue.
