@@ -66,6 +66,8 @@ test('a cut sentence goes with its citation marker, and every other byte stays',
 test('a sentence quoted without its stop goes with it, and leaves no line of nothing but a stop and a marker', () => {
   assert.equal(edited('It costs $24.95'), BODY.replace(' It costs $24.95.[2]', ''));
   assert.equal(edited('**Kmart:** $9 for one'), BODY.replace('\n- **Kmart:** $9 for one.[3]', ''));
+  const inside = { ...PAGE, body: BODY.replace('It costs $24.95.[2]', 'It costs $24.95[2].') };
+  assert.equal(edited('It costs $24.95', '', 'body', inside), BODY.replace(' It costs $24.95.[2]', ''));
   const numbered = { ...PAGE, body: `1. Buy one.[1]\n2. Buy two.[2]\n\n${FILLER}` };
   assert.equal(edited('Buy two', '', 'body', numbered), `1. Buy one.[1]\n\n${FILLER}`);
   const alone = { ...PAGE, body: `${FILLER}\n\n## What it pays\n\nIt pays $9.[1]` };

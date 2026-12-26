@@ -444,6 +444,8 @@ test('what the closing check refuses stays refused until the page changes', asyn
   assert.deepEqual([insists.readings.length, insists.closings.length], [2, 1]);
   assert.equal(insists.approval.decision, 'held');
   assert.deepEqual(insists.approval.reasons, [`Not in the research: "${said}" - The tour does, not the season.`]);
+  const last = await decideThen(row, [reply(), reply(), settled], once());
+  assert.deepEqual([last.approval.decision, last.readings.length], ['held', 3], 'and there is no fourth reading to ask');
 
   const shorter = { field: 'body' as const, original: `${said}.[1]`, replacement: 'It closes in August.[1]' };
   const open = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does.' })], edits: [shorter] });
@@ -563,6 +565,9 @@ test('what is called removed is put to the closing check when it cannot be seen 
   assert.deepEqual(await checked(await noted(`"${PRIZE}" reads as an aside.`), [cutPrize]), []);
   const dated = 'The page says "It closes on 29 August", and the live schedule has 5 September.';
   assert.deepEqual(await checked(await noted(dated), [cutPrize]), [dated]);
+  assert.deepEqual(await checked(await noted(`"${PRIZE}" and "It closes on 29 August" say little.`), [cutPrize]), []);
+  const small = reply({ issues: [verdict({ verdict: 'cosmetic', why: 'Nobody is misled.' })] });
+  assert.equal((await decide(await noted(dated), small)).approval.decision, 'approved');
 });
 
 test('a claim that went when the page was assembled is put to the closing check, with nothing cut here', async () => {
@@ -784,6 +789,10 @@ test('what the last answer says of the page as a whole is put to the closing che
     assert.deepEqual([approval.decision, approval.reasons], ['held', [`${summary} - ${why}`]]);
     assert.equal(closings.length, 1);
   }
+
+  // What it says of a page it would let out is no fault.
+  const { closings } = await decideThen(await article(), [reply(), reply(), { ...lastCut, canGoOut: true, summary }], clears());
+  assert.deepEqual(closings.map(({ points }) => points.length), [1]);
 });
 
 test('a short claim cut on the last reading is for the closing check, when its words also stand elsewhere', async () => {
@@ -1064,7 +1073,8 @@ test('the decision carries the moment it was made', async () => {
 // ── What it is asked ────────────────────────────────────────────────────────
 
 test('what a person briefed the article with counts as research', async () => {
-  const brief = { source: 'manual', instructions: PRIZE, research_notes: [{ name: 'notes', content: 'The finals are in August.' }] };
+  const instructions = PRIZE.replace(' rises', '\nrises');
+  const brief = { source: 'manual', instructions, research_notes: [{ name: 'notes', content: 'The finals are in August.' }] };
   const supported = (quote: string) => reply({ issues: [verdict({ verdict: 'supported', quotes: [quote] })] });
   const decisionFor = async (topic: Partial<TopicRow>, quote: string) => {
     const { approval } = await decideApproval(ctx, await article(), topic as TopicRow, [], 'approver-model', new UsageTracker(), {

@@ -69,8 +69,8 @@ const MARKER = /\[\d{1,3}\]/g;
 const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
 /** What a whole sentence follows: the start of a line, a list item or a table cell, or a sentence and its markers. */
 const SENTENCE_BEFORE = /(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|[.!?]["')*_]*(?:\s*\[\d+\])*\s+)$/;
-/** The stop a sentence was cut without. */
-const LEFT_STOP = /^[.!?]+(?=[\s[|]|$)/;
+/** The stop a sentence was cut without, with any marker before it. */
+const LEFT_STOP = /^(?:\[\d+\])*[.!?]+(?=[\s[|]|$)/;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -183,7 +183,7 @@ function proseChange(prose: string, edit: ApprovalEdit): LineChange {
   const line = lines[at];
   const next = editedLine(line, edit);
   // A cut takes the space after a list item's number with it.
-  const body = `${next} `.replace(LIST_ITEM, '').replace(MARKER, '');
+  const body = `${next} `.replace(LIST_ITEM, '');
   if (HAS_WORDS.test(body)) {
     const broken =
       lineKind(line) !== lineKind(next) ||

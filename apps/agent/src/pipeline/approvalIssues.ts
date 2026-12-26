@@ -370,11 +370,13 @@ export function unconfirmed(
   const unseen = issues.filter((issue, index) => {
     if (blockers.some((blocker) => blocker.issue === issue)) return false;
     const { about, onPage } = issue;
-    const verdicts = verdictsOn(reply, index).map(({ verdict }) => verdict);
-    if (about === 'other') return verdicts.includes('removed') && onPage.length > 0 && stillThere(issue, page).length === onPage.length;
+    if (about === 'other') {
+      const removed = verdictsOn(reply, index).some(({ verdict }) => verdict === 'removed');
+      return removed && onPage.length > 0 && stillThere(issue, page).length === onPage.length;
+    }
     const left = onPage.flatMap((words) => leftOf(words, page));
     const gone = onPage.length > 0 && left.length === 0 && figuresLeft(issue, page, research).length === 0;
-    return reworded || !gone || verdicts.some((verdict) => verdict !== 'removed');
+    return reworded || !gone;
   });
   return unseen.map((issue) => ({ issue, why: '', fault: null }));
 }
