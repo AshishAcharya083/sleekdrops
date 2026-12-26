@@ -11,6 +11,11 @@ use_default_settings:
       - google images
       - bing images
       - duckduckgo images
+      - brave.images
+      # The free photo libraries' own searches. They are in the category
+      # "stock images", so an image search asks them only by name.
+      - unsplash
+      - pexels
 
 general:
   instance_name: SleekDrops search
@@ -21,6 +26,12 @@ search:
   # The agent reads JSON only; nobody browses this instance.
   formats:
     - json
+  # Seconds an engine is left alone after a check for robots stops it. Upstream
+  # waits between 1 and 15 days, and there is no second engine for each kind of photo.
+  suspended_times:
+    cf_SearxEngineAccessDenied: 3600
+    cf_SearxEngineCaptcha: 3600
+    recaptcha_SearxEngineCaptcha: 3600
 
 server:
   # Private to the agent: no bot limiter, no public-instance features.

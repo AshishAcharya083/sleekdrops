@@ -8,7 +8,7 @@
 // bytes must actually start with that format's magic number, so a mislabeled
 // (or hostile) file can't be served from our own domain as a hero image. SVG is
 // not on the list precisely because it can carry script.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { MIB_BYTES } from '../lib/byteUnits.js';
 import { uploadPublicImage } from './storage.js';
 
@@ -145,13 +145,20 @@ export function socialImageObjectName(
   return `${platformFolder('social', platformId)}/${name}.${extension}`;
 }
 
+/** A short name for an image's exact content: the same photo found for two articles has the same one. */
+export function imageFingerprint(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex').slice(0, 12);
+}
+
 /**
- * Object name for the hero the image stage found or generated. It is keyed by
- * slug, so a re-run of the stage replaces the article's previous hero.
+ * Object name for the hero the image stage found or generated. It carries the
+ * image's fingerprint: a re-run that settles on another picture gets another
+ * URL, because the last one is cached for a year, and a photo already on
+ * another article can be told by the URL that article has.
  */
-export function pipelineHeroObjectName(platformId: string, slug: string, mimeType: string): string {
+export function pipelineHeroObjectName(platformId: string, slug: string, mimeType: string, data: Buffer): string {
   const extension = isHeroImageMime(mimeType) ? EXTENSION[mimeType] : 'png';
-  return `${platformHeroFolder(platformId)}/${slug}.${extension}`;
+  return `${platformHeroFolder(platformId)}/${slug}-${imageFingerprint(data)}.${extension}`;
 }
 
 /**

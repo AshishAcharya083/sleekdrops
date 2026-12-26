@@ -108,7 +108,7 @@ const callAgent: StageCall = async function (
       return assembled;
     }
     case 'image':
-      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
+      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);
     default:
       // publish and done are refused before this is reached.
       throw new Error(UNTESTABLE_STAGE_ERROR);

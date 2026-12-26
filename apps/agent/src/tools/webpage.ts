@@ -7,6 +7,7 @@
 // cookies. Markup is stripped and the text is capped, because this lands in a
 // model prompt and an uncapped page would eat the context window the evidence
 // needs.
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { type WebAccess, webAccess } from './webAccess.js';
@@ -115,6 +116,14 @@ export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promi
   return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
 
+/**
+ * What tells the product a page is about, or null while web access is not there
+ * to ask. It alone can tell, so there is no direct read to fall back on.
+ */
+export function productReader({ webAccess: client = webAccess }: PageReadDeps = {}): WebAccess['readProduct'] | null {
+  return client.ready() ? (url) => client.readProduct(url) : null;
+}
+
 /** A page as one of the two readers returns it: without a time of its own it was read just now. */
 type ReadText = Omit<PageRead, 'readAt'> & Partial<Pick<PageRead, 'readAt'>>;
 
@@ -138,7 +147,7 @@ async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadTex
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; SleekDropsBot/1.0; +https://sleekdrops.com)',
+        'User-Agent': BOT_USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
       },
     });

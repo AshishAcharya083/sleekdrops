@@ -329,8 +329,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       <Panel title="Article writing" unsaved={unsaved('writing')}>
         <p className="panel-help">
           The engine every stage that writes or judges the article runs on: topic scout, researcher,
-          keyword strategist, angle editor, outliner, writer, SEO reviewer and editor. The image agent
-          always runs on Gemini.
+          keyword strategist, angle editor, outliner, writer, SEO reviewer, editor and the image agent,
+          which looks for a real photo on the web and picks one. Making a picture, for an article that
+          no photo suits, always takes a Gemini key.
         </p>
         <div className="fields">
           <Field id="settings-prose-engine" label="Every article stage uses">
@@ -345,7 +346,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
                   Claude - best judgement and prose, on your Claude plan or an API key
                 </option>
                 <option value="codex">OpenAI Codex - on your ChatGPT plan or an OpenAI API key</option>
-                <option value="gemini">Gemini - same engine as the image agent</option>
+                <option value="gemini">Gemini - the engine that also makes pictures</option>
               </select>
             )}
           </Field>
@@ -470,13 +471,12 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         status={engineStatus('gemini', 'api_key')}
       >
         <p className="panel-help">
-          Runs the image agent - vision-checking candidate photos and generating a hero with the image
-          model below when none is usable, which is why that one stage is pinned here - plus every
-          other stage when the engine above says so. Social cards for channel posts are generated with
-          the same image model. Goes through Google ADK, with Google Search grounding on the stages
-          that verify facts. Where a GCP service account runs the agent (Vertex ADC) the key is
-          optional. Values are stored in the platform database - set ADMIN_TOKEN if the API is
-          reachable by others.
+          Makes the pictures: a hero, with the image model below, for an article no photo from the web
+          suits, and the social cards for channel posts. Without a key those articles go out without a
+          hero. Runs every article stage as well when the engine above says so. Goes through Google ADK,
+          with Google Search grounding on the stages that verify facts. Where a GCP service account runs
+          the agent (Vertex ADC) the key is optional. Values are stored in the platform database - set
+          ADMIN_TOKEN if the API is reachable by others.
           <Readiness engine="gemini" readiness={engines?.gemini} />
         </p>
         <div className="fields">
@@ -687,8 +687,6 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           Empty = the engine defaults above. Model ids route the engine too: claude-* runs on Claude,
           gpt-* (and o3-style or codex-* ids) on OpenAI Codex, and anything else on Gemini - so you
           can put any single agent on any engine here, signed in the way that engine is set to above.
-          The image agent is not listed: it needs Gemini's vision and image generation and always
-          runs there.
         </p>
         <div className="fields">
           {AGENTS.map((agent) => (

@@ -4,9 +4,9 @@ import { AGENT_LABELS, AGENTS } from './stages.ts';
 
 test('every agent whose model can be overridden has a readable name, and nothing else does', () => {
   assert.deepEqual(Object.keys(AGENT_LABELS).sort(), [...AGENTS].sort());
-  assert.equal(AGENTS.length, 8);
+  assert.equal(AGENTS.length, 9);
   assert.deepEqual(
     AGENTS.map((agent) => AGENT_LABELS[agent]),
-    ['Topic scout', 'Researcher', 'Keyword strategist', 'Angle editor', 'Outliner', 'Writer', 'SEO reviewer', 'Editor'],
+    ['Topic scout', 'Researcher', 'Keyword strategist', 'Angle editor', 'Outliner', 'Writer', 'SEO reviewer', 'Editor', 'Image agent'],
   );
 });

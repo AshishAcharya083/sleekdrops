@@ -8,13 +8,14 @@ import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { Codex, type CodexOptions, type ThreadOptions } from '@openai/codex-sdk';
+import { Codex, type CodexOptions, type Input, type ThreadOptions } from '@openai/codex-sdk';
+import sharp from 'sharp';
 import { config } from '../config.js';
 import {
   codexChat,
@@ -26,6 +27,7 @@ import {
   type CodexClient,
   type CodexCredential,
   type CodexLoginStore,
+  type CodexRunDir,
 } from './codex.js';
 import type { ChatOptions } from './index.js';
 
@@ -259,7 +261,11 @@ function offeredTools(request: Record<string, unknown>): { names: string[]; decl
 }
 
 /** The first request the bundled CLI sends the model for one API-key run of `model`. */
-async function requestTheCliSends(model: string, search: boolean): Promise<Record<string, unknown>> {
+async function requestTheCliSends(
+  model: string,
+  search: boolean,
+  inputFor: (run: CodexRunDir) => Promise<Input> = async () => 'Write the intro.',
+): Promise<Record<string, unknown>> {
   const stub = await responsesStub();
   const run = await prepareCodexRun(apiKey);
   const abort = new AbortController();
@@ -276,7 +282,7 @@ async function requestTheCliSends(model: string, search: boolean): Promise<Recor
     };
     const codex = new Codex({ ...codexClientOptions(apiKey, run, 'You are the writer.', offline), baseUrl: stub.url });
     const thread = codex.startThread(codexThreadOptions({ search }, model, run));
-    const running = thread.run('Write the intro.', { signal: abort.signal }).catch(() => null);
+    const running = thread.run(await inputFor(run), { signal: abort.signal }).catch(() => null);
     const request = await Promise.race([
       stub.firstRequest,
       running.then(() => assert.fail('the CLI stopped before it sent the model a request')),
@@ -543,7 +549,7 @@ test('no credential of the chosen kind fails before anything is spawned', async 
 });
 
 test('a JSON stage is told to answer with JSON only, and the prompt reaches the CLI as given', async () => {
-  const prompts: string[] = [];
+  const prompts: Input[] = [];
   const createCodex = (): CodexClient => ({
     startThread: () => ({
       run: async (input) => {
@@ -559,9 +565,52 @@ test('a JSON stage is told to answer with JSON only, and the prompt reaches the 
     store,
     { createCodex },
   );
-  assert.match(prompts[0], /^Write the intro\.\n\nReply with ONLY the JSON value/);
+  assert.match(String(prompts[0]), /^Write the intro\.\n\nReply with ONLY the JSON value/);
   assert.equal(result.model, 'gpt-6.2-sol', 'the openai/ prefix is routing, not part of the id');
   assert.deepEqual(result.usage, { tokensInput: 0, tokensOutput: 0, costUsd: 0 });
+});
+
+test('pictures reach the CLI as files of the run, named by the prompt in their order, and are gone afterwards', async () => {
+  const pictures = ['first', 'second'].map((name) => ({ label: `Photo of the ${name}`, jpeg: Buffer.from(name) }));
+  const attached: Array<{ path: string; content: string }> = [];
+  let asked = '';
+  const createCodex = (): CodexClient => ({
+    startThread: () => ({
+      run: async (input) => {
+        assert.ok(Array.isArray(input));
+        for (const part of input) {
+          if (part.type === 'text') asked = part.text;
+          else attached.push({ path: part.path, content: await readFile(part.path, 'utf8') });
+        }
+        return { finalResponse: '{"pick":2}', usage: null };
+      },
+    }),
+  });
+
+  await codexChat(
+    chatOptions({ prompt: 'Pick one.', images: pictures }),
+    { openai_api_key: 'sk-proj-test-key-not-real' },
+    memoryStore(undefined).store,
+    { createCodex },
+  );
+
+  assert.equal(asked, 'The attached pictures are, in order: Photo of the first, Photo of the second.\n\nPick one.');
+  assert.deepEqual(attached.map(({ content }) => content), ['first', 'second']);
+  for (const { path } of attached) await assert.rejects(stat(path), { code: 'ENOENT' });
+});
+
+test('the bundled CLI sends the model the pictures it is given', async () => {
+  const jpeg = await sharp({ create: { width: 768, height: 432, channels: 3, background: '#0a5aa0' } }).jpeg().toBuffer();
+  const request = await requestTheCliSends(config.codex.modelDefault, false, async (run) => [
+    { type: 'text', text: 'Pick one.' },
+    ...(await run.savePictures([jpeg, jpeg])).map((path) => ({ type: 'local_image' as const, path })),
+  ]);
+
+  const content = (request.input as Array<{ role?: string; content?: Array<{ type: string; image_url?: string }> }>)
+    .filter(({ role }) => role === 'user')
+    .flatMap((message) => message.content ?? []);
+  const sent = content.filter(({ type }) => type === 'input_image').map(({ image_url }) => image_url?.slice(0, 22));
+  assert.deepEqual(sent, ['data:image/jpeg;base64', 'data:image/jpeg;base64']);
 });
 
 test('an empty answer is an engine fault the pipeline retries', async () => {

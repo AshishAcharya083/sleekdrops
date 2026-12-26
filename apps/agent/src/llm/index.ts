@@ -24,11 +24,14 @@
 //
 // Which agents use which engine is decided in pipeline/runner.ts (modelFor):
 // every stage that runs a prompt — topic scout, researcher, keyword
-// strategist, outliner, writer, SEO reviewer, editor — follows the admin
-// engine toggle, which defaults to Claude Opus 5. The image agent is the one
-// exception and is pinned to Gemini, because vision checking and image
-// generation are that engine's capabilities, not a preference. A per-agent
-// model override may name any model from any engine.
+// strategist, outliner, writer, SEO reviewer, editor, image agent — follows the
+// admin engine toggle, which defaults to Claude Opus 5. A per-agent model
+// override may name any model from any engine. Generating an image is the one
+// job no toggle moves: only Gemini does it (./genai.ts), on the platform's
+// image model.
+//
+// Every engine can be shown pictures with a prompt (`images`), so choosing a
+// photo is a stage like any other.
 //
 // Every engine can be given live web search (`search: true`) so a stage can
 // check a fact instead of trusting its context: Gemini uses Google Search
@@ -545,12 +548,21 @@ export interface LlmResult {
   model: string;
 }
 
+/** A picture shown to the model with a prompt. */
+export interface ChatImage {
+  /** What the prompt calls it, such as "Photo 3". */
+  label: string;
+  jpeg: Buffer;
+}
+
 export interface ChatOptions {
   /** The platform the call is made for: its engine settings and credentials answer it. */
   platformId: string;
   model: string;
   system?: string;
   prompt: string;
+  /** Pictures the prompt asks about, in the order it names them. */
+  images?: readonly ChatImage[];
   temperature?: number;
   maxTokens?: number;
   /** Ask the engine for a JSON object response (best effort). */
@@ -608,6 +620,7 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
       model: opts.model,
       system: opts.system,
       prompt: opts.prompt,
+      images: opts.images,
       temperature: opts.temperature,
       maxTokens: opts.maxTokens,
       jsonMode: opts.jsonMode,

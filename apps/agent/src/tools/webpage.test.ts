@@ -9,7 +9,7 @@ import { captureConsole } from '../lib/captureConsole.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { createWebAccess } from './webAccess.js';
 import { failed, fakeWebAccess, unreachable, type WebAccessReply } from './webAccessFake.js';
-import { fetchPageText, htmlToText } from './webpage.js';
+import { fetchPageText, htmlToText, productReader } from './webpage.js';
 
 const READ_AT = '2026-12-26T00:05:00.000Z';
 
@@ -178,6 +178,22 @@ test('a page read directly after web access failed is timed when it was read, no
   } finally {
     output.restore();
   }
+});
+
+test('the product on a page can be told only while web access answers', async () => {
+  const product = { name: 'Acme Cooler 2', images: ['https://www.acme.example/cooler.jpg'] };
+  const read = productReader(pageDeps({ body: { product } }).deps);
+  assert.deepEqual(await read?.('https://www.acme.example/cooler'), { ...product, sold: false });
+  assert.equal(productReader(), null, 'web access is not set up here');
+
+  const { deps } = pageDeps(unreachable());
+  const output = captureConsole(['warn']);
+  try {
+    for (let page = 1; page <= 2; page += 1) await assert.rejects(async () => productReader(deps)?.('https://www.acme.example/cooler'));
+  } finally {
+    output.restore();
+  }
+  assert.equal(productReader(deps), null, 'two failures in a row set it aside');
 });
 
 test('an address that is not http(s) never reaches web access', async () => {

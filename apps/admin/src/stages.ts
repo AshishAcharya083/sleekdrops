@@ -120,9 +120,8 @@ export const STAGE_LABELS: Record<string, string> = {
 /**
  * The agents whose model the Settings tab can override, in pipeline order.
  * Every one runs a prompt, so it has a model worth overriding: `assembler`
- * and `publisher` run deterministic code and `image_agent` is pinned to Gemini
- * for vision and hero generation, so an override on any of them would do
- * nothing or break the stage.
+ * and `publisher` run deterministic code, so an override on either would do
+ * nothing.
  */
 export const AGENTS = [
   'topic_scout',
@@ -133,6 +132,7 @@ export const AGENTS = [
   'writer',
   'seo_reviewer',
   'editor',
+  'image_agent',
 ] as const;
 
 export type PromptAgent = (typeof AGENTS)[number];
@@ -147,6 +147,7 @@ export const AGENT_LABELS: Record<PromptAgent, string> = {
   writer: 'Writer',
   seo_reviewer: 'SEO reviewer',
   editor: 'Editor',
+  image_agent: 'Image agent',
 };
 
 /** Last-resort stage budget, used when the agent reports none at all. */
