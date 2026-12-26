@@ -291,6 +291,9 @@ test('every verdict given on an issue has to hold up', async () => {
   const { approval } = await decide(row, reply({ issues: [supported, verdict()] }));
   assert.equal(approval.decision, 'held');
   assert.match(approval.reasons[0], /the page still says it/);
+
+  const unsure = verdict({ verdict: 'open', why: 'The research has two dates.' });
+  assert.match((await decide(row, reply({ issues: [supported, unsure] }))).approval.reasons[0], /two dates/);
 });
 
 test('a page goes out only on an answer that says it can, whatever else the answer lists', async () => {
