@@ -54,7 +54,7 @@ Every other stage failure is **classified before the card is failed** (`pipeline
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
 Any other failure goes straight to `failed` on the first attempt, because another run right after it reaches the same verdict.
 It is an `outage` when the web search was down for most of a research sweep: the search stays down for hours, and every retry would pay for the same research again.
-It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
+It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential or no web search set up.
 The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.
 
 With `publish_mode = approval` (default) the article parks at

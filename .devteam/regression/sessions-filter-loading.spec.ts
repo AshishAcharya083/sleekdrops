@@ -19,7 +19,9 @@ async function mockAgent(page: Page, release: Promise<void>): Promise<void> {
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/api/platforms') {
       return json({ platforms: [{ id: 'sleekdrops', name: 'SleekDrops', monetisation: 'amazon', distribution_enabled: false,
-        site_url: 'https://sleekdrops.example', categories: [], post_types: [], editions: [] }] });
+        site_url: 'https://sleekdrops.example',
+        links: { production: { url: 'https://sleekdrops.example', branch: 'main' }, development: { url: null, branch: 'develop' } },
+        categories: [], post_types: [], editions: [] }] });
     }
     if (url.pathname === '/api/sessions') {
       const status = url.searchParams.get('status');

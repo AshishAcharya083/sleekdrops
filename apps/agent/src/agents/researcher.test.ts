@@ -17,6 +17,7 @@ import {
 import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
 import { captureConsole } from '../lib/captureConsole.js';
+import { MissingConfigError } from '../lib/missingConfigError.js';
 import { UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { editionMarket, promptContextFromSeed } from './context.js';
@@ -274,6 +275,7 @@ function researchGuide(
 const FOUND = { results: [{ title: 'A test', url: 'https://example.com/test', content: 'Measured.' }] };
 const NOTHING = { results: [] };
 const REFUSED = { results: [], failed: true as const };
+const NOT_SET_UP = { ...REFUSED, missing: new MissingConfigError('SEARXNG_URL', 'web search is off') };
 
 test('a topic is not turned down on searches that mostly failed', async () => {
   const thin = { ...sufficient(), facts: sufficient().facts.filter((fact) => fact.tier !== 'expert') };
@@ -288,6 +290,7 @@ test('a topic is not turned down on searches that mostly failed', async () => {
   assert.equal(await outcome((sweep) => (sweep === 2 ? REFUSED : FOUND)), 'SearchOutageError', 'the second sweep was refused');
   assert.equal(await outcome((sweep) => (sweep === 2 ? NOTHING : FOUND)), 'EvidenceGateError', 'it found nothing, honestly');
   assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'fewer than half');
+  assert.equal(await outcome(() => NOT_SET_UP), 'MissingConfigError', 'there is no search that could come back');
 });
 
 test('a dossier that never came is put down to the searches when they mostly failed', async () => {
@@ -303,6 +306,7 @@ test('a dossier that never came is put down to the searches when they mostly fai
       (err: Error) => err.name,
     );
   assert.equal(await outcome(REFUSED), 'SearchOutageError');
+  assert.equal(await outcome(NOT_SET_UP), 'MissingConfigError');
   assert.equal(await outcome(FOUND), 'UnusableJsonError');
 });
 
@@ -340,6 +344,7 @@ test('finding no product while the searches fail says nothing about the topic', 
         }),
     );
   await assert.rejects(discover(REFUSED), { name: 'SearchOutageError' });
+  await assert.rejects(discover(NOT_SET_UP), { name: 'MissingConfigError' });
   assert.deepEqual(await discover(NOTHING), []);
   assert.deepEqual(await discover(REFUSED, FOUND), [], 'one of its two searches answered');
 });

@@ -37,7 +37,8 @@ test('each lane card is a keyboard button at least 44px tall that names its arti
   }
   assert.doesNotMatch(pipeline, /<div className="cardlet"/);
   assert.match(rule('.board .cardlet'), /min-height:\s*44px/);
-  assert.match(pipeline, /className="cardlet-reason">\s*\{reason\.slice\(0, 120\)\}/);
+  assert.match(rule('.cardlet-reason.red'), /color:\s*var\(--red\)/);
+  assert.match(rule('.cardlet-reason.amber'), /color:\s*var\(--amber\)/);
 });
 
 test('a lane card lifts on hover, and not when the operator asked for less motion', () => {
