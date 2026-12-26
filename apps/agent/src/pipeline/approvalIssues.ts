@@ -143,11 +143,12 @@ export const lookup = (text: string): Lookup => ({ marked: asRead(text), plain: 
 
 /**
  * Whether the text has these words, as whole words: "7 July" is not in
- * "17 July". Its citation markers count only when the words have one: then it
- * can be the marker that is wrong, and gone.
+ * "17 July". They count wherever in a sentence they stand, so not the stop they
+ * end on. Its citation markers count only when the words have one: then it can
+ * be the marker that is wrong, and gone.
  */
 function says({ marked, plain }: Lookup, words: string): boolean {
-  const sought = asRead(words);
+  const sought = asRead(words).replace(/[.,;:!?]+$/, '');
   const text = withoutMarkers(sought) === sought ? plain : marked;
   if (sought === '') return false;
   for (let at = text.indexOf(sought); at !== -1; at = text.indexOf(sought, at + 1)) {

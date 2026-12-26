@@ -352,6 +352,7 @@ test('words still printed are found through the markup around them, and never in
   assert.equal(await printed('The [first event](/go/first-event) pays *$9 million*.', 'The first event pays $9 million'), 'held');
   assert.equal(await printed('The purse is $9 million, and the season is long.', 'The purse is $9 million ... the season is long'), 'held');
   assert.equal(await printed('The purse is $9 million.[1] It grows.', 'The purse is $9 million.[1]'), 'held');
+  assert.equal(await printed('As it starts in July, book early.', 'It starts in July.'), 'held', 'also in the middle of a sentence');
   assert.equal(await printed('It starts on 17 July.', '7 July'), 'approved');
   assert.equal(await printed('A ticket is $24.95.', '$24'), 'approved');
 });
