@@ -92,8 +92,12 @@ const SENTENCE_BEFORE =
 const LEFT_STOP = /^(?:\s*\[\d+\])*[.!?]+/;
 /** The stop a clause was cut with: " and it costs $9.[3]". */
 const CLAUSE_STOP = /(?<!\.\p{L}|\bvs)([.!?])["'”’*_]*(?:\s*\[\d+\])*\s*$/u;
-/** Where one sentence ends and the next one starts. */
-const SENTENCE_BREAK = /(?<!\.\p{L}|\bvs)[.!?]["'”’)*_]*(?:\s*\[\d+\])*\s+\S/u;
+/** A stop a sentence can go on after: that of "Jr." or "et al.", or the last one of a quotation. */
+const LOOSE_STOP = /(?:\b(?:Jr|Sr|al|etc|Inc|Ltd|Co|St)\.|[.!?]["”’])$/u;
+/** What goes on with the sentence before it. A name such as "iPhone" can start the next one. */
+const GOES_ON = /^(?:[,;:]|\s+(?:\(|\p{Ll}(?!\p{Lu})))/u;
+/** Where one sentence ends and the next one starts. The stop of "Jr." or "No. 4" is none here. */
+const SENTENCE_BREAK = /(?<!\.\p{L}|\b(?:vs|Jr|Sr|al))(?!(?<=\bNo)\.\s*\d)[.!?]["'”’)*_]*(?:\s*\[\d+\])*\s+\S/u;
 /** What joins a clause to the words before it, and to the words after it. */
 const JOINT = /[\s,;:–—-]+$/;
 const NEXT_JOINT = /^\s*(?:[,;:]+|[–—-]+)(?=\s)/;
@@ -271,7 +275,7 @@ function editedLine(line: string, { before, after }: ApprovalEdit): string {
   const at = line.indexOf(before) + before.indexOf(cut);
   let head = line.slice(0, at);
   let tail = line.slice(at + cut.length);
-  const stop = cut.match(CLAUSE_STOP)?.[1] ?? '';
+  const stop = LOOSE_STOP.test(cut) && GOES_ON.test(tail) ? '' : (cut.match(CLAUSE_STOP)?.[1] ?? '');
   const opened = OPENS.test(head);
   // The first of two sentences inside marks is a whole one. After a colon the full stop is that of the words before it.
   const whole = opened
@@ -326,8 +330,8 @@ function proseChange(prose: string, edit: ApprovalEdit): LineChange {
   const line = lines[at];
   if (splitsWord(line, edit)) return { reason: EDIT_REFUSED.inside };
   const next = editedLine(line, edit);
-  // A cut takes the space after a list item's number with it.
-  const body = `${next} `.replace(LIST_ITEM, '');
+  // A cut takes the space after a list item's number with it. An "and" that led to the next item says nothing alone.
+  const body = `${next} `.replace(LIST_ITEM, '').replace(/^\s*(?:and|or)\s*$/, '');
   if (HAS_WORDS.test(body)) {
     const broken =
       lineKind(line) !== lineKind(next) ||

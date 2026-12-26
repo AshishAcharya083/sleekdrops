@@ -155,6 +155,7 @@ test('a sentence that ran on after a colon or a dash ends where the cut began', 
   assert.equal(cutFrom(line, 'it leaks.[3]'), 'The mat has one fault. Buy two.');
   assert.equal(cutFrom(line, 'it leaks'), 'The mat has one fault.[3] Buy two.');
   assert.equal(cutFrom('**Kmart:** it leaks.[3] Buy two.', 'it leaks.[3]'), '**Kmart:** Buy two.', 'a label goes on');
+  assert.equal(cutFrom('Flat ones seal best: a study found 99%.[3] Buy two.', 'a study found 99%'), 'Flat ones seal best.[3] Buy two.');
   assert.equal(cutFrom('## Kmart: is it cold?', 'is it cold?'), '## Kmart');
   assert.equal(cutFrom('The mat — a gel pad — is cold.', 'a gel pad'), 'The mat — is cold.');
   assert.equal(cutFrom('It costs $9 — but it lasts.', 'It costs $9'), 'but it lasts.');
@@ -185,6 +186,16 @@ test('a clause that is cut with the stop of its sentence leaves the stop to the 
   assert.equal(cutFrom('It opens at 7 p.m. and shuts at 9.[3]', ' at 7 p.m. and shuts at 9'), 'It opens.[3]');
   assert.equal(cutFrom('It opens at 7 p.m. and shuts at 9.', ' and shuts at 9.'), 'It opens at 7 p.m.');
   assert.equal(cutFrom('The Spurs vs. Knicks game is on.', ' Spurs vs.'), 'The Knicks game is on.');
+  // "Jr." and a quotation can end a sentence or stand inside one: what comes next tells.
+  assert.equal(cutFrom('Ringo, Trotter Jr. and Dean are out.', ', Trotter Jr.'), 'Ringo and Dean are out.');
+  assert.equal(cutFrom('Ringo is out, as is Trotter Jr. Dean is in.', ', as is Trotter Jr.'), 'Ringo is out. Dean is in.');
+  assert.equal(cutFrom('Masks leak, say Huang et al. (2021), in smoke.', ', say Huang et al.'), 'Masks leak (2021), in smoke.');
+  assert.equal(cutFrom('Kmart, home of "Buy two.", sells one.', ' home of "Buy two."'), 'Kmart, sells one.');
+  assert.equal(cutFrom('Its lid says "Buy two." in red.', ' "Buy two."'), 'Its lid says in red.');
+  assert.equal(cutFrom('Ringo is out, as is Trotter Jr. iPhone cases cost $9.', ', as is Trotter Jr.'), 'Ringo is out. iPhone cases cost $9.');
+  assert.equal(cutFrom('Iowa is at home and Utah meets No. 4 Ohio.[1] Buy two.', ' and Utah meets No. 4 Ohio'), 'Iowa is at home.[1] Buy two.');
+  assert.equal(cutFrom('Does it leak? No. It lasts a day.[3] Buy two.', 'It lasts a day'), 'Does it leak? No. Buy two.');
+  assert.equal(cutFrom('Kmart sells one; Big W, No. It lasts a day.[3] Buy two.', '; Big W, No. It lasts a day'), 'Kmart sells one. Buy two.');
 });
 
 test('a sentence can be said shorter, without the part that is wrong', () => {
@@ -196,6 +207,8 @@ test('a sentence can be said shorter, without the part that is wrong', () => {
 test('a list item or a table row quoted whole is removed with its line', () => {
   assert.equal(edited('- **Kmart:** $9 for one.[3]'), BODY.replace('\n- **Kmart:** $9 for one.[3]', ''));
   assert.equal(edited('| Kmart | $9 | 25 minutes |'), BODY.replace('\n| Kmart | $9 | 25 minutes |', ''));
+  const listed = { ...PAGE, body: `- Buy one;\n- buy two; and\n- go home.\n\n${FILLER}` };
+  assert.equal(edited('buy two', '', 'body', listed), `- Buy one;\n- go home.\n\n${FILLER}`);
 });
 
 test('the last line of the page can go, and nothing is left where it stood', () => {
