@@ -72,10 +72,8 @@ const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
 const ITEM_BEFORE = /(?:^\s*(?:[-*+]|\d+[.)])|\|)\s*$/;
 /** What a whole sentence follows: nothing, or a stop or a label, and its markers. The stop of "p.m." is none. */
 const SENTENCE_BEFORE = /(?:^|(?<!\.\p{L})[.!?:]["'”’)*_]*(?:\s*\[\d+\])*)\s+$|^$/u;
-/** A first word in small letters, as in the middle of a sentence. "iPhone" has a capital. */
-const GOES_ON = /^[^\p{L}\p{N}]*\p{Ll}+(?!\p{L})/u;
 /** The stop a sentence was cut without, with any marker before it. */
-const LEFT_STOP = /^(?:\[\d+\])*[.!?]+/;
+const LEFT_STOP = /^(?:\s*\[\d+\])*[.!?]+/;
 /** Punctuation that stands close up to the word before it. */
 const PUNCTUATION_FIRST = /^[.,;:!?]+(?=[\s["'”’)]|$)/;
 /** The stop and the markers a sentence ends on. */
@@ -168,8 +166,7 @@ function editedLine(line: string, { before, after }: ApprovalEdit): string {
   let tail = line.slice(at + before.length);
   if (after.trim() !== '') return head + after + tail;
   const lead = /^\s/.test(before) ? `${head} ` : head;
-  const whole = ITEM_BEFORE.test(lead) || (SENTENCE_BEFORE.test(lead) && !GOES_ON.test(before));
-  if (whole) tail = tail.replace(LEFT_STOP, '');
+  if (ITEM_BEFORE.test(lead) || SENTENCE_BEFORE.test(lead)) tail = tail.replace(LEFT_STOP, '');
   tail = tail.replace(TRAILING_MARKERS, '');
   if (head === '' || /\s$/.test(head)) tail = tail.trimStart();
   if (!PUNCTUATION_FIRST.test(tail)) return (head + tail).trimEnd();

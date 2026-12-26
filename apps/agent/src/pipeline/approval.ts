@@ -169,8 +169,11 @@ function notCleared({ checks }: ClosingReply, lines: readonly Refusal[]): Refusa
   });
 }
 
-/** What the approver is told of a refusal. */
-const secondLook = (reason: string): string => `Called settled, and a second look at the page said it was not: ${reason}`;
+/** What the approver is told of a refusal: of the page as it is, or as it was before its last edits. */
+const secondLook = ({ reason }: Refusal, changedSince: boolean): string =>
+  changedSince
+    ? `Not settled before your last edits, so judge it again on the page as it is now: ${reason}`
+    : `Called settled, and a second look at the page said it was not: ${reason}`;
 
 /** The model's answer, or null when none could be used. A usage hold and an engine fault go to the runner. */
 async function usable<T>(answer: Promise<T>): Promise<T | null> {
@@ -262,7 +265,7 @@ export async function decideApproval(
       if (reading === MAX_READINGS) return pointsLeft(reasonsOf(left));
       refused = left;
       changedSince = false;
-      notes = reasonsOf(refused).map(secondLook);
+      notes = refused.map((refusal) => secondLook(refusal, changedSince));
       continue;
     }
 
@@ -307,7 +310,7 @@ export async function decideApproval(
     const faults = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
     // The same page and nothing new to tell the approver: it would answer the same.
     if (!changed && faults.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
-    notes = [...faults, ...reasonsOf(refused).map(secondLook)];
+    notes = [...faults, ...refused.map((refusal) => secondLook(refusal, changedSince))];
     issues = withFound(issues, blockers, reply.problems, ground);
   }
 }

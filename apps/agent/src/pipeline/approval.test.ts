@@ -473,7 +473,7 @@ test('once the page has changed, the closing check is asked again about all it r
 
   assert.deepEqual(closings.map(({ points }) => points.length), [2, 1]);
   assert.deepEqual(closings[1].points, [notes[1]]);
-  assert.match(readings[2].notes.join('\n'), /a second look at the page said it was not: .*The pick still stands alone\.$/);
+  assert.match(readings[2].notes.join('\n'), /^Not settled before your last edits, .*The pick still stands alone\.$/);
   assert.equal(approval.decision, 'approved');
 });
 

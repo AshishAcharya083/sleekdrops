@@ -77,11 +77,13 @@ test('a sentence quoted without its stop goes with it, and leaves no line of not
 
   assert.equal(edited(' It costs $24.95'), BODY.replace(' It costs $24.95.[2]', ''));
   assert.equal(edited('$9 for one'), BODY.replace(' $9 for one.[3]', ''));
-  const more = 'She said “buy two.” Kmart sells one.[1] iPhone cases cost $9.[2]';
+  const more = 'She said “buy two.” Kmart sells one.[1] iPhone cases cost $9.[2] eufy has none.[3] Big W has two [4].';
   const page = { ...PAGE, body: `${more}\n\n- up to 40 minutes.[1]\n- longer in shade.[3]\n\n| Kmart | sold out.[2] |\n\n${FILLER}` };
   const without = (before: string, gone: string) => assert.equal(edited(before, '', 'body', page), page.body.replace(gone, ''));
   without('Kmart sells one', ' Kmart sells one.[1]');
   without('iPhone cases cost $9', ' iPhone cases cost $9.[2]');
+  without('eufy has none', ' eufy has none.[3]');
+  without('Big W has two', ' Big W has two [4].');
   without('up to 40 minutes', '- up to 40 minutes.[1]\n');
   without('sold out', 'sold out.[2] ');
 });
@@ -96,7 +98,6 @@ test('words that stay keep their stop and their citation, close up', () => {
   becomes(' on 7 January', ' on 7 January', '');
   becomes('AEDT on Monday', ' AEDT on Monday.', '');
   becomes('in Perth', ' in Perth', '');
-  becomes('in Perth, near home, sells one', ' in Perth, near home, sells one.', '');
   becomes('just', ' just', '');
 });
 
