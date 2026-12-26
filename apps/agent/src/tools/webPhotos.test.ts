@@ -291,15 +291,18 @@ test("Amazon's product pages are not even read, because its affiliates may not c
 
 test('searches run one at a time', async () => {
   let running = 0;
+  let mostAtOnce = 0;
   const searchImages: typeof imageSearch = async () => {
     running += 1;
-    assert.equal(running, 1, 'a second search started before the first one ended');
-    await new Promise((done) => setTimeout(done, 1));
+    mostAtOnce = Math.max(mostAtOnce, running);
+    await new Promise(setImmediate);
     running -= 1;
     return [];
   };
 
   await findWebPhotos([PRODUCT, SCENE, PRODUCT], NOT_TAKEN, { searchImages });
+
+  assert.equal(mostAtOnce, 1);
 });
 
 test('a picture an agency sells, or that a network holds a copy of, is never downloaded', async () => {
