@@ -60,7 +60,7 @@ const AMOUNT =
   /(?<!\p{L})(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|trillion|dozen|half|third|quarter|double|triple|twice|[ap]m)s?(?!\p{L})/giu;
 /** Plain words a shorter sentence can open with, whether or not the page has them without a capital. */
 const OPENERS = ['we', 'it', 'they', 'this', 'these', 'there', 'some', 'most', 'what', 'how', 'who', 'when', 'where', 'why'];
-const NEGATION = /^(?:not|no|never|none|nor|neither|nobody|nothing|nowhere)$/;
+const NEGATION = /^(?:not|non|no|never|none|nor|neither|nobody|nothing|nowhere)$/;
 const WORD = /[\p{L}\p{N}]+/gu;
 /** Whatever a reader could follow: a link's target, a tag, a word with "//" or "@" in it, a domain. */
 const ADDRESS =

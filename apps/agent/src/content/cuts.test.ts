@@ -179,6 +179,8 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     ['The holder is neither cheap nor light.', 'neither cheap nor light', 'cheap, light'],
     ['The holder cannot go in a dishwasher.', 'cannot go', 'can go'],
     ['The holder is not safe in a dishwasher.', 'not ', ''],
+    ['The deposit is non-refundable in a sale.', 'is non-refundable', 'is refundable'],
+    ['The mat is non-slip in the rain.', 'non-', ''],
   ]) {
     const page = { ...PAGE, body: `${line}\n\n${FILLER}` };
     assert.equal(refusal(before, after, 'body', page), EDIT_REFUSED.negation, `${before} -> ${after}`);
