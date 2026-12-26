@@ -1,8 +1,8 @@
 // Approver - the last look at a page before it goes out, on a site that
 // publishes without a person. It settles what the SEO review left open, reads
 // the whole printed page against the research, and says which words to take out
-// so that the rest can go. When its last cuts are made, or when it calls settled
-// what code cannot see to be, it is asked once more, about that alone.
+// so that the rest can go. When it calls settled what code cannot see to be, and
+// after its last cuts, it is asked a second time, about those points alone.
 //
 // It has no web access and it never writes: whether its answer comes to an
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
@@ -74,6 +74,16 @@ export const closingReplySchema = z.object({
 });
 
 export type ClosingReply = z.infer<typeof closingReplySchema>;
+
+/** The reply to this many lines. One it leaves out is asked for again: with dozens of them a slip is no verdict. */
+const closingReplyTo = (lines: number) =>
+  closingReplySchema.refine(
+    ({ checks }) => {
+      const answered = new Set(checks.map(({ number }) => number));
+      return answered.size === lines && Array.from({ length: lines }, (_, index) => index + 1).every((number) => answered.has(number));
+    },
+    { path: ['checks'], message: `answer every line from 1 to ${lines}, and no other` },
+  );
 
 /** The dossier without the parts that plan the article instead of evidencing it, and what a person gave it to work from. */
 export type Evidence = Omit<ResearchDossier, 'keywords' | 'faqIdeas' | 'sufficiency'> & {
@@ -238,7 +248,10 @@ mislead a reader and is not already in the issues:
   in the research, or that another line of the page contradicts
 - the day a page was read given as the day something happened or was published
 - a claim that ${ctx.platform.name} tested, used or saw something itself
-Leave out anything about style. "quote" is copied from the page.
+Leave out anything about style, and what the image description says is in the
+picture: you cannot see it, and an object, a colour or a place in it needs no
+research. A price, a date or a result there is a fact like any other. "quote" is
+copied from the page.
 
 ${mayEdit ? EDIT_RULES : NO_EDITS}
 ${
@@ -337,4 +350,5 @@ export const runClosingCheck = (
   input: ClosingInput,
   model: string,
   tracker: UsageTracker,
-): Promise<ClosingReply> => ask(ctx, closingRequest(ctx, input), closingReplySchema, model, tracker);
+): Promise<ClosingReply> =>
+  ask(ctx, closingRequest(ctx, input), closingReplyTo(input.points.length + input.changes.length), model, tracker);

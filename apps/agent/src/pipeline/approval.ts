@@ -39,6 +39,7 @@ import {
   type Lookup,
   lookup,
   maybeCut,
+  type OpenIssue,
   pointToCheck,
   REASON_CHARS,
   reasonOf,
@@ -151,17 +152,25 @@ function heldBecause(reply: ApproverReply, blockers: readonly Blocker[]): string
   return reply.summary.trim() || reasonOf(blockers[0]);
 }
 
-/** What the closing check did not clear, in words a person can act on. */
-function notCleared({ checks }: ClosingReply, subjects: readonly string[]): string[] {
-  if (checks.some(({ number }) => number < 1 || number > subjects.length)) {
-    return ['The closing check answered a line it was not given, so its answer cannot be relied on.'];
-  }
-  return subjects.flatMap((subject, index) => {
+/** A line the closing check did not clear, in words a person can act on. */
+interface Refusal {
+  /** What it is about; null when it is a change that was made, or the page as a whole. */
+  issue: OpenIssue | null;
+  reason: string;
+}
+
+const reasonsOf = (refusals: readonly Refusal[]): string[] => refusals.map(({ reason }) => reason);
+
+function notCleared({ checks }: ClosingReply, lines: readonly Refusal[]): Refusal[] {
+  return lines.flatMap(({ issue, reason }, index) => {
     const given = checks.filter(({ number }) => number === index + 1);
     if (given.length > 0 && given.every(({ ok }) => ok)) return [];
-    return [`${subject} - ${given.find(({ ok }) => !ok)?.why.trim() || 'the closing check did not clear it'}`];
+    return [{ issue, reason: `${reason} - ${given.find(({ ok }) => !ok)?.why.trim() || 'the closing check did not clear it'}` }];
   });
 }
+
+/** What the approver is told of a refusal. */
+const secondLook = (reason: string): string => `Called settled, and a second look at the page said it was not: ${reason}`;
 
 /** The model's answer, or null when none could be used. A usage hold and an engine fault go to the runner. */
 async function usable<T>(answer: Promise<T>): Promise<T | null> {
@@ -213,17 +222,18 @@ export async function decideApproval(
   let issues = issuesToSettle(article.seo_review, printed(page));
   const fullBody = page.body;
   let notes: string[] = [];
-  /** What the closing check did not clear on the page as it is now. */
-  let refused: string[] = [];
+  /** What the closing check did not clear, which it is asked about again once the page has changed. */
+  let refused: Refusal[] = [];
+  let changedSince = false;
 
   /** What the closing check does not clear, reading the page as it is now; null when its answer cannot be used. */
-  const uncleared = async (points: readonly Blocker[], changes: readonly ApprovalEdit[]): Promise<string[] | null> => {
+  const uncleared = async (points: readonly Blocker[], changes: readonly ApprovalEdit[]): Promise<Refusal[] | null> => {
     const asPrinted = printed(page);
     const input = { page, evidence, points: points.map((point) => pointToCheck(point, asPrinted, research)), changes };
     const closing = await usable(close(ctx, input, model, tracker));
     return closing && notCleared(closing, [
-      ...points.map(reasonOf),
-      ...changes.map((edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}"`),
+      ...points.map((point) => ({ issue: point.issue, reason: reasonOf(point) })),
+      ...changes.map((edit) => ({ issue: null, reason: `The edit of "${excerpt(edit.before, REASON_CHARS)}"` })),
     ]);
   };
 
@@ -238,19 +248,21 @@ export async function decideApproval(
       edits: edits.length,
       reworded: edits.some(({ after }) => after.trim() !== ''),
       editedBefore: editsBefore.length > 0,
+      refused: refused.map(({ issue }) => issue),
       mayEdit,
     };
     const blockers = blockersIn(reply, issues, ground);
     const unseen = unconfirmed(reply, issues, blockers, ground);
     if (blockers.length === 0 && reply.edits.length === 0) {
       // Asked again about the same page, the closing check could only contradict itself.
-      if (refused.length > 0) return pointsLeft(refused);
+      if (refused.length > 0 && !changedSince) return pointsLeft(reasonsOf(refused));
       const left = unseen.length > 0 ? await uncleared(unseen, []) : [];
       if (!left) return unusable();
       if (left.length === 0) return decided('approved', reply.summary.trim());
-      if (reading === MAX_READINGS) return pointsLeft(left);
+      if (reading === MAX_READINGS) return pointsLeft(reasonsOf(left));
       refused = left;
-      notes = left.map((point) => `Called settled, and a second look at the page says it is not: ${point}`);
+      changedSince = false;
+      notes = reasonsOf(refused).map(secondLook);
       continue;
     }
 
@@ -271,7 +283,7 @@ export async function decideApproval(
       }
       edits.push(...cut.applied);
       page = printedPage(current, ctx);
-      refused = [];
+      changedSince = true;
     }
     const refusals = cut.refused.map(
       (edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}" was refused: ${edit.reason}.`,
@@ -289,12 +301,13 @@ export async function decideApproval(
       const whole: Blocker[] = said === '' ? [] : [{ issue: null, why: said, fault: null }];
       const left = await uncleared([...blockers, ...unseen, ...whole], cut.applied);
       if (!left) return unusable();
-      if (left.length > 0) return pointsLeft(left);
+      if (left.length > 0) return pointsLeft(reasonsOf(left));
       return decided('approved', 'The last cuts took out what was left to settle, and the page was checked again after them.');
     }
-    notes = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
-    // The same page and nothing to tell the approver: it would answer the same.
-    if (!changed && notes.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
+    const faults = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
+    // The same page and nothing new to tell the approver: it would answer the same.
+    if (!changed && faults.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
+    notes = [...faults, ...reasonsOf(refused).map(secondLook)];
     issues = withFound(issues, blockers, reply.problems, ground);
   }
 }

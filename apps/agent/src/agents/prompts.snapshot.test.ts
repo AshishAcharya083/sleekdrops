@@ -309,7 +309,11 @@ Owners report 18-24 months.`;
 const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
   [/^Choose the ONE topic/, '{"choice": 1, "reason": "Choice has timed them."}'],
-  [/^You are the Approver .* (The last changes|Your last answer)/, '{"checks": [{"number": 1, "ok": true}]}'],
+  [
+    /^You are the Approver .* The last changes/,
+    '{"checks": [{"number": 1, "ok": true}, {"number": 2, "ok": true}, {"number": 3, "ok": true}]}',
+  ],
+  [/^You are the Approver .* Your last answer/, '{"checks": [{"number": 1, "ok": true}]}'],
   [/^You are the Approver/, '{"issues": [], "problems": [], "edits": [], "canGoOut": true, "summary": "Every fact is in the research."}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],

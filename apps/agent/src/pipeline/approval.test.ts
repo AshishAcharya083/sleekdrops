@@ -208,7 +208,7 @@ test('words of the research that can be about something else do not settle a cla
   ]) {
     const { approval, readings } = await decideThen(row, [reply({ issues: [settled] })], clears({ number: 1, why }));
     assert.deepEqual([approval.decision, approval.reasons], ['held', [`Not in the research: "${said}" - ${why}`]]);
-    assert.match(readings[1].notes.join(), /^Called settled, and a second look at the page says it is not: /);
+    assert.match(readings[1].notes.join(), /^Called settled, and a second look at the page said it was not: /);
   }
 });
 
@@ -422,7 +422,7 @@ test('a serious point whose words cannot be looked up is put to the closing chec
 
   const refused = await decideThen(row, answers, clears({ number: 1, why: 'The takeaways still have the date.' }));
   assert.equal(refused.approval.decision, 'held');
-  assert.match(refused.readings[2].notes.join(), /a second look at the page says it is not: .*The takeaways still have the date\.$/);
+  assert.match(refused.readings[2].notes.join(), /a second look at the page said it was not: .*The takeaways still have the date\.$/);
   assert.match(refused.approval.reasons.join(), /^The closing date is out of date\..*… - The takeaways still have the date\.$/);
 
   const unusable = await decideThen(row, answers, () => {
@@ -447,10 +447,31 @@ test('what the closing check refuses stays refused until the page changes', asyn
   const last = await decideThen(row, [reply(), reply(), settled], once());
   assert.deepEqual([last.approval.decision, last.readings.length], ['held', 3], 'and there is no fourth reading to ask');
 
+  const cut = reply({ edits: [cutPrize] });
+  const later = await decideThen(row, [{ ...cut, issues: settled.issues }, settled], once());
+  assert.deepEqual([later.approval.decision, later.closings.length], ['held', 1], 'a page changed before it was asked is the page it refused');
+
   const shorter = { field: 'body' as const, original: `${said}.[1]`, replacement: 'It closes in August.[1]' };
   const open = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does.' })], edits: [shorter] });
   const cuts = await decideThen(row, [settled, open, reply({ issues: [verdict()] })], once());
   assert.deepEqual([cuts.approval.decision, cuts.closings.length], ['approved', 2]);
+});
+
+test('once the page has changed, the closing check is asked again about all it refused', async () => {
+  const notes = [`"${PRIZE}" gives no source.`, 'The page gives a pick, and the piece says "It closes on 29 August" with nothing against it.'];
+  const row = await article({
+    seo_review: { ...failed([]), pass: true, earlierIssues: notes.map((issue) => ({ severity: 'medium' as const, issue, fix: '' })) },
+  });
+  const both = (second: Partial<Verdict> = {}) => [verdict(), verdict({ number: 2, ...second })];
+  const why = 'The pick still stands alone.';
+  const small = { verdict: 'cosmetic' as const, why: 'Nobody is misled.' };
+  const answers = [reply({ issues: both() }), reply({ issues: both(small), edits: [cutPrize] }), reply({ issues: both(small) })];
+  const { approval, readings, closings } = await decideThen(row, answers, clears({ number: 2, why }));
+
+  assert.deepEqual(closings.map(({ points }) => points.length), [2, 1]);
+  assert.deepEqual(closings[1].points, [notes[1]]);
+  assert.match(readings[2].notes.join('\n'), /a second look at the page said it was not: .*The pick still stands alone\.$/);
+  assert.equal(approval.decision, 'approved');
 });
 
 /** Whether a claim that is called removed is still found on a page with these fields. An earlier review raised it, so nothing has to be cut for it to go. */
@@ -552,6 +573,22 @@ test('what is called removed is put to the closing check when it cannot be seen 
   const longer = 'The tour drops the Friday cut for every event this season.';
   const inside = { field: 'body' as const, original: ' for every event this season', replacement: '' };
   assert.deepEqual(await checked(await pageWith(longer, [claim(longer)]), [inside]), [claim(longer)]);
+
+  // What only part of a claim can be looked up in is not seen to go with that part.
+  const parts = `${PRIZE} / Kids go free`;
+  assert.deepEqual(await checked(await pageWith('Kids go free.', [claim(parts)]), [cutPrize]), [claim(parts)]);
+
+  // A figure of theirs stands elsewhere, and the research has it for something else.
+  const paid = 'The purse is paid out over 29 days this season.';
+  const cut = (original: string) => [{ field: 'body' as const, original, replacement: '' }];
+  assert.deepEqual(await checked(await pageWith(paid, [claim(paid)]), cut(paid)), [claim(paid)]);
+  const opens = 'The season opens in Hawaii on 7 January';
+  const live = `The page says "${opens}", and the live schedule has 14 January.`;
+  const serious = (issue: string, dek = brief.dek) => article({ outline: { ...brief, dek }, seo_review: failed([issue]) });
+  assert.deepEqual(await checked(await serious(live), cut(`${opens}.[1]`)), []);
+  assert.deepEqual(await checked(await serious(live, 'Three events move from 7 January.'), cut(`${opens}.[1]`)), [live]);
+  const never = `The page says "${opens}", and the live schedule says "The season opens in Fiji".`;
+  assert.deepEqual(await checked(await serious(never), cut(`${opens}.[1]`)), [never]);
 
   // Put in other words, it may say the same thing again.
   const purse = 'The purse is by far the biggest in the sport.';
@@ -842,7 +879,6 @@ test('the closing check holds the page unless it clears every line it was given'
     'a line it left out': all(cleared(1)),
     'no answer at all': all(),
     'yes and no to one line': all(cleared(1), { number: 1, ok: false, why: '' }, cleared(2)),
-    'a line it was not given': all(cleared(1), cleared(2), cleared(3)),
   })) {
     assert.equal((await closed(closing)).decision, 'held', name);
   }
