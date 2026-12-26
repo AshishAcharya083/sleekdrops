@@ -151,7 +151,7 @@ test('a test run of approve returns the decision and its edits, and writes none 
   ];
 
   const result = await withModelStub(
-    async () => JSON.stringify({ issues: [], problems: [], edits: [], summary: '', ...answers.shift() }),
+    async () => JSON.stringify({ issues: [], problems: [], edits: [], canGoOut: true, summary: '', ...answers.shift() }),
     () => runTestStage(article, 'approve'),
   );
 

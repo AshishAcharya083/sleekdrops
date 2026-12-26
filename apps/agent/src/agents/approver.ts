@@ -42,6 +42,8 @@ export const approverReplySchema = z.object({
   ),
   problems: z.array(z.object({ quote: z.string(), why: z.string() })),
   edits: z.array(z.object({ field: z.enum(APPROVAL_FIELDS), original: z.string(), replacement: z.string() })),
+  /** Said outright, so that a page never goes out on an answer that only lists nothing. */
+  canGoOut: z.boolean(),
   summary: z.string(),
 });
 
@@ -231,6 +233,7 @@ Return JSON:
              "quotes": [string], "why": string}],
  "problems": [{"quote": string, "why": string}],
  "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
+ "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
  "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}`,
   };
 }

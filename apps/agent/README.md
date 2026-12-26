@@ -71,11 +71,11 @@ How well a page is written never holds it.
 The model answers and code decides what the answer comes to
 (`pipeline/approvalIssues.ts`):
 
-- A page goes out only on an answer that read it as it stands and asked for
-  nothing more. After an edit the page is assembled again and read again, three
-  readings at most. The edits of the third are made as well, and then a closing
-  check reads the page once more and has to clear each point that was left and
-  each change that was made.
+- A page goes out only on an answer that read it as it stands, says it can go out
+  and asks for nothing more. After an edit the page is assembled again and read
+  again, three readings at most. The edits of the third are made as well, and
+  then a closing check reads the page once more and has to clear each point that
+  was left and each change that was made.
 - An issue it does not mention stays open, and so does a problem it found itself.
 - A claim it calls supported needs the words from the research that carry it, one
   it calls worked out needs what it starts from and the working, and those words

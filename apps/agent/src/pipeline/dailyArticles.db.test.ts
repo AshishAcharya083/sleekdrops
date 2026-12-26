@@ -112,10 +112,6 @@ async function suggest(
   return topic.id;
 }
 
-const notAsked: ModelStub = async () => {
-  throw new assert.AssertionError({ message: 'the topic picker was asked with nothing to choose' });
-};
-
 /** The picker's answer: the topic with this title, looked up in the list it was sent. */
 const picking = (title: string, reason = 'Tested by three labs.'): ModelStub => async ({ prompt }) => {
   const [, number] = new RegExp(`^\\[(\\d+)\\] ${title}$`, 'm').exec(prompt) ?? [];
@@ -123,14 +119,25 @@ const picking = (title: string, reason = 'Tested by three labs.'): ModelStub => 
   return JSON.stringify({ choice: Number(number), reason });
 };
 
-/** One look at the clock: the article it started, the events it sent and the lines it logged. */
-async function tick(picker: ModelStub = notAsked) {
+/**
+ * One look at the clock: the article it started, the events it sent and the
+ * lines it logged. Without a picker, none may be asked.
+ */
+async function tick(picker?: ModelStub) {
   const events: AgentEvent[] = [];
   const { log, lines } = recordingLogger();
   const platform = await loadPlatform(SITE);
-  const id = await withModelStub(picker, () =>
-    scheduleArticle(platform, { trackEvent: (event) => events.push(event), log }),
+  // The scheduler takes a picker that throws for one that is down, so it has to be counted.
+  let asked = 0;
+  const id = await withModelStub(
+    async (call) => {
+      asked += 1;
+      if (!picker) throw new Error('nobody should have asked');
+      return picker(call);
+    },
+    () => scheduleArticle(platform, { trackEvent: (event) => events.push(event), log }),
   );
+  if (!picker) assert.equal(asked, 0, 'the topic picker was asked');
   return { article: id === null ? null : await article(id), events, lines };
 }
 
@@ -483,6 +490,14 @@ test('the kind that is due gives way for the day once one of it was started and 
     await suggest('How odds move', { postType: 'guide' });
     assert.equal(await started(), 'Match in two days');
   }
+});
+
+test('the kind that is due stays due when it was one of the other kind that did not go out', { skip }, async () => {
+  await setSetting(SITE, EXPLAINER_ROTATION_SETTING, true);
+  await suggest('Match in two days', { postType: 'preview', eventIn: 48 });
+  await suggest('How the market works', { postType: 'guide' });
+  await ownArticle(2, { ...THIN, post_type: 'guide' });
+  assert.equal(await started(), 'Match in two days');
 });
 
 test('no day is skipped for want of the kind that is due', { skip }, async () => {

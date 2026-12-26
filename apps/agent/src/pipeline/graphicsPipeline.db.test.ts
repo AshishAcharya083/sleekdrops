@@ -457,7 +457,7 @@ test('a SleekDrops article is written with graphics, drops the one its research 
   await runNext('sleekdrops', () => {
     throw new Error('an operator-supplied hero needs no model');
   });
-  await runNext('sleekdrops', () => JSON.stringify({ issues: [], problems: [], edits: [], summary: 'Every fact is in the research.' }));
+  await runNext('sleekdrops', () => JSON.stringify({ issues: [], problems: [], edits: [], canGoOut: true, summary: 'Every fact is in the research.' }));
   await withEnv(SITE_ENV, () =>
     runNext('sleekdrops', () => {
       throw new Error('publishing needs no model');

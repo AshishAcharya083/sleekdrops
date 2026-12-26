@@ -182,6 +182,7 @@ Return JSON:
              "quotes": [string], "why": string}],
  "problems": [{"quote": string, "why": string}],
  "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
+ "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
  "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
 
 === call 2: chat model=snapshot-model temperature=0 maxTokens=- json=true search=false
@@ -354,6 +355,7 @@ Return JSON:
              "quotes": [string], "why": string}],
  "problems": [{"quote": string, "why": string}],
  "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
+ "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
  "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
 
 === call 3: chat model=snapshot-model temperature=0 maxTokens=- json=true search=false

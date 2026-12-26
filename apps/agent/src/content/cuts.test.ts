@@ -163,6 +163,7 @@ test('the structure of the page survives', () => {
   assert.equal(refusal('The [Bunnings holder](/go/bunnings-holder) keeps a can cold for 40 minutes.[1] '), EDIT_REFUSED.lastLink);
   const oneRow = { ...PAGE, body: BODY.replace('| Kmart | $9 | 25 minutes |\n', '') };
   assert.equal(refusal('| Bunnings | $24.95 | 40 minutes |', '', 'body', oneRow), EDIT_REFUSED.emptyTable);
+  assert.equal(refusal('| Holder | Price | Cold for |'), EDIT_REFUSED.emptyTable, 'a table keeps its header');
 });
 
 test('a graphic is never edited', () => {

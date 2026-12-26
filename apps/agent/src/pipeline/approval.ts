@@ -127,7 +127,7 @@ const reasonsOf = (blockers: readonly Blocker[]): string[] => blockers.map(({ re
 
 /** Why the page waits, in one line. */
 function heldBecause(reply: ApproverReply, blockers: readonly Blocker[]): string {
-  if (blockers.every(({ fault }) => fault !== null)) {
+  if (reply.canGoOut && blockers.every(({ fault }) => fault !== null)) {
     return `The approver found nothing wrong, but could not back that up on ${plural(blockers.length, 'point')}.`;
   }
   return reply.summary.trim() || blockers[0].reason;

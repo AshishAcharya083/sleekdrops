@@ -162,7 +162,7 @@ function approver(...answers: object[]): ModelStub {
   let asked = 0;
   return async ({ prompt }) => {
     assert.match(prompt, /^You are the Approver for SleekDrops\. Decide whether this page can go out\./);
-    return JSON.stringify({ issues: [], problems: [], edits: [], summary: '', ...answers[Math.min(asked++, answers.length - 1)] });
+    return JSON.stringify({ issues: [], problems: [], edits: [], canGoOut: true, summary: '', ...answers[Math.min(asked++, answers.length - 1)] });
   };
 }
 

@@ -128,6 +128,7 @@ function approve(prompt: string) {
     })),
     problems: [],
     edits: printed ? [{ field: 'body', original: ` ${UNSUPPORTED}`, replacement: '' }] : [],
+    canGoOut: !printed,
     summary: 'Both run times are in the research.',
   };
 }

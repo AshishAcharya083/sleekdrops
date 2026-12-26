@@ -310,7 +310,7 @@ const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
   [/^Choose the ONE topic/, '{"choice": 1, "reason": "Choice has timed them."}'],
   [/^You are the Approver .* The last changes/, '{"checks": []}'],
-  [/^You are the Approver/, '{"issues": [], "problems": [], "edits": [], "summary": "Every fact is in the research."}'],
+  [/^You are the Approver/, '{"issues": [], "problems": [], "edits": [], "canGoOut": true, "summary": "Every fact is in the research."}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
   [/^Propose the search queries/, '{"candidates": ["best cordless stick vacuum australia"]}'],

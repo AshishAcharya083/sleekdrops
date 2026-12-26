@@ -266,10 +266,14 @@ export function blockersIn(reply: ApproverReply, issues: readonly OpenIssue[], g
   const [stray] = reply.issues.filter(({ number }) => number < 1 || number > issues.length);
   const outOfStep = stray ? [`it answers issue ${stray.number}, and there is none`] : [];
   const overreach = !ground.mayEdit && reply.edits.length > 0 ? ['it asks for an edit, and nothing on this page may change'] : [];
+  const unexplained =
+    !reply.canGoOut && unsettled.length + found.length + reply.edits.length === 0
+      ? ['it says the page cannot go out, and lists nothing that keeps it from going out']
+      : [];
   return [
     ...unsettled,
     ...found,
-    ...[...outOfStep, ...overreach].map(
+    ...[...outOfStep, ...overreach, ...unexplained].map(
       (fault): Blocker => ({ reason: `The approver's answer cannot be relied on: ${fault}.`, quote: null, fault: `The answer: ${fault}.` }),
     ),
   ];

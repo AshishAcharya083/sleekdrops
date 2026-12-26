@@ -287,7 +287,7 @@ test('a topic is not turned down on searches that mostly failed', async () => {
   assert.equal(await outcome((sweep, query) => (sweep === 1 && query > 0 ? REFUSED : FOUND)), 'SearchOutageError', 'one answered');
   assert.equal(await outcome((sweep) => (sweep === 2 ? REFUSED : FOUND)), 'SearchOutageError', 'the second sweep was refused');
   assert.equal(await outcome((sweep) => (sweep === 2 ? NOTHING : FOUND)), 'EvidenceGateError', 'it found nothing, honestly');
-  assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'half');
+  assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'fewer than half');
 });
 
 test('evidence that is there passes, however many searches failed', async () => {
