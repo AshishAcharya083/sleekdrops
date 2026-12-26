@@ -252,6 +252,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ] satisfies Stage[]);
 
@@ -267,6 +268,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ]);
 
@@ -275,7 +277,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     [id, JSON.stringify({ ...seoReview, score: 91 })],
   );
   const regenerated = await detail(id);
-  assert.deepEqual(regenerated.outOfDateStages, ['assemble', 'image', 'publish']);
+  assert.deepEqual(regenerated.outOfDateStages, ['assemble', 'image', 'approve', 'publish']);
   assert.equal(regenerated.article.draft_md, `${draft} Rewritten.`);
   assert.equal(regenerated.article.seo_review.score, 91);
   assert.equal(regenerated.article.stale_from_stage, 'write', 'the marker is never cleared by hand');
@@ -323,7 +325,7 @@ test('the run picked up after a retry regenerates the downstream output under th
   });
 
   assert.equal((await post(`/api/articles/${id}/retry-stage`, { stage: 'assemble' })).status, 200);
-  assert.deepEqual((await detail(id)).outOfDateStages, ['image', 'publish']);
+  assert.deepEqual((await detail(id)).outOfDateStages, ['image', 'approve', 'publish']);
 
   await runStage(await claimForWorker(id));
 
@@ -825,6 +827,15 @@ test('the board carries the retry state so the panel derives nothing', { skip },
   assert.equal(listed.stale_from_stage, 'write');
   assert.equal(listed.review_stale, false, 'back inside the write loop, a newer draft is expected');
   assert.ok('claimed_at' in listed && 'heartbeat_at' in listed && 'lease_expires_at' in listed);
+});
+
+test('what waits for a person is listed before anything newer', { skip }, async () => {
+  const waiting = await seed({ stage: 'publish', status: 'waiting_approval', updated_at: new Date('2026-01-01T00:00:00Z') });
+  const newer = await seed();
+
+  const res = await app.fetch(new Request('http://localhost/api/articles', { headers: AUTH }));
+  const listed = ((await res.json()) as { articles: Array<{ id: string }> }).articles.map(({ id }) => id);
+  assert.ok(listed.indexOf(waiting) !== -1 && listed.indexOf(waiting) < listed.indexOf(newer));
 });
 
 test('both article payloads carry the stage budgets the panel measures against', { skip }, async () => {

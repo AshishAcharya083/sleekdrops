@@ -20,6 +20,7 @@ import type {
   ProductOffer,
   ResearchDossier,
 } from '../pipeline/types.js';
+import { isCalendarDay } from '../lib/calendarDate.js';
 import { amazonSearchUrl, goSlugsIn, HOME_CURRENCY, parseAmazonUrl } from './contract.js';
 
 /**
@@ -45,7 +46,6 @@ const CURRENCY_PREFIX: Record<string, string> = {
   EUR: '€',
 };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A /go/ slug: lowercase words and digits joined by single hyphens. */
 export const GO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -125,6 +125,30 @@ export function pickOfferFrom(offer: ProductOffer, today: string): PickOffer | n
     ...(offer.merchant ? { merchant: offer.merchant } : {}),
     ...(offer.preorder ? { preorder: true } : {}),
     ...(offer.preorder && offer.release_date ? { releaseDate: offer.release_date } : {}),
+  };
+}
+
+/** An attached offer as evidence for what the page says about it: nobody researched it, a person entered it. */
+export interface OfferEvidence {
+  product: string;
+  merchant: string | null;
+  /** As the page prints it. */
+  price: string | null;
+  priceSeenOn: string | null;
+  preorder: boolean;
+  releaseDate: string | null;
+  enteredBy: string;
+}
+
+export function offerEvidence(offer: ProductOffer): OfferEvidence {
+  return {
+    product: offer.product_name || offer.go_slug,
+    merchant: offer.merchant,
+    price: formatOfferPrice(offer.price, offer.currency),
+    priceSeenOn: offer.price_observed_on,
+    preorder: offer.preorder,
+    releaseDate: offer.release_date,
+    enteredBy: offer.source === 'editor' ? "the site's own editor" : `a merchant's ${offer.source}`,
   };
 }
 
@@ -219,7 +243,7 @@ export function validateOfferUrl(raw: unknown): Validated<string> {
 
 function validateDate(raw: unknown, label: string): Validated<string | null> {
   if (raw === undefined || raw === null || raw === '') return { ok: true, value: null };
-  if (typeof raw !== 'string' || !ISO_DATE.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`))) {
+  if (typeof raw !== 'string' || !isCalendarDay(raw)) {
     return { ok: false, error: `${label} must be a date (YYYY-MM-DD)` };
   }
   return { ok: true, value: raw };

@@ -1,9 +1,11 @@
-// Reads of agent_sessions for the admin API: the Sessions tab's list, newest
-// first, narrowed by status and agent, with the agents a site has run.
+// agent_sessions for the admin API: the Sessions tab's list, newest first,
+// narrowed by status and agent, with the agents a site has run. And the insert
+// for a run that is recorded only once it has ended.
 //
 // Every read names the platform: agent_sessions holds every site's runs, and
 // another site's sessions must never reach this one's list or filter.
 import { z } from 'zod';
+import { SECOND_MS } from '../lib/timeUnits.js';
 import { SESSION_STATUSES, type ArticleRow, type SessionStatus } from '../pipeline/types.js';
 import { q } from './pool.js';
 
@@ -65,6 +67,59 @@ export interface SessionList {
   sessions: SessionRow[];
   /** True only when more sessions match than the list returned. */
   has_more: boolean;
+}
+
+/** An agent run, as it is recorded once it has ended. */
+export interface FinishedSession {
+  platform_id: string;
+  article_id: string | null;
+  agent: string;
+  /** The model the run was set to use, recorded when none answered it. */
+  model: string | null;
+  status: Exclude<SessionStatus, 'running'>;
+  summary: string;
+  error: string | null;
+  kind: 'pipeline' | 'test';
+  attempt: number;
+  usage: {
+    tokensInput: number;
+    tokensOutput: number;
+    costUsd: number;
+    llmCalls: number;
+    /** The models that answered. */
+    models: ReadonlySet<string>;
+  };
+  /** How long it ran, which with the moment it is recorded says when it started. */
+  elapsed_ms: number;
+}
+
+/** Record a run that has ended, with what it spent. Returns its id. */
+export async function insertFinishedSession(session: FinishedSession): Promise<string> {
+  const { usage } = session;
+  const [row] = await q<{ id: string }>(
+    `INSERT INTO agent_sessions
+       (platform_id, article_id, agent, model, status, summary, error, kind, attempt,
+        tokens_input, tokens_output, cost_usd, llm_calls, started_at, ended_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() - make_interval(secs => $14), now())
+     RETURNING id`,
+    [
+      session.platform_id,
+      session.article_id,
+      session.agent,
+      usage.models.size > 0 ? [...usage.models].join(',') : session.model,
+      session.status,
+      session.summary,
+      session.error,
+      session.kind,
+      session.attempt,
+      usage.tokensInput,
+      usage.tokensOutput,
+      usage.costUsd,
+      usage.llmCalls,
+      session.elapsed_ms / SECOND_MS,
+    ],
+  );
+  return row.id;
 }
 
 /** The newest sessions of a site that match `query`, reading one past the limit to learn whether more exist. */

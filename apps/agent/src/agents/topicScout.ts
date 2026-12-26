@@ -26,6 +26,9 @@ function normalizeTitle(title: string): string {
   return slugify(title);
 }
 
+/** The texts in a list the model was asked for. It can send one on its own, or something else in place of one. */
+const texts = (value: unknown): string[] => [value ?? []].flat().filter((entry): entry is string => typeof entry === 'string');
+
 /** What one edition's sweep searches for: the platform's queries, then the edition's. */
 export function scoutQueries(ctx: PromptContext): string[] {
   return [...ctx.platform.scoutQueries, ...ctx.edition.scoutQueries];
@@ -145,9 +148,11 @@ export async function runTopicScout(
   for (const topic of suggestions.topics ?? []) {
     if (!topic?.title || !platform.categories.includes(topic.category)) continue;
     if (!postTypes.includes(topic.postType)) topic.postType = postTypes[0];
+    topic.keywords = texts(topic.keywords);
+    topic.sources = texts(topic.sources);
     // A hard block, applied to what the model returned rather than trusted to
     // the queries: a sweep broad enough to surface racing must still file none.
-    const subject = [topic.title, topic.angle ?? '', ...[topic.keywords ?? []].flat()].join('\n');
+    const subject = [topic.title, topic.angle ?? '', ...topic.keywords].join('\n');
     if (blockedTopicReason(platform, subject)) continue;
     // An event-bound suggestion is only as good as its start time: one that
     // cannot be read, or has already passed, would schedule a preview of
@@ -172,9 +177,9 @@ export async function runTopicScout(
         topic.category,
         topic.postType,
         topic.angle ?? '',
-        JSON.stringify(topic.keywords ?? []),
+        JSON.stringify(topic.keywords),
         topic.whyTrending ?? '',
-        JSON.stringify(topic.sources ?? []),
+        JSON.stringify(topic.sources),
         eventStartsAt?.toISOString() ?? null,
       ],
     );

@@ -33,6 +33,8 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { VERIFICATION_INSTRUCTIONS } = await import('../llm/searchTools.js');
 const { promptContextFromSeed } = await import('./context.js');
 const { runTopicScout } = await import('./topicScout.js');
+const { runTopicPicker } = await import('./topicPicker.js');
+const { runApprover, runClosingCheck } = await import('./approver.js');
 const { pool } = await import('../db/pool.js');
 const { runProductDiscovery, runResearcher } = await import('./researcher.js');
 const { runKeywordStrategist } = await import('./keywordStrategist.js');
@@ -51,8 +53,12 @@ const { selectShape, shapeRecord } = await import('../content/shapes.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
+import type { ApproverInput } from './approver.js';
 import type { AssemblyProblem } from './assembler.js';
+import type { SweepDeps } from './researcher.js';
+import type { TopicPickerInput } from './topicPicker.js';
 import type {
+  ApprovalEdit,
   ArticleRow,
   ContentBrief,
   EditorialAngle,
@@ -302,6 +308,13 @@ Owners report 18-24 months.`;
 // A reply is read when the call is made, so it may name a fixture declared further down.
 const replies: Array<[RegExp, string | (() => string)]> = [
   [/You are the Topic Scout/, '{"topics": []}'],
+  [/^Choose the ONE topic/, '{"choice": 1, "reason": "Choice has timed them."}'],
+  [
+    /^You are the Approver .* The last changes/,
+    '{"checks": [{"number": 1, "ok": true}, {"number": 2, "ok": true}, {"number": 3, "ok": true}]}',
+  ],
+  [/^You are the Approver .* Your last answer/, '{"checks": [{"number": 1, "ok": true}]}'],
+  [/^You are the Approver/, '{"issues": [], "problems": [], "edits": [], "canGoOut": true, "summary": "Every fact is in the research."}'],
   [/^Plan web research/, '{"primary": ["dyson v15 specs"], "expert": ["choice stick vacuum test"]}'],
   [/^Synthesize a research dossier/, JSON.stringify(dossier)],
   [/^Propose the search queries/, '{"candidates": ["best cordless stick vacuum australia"]}'],
@@ -405,13 +418,44 @@ test('scout', async () => {
   assert.ok(reads.some((read) => /FROM topics WHERE platform_id = \$1/.test(read.sql)), 'its earlier suggestions');
 });
 
+const pickable = (fields: Partial<TopicPickerInput['topics'][number]>): TopicPickerInput['topics'][number] => ({
+  id: 'topic',
+  title: 'Best cordless stick vacuums',
+  post_type: 'guide',
+  category: 'Home',
+  edition_id: 'au',
+  angle: 'Battery longevity over suction',
+  why_trending: 'EOFY sales.',
+  keywords: ['cordless stick vacuum', 'stick vacuum battery'],
+  sources: ['https://www.choice.com.au/stick-vacuums', 'https://www.choice.com.au/about'],
+  event_starts_at: null,
+  created_at: new Date(NOW.getTime() - 5 * 3_600_000),
+  ...fields,
+});
+
+test('topic picker', async () => {
+  const input: TopicPickerInput = {
+    topics: [
+      pickable({}),
+      pickable({ title: 'The phone everyone is talking about', post_type: 'article', category: 'Tech', angle: null, why_trending: null, keywords: [], sources: [] }),
+    ],
+    published: [{ title: 'Robot vacuums that map a flat', post_type: 'guide', category: 'Home', pub_date: '2026-07-11' }],
+    inProgress: ['Air fryers under $200'],
+    failures: [{ title: 'A drone with no reviews yet', post_type: 'guide', reason: 'Evidence is too thin to write a guide from: owner reviews 0/3.' }],
+    now: NOW,
+  };
+  await capture('topic_picker', () => runTopicPicker(ctx.platform, input, MODEL, tracker()));
+});
+
+const nothingFound: SweepDeps = { search: async (queries) => queries.map((query) => ({ query, results: [] })) };
+
 test('research', async () => {
-  await capture('research', () => runResearcher(ctx, article({ research: null }), topic, MODEL, tracker()));
+  await capture('research', () => runResearcher(ctx, article({ research: null }), topic, MODEL, tracker(), nothingFound));
 });
 
 test('research product discovery', async () => {
   await capture('research-discovery', () =>
-    runProductDiscovery(ctx, article(), topic, 'cordless stick vacuum', MODEL, tracker()),
+    runProductDiscovery(ctx, article(), topic, 'cordless stick vacuum', MODEL, tracker(), nothingFound),
   );
 });
 
@@ -505,6 +549,38 @@ test('edit', async () => {
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
+test('approve', async () => {
+  const input: ApproverInput = {
+    page: {
+      title: brief.seoTitle,
+      dek: brief.dek,
+      body: draft,
+      tags: brief.tags,
+      heroAlt: 'A stick vacuum on a timber floor.',
+      beside: { picks: [{ label: 'Best overall', product: 'Shark Detect Pro', price: 'A$799' }] },
+      sources: [{ url: 'https://www.choice.com.au/stick-vacuums', publisher: 'Choice', date: '2026-05', tier: 'expert' }],
+    },
+    evidence: { summary: dossier.summary, facts: dossier.facts } as ApproverInput['evidence'],
+    issues: ['Unsupported specific - [number] "18-24 months" - Only one owner says so.', 'The opening restates the title.'],
+    mayEdit: true,
+    notes: [],
+  };
+  await capture('approve', async () => {
+    await runApprover(ctx, input, MODEL, tracker());
+    // Asked again, on a page that may no longer change.
+    const notes = ['Issue 1: the approver gave no verdict on it.'];
+    await runApprover(ctx, { ...input, mayEdit: false, notes }, MODEL, tracker());
+    const points = ['Not in the research: "18-24 months" - Only one owner says so.'];
+    const changes: ApprovalEdit[] = [
+      { field: 'body', before: ' It lasts 18-24 months.', after: '' },
+      { field: 'dek', before: 'and lasts for years', after: 'and lasts' },
+    ];
+    await runClosingCheck(ctx, { page: input.page, evidence: input.evidence, points, changes }, MODEL, tracker());
+    // Asked about what it called removed, with no edit made.
+    await runClosingCheck(ctx, { page: input.page, evidence: input.evidence, points, changes: [] }, MODEL, tracker());
+  });
+});
+
 test('image', async () => {
   await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image'));
 });
@@ -534,6 +610,29 @@ test('compliance repair', async () => {
 // PunterGang's guide prompts: its own shape, voice and byline, and the
 // readability issue class the editor is told how to fix.
 const puntergang = promptContextFromSeed(peakoddsSeed, 'au');
+
+test('puntergang topic picker', async () => {
+  const input: TopicPickerInput = {
+    topics: [
+      pickable({
+        title: 'Arsenal v Chelsea preview',
+        post_type: 'preview',
+        category: 'Football',
+        angle: 'Both sides score early.',
+        why_trending: 'Kicks off on Wednesday.',
+        keywords: ['arsenal v chelsea odds'],
+        sources: ['https://www.premierleague.com/match/1'],
+        event_starts_at: new Date(NOW.getTime() + 48 * 3_600_000),
+      }),
+      pickable({ title: 'How team totals work', category: 'Football', angle: null, why_trending: null, keywords: [], sources: [] }),
+    ],
+    published: [],
+    inProgress: [],
+    failures: [],
+    now: NOW,
+  };
+  await capture('puntergang-topic_picker', () => runTopicPicker(puntergang.platform, input, MODEL, tracker()));
+});
 
 const pgDossier: ResearchDossier = {
   summary: 'The January transfer window opens on 1 January 2027; two clubs have already signed strikers.',
@@ -647,6 +746,17 @@ const pgArticle = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
     editorial_angle: pgAngle,
     ...overrides,
   });
+
+test('puntergang research', async () => {
+  const [{ fact: content, sourceUrl: url }] = pgDossier.facts;
+  const oneResult: SweepDeps = {
+    search: async (queries) => queries.map((query) => ({ query, results: [{ title: 'Window dates', url, content }] })),
+    readPage: async () => ({ text: content, readAt: NOW.toISOString() }),
+  };
+  await capture('puntergang-research', () =>
+    runResearcher(puntergang, pgArticle({ research: null }), null, MODEL, tracker(), oneResult),
+  );
+});
 
 test('puntergang angle', async () => {
   await capture('puntergang-angle', () => runAngleEditor(puntergang, pgArticle(), null, MODEL, tracker()));

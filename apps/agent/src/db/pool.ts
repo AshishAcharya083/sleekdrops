@@ -36,6 +36,12 @@ pool.on('error', (err) => {
   log.warn('idle database connection dropped', { target: databaseTarget(), error: err });
 });
 
+// The pool does not listen on a client a transaction holds. When that
+// connection drops, the transaction's next query says so, and that is enough.
+pool.on('connect', (client) => {
+  client.on('error', () => undefined);
+});
+
 /** The host:port the pool dials, so a failure names something operators can check. */
 export function databaseTarget(): string {
   if (config.databaseUrl) {

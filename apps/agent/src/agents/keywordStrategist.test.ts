@@ -1,10 +1,18 @@
 // normalizePlan is the guard between an LLM's JSON and four downstream
 // prompts. A missing array or a bad enum here would surface as a broken brief
 // two stages later, so every field gets a defined shape whatever comes back.
+import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePlan } from './keywordStrategist.js';
-import type { KeywordPlan } from '../pipeline/types.js';
+import { captureConsole } from '../lib/captureConsole.js';
+import type { ArticleRow, KeywordPlan } from '../pipeline/types.js';
+
+const { promptContextFromSeed } = await import('./context.js');
+const { normalizePlan, runKeywordStrategist } = await import('./keywordStrategist.js');
+const { UsageTracker } = await import('../llm/index.js');
+const { withModelStub } = await import('../llm/modelStub.js');
+const { peakoddsSeed } = await import('../platform/peakodds/index.js');
+const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 
 const opts = { fallbackKeyword: 'budget air fryer', postType: 'guide' };
 
@@ -64,6 +72,30 @@ test('the word count target respects the post type floor', () => {
     normalizePlan(plan({ wordCountTarget: 400 }), { ...opts, postType: 'article' }).wordCountTarget,
     700,
   );
+});
+
+test("a betting site's guide is held to the floor of an article, the depth it is researched to", () => {
+  const target = (wordCountTarget: number) =>
+    normalizePlan(plan({ wordCountTarget }), { ...opts, monetisation: 'betting' }).wordCountTarget;
+  assert.equal(target(400), 700);
+  assert.equal(target(1100), 1100);
+});
+
+test('the keyword stage holds a guide to the floor of the site it is for', async () => {
+  const guide = { title: 'How team totals work', post_type: 'guide', category: 'Football', research: null } as ArticleRow;
+  const plannedFor = (seed: typeof sleekdropsSeed) =>
+    withModelStub(
+      async ({ prompt }) =>
+        prompt.startsWith('Propose the search queries') ? '{"candidates": ["team totals"]}' : JSON.stringify(plan({ wordCountTarget: 400 })),
+      () => runKeywordStrategist(promptContextFromSeed(seed, 'au'), guide, null, 'm', new UsageTracker()),
+    );
+  const output = captureConsole();
+  try {
+    assert.equal((await plannedFor(sleekdropsSeed)).wordCountTarget, 1500);
+    assert.equal((await plannedFor(peakoddsSeed)).wordCountTarget, 700);
+  } finally {
+    output.restore();
+  }
 });
 
 test('a runaway word count target is capped', () => {

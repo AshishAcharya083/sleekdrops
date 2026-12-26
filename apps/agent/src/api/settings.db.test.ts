@@ -39,7 +39,7 @@ import type { AgentEvent } from '../lib/productEvents.js';
 /** The fields of a GET or PUT /api/settings reply these tests read. */
 interface SettingsReply {
   publish_mode?: unknown;
-  daily_auto_topic?: unknown;
+  auto_articles_per_day?: unknown;
   explainer_rotation?: unknown;
   llm: LlmSettings;
   llm_credentials: Record<CredentialKey, CredentialStatus>;
@@ -355,33 +355,52 @@ test('daily_auto_topic_enabled is sent only by the save that switches daily publ
     assert.equal(reply.status, 200);
     return events.splice(0);
   };
-  const enabled = (scoutIntervalHours: number, workerEnabled: boolean): AgentEvent[] => [
+  const enabled = (articlesPerDay: number): AgentEvent[] => [
     {
       name: AGENT_EVENTS.dailyAutoTopicEnabled,
       distinctId: 'peakodds',
-      properties: { platform_id: 'peakodds', scout_interval_hours: scoutIntervalHours, worker_enabled: workerEnabled },
+      properties: {
+        platform_id: 'peakodds',
+        articles_per_day: articlesPerDay,
+        scout_interval_hours: 12,
+        worker_enabled: false,
+      },
     },
   ];
 
-  assert.deepEqual(await save({ daily_auto_topic: false, publish_mode: 'approval' }), [], 'off stays off');
-  assert.deepEqual(await save({ daily_auto_topic: true }), [], 'publishing still needs approval');
+  assert.deepEqual(await save({ auto_articles_per_day: 0, publish_mode: 'approval' }), [], 'off stays off');
+  assert.deepEqual(await save({ auto_articles_per_day: 2 }), [], 'publishing still needs a person');
   assert.deepEqual(
     await save({ publish_mode: 'auto', scout_interval_hours: 12, worker_enabled: false }),
-    enabled(12, false),
+    enabled(2),
     'auto publishing completes the switch, reported with the settings it left',
   );
-  assert.deepEqual(await save({ daily_auto_topic: true, publish_mode: 'auto' }), [], 'on stays on');
+  assert.deepEqual(await save({ auto_articles_per_day: 3 }), [], 'on stays on, whatever the number');
   assert.deepEqual(await save({ publish_mode: 'draft' }), [], 'switching it off sends nothing');
-  assert.deepEqual(await save({ daily_auto_topic: true, publish_mode: 'auto' }), enabled(12, false));
+  assert.deepEqual(await save({ publish_mode: 'auto' }), enabled(3));
 
-  await save({ daily_auto_topic: false });
+  await save({ auto_articles_per_day: 0 });
   const refused = await call(recordingApp, 'peakodds', '/api/settings', {
     method: 'PUT',
-    body: { daily_auto_topic: true, publish_mode: 'sometimes' },
+    body: { auto_articles_per_day: 1, publish_mode: 'sometimes' },
   });
   assert.equal(refused.status, 400);
   assert.deepEqual(events, [], 'a refused save writes and reports nothing');
-  assert.equal((await readSettings('peakodds')).body.daily_auto_topic, false);
+  assert.equal((await readSettings('peakodds')).body.auto_articles_per_day, 0);
+});
+
+test('articles a day starts at none, and only a whole number up to ten saves', { skip }, async () => {
+  assert.equal((await readSettings('sleekdrops')).body.auto_articles_per_day, 0);
+  for (const value of [11, -1, 1.5, '3', true, null]) {
+    const refused = await call<{ error: string }>(app, 'sleekdrops', '/api/settings', {
+      method: 'PUT',
+      body: { auto_articles_per_day: value },
+    });
+    assert.equal(refused.status, 400, JSON.stringify(value));
+    assert.match(refused.body.error, /^auto_articles_per_day/);
+  }
+  assert.equal((await saveSettings('sleekdrops', { auto_articles_per_day: 3 })).body.auto_articles_per_day, 3);
+  assert.equal((await readSettings('peakodds')).body.auto_articles_per_day, 0, "another site's own number");
 });
 
 test('the explainer rotation starts on for PunterGang and off elsewhere, and only a boolean saves', { skip }, async () => {

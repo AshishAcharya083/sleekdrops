@@ -8,14 +8,15 @@
 // immediately with the operator-facing reason intact. Either way the card
 // carries the class and the attempt count, so the panel can say whether the
 // failure needs a human or just another run. A run stopped from outside - its
-// budget spent, or its lease taken - is not classified and not retried: the
-// card already says what stopped it, and repeating the attempt would cost the
-// same budget again to learn nothing. A run that meets the Claude
+// budget spent, or its lease taken - is not classified and not retried here:
+// the card already says what stopped it, and repeating the attempt at once
+// would cost the same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS } from '../content/contract.js';
-import { withDiscoveredProducts } from '../content/evidence.js';
+import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
+import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
@@ -37,6 +38,7 @@ import {
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
+import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { runEditor } from '../agents/editor.js';
 import { runImageAgent } from '../agents/imageAgent.js';
@@ -45,8 +47,11 @@ import { runOutliner } from '../agents/outliner.js';
 import { runPublisher } from '../agents/publisher.js';
 import { runProductDiscovery, runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
+import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
+import { decideApproval, describeApproval } from './approval.js';
+import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
   AssemblyRewritesExhaustedError,
@@ -59,7 +64,7 @@ import {
   withAssemblyIssues,
   withoutAssemblyIssues,
 } from './assemblyRewrite.js';
-import { assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
+import { assembledColumns, assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
 import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
@@ -72,8 +77,8 @@ import {
   updateClaimed,
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
-import type { PublishMode } from './publishMode.js';
-import { StageTimeoutError } from './types.js';
+import { type PublishMode, publishModeOf } from './publishMode.js';
+import { hasBeenLive, StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
@@ -89,6 +94,7 @@ export const STAGE_AGENT: Record<Exclude<Stage, 'done'>, string> = {
   edit: 'editor',
   assemble: 'assembler',
   image: 'image_agent',
+  approve: APPROVER_AGENT,
   publish: 'publisher',
 };
 
@@ -128,6 +134,8 @@ export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string
  */
 export const ENGINE_AGENTS = new Set([
   'topic_scout',
+  TOPIC_PICKER_AGENT,
+  APPROVER_AGENT,
   'researcher',
   'keyword_strategist',
   'angle_editor',
@@ -243,19 +251,22 @@ export function summariseReview(review: SeoReview): string {
  * would carry on to its next write, and to the model calls between them - and
  * the run that took the article over has already recorded what became of it.
  *
+ * `stamped` names the columns set to the moment of the write.
+ *
  * Exported only so a test can drive the guard against a real row: every stage
  * body that uses it is in this file.
  */
 export async function updateArticle(
   article: ArticleRow,
   fields: Record<string, unknown>,
+  stamped: readonly string[] = [],
 ): Promise<void> {
-  if (await updateClaimed(article, fields)) return;
+  if (await updateClaimed(article, fields, stamped)) return;
   log.warn('stage output dropped: the article moved on while the stage ran', {
     article_id: article.id,
     stage: article.stage,
     claimed_by: article.claimed_by,
-    columns: Object.keys(fields),
+    columns: [...Object.keys(fields), ...stamped],
   });
   throw new LeaseLostError();
 }
@@ -276,17 +287,26 @@ async function finishArticle(article: ArticleRow, fields: Record<string, unknown
   return false;
 }
 
-/** Ensure the brief's slug doesn't collide with another article. */
-async function uniqueSlug(articleId: string, want: string): Promise<string> {
+/**
+ * The brief's slug, numbered when another article, a post or a page of the
+ * site has it. Publishing at the slug of a post replaces that post, and one
+ * from before this platform has no article to go by. An article that has been
+ * live keeps its own: at another, its old page would stay up beside the new one.
+ */
+async function uniqueSlug(article: ArticleRow, want: string): Promise<string> {
+  if (hasBeenLive(article) && article.slug) return article.slug;
   for (let n = 0; n < 20; n++) {
     const candidate = n === 0 ? want : `${want}-${n + 1}`;
-    const clash = await q('SELECT 1 FROM articles WHERE slug = $1 AND id <> $2', [
-      candidate,
-      articleId,
-    ]);
+    if (isSitePage(article.platform_id, candidate)) continue;
+    const clash = await q(
+      `SELECT 1 FROM articles WHERE slug = $1 AND id <> $2
+       UNION ALL
+       SELECT 1 FROM posts WHERE platform_id = $3 AND slug = $1`,
+      [candidate, article.id, article.platform_id],
+    );
     if (clash.length === 0) return candidate;
   }
-  return `${want}-${articleId.slice(0, 8)}`;
+  return `${want}-${article.id.slice(0, 8)}`;
 }
 
 /** Where a finished stage sends the article, and the line its session carries. */
@@ -317,6 +337,12 @@ export type StageExecutor = (
   ctx: PromptContext,
 ) => Promise<StageOutcome>;
 
+/** The topic an article was commissioned from, with any brief a person gave it. */
+export async function topicFor(article: ArticleRow): Promise<TopicRow | null> {
+  if (!article.topic_id) return null;
+  return (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null;
+}
+
 export const executeStage: StageExecutor = async (article, stage, model, tracker, ctx) => {
   let next: { stage: Stage; status: string } = { stage: 'done', status: 'done' };
   let summary = '';
@@ -324,9 +350,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
 
   switch (stage) {
     case 'research': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const dossier = await runResearcher(ctx, article, topic, model!, tracker);
       await updateArticle(article, { research: JSON.stringify(dossier) });
       summary = `${dossier.facts?.length ?? 0} facts, ${dossier.products?.length ?? 0} products, primary keyword "${dossier.keywords?.primary}"`;
@@ -334,13 +358,12 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'keyword': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const plan = await runKeywordStrategist(ctx, article, topic, model!, tracker);
       await updateArticle(article, { keyword_plan: JSON.stringify(plan) });
       // Earliest point at which "this piece has nothing to link" is knowable:
-      // the dossier is built, and the SERP read has just named the intent.
+      // the dossier is built, and the SERP read has just named the intent. A
+      // guide or a roundup compares products whatever the intent.
       // Deal with it here rather than at assemble - outline, write, review
       // and up to two edit rounds all run on Opus 5 in between.
       //
@@ -353,7 +376,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       if (
         buildsAmazonLinks(ctx.platform.monetisation) &&
         (article.research?.products?.length ?? 0) === 0 &&
-        MONETISED_INTENTS.has(plan.intent)
+        (MONETISED_INTENTS.has(plan.intent) || comparesProducts(article.post_type))
       ) {
         const products = await runProductDiscovery(
           ctx,
@@ -364,12 +387,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
           tracker,
         );
         if (products.length === 0) {
-          throw new Error(
-            `the dossier has no products and a discovery pass for "${plan.primaryKeyword}" found ` +
-              `none either, but the SERP read says this is a ${plan.intent} query - there would be ` +
-              `nothing on the page for a reader to click. Re-run research (a "${article.post_type}" ` +
-              `is not required to find products, so it did not) or add them to the topic brief by hand.`,
-          );
+          throw new NoProductsError(plan.primaryKeyword, plan.intent, article.post_type);
         }
         await updateArticle(article, {
           research: JSON.stringify(withDiscoveredProducts(article.research, products)),
@@ -381,9 +399,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'angle': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const angle = await runAngleEditor(ctx, article, topic, model!, tracker);
       await updateArticle(article, { editorial_angle: JSON.stringify(angle) });
       summary = angle.defensible
@@ -394,7 +410,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'outline': {
       const brief = await runOutliner(ctx, article, model!, tracker);
-      brief.slug = await uniqueSlug(article.id, brief.slug);
+      brief.slug = await uniqueSlug(article, brief.slug);
       // The shape goes in its own column as well as inside the brief: the
       // brief is what carries it into the writer and reviewer prompts, the
       // column is the record of the decision an operator can see and query.
@@ -411,9 +427,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'write': {
-      const topic = article.topic_id
-        ? (await q<TopicRow>('SELECT * FROM topics WHERE id = $1', [article.topic_id]))[0] ?? null
-        : null;
+      const topic = await topicFor(article);
       const draft = await runWriter(ctx, article, topic, model!, tracker);
       await updateArticle(article, { draft_md: draft });
       summary = `draft written (${draft.split(/\s+/).length} words)`;
@@ -422,6 +436,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'seo_review': {
       const review = carryPendingAssemblyIssues(await runSeoReviewer(ctx, article, model!, tracker), article);
+      const earlierIssues = issuesToCarry(article.seo_review);
+      if (earlierIssues.length > 0) review.earlierIssues = earlierIssues;
       const maxRounds = await maxRevisionRounds(ctx.platform.id);
       if (!review.pass && article.revision_round >= maxRounds) {
         review.forcedThrough = true;
@@ -442,13 +458,17 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
           ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
           : {};
-      await updateArticle(article, {
-        draft_md: revised.body,
-        ...retitled,
-        revision_round: article.revision_round + 1,
-        // Admin feedback is consumed by exactly one edit pass.
-        feedback: null,
-      });
+      await updateArticle(
+        article,
+        {
+          draft_md: revised.body,
+          ...retitled,
+          revision_round: article.revision_round + 1,
+          // Admin feedback is consumed by exactly one edit pass.
+          feedback: null,
+        },
+        article.feedback ? ['feedback_applied_at'] : [],
+      );
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
         'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
       }`;
@@ -485,24 +505,17 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         }
         summary = image.summary;
       }
-      const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
-      const hold = publishMode === 'auto' ? failedReviewHold(article) : null;
-      if (hold) {
-        summary = `${summary}; ${hold.summary}`;
-        onCommitted = hold.onCommitted;
-      }
-      next =
-        publishMode === 'approval' || hold
-          ? { stage: 'publish', status: 'waiting_approval' }
-          : { stage: 'publish', status: 'queued' };
+      next = AFTER_IMAGE[await publishModeOf(article.platform_id)];
       break;
     }
+    case 'approve':
+      return approveStage(article, ctx, model!, tracker);
     case 'publish': {
       // Read before this pass stamps it: a republish, a retry and the
       // editorial feedback loop all come back here with it set.
       const firstPublish = article.published_at === null;
       const result = await runPublisher(article);
-      await updateArticle(article, { published_at: new Date().toISOString() });
+      await updateArticle(article, {}, ['published_at']);
       if (article.topic_id) {
         await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
           article.topic_id,
@@ -539,35 +552,51 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
   return { next, summary, onCommitted };
 };
 
-/** The image session's line for an auto-publish article held because its review never passed. */
-export const FAILED_REVIEW_HOLD_MESSAGE =
-  'held for approval: its SEO review still failed when the revision rounds ran out';
+/**
+ * Where an article with its image settled goes. A site that publishes on its
+ * own has every article read by the approver first; a draft goes straight on,
+ * since the site does not show it.
+ */
+const AFTER_IMAGE: Record<PublishMode, StageOutcome['next']> = {
+  approval: { stage: 'publish', status: 'waiting_approval' },
+  auto: { stage: 'approve', status: 'queued' },
+  draft: { stage: 'publish', status: 'queued' },
+};
 
 /**
- * An article whose SEO review was forced through to assembly - it still failed
- * when the revision rounds ran out - is never published without an editor,
- * even where the platform publishes on its own: a failing review can carry
- * prices, specs or dates the dossier does not support. Null when it passed.
+ * Have the approver decide, and store what it decided with any words it took
+ * out. Approved, the article goes on to publish; held, it waits for a person at
+ * the gate every article on an approval site waits at.
  */
-function failedReviewHold(article: ArticleRow): Required<Omit<StageOutcome, 'next'>> | null {
-  const review = article.seo_review;
-  if (review?.forcedThrough !== true) return null;
-  const unsupported = review.claimAudit?.unsupported ?? null;
+async function approveStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+): Promise<StageOutcome> {
+  const [topic, offers] = await Promise.all([topicFor(article), offersForArticle(article.id)]);
+  const { approval, edited } = await decideApproval(ctx, article, topic, offers, model, tracker);
+  await updateArticle(article, {
+    ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
+    approval: JSON.stringify(approval),
+  });
+  // Read again: an operator may have taken the site off auto while it was read.
+  const goesOut = approval.decision === 'approved' && (await publishModeOf(article.platform_id)) === 'auto';
   const reported = {
     article_id: article.id,
     platform_id: article.platform_id,
-    revision_rounds: article.revision_round,
-    unsupported_specifics: unsupported,
+    decision: approval.decision,
+    review_passed: article.seo_review?.pass === true,
+    edits: approval.edits.length,
+    reasons: approval.reasons.length,
     daily_auto: article.daily_auto === true,
   };
   return {
-    summary:
-      unsupported === null
-        ? FAILED_REVIEW_HOLD_MESSAGE
-        : `${FAILED_REVIEW_HOLD_MESSAGE} (${plural(unsupported, 'unsupported specific')})`,
+    next: { stage: 'publish', status: goesOut ? 'queued' : 'waiting_approval' },
+    summary: describeApproval(approval),
     onCommitted: (trackEvent) => {
-      log.info('article held for approval after a failed review', reported);
-      trackEvent({ name: AGENT_EVENTS.articleHeldAfterFailedReview, distinctId: article.id, properties: reported });
+      log.info('article approval decided', reported);
+      trackEvent({ name: AGENT_EVENTS.articleApprovalDecided, distinctId: article.id, properties: reported });
     },
   };
 }
@@ -596,16 +625,7 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
   const { assembled, article: repaired, rounds, graphics } = result;
   const passedAfterSendBack = pendingAssemblyIssues(article).length > 0;
   await updateArticle(article, {
-    draft_md: assembled.body,
-    frontmatter: JSON.stringify(assembled.frontmatter),
-    affiliate_links: JSON.stringify(assembled.affiliateLinks),
-    ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
-    // A repaired headline goes back into the brief it is built from, so a
-    // re-assembly starts from the compliant wording too.
-    ...(repaired.outline && JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
-      ? { outline: JSON.stringify(repaired.outline), title: repaired.outline.seoTitle }
-      : {}),
-    ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
+    ...assembledColumns(article, repaired, assembled),
     // What a send-back asked for has now passed the check it came from.
     ...(article.seo_review && passedAfterSendBack
       ? { seo_review: JSON.stringify(withoutAssemblyIssues(article.seo_review)) }
@@ -915,8 +935,9 @@ async function runStageAttempts(
         if (err instanceof StageTimeoutError) {
           // Terminal whatever the taxonomy would make of the word "timeout":
           // a stage that spent its whole budget and stopped is not a hiccup,
-          // and another attempt costs the same budget again to find out. It
-          // is the operator's to retry, from the card that says so.
+          // and another attempt costs the same budget again to find out. It is
+          // the operator's to retry, from the card that says so, or the daily
+          // scheduler's when the site started the article itself.
           await finishSession('timed_out', `${stage} timed out`, err.message);
           // The article keeps its stage and everything the run had written: a
           // half-finished draft is the operator's to look at and retry from,

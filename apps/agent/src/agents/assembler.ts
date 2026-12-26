@@ -199,9 +199,8 @@ export async function runAssembler(
     ...(pubDate !== today ? { updatedDate: today } : {}),
     // Stamped on every pass, including a re-assembly that leaves pubDate
     // alone. It is the date the piece was last rebuilt from its research and
-    // checked against its sources - before the editor's sign-off at the
-    // approval gate - which is a different promise from when it first went up,
-    // and the one the article's review stamp makes.
+    // checked against its sources, which is a different promise from when it
+    // first went up, and the one the article's review stamp makes.
     lastReviewed: today,
     readTime: estimateReadTime(body),
     cover: pickCover(brief.slug),

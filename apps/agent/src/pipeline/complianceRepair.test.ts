@@ -216,7 +216,7 @@ test('a commercial piece with nothing to click fails at once, even beside wordin
   assert.deepEqual(fixer.calls, []);
 });
 
-test('wording still there after the last round fails as genuine, saying how many rounds ran and what was refused', async () => {
+test('wording still there after the last round fails on its content, saying how many rounds ran and what was refused', async () => {
   const fixer = scriptedFixer([
     { field: 'body', original: 'A sentence the draft never had.', replacement: 'Anything.' },
     { field: 'body', original: FLAGGED.replace('players', 'golfers'), replacement: REWORDED },
@@ -235,7 +235,7 @@ test('wording still there after the last round fails as genuine, saying how many
   assert.ok(err.message.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran and ${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:`));
   assert.ok(err.message.includes(`certainty language: "certainty" (certainty) in "${FLAGGED}"`));
   assert.ok(err.message.includes(NOT_A_FLAGGED_SENTENCE_MESSAGE));
-  assert.deepEqual(classifyFailure(err), { failureClass: 'genuine', signal: null });
+  assert.deepEqual(classifyFailure(err), { failureClass: 'content', signal: null });
 });
 
 test('a second rewrite of a sentence the first already replaced is refused, and the first still lands', async () => {
@@ -264,10 +264,10 @@ test('an article that passes needs no model and no round', async () => {
   assert.equal(result.rounds, 0);
 });
 
-test('an assembly failure quoting words the transient signatures know is still genuine', () => {
+test('an assembly failure quoting words the transient signatures know is still a verdict on the content', () => {
   const err = new AssemblyValidationError(
     [{ message: 'certainty language: "a lock" (lock) in "The match was aborted, so it is a lock."', rule: 'certainty language', field: 'body', repairable: true, hits: [] }],
     '',
   );
-  assert.deepEqual(classifyFailure(err), { failureClass: 'genuine', signal: null });
+  assert.deepEqual(classifyFailure(err), { failureClass: 'content', signal: null });
 });

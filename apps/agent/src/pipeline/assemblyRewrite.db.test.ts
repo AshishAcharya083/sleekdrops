@@ -326,7 +326,7 @@ test('once the rewrite rounds are spent the stage fails for a person, saying how
   const failed = await reload(article.id);
   assert.equal(failed.stage, 'assemble');
   assert.equal(failed.status, 'failed');
-  assert.equal(failed.failure_class, 'genuine');
+  assert.equal(failed.failure_class, 'content');
   assert.ok(failed.error?.startsWith(`${ASSEMBLY_VALIDATION_FAILED_MESSAGE}:\n- picks table row 1 has 5 cells, not 4`), failed.error ?? '');
   assert.match(failed.error ?? '', /\n2 rewrite rounds with the writer did not fix it\.$/);
   assert.equal(failed.assembly_rewrite_round, 2);

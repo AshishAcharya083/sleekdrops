@@ -60,8 +60,10 @@ test('catches tier-1 AI vocabulary and names the replacement', () => {
 
 test('leaves the literal senses of contextual words alone', () => {
   const draft = `Shoot in landscape mode for the widest frame. The comprehensive warranty
-runs three years. Use the app to navigate to the nearest service centre.`;
+runs three years. Use the app to navigate to the nearest service centre. The fight
+is on Paramount+ and nowhere else.`;
   assert.deepEqual(rules(draft), []);
+  assert.deepEqual(rules('Battery life is paramount here.'), ['AI vocabulary: "paramount"']);
 });
 
 test('catches banned phrases with their line numbers', () => {

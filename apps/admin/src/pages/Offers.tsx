@@ -335,8 +335,9 @@ function CoverageScreen({
                     </b>{' '}
                     Saving an offer — or detaching one — does not rewrite a page that has already
                     been assembled, so the reader still has the old link and the old stamp. Rebuild
-                    it to carry what is attached now. Assembly is deterministic, so the rebuild
-                    costs nothing and comes back here for approval.
+                    it to carry what is attached now. On a site set to approval it comes back here
+                    first. On auto the approver reads the rebuilt page, which is billed, and
+                    publishes it or holds it here.
                   </span>
                   <button
                     className="btn violet-outline"
