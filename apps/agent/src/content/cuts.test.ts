@@ -63,6 +63,17 @@ test('a cut sentence goes with its citation marker, and every other byte stays',
   assert.equal(edited('Buy two.', '', 'body', page), page.body.replace(' Buy two.', ''));
 });
 
+test('a sentence quoted without its stop goes with it, and leaves no line of nothing but a stop and a marker', () => {
+  assert.equal(edited('It costs $24.95'), BODY.replace(' It costs $24.95.[2]', ''));
+  assert.equal(edited('**Kmart:** $9 for one'), BODY.replace('\n- **Kmart:** $9 for one.[3]', ''));
+  const numbered = { ...PAGE, body: `1. Buy one.[1]\n2. Buy two.[2]\n\n${FILLER}` };
+  assert.equal(edited('Buy two', '', 'body', numbered), `1. Buy one.[1]\n\n${FILLER}`);
+  const alone = { ...PAGE, body: `${FILLER}\n\n## What it pays\n\nIt pays $9.[1]` };
+  assert.equal(refusal('It pays $9', '', 'body', alone), EDIT_REFUSED.emptyHeading);
+  // Inside a sentence the stop is the sentence's own.
+  assert.equal(edited(' for 40 minutes'), BODY.replace(' for 40 minutes', ''));
+});
+
 test('a sentence can be said shorter, without the part that is wrong', () => {
   assert.equal(edited('It costs $24.95.[2] Buy two.', 'Buy two.'), BODY.replace('It costs $24.95.[2] Buy two.', 'Buy two.'));
   // More words, but shorter ones, bring nothing in.
@@ -229,13 +240,17 @@ test('the edits of every round together share one allowance', () => {
   assert.deepEqual(two.refused, [{ ...edit(second), reason: EDIT_REFUSED.tooMuch }]);
 });
 
-test('a cut listed twice, or inside a longer one, is made once and not refused', () => {
+test('an edit listed twice, or a cut inside a longer one, is made once and not refused', () => {
   const sentence = edit('It costs $24.95.[2]');
   for (const again of [sentence, edit('costs $24.95')]) {
     const { page, applied, refused } = applyCuts(PAGE, [sentence, again]);
     assert.deepEqual([applied, refused], [[sentence], []]);
     assert.equal(page.body, BODY.replace(' It costs $24.95.[2]', ''));
   }
+
+  const shorter = edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.[2]');
+  const twice = applyCuts(PAGE, [shorter, shorter]);
+  assert.deepEqual([twice.applied, twice.refused], [[shorter], []]);
 
   // Words an earlier edit was about and kept are still to be cut.
   const kept = applyCuts(PAGE, [edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.'), edit('It costs $24.95.')]);

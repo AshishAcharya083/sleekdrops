@@ -67,6 +67,10 @@ const ADDRESS =
 const LINK = /\[[^\]]*\]\([^)]*\)/g;
 const MARKER = /\[\d{1,3}\]/g;
 const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
+/** What a whole sentence follows: the start of a line, a list item or a table cell, or a sentence and its markers. */
+const SENTENCE_BEFORE = /(?:^\s*(?:[-*+]\s+|\d+[.)]\s+)?|\|\s*|[.!?]["')*_]*(?:\s*\[\d+\])*\s+)$/;
+/** The stop a sentence was cut without. */
+const LEFT_STOP = /^[.!?]+(?=[\s[|]|$)/;
 const HEADING = /^\s*#{1,6}\s/;
 const TABLE_ROW = /^\s*\|/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -137,12 +141,13 @@ function additionRefusal(edit: ApprovalEdit, page: string): string | null {
   return negationRefusal(edit) ?? (after.length > before.length ? EDIT_REFUSED.longer : null);
 }
 
-/** The line with the edit made, its spacing closed up and the markers of a cut claim gone with it. */
+/** The line with the edit made, its spacing closed up and the stop and the markers of a cut claim gone with it. */
 function editedLine(line: string, { before, after }: ApprovalEdit): string {
   const at = line.indexOf(before);
   const head = line.slice(0, at);
   let tail = line.slice(at + before.length);
   if (after.trim() !== '') return head + after + tail;
+  if (SENTENCE_BEFORE.test(head)) tail = tail.replace(LEFT_STOP, '');
   tail = tail.replace(TRAILING_MARKERS, '');
   if (head === '' || /\s$/.test(head)) tail = tail.trimStart();
   return (head + tail).trimEnd();
@@ -177,7 +182,8 @@ function proseChange(prose: string, edit: ApprovalEdit): LineChange {
   const at = lines.findIndex((line) => line.includes(edit.before));
   const line = lines[at];
   const next = editedLine(line, edit);
-  const body = next.replace(LIST_ITEM, '');
+  // A cut takes the space after a list item's number with it.
+  const body = `${next} `.replace(LIST_ITEM, '').replace(MARKER, '');
   if (HAS_WORDS.test(body)) {
     const broken =
       lineKind(line) !== lineKind(next) ||
@@ -252,9 +258,13 @@ export function applyCuts(
       refuse(EDIT_REFUSED.notFound);
       continue;
     }
-    // Repeats an edit made above, or lies inside one, and is gone with it: there is nothing left to do.
-    const covered = applied.some(({ field, before }) => field === edit.field && before.includes(edit.before));
-    if (covered && edit.after.trim() === '' && !current[edit.field].includes(edit.before)) continue;
+    // Made above already, or a cut inside an edit made above and gone with it: there is nothing left to do.
+    const covered = applied.some(
+      ({ field, before, after }) =>
+        field === edit.field &&
+        (edit.after.trim() === '' ? before.includes(edit.before) : before === edit.before && after === edit.after),
+    );
+    if (covered && !current[edit.field].includes(edit.before)) continue;
     const addition = additionRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
     if (addition) {
       refuse(addition);
