@@ -89,7 +89,13 @@ export interface AgentEventProperties {
 }
 
 /** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */
-export type TopicPickedBy = 'agent' | 'order';
+export const TOPIC_PICKED_BY = ['agent', 'order'] as const;
+
+export type TopicPickedBy = (typeof TOPIC_PICKED_BY)[number];
+
+export function isTopicPickedBy(value: unknown): value is TopicPickedBy {
+  return TOPIC_PICKED_BY.some((by) => by === value);
+}
 
 /** The ids of one daily article, as its scheduled and published events carry them. */
 export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {

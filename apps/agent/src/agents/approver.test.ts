@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { type ClosingInput, runClosingCheck } from './approver.js';
+import { type ClosingInput, ISSUE_VERDICTS, isIssueVerdict, runClosingCheck } from './approver.js';
 import { promptContextFromSeed } from './context.js';
 
 const page: ClosingInput['page'] = { title: 'Title', dek: 'Dek', body: 'Body.', tags: [], heroAlt: null, beside: {}, sources: [] };
@@ -18,6 +18,11 @@ const input: ClosingInput = {
   points: ['The date is wrong.', 'The price is wrong.'],
   changes: [{ field: 'body', before: 'It costs $9.', after: '' }],
 };
+
+test('only a known verdict on an issue is accepted', () => {
+  for (const verdict of ISSUE_VERDICTS) assert.equal(isIssueVerdict(verdict), true, verdict);
+  for (const value of ['fixed', 'Open', '', null, undefined]) assert.equal(isIssueVerdict(value), false, String(value));
+});
 
 test('a closing check that leaves out a line, or answers one it was not given, is asked again', async () => {
   const cleared = (...numbers: number[]) => ({ checks: numbers.map((number) => ({ number, ok: true, why: '' })) });

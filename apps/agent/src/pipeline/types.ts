@@ -71,8 +71,17 @@ export const STOPPED_ARTICLE_STATUSES: readonly ArticleStatus[] = ['failed', 'ti
 /** The article may still go out as it is: being worked on, or waiting for a person. */
 export const PENDING_ARTICLE_STATUSES: readonly ArticleStatus[] = [...ACTIVE_ARTICLE_STATUSES, 'waiting_approval'];
 
-/** On a scout_runs row: the topic search has not finished. */
-export const PENDING_SCOUT_STATUSES: readonly string[] = ['queued', 'running'];
+/** Status of one scout_runs row, which is one topic search. */
+export const SCOUT_RUN_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
+
+export type ScoutRunStatus = (typeof SCOUT_RUN_STATUSES)[number];
+
+export function isScoutRunStatus(value: unknown): value is ScoutRunStatus {
+  return SCOUT_RUN_STATUSES.some((status) => status === value);
+}
+
+/** The topic search has not finished. */
+export const PENDING_SCOUT_STATUSES: readonly ScoutRunStatus[] = ['queued', 'running'];
 
 /**
  * Status of one agent_sessions row. Mirrors ArticleStatus's timeout state.
@@ -143,10 +152,18 @@ export const APPROVAL_DECISIONS = ['approved', 'held'] as const;
 
 export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number];
 
-/** The parts of a page the approver may take words out of. */
+export function isApprovalDecision(value: unknown): value is ApprovalDecision {
+  return APPROVAL_DECISIONS.some((decision) => decision === value);
+}
+
+/** The parts of a page the approver may cut or say shorter. */
 export const APPROVAL_FIELDS = ['title', 'dek', 'body'] as const;
 
 export type ApprovalField = (typeof APPROVAL_FIELDS)[number];
+
+export function isApprovalField(value: unknown): value is ApprovalField {
+  return APPROVAL_FIELDS.some((field) => field === value);
+}
 
 /** One change the approver made, as the page had it and as it reads now; `after` is empty for a cut. */
 export interface ApprovalEdit {

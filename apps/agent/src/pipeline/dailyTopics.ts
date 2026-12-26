@@ -7,6 +7,7 @@
 // old the suggestion is.
 import { q } from '../db/pool.js';
 import type { TopicFailure, PickableTopic, PublishedTopic, TopicPickerInput } from '../agents/topicPicker.js';
+import { excerpt } from '../lib/excerpt.js';
 import { COMMISSION_LEAD_HOURS, commissionMayStartSql } from './eventWindow.js';
 import { TURNED_DOWN } from './failures.js';
 import { type ArticleRow, PENDING_ARTICLE_STATUSES } from './types.js';
@@ -23,6 +24,9 @@ const MAX_CANDIDATES = 40;
 /** How many of the site's own recent articles, and of its dropped topics, the picker reads. */
 const RECENT_ARTICLES = 30;
 const RECENT_FAILURES = 15;
+
+/** How much of a dropped topic's error the picker reads: its first line says what the research was short of. */
+const FAILURE_REASON_CHARS = 300;
 
 /**
  * The FROM and WHERE of every topic a site could start an article from now; `t`
@@ -55,16 +59,23 @@ export async function anyTopicEligible(platformId: string): Promise<boolean> {
   return row.eligible;
 }
 
-/** Which side of the explainer rotation is due; null when either may be taken. */
-export type RotationTurn = 'preview' | 'explainer' | null;
+/** The two sides of the explainer rotation. */
+export const ROTATION_TURNS = ['preview', 'explainer'] as const;
+
+export type RotationTurn = (typeof ROTATION_TURNS)[number];
+
+export function isRotationTurn(value: unknown): value is RotationTurn {
+  return ROTATION_TURNS.some((turn) => turn === value);
+}
 
 /**
  * The turn after the last of the site's own articles that went out: an
- * explainer after a preview, otherwise a preview. Either, once one of the kind
- * that is due was started since `dayStart` and did not go out: topics of one
- * kind tend to fall short together, and the day would pass on them.
+ * explainer after a preview, otherwise a preview. Null, for either, on a site
+ * that does not rotate, and once one of the kind that is due was started since
+ * `dayStart` and did not go out: topics of one kind tend to fall short
+ * together, and the day would pass on them.
  */
-export async function rotationTurn(platformId: string, rotates: boolean, dayStart: Date): Promise<RotationTurn> {
+export async function rotationTurn(platformId: string, rotates: boolean, dayStart: Date): Promise<RotationTurn | null> {
   if (!rotates) return null;
   const [last] = await q<Pick<ArticleRow, 'post_type'>>(
     `SELECT post_type FROM articles
@@ -87,7 +98,7 @@ export async function rotationTurn(platformId: string, rotates: boolean, dayStar
  * chooses: the soonest event first, then the newest suggestion. When the
  * rotation is due a kind and one of it waits, only that kind is offered.
  */
-export async function topicCandidates(platformId: string, turn: RotationTurn): Promise<PickableTopic[]> {
+export async function topicCandidates(platformId: string, turn: RotationTurn | null): Promise<PickableTopic[]> {
   const rows = await q<PickableTopic>(
     `SELECT t.id, t.title, t.post_type, t.category, t.edition_id, t.angle, t.why_trending, t.keywords,
             t.sources, t.event_starts_at, t.created_at
@@ -119,11 +130,15 @@ export async function pickerBackground(
       ORDER BY created_at DESC LIMIT ${RECENT_ARTICLES}`,
     [platformId, PENDING_ARTICLE_STATUSES],
   );
-  const failures = await q<TopicFailure>(
-    `SELECT title, post_type, split_part(error, E'\\n', 1) AS reason FROM articles
+  const dropped = await q<Pick<ArticleRow, 'title' | 'post_type' | 'error'>>(
+    `SELECT title, post_type, error FROM articles
       WHERE platform_id = $1 AND status = 'failed' AND stage = 'research' AND failure_class = $2
       ORDER BY created_at DESC LIMIT ${RECENT_FAILURES}`,
     [platformId, TURNED_DOWN],
   );
+  const failures = dropped.map(({ title, post_type, error }): TopicFailure => {
+    const [reason] = (error ?? '').split('\n');
+    return { title, post_type, reason: excerpt(reason, FAILURE_REASON_CHARS) };
+  });
   return { published, inProgress: inProgress.map((row) => row.title), failures };
 }

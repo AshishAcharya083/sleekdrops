@@ -271,6 +271,7 @@ test('the picker is shown what the site has covered and what its research could 
   await insertPost(q, { platform_id: 'peakodds', edition_id: EDITION, slug: 'derby', title: "Another site's derby" });
   await ownArticle(30, { ...HELD, title: 'Robot mowers' });
   await ownArticle(40, { ...THIN, title: 'A phone nobody has tested', error: 'Evidence is too thin to write from.\nprimary: 1 of 4' });
+  await ownArticle(45, { ...THIN, title: 'A story too long to tell', error: `Evidence is too thin: ${'none '.repeat(99)}` });
   await ownArticle(50, { ...THIN, title: 'Researched during an outage', failure_class: 'transient', error: 'socket hang up', attempt: MAX_ARTICLE_ATTEMPTS });
 
   let prompt = '';
@@ -281,6 +282,7 @@ test('the picker is shown what the site has covered and what its research could 
   assert.match(prompt, /^- \d{4}-\d{2}-\d{2} "Dash cams tested" \(/m);
   assert.match(prompt, /^- "Robot mowers"$/m);
   assert.match(prompt, /^- "A phone nobody has tested" \(guide\): Evidence is too thin to write from\.$/m);
+  assert.match(prompt, /^- "A story too long to tell" \(guide\): Evidence is too thin: (none )+\w*…$/m);
   assert.doesNotMatch(prompt, /An unfinished draft|Another site's derby|Researched during an outage/);
 });
 

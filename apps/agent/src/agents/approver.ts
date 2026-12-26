@@ -26,6 +26,10 @@ export const ISSUE_VERDICTS = ['removed', 'supported', 'derived', 'cosmetic', 'o
 
 export type IssueVerdict = (typeof ISSUE_VERDICTS)[number];
 
+export function isIssueVerdict(value: unknown): value is IssueVerdict {
+  return ISSUE_VERDICTS.some((verdict) => verdict === value);
+}
+
 /** What each verdict says, and what the answer has to give with it. */
 const VERDICT_MEANINGS: Readonly<Record<IssueVerdict, string>> = {
   removed: `the page no longer says it, in any words, or now says only the part of

@@ -1,26 +1,15 @@
 // The addresses of a site's own pages, which no article may take.
-//
-// PunterGang serves an article at /<edition>/<slug>, beside its sport pages,
-// its calculators and its standing pages, and an article at the address of a
-// sport or a calculator stops the whole site from building. SleekDrops serves
-// its articles under /blog/, where nothing else is.
-import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS } from '../platform/peakodds/index.js';
-import { slugify } from './contract.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
+import { PEAKODDS_SITE_PAGES, type SitePages } from '../platform/peakodds/sitePages.js';
 
-/** Mirrors apps/peakodds/src/pages/[edition]; that app's edition-pages.test.ts asserts the same literals. */
-const PUNTERGANG_PAGES: ReadonlySet<string> = new Set([
-  ...PEAKODDS_SPORTS.map(slugify),
-  'advertise',
-  'best-betting-apps',
-  'cookies',
-  'privacy',
-  'responsible-gambling',
-]);
-
-/** Every calculator page's address ends like this. Mirrors apps/peakodds/src/data/calculators.ts (CALCULATOR_PAGES). */
-const PUNTERGANG_CALCULATOR = '-calculator';
+/** By platform id. A site with no entry has nothing beside its articles: SleekDrops serves them under /blog/. */
+const SITE_PAGES: Readonly<Record<string, SitePages>> = {
+  [PEAKODDS_PLATFORM_ID]: PEAKODDS_SITE_PAGES,
+};
 
 /** Whether `slug` is the address of one of the site's own pages. */
 export function isSitePage(platformId: string, slug: string): boolean {
-  return platformId === PEAKODDS_PLATFORM_ID && (PUNTERGANG_PAGES.has(slug) || slug.endsWith(PUNTERGANG_CALCULATOR));
+  const pages = SITE_PAGES[platformId];
+  if (!pages) return false;
+  return pages.slugs.includes(slug) || slug.endsWith(pages.suffix);
 }

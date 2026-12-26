@@ -1,8 +1,9 @@
 ---
-// Mirrors apps/agent/src/content/sitePages.ts (isSitePage), which keeps an
-// article off the addresses of the pages beside this one: a page added to this
-// folder goes on that list too. edition-pages.test.ts and the agent's
-// sitePages.test.ts assert the same literals.
+// Mirrors apps/agent/src/platform/peakodds/sitePages.ts (PEAKODDS_SITE_PAGES),
+// which keeps an article off the addresses of the pages beside this one: a page
+// added to this folder goes on that list and in lib/edition-pages.ts too.
+// edition-pages.test.ts and the agent's sitePages.test.ts assert the same
+// literals.
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import { EDITIONS, editionHref, type Edition, type EditionId } from '@data/editions';

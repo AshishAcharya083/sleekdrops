@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EvidenceGateError, NoProductsError } from '../content/evidence.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
-import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
+import { classifyFailure, FAILURE_CLASSES, isFailureClass, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import { dossierCheck } from '../agents/researcher.js';
 import { extractJson, repromptJson, requireKeys, type ShapeCheck } from '../llm/index.js';
 import { assertSearchWorked } from '../tools/searchOutage.js';
@@ -178,6 +178,11 @@ test('missing configuration is genuine - no retry supplies the setting', () => {
 test('a thrown non-Error is genuine rather than a crash', () => {
   assert.equal(classOf('just a string'), 'genuine');
   assert.equal(classOf(undefined), 'genuine');
+});
+
+test('only a known failure class is accepted', () => {
+  for (const failureClass of FAILURE_CLASSES) assert.equal(isFailureClass(failureClass), true, failureClass);
+  for (const value of ['timeout', 'Genuine', '', null, undefined]) assert.equal(isFailureClass(value), false, String(value));
 });
 
 test('the retry is bounded and backs off', () => {

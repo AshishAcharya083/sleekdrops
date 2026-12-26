@@ -244,9 +244,9 @@ const AU_DEDUCTIONS_AND_DEAD_HEATS: CalculatorExplainer = {
 };
 
 /**
- * Every slug ends in -calculator. Mirrors apps/agent/src/content/sitePages.ts
- * (isSitePage), which gives no article such an address; edition-pages.test.ts
- * holds each page to it.
+ * Every slug ends in -calculator. Mirrors
+ * apps/agent/src/platform/peakodds/sitePages.ts (PEAKODDS_SITE_PAGES), which
+ * gives no article such an address; edition-pages.test.ts holds each page to it.
  */
 export const CALCULATOR_PAGES: readonly CalculatorPage[] = [
   hubPage('au', {

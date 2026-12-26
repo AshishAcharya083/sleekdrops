@@ -102,6 +102,8 @@ The model answers and code decides what the answer comes to
   words standing without the "not" they had, that cuts its way to a "not" about other
   words, that starts or ends inside a word, that breaks the markup of its line, or
   that together with the others cuts more than 15% of the article is refused.
+  Fewer words can still say something else ("has" for "lacks"), which no rule here
+  sees: that is what the next reading and the closing check are for.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
@@ -539,7 +541,9 @@ What the log says:
     for the day, set the number to 0.
   - Any other failure, such as an engine fault, a timeout or a missing credential,
     is run again after an hour, 3 attempts in all. The day's last topic still gets
-    its own, so a day can end up to two tries over.
+    its own, so a day can end up to two tries over. An article run again after
+    midnight counts towards the day it was started on, so it can go out on top of
+    the new day's own.
   - An article the web search stopped keeps its topic and is run again every 3
     hours until the search is back, for up to a day. Those runs are not counted,
     and no other topic is started meanwhile.

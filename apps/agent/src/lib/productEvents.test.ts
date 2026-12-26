@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import {
   AGENT_EVENTS,
   EVENTS_INGEST_TIMEOUT_MS,
+  isTopicPickedBy,
+  TOPIC_PICKED_BY,
   trackAgentEvent,
   type AgentEvent,
   type AgentEventName,
@@ -222,6 +224,11 @@ function taxonomyDrift(doc: string): string[] {
       .map((name) => `${name} documents properties [${sorted(documented.get(name))}], not [${sorted(EVENT_PROPERTIES[name as AgentEventName])}]`),
   ];
 }
+
+test('only the picker or the waiting order picks a topic', () => {
+  for (const by of TOPIC_PICKED_BY) assert.equal(isTopicPickedBy(by), true, by);
+  for (const value of ['operator', 'Agent', '', null, undefined]) assert.equal(isTopicPickedBy(value), false, String(value));
+});
 
 test('every event in AGENT_EVENTS is documented with its properties, and every documented event is in AGENT_EVENTS', () => {
   assert.deepEqual(taxonomyDrift(readRepoFile(DOC_PATH)), []);

@@ -11,6 +11,7 @@ import {
   type DailySettings,
   type DaySoFar,
   HELD_PER_ARTICLE,
+  isDailyPlanState,
   START_GAP_HOURS,
   TRIES_PER_ARTICLE,
 } from './dailyArticles.js';
@@ -137,6 +138,8 @@ test('the panel has a line for each state a plan can be in', () => {
     'no_topic',
     'due',
   ]);
+  for (const state of DAILY_PLAN_STATES) assert.equal(isDailyPlanState(state), true, state);
+  for (const value of ['late', 'Due', '', null, undefined]) assert.equal(isDailyPlanState(value), false, String(value));
 });
 
 // [repo.mirrored-code]: the same literal as apps/admin/src/daily-plan.test.ts (MAX_AUTO_ARTICLES_PER_DAY).
