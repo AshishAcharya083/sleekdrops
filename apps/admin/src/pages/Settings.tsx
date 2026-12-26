@@ -31,6 +31,7 @@ import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '.
 import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
+import { autoArticlesBlocker, MAX_AUTO_ARTICLES_PER_DAY } from '../daily-plan';
 import {
   ApiErrorBanner,
   BusyButton,
@@ -263,6 +264,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   };
   const setLlm = (next: LlmSettings) => edit({ ...settings, llm: { ...llm, ...next } });
   const unsaved = (panel: SettingsPanel) => isPanelDirty(panel, settings, savedSettings, pending);
+  const articlesBlocker = autoArticlesBlocker(settings);
   const engine: ProseEngine = llm.prose_engine ?? 'claude';
   // The credential field each sign-in choice shows: the kind chosen, or on
   // Automatic the kind the engine signs in with now.
@@ -328,9 +330,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
       <Panel title="Article writing" unsaved={unsaved('writing')}>
         <p className="panel-help">
-          The engine every stage that writes or judges the article runs on: topic scout, researcher,
-          keyword strategist, angle editor, outliner, writer, SEO reviewer and editor. The image agent
-          always runs on Gemini.
+          The engine every stage that writes or judges the article runs on: topic scout, topic picker,
+          researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor and
+          approver. The image agent always runs on Gemini.
         </p>
         <div className="fields">
           <Field id="settings-prose-engine" label="Every article stage uses">
@@ -541,32 +543,42 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
                 onChange={(e) => edit({ ...settings, publish_mode: e.target.value })}
               >
                 <option value="approval">approval - human approves before publishing (recommended)</option>
-                <option value="auto">auto - publish to the live site without approval</option>
+                <option value="auto">auto - the approver agent publishes, or holds it for you</option>
                 <option value="draft">draft - write the post as a draft, never dispatch</option>
               </select>
             )}
           </Field>
           <Field
-            id="daily-topic"
-            label="Daily website article"
-            hint="Requires auto publish, scouting and the worker. An article still failing review after the revision rounds waits for approval, and no new daily article starts while one waits. Scheduled articles stay off social channels."
+            id="auto-articles-per-day"
+            label="Automated articles per day"
+            hint={
+              <>
+                {articlesBlocker && <strong>{articlesBlocker} </strong>}
+                The topic picker chooses what to write, and the approver publishes each finished article or holds it for
+                you. These articles stay off social channels.
+              </>
+            }
           >
             {(control) => (
               <select
                 {...control}
                 className="select"
-                value={String(settings.daily_auto_topic === true)}
-                onChange={(e) => edit({ ...settings, daily_auto_topic: e.target.value === 'true' })}
+                value={String(settings.auto_articles_per_day ?? 0)}
+                onChange={(e) => edit({ ...settings, auto_articles_per_day: Number(e.target.value) })}
               >
-                <option value="false">off - editors pick topics</option>
-                <option value="true">on - pick one fresh topic every 24 hours</option>
+                <option value="0">off - you pick the topics yourself</option>
+                {Array.from({ length: MAX_AUTO_ARTICLES_PER_DAY }, (_, i) => i + 1).map((count) => (
+                  <option key={count} value={count}>
+                    {count} a day
+                  </option>
+                ))}
               </select>
             )}
           </Field>
           <Field
             id={explainerRotationId}
             label="Evergreen explainers"
-            hint="Applies to the daily website article."
+            hint="Applies to the automated articles."
           >
             {(control) => (
               <select
@@ -575,8 +587,8 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
                 value={String(settings.explainer_rotation === true)}
                 onChange={(e) => edit({ ...settings, explainer_rotation: e.target.value === 'true' })}
               >
-                <option value="false">off - the soonest event goes first</option>
-                <option value="true">every other day - an explainer after each preview</option>
+                <option value="false">off - the topic picker chooses freely</option>
+                <option value="true">on - an explainer after each preview</option>
               </select>
             )}
           </Field>

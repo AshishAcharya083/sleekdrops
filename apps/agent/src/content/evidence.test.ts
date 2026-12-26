@@ -355,6 +355,31 @@ test('the prompt is told the same numbers the gate enforces', () => {
   assert.doesNotMatch(describeBar('article'), /failure modes/);
 });
 
+test("a guide on a betting site is held to an article's sourcing, and a shopping guide to its own", () => {
+  const guide = sufficientGuide();
+  const explainer: ResearchDossier = {
+    ...guide,
+    facts: guide.facts.filter((fact) => fact.tier !== 'owner'),
+    products: [],
+    failureModes: [],
+    whoShouldNotBuy: [],
+    ownerComplaints: [],
+    priceObservations: [],
+    testedClaims: [],
+  };
+  const sports = { blockedLinkDomains: [] };
+  assert.equal(checkEvidence(explainer, 'guide', 'Football', new Date(), sports).pass, true);
+  assert.equal(checkEvidence(explainer, 'guide', 'Home').pass, false);
+
+  // It is still held to something: three primary facts are not enough.
+  const thin = { ...explainer, facts: explainer.facts.slice(1) };
+  const verdict = checkEvidence(thin, 'guide', 'Football', new Date(), sports);
+  assert.match(verdict.message, /too thin for this guide - facts from a primary source 3\/4/);
+
+  // And its research is asked for that, not for owner reviews.
+  assert.doesNotMatch(describeBar('guide', 'Football', true), /owner|failure modes/);
+});
+
 // ── The fail path ───────────────────────────────────────────────────────────
 
 test('a thin dossier throws the gate error, carrying the verdict', () => {
@@ -407,6 +432,8 @@ test('a date only survives when the source actually gave one', () => {
   assert.equal(normaliseDate('2026-9'), '2026-09');
   assert.equal(normaliseDate('recently'), null);
   assert.equal(normaliseDate('2026-09-32'), null);
+  assert.equal(normaliseDate('2026-06-31'), null);
+  assert.equal(normaliseDate('2026-2-29'), null);
   assert.equal(normaliseDate('2026-13'), null);
   assert.equal(normaliseDate('1899'), null);
   assert.equal(normaliseDate(''), null);
@@ -470,6 +497,23 @@ test('complaint volume and tested-claim years are validated, not trusted', () =>
   assert.deepEqual(dossier.ownerComplaints.map((c) => c.kind), ['aggregate', 'quoted']);
   assert.deepEqual(dossier.ownerComplaints.map((c) => c.denominator), ['37 of 412 reviews', null]);
   assert.deepEqual(dossier.testedClaims.map((t) => t.year), [2025, null]);
+});
+
+test('an address no reader could open is left out, and what it was given for is kept', () => {
+  const dead = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
+  const dossier = normaliseDossier({
+    facts: [
+      { fact: 'a', sourceUrl: dead },
+      { fact: 'b', sourceUrl: 'the club site' },
+      { fact: 'c', sourceUrl: ' https://www.choice.com.au/vacuums ' },
+    ],
+    claims: [{ subject: 'p', metric: 'Run time', measuredValue: '61 min', measuredBy: 'Choice', measuredSourceUrl: dead }],
+    launch: { product: 'p', releaseDate: '2026-09-18', sourceUrl: dead },
+  });
+
+  assert.deepEqual(dossier.facts.map((f) => f.sourceUrl), ['', '', 'https://www.choice.com.au/vacuums']);
+  assert.deepEqual(dossier.claims?.map((c) => [c.measuredValue, c.measuredSourceUrl]), [['61 min', null]]);
+  assert.deepEqual(dossier.launch, { product: 'p', releaseDate: '2026-09-18', sourceUrl: '' });
 });
 
 test('missing strata become empty arrays rather than undefined holes', () => {

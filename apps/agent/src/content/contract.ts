@@ -6,7 +6,9 @@ import { z } from 'zod';
 
 import { CLAIM_TIERS, claimProblems } from './claims.js';
 
-import { SOURCE_TIERS } from './sources.js';
+import { parseSourceUrl, SOURCE_TIERS } from './sources.js';
+import { isCalendarDate } from '../lib/calendarDate.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PUNTERGANG_VOICES } from '../platform/peakodds/voice.js';
 import type { Platform } from '../platform/types.js';
@@ -240,24 +242,20 @@ export function voiceFor(platform: Pick<Platform, 'id'>, id: unknown, category: 
  * `publisher` stays optional so the posts already published keep validating; the
  * assembler always writes one (sources.ts falls back to the hostname).
  */
-export const SOURCE_DATE_RE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
+const sourceDate = () =>
+  z.string().refine(isCalendarDate, { message: 'must be a date the calendar has, as YYYY, YYYY-MM or YYYY-MM-DD' });
 
 /**
- * Whether a string is a URL a reader could safely be linked to.
+ * Whether a string is a URL a reader could safely be linked to, and open.
  *
  * `z.string().url()` is not this check: it accepts `javascript:` and `data:`,
  * so a schema that only calls it hands a click-to-execute href to whatever
- * renders the field. Every source, claim and launch URL below is rendered as
- * an `href` on the published page, and all of them originate in search-result
- * text nobody controls - so the scheme is checked here rather than assumed.
+ * renders the field. Every claim and launch URL below is rendered as an `href`
+ * on the published page, and all of them originate in search-result text nobody
+ * controls - so the scheme is checked here rather than assumed.
  */
 export function isWebUrl(value: string): boolean {
-  try {
-    const { protocol } = new URL(value.trim());
-    return protocol === 'https:' || protocol === 'http:';
-  } catch {
-    return false;
-  }
+  return siteUrl(value) !== null;
 }
 
 /**
@@ -275,12 +273,13 @@ export function parseOffsetTimestamp(value: unknown): Date | null {
   return Number.isNaN(at.getTime()) ? null : at;
 }
 
-const webUrl = () => z.string().url().refine(isWebUrl, { message: 'must be an http(s) URL' });
+const webUrl = () => z.string().url().refine(isWebUrl, { message: 'must be an http(s) URL on a site a reader can open' });
 
 export const sourceSchema = z.object({
-  url: webUrl(),
+  // As the assembler lists it: the scheme is checked, and a row of older research keeps its place, also when nobody can open it.
+  url: z.string().url().refine((url) => parseSourceUrl(url) !== null, { message: 'must be an http(s) URL' }),
   publisher: z.string().min(1).optional(),
-  date: z.string().regex(SOURCE_DATE_RE).optional(),
+  date: sourceDate().optional(),
   tier: z.enum(SOURCE_TIERS).optional(),
   // What this source measured, when it measured something. Additive: a post
   // assembled before the researcher recorded measurements carries none of
@@ -311,7 +310,7 @@ export const claimSchema = z.object({
   /** Who produced the figure. Never optional: an unattributed number is the fault. */
   attribution: z.string().min(1),
   conditions: z.string().min(1).optional(),
-  date: z.string().regex(SOURCE_DATE_RE).optional(),
+  date: sourceDate().optional(),
   sourceUrl: webUrl().optional(),
   /** What the source's result actually covers - load-bearing for cohort raters. */
   covers: z.string().min(1).optional(),
@@ -340,7 +339,7 @@ export const reviewUnitSchema = z.object({
   supplier: z.string().min(1).optional(),
   paid: z.string().min(1).optional(),
   /** Month and year the loan unit went back - exact enough to check, cheap to keep true. */
-  returned: z.string().regex(SOURCE_DATE_RE).optional(),
+  returned: sourceDate().optional(),
 });
 
 /**
@@ -424,7 +423,7 @@ export const frontmatterSchema = z.object({
   pubDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   updatedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /**
-   * When a human last reviewed the piece against its sources. Distinct from
+   * When the piece was last checked against its sources. Distinct from
    * pubDate and updatedDate, and optional because every post published before
    * the assembler stamped one carries none.
    */
@@ -455,6 +454,20 @@ export type Frontmatter = z.infer<typeof frontmatterSchema>;
 export function storedHeroAlt(frontmatter: Record<string, unknown> | null): string | null {
   const heroAlt = frontmatterSchema.shape.heroAlt.safeParse(frontmatter?.heroAlt);
   return heroAlt.success ? (heroAlt.data ?? null) : null;
+}
+
+/** The facts a page prints beside its body, and its sources. */
+export type PageFacts = Pick<Frontmatter, 'picks' | 'claims' | 'launch' | 'sources'>;
+
+/** Those facts as a stored frontmatter has them, without a field that is missing or breaks this contract. */
+export function storedPageFacts(frontmatter: Record<string, unknown> | null): PageFacts {
+  const { picks, claims, launch, sources } = frontmatterSchema.shape;
+  return {
+    picks: picks.safeParse(frontmatter?.picks).data,
+    claims: claims.safeParse(frontmatter?.claims).data,
+    launch: launch.safeParse(frontmatter?.launch).data,
+    sources: sources.safeParse(frontmatter?.sources).data,
+  };
 }
 
 export const ASIN_RE = /^[A-Z0-9]{10}$/;

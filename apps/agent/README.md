@@ -10,24 +10,29 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | # | Agent | Stage | What it does |
 | - | ----- | ----- | ------------ |
 | 1 | `topic_scout` | (out of band) | Sweeps the live web (the agent's own search, see [Web access](#web-access-search-and-page-reading)) for trending products/topics **not covered before** (checks published posts + every prior suggestion), **verifies each candidate is still current** with its own search, writes suggestions for the admin |
-| 2 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang articles and previews use official fixtures, original reporting, published odds and competing coverage. |
-| 3 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
-| 4 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
-| 5 | `outliner` | outline | SEO content brief executing that plan: ≤60-char title, dek, slug, H2/H3 outline, mandatory FAQ |
-| 6 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
-| 7 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
-| 8 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
-| 9 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
-| 10 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
-| 11 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
+| 2 | `topic_picker` | (out of band) | Chooses which waiting suggestion a site writes next, when the site starts its own articles (see [Autonomy](#autonomy-what-runs-by-itself)). It reads the suggestions beside what was published, what is in progress, and which topics their evidence stopped and why, and names one with its reason. No web search |
+| 3 | `researcher` | research | Plans separate searches for each evidence type, reads the top results and checks the dossier before writing. SleekDrops searches for product details, independent reviews, owner reports, prices and competing coverage. PunterGang pieces of every type use official fixtures, original reporting, published odds and competing coverage. |
+| 4 | `keyword_strategist` | keyword | **Reads the live SERP** for 4 candidate queries and picks the one we can win: intent, difficulty, zero-click risk, SERP features, the top 3 to beat, the gaps they leave, PAA questions, entities, snippet target, word-count target |
+| 5 | `angle_editor` | angle | **Decides what the piece argues** before it is outlined: the thesis, the specific reader, the contrarian or non-obvious take, what this piece says that the top-3 results do not, the structural shape and which beat's voice writes it. Grounded in the dossier and the plan's competitor reads only — a topic with no defensible take is **recorded as having none** rather than given a fabricated one |
+| 6 | `outliner` | outline | SEO content brief executing that plan: ≤60-char title, dek, slug, H2/H3 outline, mandatory FAQ |
+| 7 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
+| 8 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
+| 9 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
+| 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the article is turned down |
+| 11 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. No web search |
+| 13 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
-Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → publish`, with `assemble → edit` when assembly sends a draft back.
+Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → approve → publish`, with `assemble → edit` when assembly sends a draft back. Only a site on `publish_mode = auto` runs `approve`.
 
 An article that fails the evidence gate stops at `research` with `status =
 'failed'` and a message naming each thin stratum, what it found against what
 the post type needs, and where that evidence is actually gathered. The bar is
 per post type (a guide carries the full owner set, a trend article is held to
-sourcing depth) and eases for categories with no Australian owner corpus.
+sourcing depth, and so is everything on a betting site but a preview) and eases
+for categories with no Australian owner corpus. A fact counts only with an
+address a reader can open. In an article whose topic a person briefed by hand,
+no fact needs one.
 Widen the topic brief or re-run research; there is nothing to fix in the draft,
 because there is no draft.
 
@@ -41,17 +46,72 @@ Assembly checks the four picks columns and matches the price and observation
 minute against the same research record. Older dossiers that recorded dates
 only can be checked against the price and day. A literal pipe in a market name
 must be escaped in Markdown, as in `BBL\|16`. Failed jobs stay stopped on
-deployment. Retrying a job under automatic publishing can take it live.
+deployment; only an automated article is run again by itself (see
+[Autonomy](#autonomy-what-runs-by-itself)). Retrying a job under automatic
+publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
-A genuine failure - a contract violation, the evidence gate, a validation error - goes straight to `failed` on the first attempt, because another run reaches the same verdict.
-The card carries both the class and the attempt count, so the board says whether a failure needs a person or just another run.
+Any other failure goes straight to `failed` on the first attempt, because another run right after it reaches the same verdict.
+It is an `outage` when the web search was down for most of a research sweep: the search stays down for hours, and every retry would pay for the same research again.
+It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
+The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.
 
 With `publish_mode = approval` (default) the article parks at
 `waiting_approval` until you hit **Approve & publish** in the admin panel.
-With `publish_mode = auto` it parks there too when its SEO review still failed
-after `max_revision_rounds`, and the image session says why.
+With `publish_mode = auto` the approver decides, and an article it holds waits
+at the same place with the reason on its card.
+
+### The approver
+
+Nobody reads a page after it, so it is built to hold a page rather than to
+guess (`pipeline/approval.ts`). It settles every issue the SEO review left open,
+then reads the whole printed page - title, dek, body, tables and the picks
+beside it - against the research, for anything that could mislead a reader.
+What the checks on style, keywords and readability found never holds it, except a
+passage or an opening it shares with another article of the site (below).
+
+The model answers and code decides what the answer comes to
+(`pipeline/approvalIssues.ts`):
+
+- A page goes out only on an answer that read it as it stands, says it can go out
+  and asks for nothing more. After an edit the page is assembled again and read
+  again, three readings at most. The edits of the third are made as well, and
+  then a closing check reads the page once more and has to clear each point that
+  was left, each change that was made and what the answer said of the whole page.
+- An issue it does not mention stays open, and so does a problem it found itself.
+- A claim it calls supported needs the words from the research that carry it, one
+  it calls worked out needs what it starts from and the working, and those words
+  are looked up. A claim it calls removed is looked up on the page and stays open
+  while its words are there.
+- What the SEO reviewer itself called serious may come from a live page newer than
+  the research, so the research never settles it. Called removed after a cut, a
+  passage it quotes has to be gone. A date or a price can also stand for something
+  else, so when one is still there the closing check decides, as it does when only
+  some of the words have gone or an earlier review raised it. Called a matter of
+  wording, it stays open while any of the words it quotes are there.
+- A verdict that passes this on a claim, on a problem the approver found itself or
+  on what the reviewer itself called serious still has to be cleared by the closing
+  check, which reads the page and the research once more: words that are in the
+  research can be about another product, and what was cut in one place can stand in
+  another. So does a lesser issue called removed while all its words still stand.
+- What the closing check refuses stays refused until the page changes, and then it
+  is asked about it again.
+- An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
+  brings in a figure, an amount, a name, a link, a citation or a "not", that leaves
+  words standing without the "not" they had, that cuts its way to a "not" about other
+  words, that starts or ends inside a word, that breaks the markup of its line, or
+  that together with the others cuts more than 15% of the article is refused.
+- A page that has been live, that it has held before, or that a person's feedback
+  was worked into is read but never edited.
+- What a person wrote when they briefed a topic by hand counts as research.
+- Some reviews hold the page without a reading: nothing in it that the top
+  search results do not already say, no position taken, no fact to check, a
+  passage or an opening it shares with another article of the site, or more than
+  12 facts the research does not support.
+
+The decision, its reasons and every edit are kept in `articles.approval` and
+shown on the article's page.
 
 Every stage runs under a wall-clock budget - `AGENT_RUN_TIMEOUT_SECONDS`
 (default 3600s), capped by a hard ceiling in code that no configuration can
@@ -86,7 +146,8 @@ Admin extras: the **Published** tab lists every post the site builds from and ca
 post (plus its orphaned pipeline-authored affiliate links) with an automatic
 site rebuild; the article panel has a **feedback box** that requeues the piece
 through `edit → seo_review → assemble → image → publish` with your notes
-applied (original pubDate is kept, `updatedDate` is stamped).
+applied, with `approve` before `publish` on a site set to `auto` (original
+pubDate is kept, `updatedDate` is stamped).
 
 **Hero images by hand.** The image agent's automatic pick is often not good
 enough, so three admin surfaces take a dropped image file (JPEG/PNG/WebP,
@@ -204,7 +265,7 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
 | **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | image agent, plus every other stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
+| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, topic picker, approver — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
 | **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` → paste `~/.codex/auth.json` once in admin Settings, then stop using that login on the machine it came from (or `CODEX_AUTH_JSON`, see below). **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
@@ -383,9 +444,11 @@ cannot be handed them.
 They work from the dossier the research and review stages verified. A writer
 that could search would pull in sources nobody reviewed and reach for the
 competing articles sitting at the top of every result page — the pages the
-piece has to beat, not echo. Every agent also carries `SOURCE_DISCIPLINE`:
-competing articles are competitive intelligence, never source material, and
-never get named, quoted, linked or paraphrased in the body.
+piece has to beat, not echo. Every agent that gathers, writes or reviews also
+carries `SOURCE_DISCIPLINE`: competing articles are competitive intelligence,
+never source material, and never get named, quoted, linked or paraphrased in
+the body. The topic picker and the approver have no web access either: they
+judge what the other agents gathered.
 
 `searchPolicy.test.ts` asserts that split against the agent sources, in both
 directions — no prose stage searches, and no verifying stage has quietly
@@ -458,10 +521,37 @@ What the log says:
   in order. It skips an automatic request while 30+ suggestions sit untriaged
   or another search is queued/running. A search abandoned by a recycled
   process is put back on the queue automatically.
-- **Article pipeline**: fully autonomous once you approve topics — the worker
-  polls Postgres (the light pub/sub) and drives every stage to completion.
+- **Starting articles**: off by default. Set *Automated articles per day*
+  (`auto_articles_per_day`, 0-10) with *Publish mode* on `auto` and the scheduler
+  starts that many a day on its own (`pipeline/dailyArticles.ts`), as long as the
+  worker and the topic scout are on. The day is the calendar day of the site's
+  first edition, cut into one slot per article: a site set to 3 gets one in each
+  eight hours. One is in progress at a time, and a new one starts at least an hour
+  after the last new article or failure.
+  - The topic picker chooses among suggestions from finished searches: articles,
+    guides and roundups suggested in the last 7 days, and previews whose event is
+    between 18 hours and 7 days away. If it cannot answer, the first in line is
+    taken. When it is the Claude usage limit that stops it, no topic is taken that
+    time.
+  - A topic the pipeline turns down (too little evidence, no product to link, or a
+    draft that keeps failing assembly) is replaced by the next pick, up to 4 tries
+    for each article due so far that day, and so is an article you cancel. To stop
+    for the day, set the number to 0.
+  - Any other failure, such as an engine fault, a timeout or a missing credential,
+    is run again after an hour, 3 attempts in all. The day's last topic still gets
+    its own, so a day can end up to two tries over.
+  - An article the web search stopped keeps its topic and is run again every 3
+    hours until the search is back, for up to a day. Those runs are not counted,
+    and no other topic is started meanwhile.
+  - An article the approver holds waits for you and does not count as published.
+    Another topic takes its place, until 2 wait for each article due so far that day.
+  - With no suitable topic waiting, the topic scout searches again after 6 hours
+    instead of its usual interval. The Pipeline page says where the day stands.
+- **Article pipeline**: fully autonomous once a topic is approved, by you or by
+  the scheduler — the worker polls Postgres (the light pub/sub) and drives every
+  stage to completion.
 - **Publishing**: gated on your approval by default (`publish_mode=approval`);
-  flip to `auto` for hands-off publishing or `draft` to park the post unpublished.
+  flip to `auto` for the approver to decide or `draft` to park the post unpublished.
 
 ## Publish targets: one per platform
 
@@ -884,12 +974,12 @@ answers 409 for a platform that does not earn through betting links.
   platform on normalized title = the "never repeat a topic" guard, alongside
   the published-posts check)
 - `articles` — the work unit ("card"): stage, status, dossier/keyword plan/
-  brief/draft/review/frontmatter JSONB, revision round, error, failure class
-  (`transient`/`genuine`) and the attempts the last stage run took
+  brief/draft/review/frontmatter/approval JSONB, revision round, error, failure
+  class (`transient`/`outage`/`content`/`genuine`) and the attempts the last stage run took
 - `agent_sessions` — one row per agent run: model, tokens in/out, cost USD,
   duration, summary/error
-- `settings` — publish_mode, per-agent models, revision cap, worker toggle,
-  keyed by `(platform_id, key)`
+- `settings` — publish_mode, automated articles per day, per-agent models,
+  revision cap, worker toggle, keyed by `(platform_id, key)`
 - `shared_settings` — settings that apply to every platform at once, keyed by
   `key`: `llm_credentials` holds the AI Studio key, the Claude token, the
   Anthropic and OpenAI API keys and the ChatGPT login Codex signs in with
@@ -1179,6 +1269,9 @@ databases created or test rows written on it.
 3. Watch the Pipeline board; drafts + SEO scores are inspectable per article.
 4. When an article reaches *waiting approval*, review the draft → **Approve & publish**.
 5. ~90 seconds later it's live on sleekdrops.com.
+
+With *Automated articles per day* set and *Publish mode* on `auto`, all of that
+runs by itself, and step 4 is only for an article the approver held.
 
 ## The admin portal's analytics values
 

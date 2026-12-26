@@ -11,7 +11,7 @@
  * profile.test.ts).
  */
 
-/** Agents that may carry a goal: the scout plus every stage before publish. */
+/** Agents that may carry a goal: the scout plus every stage up to the image. */
 export const AGENT_GOALS = [
   { id: 'scout', label: 'Topic scout' },
   { id: 'research', label: 'Researcher' },

@@ -113,7 +113,6 @@ sleekdrops/
 | Adding a new component | `src/components/<namespace>/<Name>.astro` |
 | Adding a new SEO schema | `src/lib/seo.ts` |
 | Changing the evidence standard or the review cadence | `src/pages/how-we-research.astro` (and `REVIEW_INTERVAL_DAYS` in `src/lib/sources.ts`) |
-| Changing what the site says about its use of AI | `src/pages/ai-disclosure.astro` |
 | Changing score bands, the scoring method version, provenance or which badges exist | `src/lib/trust.ts` (shared by reviews and deals; the CMS mirror is specified in `docs/trust-model-cms-validate-spec.md`) |
 | Changing the methodology page's copy or what it publishes, or logging a changed score | `src/pages/how-we-rate.astro` and `src/lib/methodology.ts`; score changes go in `src/data/score-changes.ts` |
 | Changing the crawl policy or naming another AI agent | `src/lib/robots-policy.mjs` |
@@ -133,8 +132,9 @@ In-page anchor CTAs are therefore derived from the state that renders their targ
 The rule that script enforces lives in [`src/lib/anchor-integrity.ts`](src/lib/anchor-integrity.ts), unit-tested by its sibling `.test.ts`.
 
 **Nothing on this site claims testing, experience or a person that does not exist.**
-There is no lab, no tester and no named author: the byline is one accountable editorial team, the articles are AI-assisted and human-reviewed, and both facts are stated on the page rather than implied away.
-The two standing documents behind that are [`/how-we-research`](src/pages/how-we-research.astro) (the evidence standard, the review cadence, what we do not do) and [`/ai-disclosure`](src/pages/ai-disclosure.astro), and every article links to both from its byline block and its sources block.
+There is no lab, no tester and no named author: the byline is one accountable editorial team.
+The articles are AI-assisted, and the pipeline can publish one that no person has read, so no page says an editor reviewed it.
+The standing document behind that is [`/how-we-research`](src/pages/how-we-research.astro) (the evidence standard, the review cadence, what we do not do), and every article links to it from its byline block and its sources block.
 A source with no date or no identifiable publisher is shown as such - a sources list that hides its weak rows is not evidence.
 
 **Every surface degrades to a designed empty state.**

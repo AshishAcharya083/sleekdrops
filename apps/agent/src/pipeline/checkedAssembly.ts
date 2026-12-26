@@ -3,6 +3,7 @@
 // wording repaired (complianceRepair.ts). The assemble stage and an
 // operator's test run of it both go through here, so a test shows the body
 // the pipeline would publish.
+import { type AssembledArticle, runAssembler } from '../agents/assembler.js';
 import type { PromptContext } from '../agents/context.js';
 import type { UsageTracker } from '../llm/index.js';
 import { assembleWithRepair, type RepairedAssembly } from './complianceRepair.js';
@@ -11,6 +12,25 @@ import type { ArticleRow, ProductOffer } from './types.js';
 
 export interface CheckedAssembly extends RepairedAssembly {
   graphics: CheckedGraphics;
+}
+
+/**
+ * The columns an assembled article is stored in. `built` is the article the
+ * assembly ran on, `stored` the row as it was before: a headline that changed
+ * on the way goes back into the brief it is built from, so a later assembly
+ * starts from the wording that passed.
+ */
+export function assembledColumns(stored: ArticleRow, built: ArticleRow, assembled: AssembledArticle): Record<string, unknown> {
+  return {
+    draft_md: assembled.body,
+    frontmatter: JSON.stringify(assembled.frontmatter),
+    affiliate_links: JSON.stringify(assembled.affiliateLinks),
+    ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
+    ...(built.outline && JSON.stringify(built.outline) !== JSON.stringify(stored.outline)
+      ? { outline: JSON.stringify(built.outline), title: built.outline.seoTitle }
+      : {}),
+    ...(built.hero_alt !== stored.hero_alt ? { hero_alt: built.hero_alt } : {}),
+  };
 }
 
 /**
@@ -31,4 +51,14 @@ export async function assembleWithCheckedGraphics(
   await keepGraphics(graphics);
   const checked: ArticleRow = { ...article, draft_md: graphics.body };
   return { ...(await assembleWithRepair(ctx, checked, offers, tracker, repairModel)), graphics };
+}
+
+/**
+ * A page that has been through the assembly above, assembled again once words
+ * were cut from it. A cut never touches a graphic (content/cuts.ts), so there
+ * are none to settle, and nothing is reworded: a repair would write into a page
+ * that has been read. A breach is thrown, and the cut is not kept.
+ */
+export function assembleAfterCuts(ctx: PromptContext, article: ArticleRow, offers: ProductOffer[]): Promise<AssembledArticle> {
+  return runAssembler(ctx, article, offers);
 }

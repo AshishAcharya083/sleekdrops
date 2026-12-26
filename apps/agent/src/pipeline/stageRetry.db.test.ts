@@ -36,6 +36,7 @@ const { liveModelSkip } = await import('../db/testDb.js');
 const { migrate } = await import('../db/migrate.js');
 const { executeStage, runStage } = await import('./runner.js');
 const { MAX_STAGE_ATTEMPTS, stageRetryDelayMs } = await import('./failures.js');
+const { SearchOutageError } = await import('../tools/searchOutage.js');
 const { createApp } = await import('../api/server.js');
 
 import type { ArticleRow } from './types.js';
@@ -197,6 +198,25 @@ test('a genuine failure fails the card on the first attempt, message intact', { 
   assert.equal(sessions[0].status, 'failed');
   assert.equal(sessions[0].summary, 'publish failed');
   assert.equal(sessions[0].error, failed.error);
+});
+
+test('a web search that is down fails the card at once: it outlasts any backoff', { skip }, async () => {
+  const article = await insertPublishable();
+  let runs = 0;
+  const searchIsDown = async (): Promise<never> => {
+    runs += 1;
+    throw new SearchOutageError([{ query: 'specs', results: [], failed: true }]);
+  };
+  const waits: number[] = [];
+
+  await runStage(article, searchIsDown, { sleep: async (ms) => void waits.push(ms) });
+
+  const failed = await reload(article.id);
+  assert.equal(runs, 1);
+  assert.deepEqual(waits, []);
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.failure_class, 'outage');
+  assert.equal(failed.stage_attempts, 1);
 });
 
 test('a stage that cannot start is still terminal, and says which kind', { skip: modelSkip }, async () => {

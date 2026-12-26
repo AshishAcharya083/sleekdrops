@@ -19,7 +19,7 @@ const SAVED: Settings = {
     openai_api_key: { set: false, source: null },
   },
   scout_interval_hours: 24,
-  daily_auto_topic: true,
+  auto_articles_per_day: 3,
   explainer_rotation: true,
 };
 
@@ -29,7 +29,7 @@ test('a save reports its settings as enums, counts and set flags, every one surv
     publish_mode: 'auto',
     worker_enabled: true,
     scout_interval_hours: 24,
-    daily_auto_topic: true,
+    auto_articles_per_day: 3,
     explainer_rotation: true,
     max_revision_rounds: 2,
     max_assembly_rewrite_rounds: 1,
@@ -47,10 +47,9 @@ test('a save reports its settings as enums, counts and set flags, every one surv
   assert.deepEqual(scrubProps(props), sent);
 });
 
-test('a site that never set daily publishing reports it off', () => {
-  const { daily_auto_topic: _never, ...saved } = SAVED;
-  assert.equal(settingsSavedProps(saved).daily_auto_topic, false);
-  assert.equal(settingsSavedProps({ ...SAVED, daily_auto_topic: false }).daily_auto_topic, false);
+test('a site that never set its automated articles reports none a day', () => {
+  const { auto_articles_per_day: _never, ...saved } = SAVED;
+  assert.equal(settingsSavedProps(saved).auto_articles_per_day, 0);
 });
 
 test('a site that never set the explainer rotation reports it off', () => {

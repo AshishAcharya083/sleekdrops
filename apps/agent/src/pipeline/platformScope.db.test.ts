@@ -144,7 +144,10 @@ test("the image stage hands off by the article's platform's publish mode", { ski
 
   const { next } = await executeStage(article, 'image', null, new UsageTracker(), ctx);
 
-  assert.deepEqual(next, { stage: 'publish', status: ownMode === 'approval' ? 'waiting_approval' : 'queued' });
+  assert.deepEqual(
+    next,
+    ownMode === 'approval' ? { stage: 'publish', status: 'waiting_approval' } : { stage: 'approve', status: 'queued' },
+  );
 });
 
 test("a test run's session is recorded under the article's platform", { skip }, async () => {

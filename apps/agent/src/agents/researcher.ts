@@ -13,26 +13,30 @@
 // The web sweep still runs first and unconditionally. It is the evidence
 // floor — breadth the model does not have to think to ask for — and the search
 // tool is what the model uses on top of it to check the specifics that matter.
-import { chatJson, requireKeys, type ShapeCheck, UsageTracker } from '../llm/index.js';
+import { chatJson, requireKeys, type ShapeCheck, UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { atMostAtOnce } from '../lib/atMostAtOnce.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
 import { withoutLinkAddresses } from '../lib/markdownText.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { fetchPageText, type PageRead } from '../tools/webpage.js';
 import { formatSearches, type SerpRead, webSearchMany } from '../tools/webSearch.js';
 import {
   assertEvidenceSufficient,
   checkEvidence,
+  comparesProducts,
   describeBar,
+  EvidenceGateError,
   isCitedObservation,
   LAUNCH_WINDOW_DAYS,
   type SportsEvidence,
   normaliseDossier,
   STRATUM_FIX,
+  withSourcedFactsOnly,
 } from '../content/evidence.js';
 import { COVERS_RULE } from '../content/claims.js';
-import { isWebUrl, parseOffsetTimestamp } from '../content/contract.js';
+import { parseOffsetTimestamp } from '../content/contract.js';
 import {
   editionMarket,
   type EditionMarket,
@@ -46,6 +50,7 @@ import {
   withAgentGoal,
 } from './context.js';
 import { ODDS_SHAPE, SPORTS_FIELDS, SPORTS_RESEARCH_RULES, sportsSearchPlan } from './sportsResearch.js';
+import { assertSearchWorked, mostlyFailed, SearchOutageError } from '../tools/searchOutage.js';
 import type { Edition } from '../platform/types.js';
 import type {
   ArticleRow,
@@ -478,11 +483,10 @@ export async function sweepUntilSufficient(
   return assertEvidenceSufficient(widened, article.post_type, article.category, sports);
 }
 
-// Only these formats use the sports dossier. A guide still has its own product contract.
-function sportsEvidence(ctx: PromptContext, article: ArticleRow): SportsEvidence | undefined {
-  return ctx.platform.monetisation === 'betting' && ['preview', 'article'].includes(article.post_type)
-    ? { blockedLinkDomains: ctx.platform.blockedLinkDomains }
-    : undefined;
+// Every piece on a betting site uses the sports dossier, a guide included: it
+// explains a market or a competition and has no product to recommend.
+function sportsEvidence(ctx: PromptContext): SportsEvidence | undefined {
+  return ctx.platform.monetisation === 'betting' ? { blockedLinkDomains: ctx.platform.blockedLinkDomains } : undefined;
 }
 
 export async function runResearcher(
@@ -499,7 +503,7 @@ export async function runResearcher(
   const currency = ctx.edition.currency;
   const market = editionMarket(ctx.edition);
   const local = localSources(market);
-  const sports = sportsEvidence(ctx, article);
+  const sports = sportsEvidence(ctx);
   const defaults = sports ? sportsSearchPlan(article.title) : undefined;
   const strata = defaults ?? strataFor(market);
   const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
@@ -533,9 +537,29 @@ Example shape: {${strata.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
 
   const planned = planStrata(plan, article.title, market, defaults);
 
+  // Every sweep's searches, to tell a thin topic from a search that is down.
+  const sweeps: SerpRead[][] = [];
+  const recorded: SweepDeps = {
+    ...deps,
+    search: async (queries, maxResults) => {
+      const searches = await (deps.search ?? webSearchMany)(queries, maxResults);
+      sweeps.push(searches);
+      return searches;
+    },
+  };
+
+  // Nothing usable, from searches that mostly failed, says nothing about the topic.
+  const blameSearch = (err: unknown): never => {
+    const fellShort = err instanceof EvidenceGateError || err instanceof UnusableJsonError;
+    const down = fellShort ? sweeps.find(mostlyFailed) : undefined;
+    throw down ? new SearchOutageError(down) : err;
+  };
+
   // De-duped: two strata can land on the same phrasing, and a repeated query
   // is a search that returns what we already have.
-  const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], deps);
+  const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], recorded);
+  // An operator's own material can carry a piece when the search cannot.
+  if (!brief) assertSearchWorked(searches);
   const evidence = groupEvidence(planned, searches);
 
   // Pass 2: synthesize the dossier, each stratum filled from its own evidence.
@@ -690,7 +714,7 @@ Return JSON:
     },
     tracker,
     dossierCheck(article.post_type, eventStartsAt !== null, !!sports),
-  );
+  ).catch(blameSearch);
 
   // Normalize defensively - downstream link integrity, tiering and the
   // evidence gate all depend on this shape being real rather than claimed.
@@ -702,12 +726,18 @@ Return JSON:
   // recitation. The throw is the route to `failed` - runStage's catch writes
   // the status, the message and releases the claim already, so there is no
   // second failure path to keep.
-  const normalised = normaliseDossier(dossier, sports);
+  //
+  // A person's own brief may hold a fact with no address. Nobody else's can be
+  // checked, by a reader or by the stages after this one.
+  const checkable = <T extends Partial<ResearchDossier>>(found: T): T => (brief ? found : withSourcedFactsOnly(found));
+  const normalised = checkable(normaliseDossier(dossier, sports));
   return sweepUntilSufficient(normalised, article, async (shortfalls) => {
-    const addition = await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, deps);
+    const addition = checkable(
+      await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, recorded),
+    );
     // Both sports passes filter every price during normalisation.
     return eventStartsAt && !sports ? withCitedPricesOnly(addition) : addition;
-  }, sports);
+  }, sports).catch(blameSearch);
 }
 
 /** When the event an event-bound article previews starts; null when it is not event-bound. */
@@ -768,7 +798,7 @@ export function eventEvidenceProblems(dossier: Partial<ResearchDossier>, checkPr
     if (!parseOffsetTimestamp(start.startsAt)) {
       problems.push('"eventStart.startsAt" must be an ISO 8601 date-time with its UTC offset');
     }
-    if (!isWebUrl(start.sourceUrl ?? '')) {
+    if (typeof start.sourceUrl !== 'string' || !siteUrl(start.sourceUrl)) {
       problems.push('"eventStart.sourceUrl" must be the http(s) page the start time was read on');
     }
     if (!isCitedObservation({ sourceUrl: start.sourceUrl, observedAt: start.observedAt })) {
@@ -829,7 +859,7 @@ export async function runTargetedResweep(
   tracker: UsageTracker,
   deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
-  const sports = sportsEvidence(ctx, article);
+  const sports = sportsEvidence(ctx);
   const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
   const planned = sports
     ? sportsSearchPlan(article.title).filter((entry) => shortfalls.some((gap) => gap.stratum === entry.key))
@@ -1029,6 +1059,7 @@ Return JSON:
   // non-Amazon URLs dropped are what the assembler's link contract assumes. An
   // event-bound piece quotes no price it cannot cite, whatever came back.
   const found = normaliseDossier({ products }).products;
+  if (found.length === 0 && mostlyFailed(searches)) throw new SearchOutageError(searches);
   return eventBound ? found.map((product) => ({ ...product, approxPrice: '' })) : found;
 }
 
@@ -1053,13 +1084,18 @@ function approxPriceRule(edition: Edition, eventBound: boolean): string {
  * quality. `products` is required for a guide or roundup for exactly that
  * reason; a plain article may legitimately have none.
  *
+ * An empty list is asked about once: a model that skipped it lists its
+ * contenders, and a topic with nothing to sell answers [] again, which is the
+ * keyword stage's to judge after a discovery pass of its own.
+ *
  * The evidence strata are required as arrays, empty or not. A model that
  * simply omits `ownerComplaints` and one that looked and found none are
  * indistinguishable downstream, and only the second is honest - so an omitted
  * field is a reprompt here, and an empty one is the evidence gate's problem.
  */
 export function dossierCheck(postType: string, eventBound = false, sports = false): ShapeCheck<ResearchDossier> {
-  const needsProducts = postType === 'guide' || postType === 'roundup';
+  const needsProducts = !sports && comparesProducts(postType);
+  let productsAskedFor = false;
   const STRATUM_ARRAYS = [
     'failureModes',
     'whoShouldNotBuy',
@@ -1078,8 +1114,13 @@ export function dossierCheck(postType: string, eventBound = false, sports = fals
     if (!Array.isArray(d.facts) || d.facts.length === 0) problems.push('"facts" must be a non-empty array');
     if (!d.keywords?.primary?.trim()) problems.push('"keywords.primary" is required');
     if (!d.summary?.trim()) problems.push('"summary" is required');
-    if (needsProducts && (!Array.isArray(d.products) || d.products.length === 0)) {
-      problems.push(`"products" must list 3-6 contenders for a ${postType} — the piece cannot be linked without them`);
+    const listed = Array.isArray(d.products) ? d.products.length : null;
+    if (needsProducts && (listed === null || (listed === 0 && !productsAskedFor))) {
+      productsAskedFor = true;
+      problems.push(
+        `"products" must list 3-6 contenders for a ${postType} — the piece cannot be linked without them. ` +
+          'Answer [] only when nothing a reader can buy fits this topic',
+      );
     }
     const missingStrata = STRATUM_ARRAYS.filter((field) => !Array.isArray(d[field]));
     if (missingStrata.length > 0) {

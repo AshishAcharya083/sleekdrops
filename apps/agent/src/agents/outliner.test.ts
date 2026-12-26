@@ -3,8 +3,12 @@
 // this is - and it is where the structure contract is actually enforced.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finaliseBrief } from './outliner.js';
+import { promptContextFromSeed } from './context.js';
+import { finaliseBrief, runOutliner } from './outliner.js';
 import { shapeById } from '../content/catalogue.js';
+import { UsageTracker } from '../llm/index.js';
+import { withModelStub } from '../llm/modelStub.js';
+import { peakoddsSeed } from '../platform/peakodds/index.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { ArticleShape } from '../content/shapes.js';
 import type { ArticleRow, ContentBrief, KeywordPlan } from '../pipeline/types.js';
@@ -110,6 +114,22 @@ test('an unknown byline falls back to the beat that owns the category', () => {
   });
   const brief = finaliseBrief(aBrief(), { platform, article, plan: null, shape: shape('ranked-list') });
   assert.equal(brief.author, 'home');
+});
+
+test('without a keyword plan the outline is asked for the length its site gives the post type', async () => {
+  const lengthAsked = async (seed: typeof sleekdropsSeed, category: string) => {
+    let length: string | undefined;
+    await withModelStub(
+      async ({ prompt }) => {
+        length = /"wordCountTarget": number \((.*)\)/.exec(prompt)?.[1];
+        return JSON.stringify({ ...aBrief(), graphics: [] });
+      },
+      () => runOutliner(promptContextFromSeed(seed, 'au'), anArticle({ category }), 'm', new UsageTracker()),
+    );
+    return length;
+  };
+  assert.equal(await lengthAsked(sleekdropsSeed, 'Home'), 'at least 1500');
+  assert.equal(await lengthAsked(peakoddsSeed, 'Football'), 'at least 700');
 });
 
 test('the slug falls back to the title when the model returned none', () => {

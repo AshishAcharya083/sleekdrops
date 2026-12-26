@@ -2,20 +2,23 @@
 // routes run only fails on a live server (v0.10.0 shipped a daily-usage query
 // whose `::date day` alias made every call 500), so the unreachable database
 // server.test.ts points at cannot prove them. Point DATABASE_URL at a
-// throwaway server to run them.
+// throwaway server to run them. A database of this file's own, because it
+// counts the day's runs and other suites on the shared database add some.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { poolSkip } from '../db/testProbe.js';
+import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
+const scratch = scratchDatabase('agent_usage');
+if (reachable) {
+  await scratch.create();
+  process.env.DATABASE_URL = scratch.url;
+}
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { createApp } = await import('./server.js');
-
-const skip = await poolSkip(pool);
-const reachable = skip === false;
 
 const app = createApp();
 const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
@@ -76,8 +79,8 @@ before(async () => {
 });
 
 after(async () => {
-  if (reachable) await q('DELETE FROM agent_sessions WHERE agent = $1', [AGENT]);
   await pool.end();
+  if (reachable) await scratch.drop();
 });
 
 test('GET /api/usage answers 200 with all three breakdowns', { skip }, async () => {

@@ -6,24 +6,42 @@
 // hiding in there. A model that replies with malformed JSON twice, a socket
 // that resets, a provider that answers 429 - none of those say anything about
 // the article, and the card that died on one would very likely have passed on
-// the next run. A contract violation, an evidence shortfall or a validation
-// error says something true about the content: running it again spends a full
-// stage to reach the same verdict.
+// the next run. An evidence shortfall or a failed assembly check says something
+// true about the content: running it again spends a full stage to reach the
+// same verdict.
 //
-// So: `transient` is retried here with backoff, `genuine` goes straight to
-// failed. The default is `genuine` - transient is recognised only by an
-// explicit signature below, because mistaking a real content problem for a
-// hiccup burns three stage runs and still ends up failed, while mistaking a
-// hiccup for a content problem only costs what it costs today.
+// So: `transient` is retried here with backoff, and the others go straight to
+// failed. `outage` is a web search that was down: that outlasts any backoff,
+// and it says nothing about the article, so the daily scheduler keeps the
+// article and runs it again hours later. `content` is a verdict on the article
+// itself, named by its error class; the daily scheduler answers it with another
+// topic. `genuine` is everything else, a missing credential among it, and needs
+// a person. It is also the default - transient is recognised only by an
+// explicit signature below, because mistaking a real problem for a hiccup burns
+// three stage runs and still ends up failed, while mistaking a hiccup for a
+// real problem only costs what it costs today.
 import { EvidenceGateError } from '../content/evidence.js';
 import type { UnusableJsonError } from '../llm/index.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 
-export type FailureClass = 'transient' | 'genuine';
+/** Every class a failure is filed under; articles_failure_class_check (migration 035) allows no other. */
+export const FAILURE_CLASSES = ['transient', 'outage', 'content', 'genuine'] as const;
+
+export type FailureClass = (typeof FAILURE_CLASSES)[number];
+
+export function isFailureClass(value: unknown): value is FailureClass {
+  return FAILURE_CLASSES.some((failureClass) => failureClass === value);
+}
+
+/** The article was turned down on its content, and another run would turn it down again. */
+export const TURNED_DOWN: FailureClass = 'content';
+
+/** The web search was down, or its engines refused it. The run is not held against the article. */
+export const SEARCH_DOWN: FailureClass = 'outage';
 
 export interface FailureVerdict {
   readonly failureClass: FailureClass;
-  /** The signature that matched, for the pipeline log. Null when genuine. */
+  /** The signature that matched, for the pipeline log. Null unless transient. */
   readonly signal: string | null;
 }
 
@@ -117,7 +135,8 @@ function describe(err: unknown): string {
 }
 
 /** Errors named for a verdict on the article, matched by name for the same reason as the gate below. */
-const GENUINE_ERROR_NAMES = new Set([
+const CONTENT_ERROR_NAMES = new Set([
+  'NoProductsError',
   'AssemblyValidationError',
   'ComplianceRepairExhaustedError',
   'AssemblyRewritesExhaustedError',
@@ -133,21 +152,28 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // guarantees to keep; `instanceof` alone would quietly stop matching if the
   // error ever crossed a second copy of the module.
   if (err instanceof EvidenceGateError || (err instanceof Error && err.name === 'EvidenceGateError')) {
-    return { failureClass: 'genuine', signal: null };
+    return { failureClass: TURNED_DOWN, signal: null };
   }
 
   // Assembly's verdict on the content, with or without a compliance repair or
   // the writer's rewrite rounds behind it: the same draft meets the same checks. Its message quotes the
   // article's own sentences, which may say anything - "the match was aborted",
   // "a rate limit on entries" - so it must never reach the signatures below.
-  if (err instanceof Error && GENUINE_ERROR_NAMES.has(err.name)) {
-    return { failureClass: 'genuine', signal: null };
+  if (err instanceof Error && CONTENT_ERROR_NAMES.has(err.name)) {
+    return { failureClass: TURNED_DOWN, signal: null };
   }
 
   // The model never produced usable JSON, however the complaint is worded.
   // Checked by name for the same reason as the gate above.
   if (err instanceof Error && err.name === 'UnusableJsonError') {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
+  }
+
+  // Nothing has been said about the topic yet. It is not retried at once: the
+  // search stays down for hours, and every retry would pay for the same
+  // research again.
+  if (err instanceof Error && err.name === 'SearchOutageError') {
+    return { failureClass: SEARCH_DOWN, signal: null };
   }
 
   // A setting the agent needs and does not have: no retry supplies it.

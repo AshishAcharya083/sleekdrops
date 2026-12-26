@@ -21,6 +21,30 @@ test('a genuine failure reads as "this one is yours"', () => {
   assert.match(note?.title ?? '', /not retried/);
 });
 
+test('a search that was down asks for patience, not for a person or another topic', () => {
+  const note = failureNote({ status: 'failed', failure_class: 'outage', stage_attempts: 1 });
+  assert.deepEqual([note?.badge, note?.tone], ['retry it later', 'amber']);
+  assert.match(note?.title ?? '', /says nothing about the topic/);
+});
+
+test('an article turned down for its content asks for another topic, not for a person', () => {
+  const note = failureNote({ status: 'failed', failure_class: 'content', stage_attempts: 1 });
+  assert.equal(note?.badge, 'try another topic');
+  assert.equal(note?.tone, 'gray', 'nothing is broken, so it does not wear the red of a card that needs someone');
+  assert.match(note?.title ?? '', /not enough evidence/);
+});
+
+// [repo.mirrored-code]: the hours and attempts apps/agent/src/pipeline/dailyArticles.test.ts and
+// apps/agent/src/pipeline/dailyArticles.db.test.ts pin.
+test('a stopped card says when the site runs its own article again', () => {
+  const told = (failure_class: string) => failureNote({ status: 'failed', failure_class, stage_attempts: 1 })?.title ?? '';
+  for (const failureClass of ['transient', 'genuine']) {
+    assert.match(told(failureClass), /is run again after an hour, up to 3 attempts\.$/, failureClass);
+  }
+  assert.match(told('outage'), /is run again every 3 hours, for up to a day\.$/);
+  assert.match(told('content'), /picks another topic by itself\.$/);
+});
+
 test('the board pill carries the badge text, its colour and the hover explanation', () => {
   const article = { status: 'failed', failure_class: 'transient', stage_attempts: 2 };
   const note = failureNote(article);
@@ -28,9 +52,10 @@ test('the board pill carries the badge text, its colour and the hover explanatio
   assert.equal(failureBadge({ ...article, status: 'running' }), null);
 });
 
-test('a single attempt is not reported as a retry count', () => {
+test('a single attempt is not reported as a retry', () => {
   const note = failureNote({ status: 'failed', failure_class: 'transient', stage_attempts: 1 });
   assert.equal(note?.badge, 'retry it');
+  assert.doesNotMatch(note?.title ?? '', /already retried/);
 });
 
 test('nothing is claimed about a card that has not failed', () => {

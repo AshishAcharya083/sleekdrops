@@ -19,7 +19,7 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
   A timeout, an error or a refused answer is one `analytics event dropped` warn line (`operation`, `outcome`, `event`, `article_id` where the event has one, `platform_id`, `duration_ms`, and the `status_code` of a refusal) and the event is lost; nothing is retried.
 - **Release.** Every event carries the release the agent's spans report: `context.app_version` is the release version, or the commit's first 7 characters when there is none, and `context.commit_sha` the full commit.
 - **Ids, counts and enums only.** No draft text, title, keyword or validator message is ever a property.
-  The assembly events and `article_held_after_failed_review` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
+  The assembly events and `article_approval_decided` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
   The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
 
 ## `app_source`
@@ -33,7 +33,7 @@ It tells the agent's events apart from the admin panel's (`admin`) and the sites
 
 Fires when the assemble stage's check rejects a draft and the article has rewrite rounds left (`max_assembly_rewrite_rounds`), so it goes back to the edit stage with the problems as `Assembly - ` issues ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `sendBackFromAssembly`).
 It is sent once per send-back, after the move back to edit has been committed, beside one `assembly sent back` info line with the same ids and counts.
-It is not sent when the stage's result is dropped (its lease was lost or the article moved on), nor when the rounds are spent and the stage fails for a person.
+It is not sent when the stage's result is dropped (its lease was lost or the article moved on), nor when the rounds are spent and the article is turned down.
 
 | Property | Value |
 | --- | --- |
@@ -49,7 +49,7 @@ It is not sent when the stage's result is dropped (its lease was lost or the art
 
 Fires when an article that was sent back from assembly passes the assemble stage and its move to the image stage has been committed.
 It is sent once per send-back cycle: passing clears the pending `Assembly - ` issues, so assembling the same article again sends nothing, and an article that assembles first time never sends it.
-With `assembly_sent_back` it makes a per-article funnel: sent back, then assembled cleanly instead of stalling for a person.
+With `assembly_sent_back` it makes a per-article funnel: sent back, then assembled cleanly instead of being turned down.
 
 | Property | Value |
 | --- | --- |
@@ -58,39 +58,45 @@ With `assembly_sent_back` it makes a per-article funnel: sent back, then assembl
 | `send_back_rounds` | How many send-back rounds it took before assembly passed. |
 | `app_source` | `agent`. |
 
-### `article_held_after_failed_review`
+### `article_approval_decided`
 
-Fires when the image stage holds an article for an editor's approval on a site whose `publish_mode` is `auto`, because its SEO review was forced through: it still failed when the revision rounds (`max_revision_rounds`) ran out ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `failedReviewHold`).
-It is sent once the move to `publish`/`waiting_approval` has been committed, beside one `article held for approval after a failed review` info line with the same properties.
-It is not sent in `approval` mode, where every article waits anyway, nor in `draft` mode, nor when the stage's result is dropped.
-Counted per site per week, it is the number of failed reviews that would otherwise have gone live unseen.
+Fires when the approver has decided about an article on a site whose `publish_mode` is `auto`: approved, so it goes on to publish, or held for a person ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `approveStage`).
+It is sent once the move to the publish stage has been committed, beside one `article approval decided` info line with the same properties.
+An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
+When the site is off `auto` by the time the approver has decided, because it was taken off meanwhile or the article was run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
+Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles were approved on the approver's word alone.
 
 | Property | Value |
 | --- | --- |
 | `article_id` | The article's id, also its `distinct_id`. |
 | `platform_id` | The platform it is written for. |
-| `revision_rounds` | The revision rounds the article had spent when its review was forced through. |
-| `unsupported_specifics` | How many prices, specs, dates or attributions the review's claim audit could not support, or `null` when the review ran no audit. |
-| `daily_auto` | Whether it is a scheduled daily article, which holds back the site's next one while it waits. |
+| `decision` | `approved` or `held`. |
+| `review_passed` | Whether the SEO review had passed it before the approver saw it. |
+| `edits` | How many sentences the approver cut or reworded. |
+| `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article without a reading or on an answer that could not be used. When an edit broke the page, it counts the points that were still open, which can be none. |
+| `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |
 
 ### `daily_auto_topic_enabled`
 
 Fires when a save of `PUT /api/settings` turns daily publishing on for a site ([`src/api/server.ts`](../src/api/server.ts)).
-Daily publishing is on when `daily_auto_topic` is true and `publish_mode` is `auto`, the rule the scheduler commissions by (`dailyPublishingOn` in [`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
-It is sent once the save has been written, and only on a save that switches it from off to on: a save that leaves it on, leaves it off or turns it off sends nothing.
+Daily publishing is on when `auto_articles_per_day` is above 0 and `publish_mode` is `auto` (`dailyPublishingOn` in [`src/pipeline/dailyArticles.ts`](../src/pipeline/dailyArticles.ts)).
+An article also needs the site's worker and its topic scout, which the last two properties of the event report.
+It is sent once the save has been written, and only on a save that switches it from off to on: a save that leaves it on, changes only the number, leaves it off or turns it off sends nothing.
 
 | Property | Value |
 | --- | --- |
 | `platform_id` | The site it was switched on for, also its `distinct_id`. |
+| `articles_per_day` | The site's `auto_articles_per_day` after the save. |
 | `scout_interval_hours` | The site's scout interval after the save, `0` when scouting is off. |
 | `worker_enabled` | Whether the site's pipeline worker runs after the save. |
 | `app_source` | `agent`. |
 
 ### `daily_article_scheduled`
 
-Fires when the scheduler commissions a site's daily article from a fresh scouted topic, once its transaction has committed (`scheduleArticle` in [`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
-A tick that picks no topic sends nothing.
+Fires when the scheduler starts one of a site's daily articles from a scouted topic, once its transaction has committed (`scheduleArticle` in [`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
+A site sends one for each topic it starts, so a day with a topic that fell through has more of these than it publishes.
+A tick that starts nothing sends nothing, and neither does one that runs a stopped article again.
 
 | Property | Value |
 | --- | --- |
@@ -98,13 +104,14 @@ A tick that picks no topic sends nothing.
 | `article_id` | The daily article it created. |
 | `edition_id` | The edition the article is written for. |
 | `post_type` | The article's post type, such as `guide` or `preview`. |
+| `picked_by` | `agent` when the topic picker chose the topic, `order` when the first one in line was taken: only one was waiting, or the picker could not answer. |
 | `app_source` | `agent`. |
 
 ### `daily_article_published`
 
 Fires when a daily article goes live on its site for the first time: the publish stage wrote it as `published` (not as a draft), it had never been published before, and the stage's move to done has been committed ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts)).
 A republish, a retry from the publish stage and the editorial feedback loop send nothing, and neither does an article an editor commissioned.
-With `daily_article_scheduled` it says whether a site with daily publishing on gets a fresh article live each day.
+With `daily_article_scheduled` it says whether a site with daily publishing on gets the articles a day it is set to.
 
 | Property | Value |
 | --- | --- |

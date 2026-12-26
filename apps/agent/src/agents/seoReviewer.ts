@@ -26,6 +26,7 @@
 // Asking a model whether prose "sounds like AI" gets you an opinion; grepping
 // for "delve" gets you an answer.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
+import { stripComplianceFooter } from '../content/compliance.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
 import { keywordGaps, type KeywordCoverageDraft, type KeywordCoveragePlan } from '../content/keywordCoverage.js';
@@ -53,7 +54,7 @@ import type { ArticleRow, KeywordPlan, SeoReview } from '../pipeline/types.js';
 const MAX_SLOP_ISSUES = 12;
 
 /** Unsupported specifics filed individually before the rest are rolled up. */
-const MAX_CLAIM_ISSUES = 12;
+export const MAX_CLAIM_ISSUES = 12;
 
 /** Readability problems filed individually before the rest are rolled up. */
 const MAX_READABILITY_ISSUES = 8;
@@ -366,7 +367,9 @@ is not, and neither is a statement attributed to a source the dossier does not
 name, however plausible that source is.`}
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
-that carry no specific.
+that carry no specific. Skip a figure the draft itself calls an assumption or an
+example, and a sum it works out on the page from such a figure or from figures
+the dossier carries.
 
 Research dossier:
 ${JSON.stringify(article.research, null, 2)}
@@ -429,7 +432,9 @@ export async function runSeoReviewer(
   model: string,
   tracker: UsageTracker,
 ): Promise<SeoReview> {
-  const draft = article.draft_md ?? '';
+  // Sent back after assembly, a page carries the site's own footer, which every page of the site has.
+  const draft = stripComplianceFooter(article.draft_md ?? '', ctx.edition);
+  const reviewed: ArticleRow = { ...article, draft_md: draft };
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
   const angle = article.editorial_angle;
@@ -451,8 +456,8 @@ export async function runSeoReviewer(
   // The two graded passes are independent of each other and of the rubric, so
   // they run together and land in the scoring prompt as established facts.
   const [competitors, claims] = await Promise.all([
-    auditCompetitorDelta(ctx, article, model, tracker),
-    auditClaims(ctx, article, model, tracker),
+    auditCompetitorDelta(ctx, reviewed, model, tracker),
+    auditClaims(ctx, reviewed, model, tracker),
   ]);
 
   const review = await chatJson<SeoReview & { position?: unknown }>(
@@ -499,7 +504,8 @@ Score these dimensions 0-100 each:
 1. evidence - ${sports ? `check every price and observation time against the claim
    audit. Treat missing evidence or a violation of the price and link rules
    as high severity. Verify the event date, start time and key claims against
-   official sources using web_search / read_page. Report any discrepancies.` : `is every specific traceable to the dossier, sourced by name and
+   official sources using web_search / read_page. A claim they contradict is a
+   high-severity issue with the correct figure in the fix.` : `is every specific traceable to the dossier, sourced by name and
    dated where recency matters, and drawn from more than a spec sheet? The
    claim audit above already graded support: score what it means. A piece
    leaning entirely on manufacturer copy, with no owner evidence, no failure
@@ -594,6 +600,17 @@ Return JSON:
   });
 }
 
+/** An issue as the model gave it, in whatever shape: what it says still has to be settled by somebody. */
+function writtenIssue(raw: unknown): SeoReview['issues'][number] {
+  const { severity, issue, fix } = (typeof raw === 'string' ? { issue: raw } : (raw ?? {})) as Record<string, unknown>;
+  const words = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+  return {
+    severity: severity === 'high' || severity === 'low' ? severity : 'medium',
+    issue: words(issue) || JSON.stringify(raw),
+    fix: words(fix),
+  };
+}
+
 /**
  * Merge the model's verdict with the deterministic scan and the graded passes,
  * and clamp everything into range. Exported for the tests - this is where a
@@ -606,7 +623,7 @@ export function finalizeReview(
 ): SeoReview {
   const clamp = (n: unknown): number => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 
-  const issues = Array.isArray(review?.issues) ? [...review.issues] : [];
+  const issues = (Array.isArray(review?.issues) ? review.issues : []).map(writtenIssue);
 
   // --- Claim audit. An unsupported specific is a hard fail, not a style note:
   // a fabricated price is the one defect a reader can catch us on.

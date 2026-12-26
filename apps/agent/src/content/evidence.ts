@@ -8,7 +8,9 @@
 // or the network, which is also what makes it testable.
 import { claimTier, isUs } from './claims.js';
 import { blockedDomainsIn, isDecimalOdds } from './compliance.js';
-import { isWebUrl, parseAmazonUrl, parseOffsetTimestamp, slugify } from './contract.js';
+import { parseAmazonUrl, parseOffsetTimestamp, slugify } from './contract.js';
+import { isCalendarDate } from '../lib/calendarDate.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { DAY_MS } from '../lib/timeUnits.js';
 import type {
   BuyerExclusion,
@@ -272,7 +274,7 @@ export function inLaunchWindow(
   launch: LaunchRelease | null | undefined,
   now: Date = new Date(),
 ): boolean {
-  if (!isWebUrl(typeof launch?.sourceUrl === 'string' ? launch.sourceUrl.trim() : '')) return false;
+  if (!sourced(launch?.sourceUrl)) return false;
   const days = daysSinceRelease(launch, now);
   return days !== null && days >= -PRE_RELEASE_WINDOW_DAYS && days <= LAUNCH_WINDOW_DAYS;
 }
@@ -313,6 +315,15 @@ export function barFor(postType: string, category?: string, launchWindow = false
   };
 }
 
+/**
+ * The post type whose bar a sports piece is held to. Only a preview has a bar
+ * of its own there: a guide on a betting site has no product, owner or price
+ * list to gather, so it is held to an article's sourcing.
+ */
+function sportBarType(postType: string): string {
+  return postType === 'preview' ? postType : 'article';
+}
+
 /** Which count each bar entry reads, and how it is named to an operator. */
 const STRATUM_OF: Record<keyof EvidenceBar, { stratum: string; label: string }> = {
   primaryFacts: { stratum: 'primary', label: 'facts from a primary source' },
@@ -330,6 +341,10 @@ const STRATUM_OF: Record<keyof EvidenceBar, { stratum: string; label: string }> 
 };
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+/** Whether this is an address we could actually put in front of a reader. */
+const sourced = (url: unknown): boolean => siteUrl(text(url)) !== null;
+/** The address as the model gave it, or '' when a reader could not open it. */
+const address = (url: unknown): string => (sourced(url) ? text(url) : '');
 
 /** A tier we recognise, or 'unknown'. Never a silent promotion to 'primary'. */
 export function normaliseTier(value: unknown): SourceTier {
@@ -362,15 +377,10 @@ export function normaliseDate(value: unknown): string | null {
   // "2026-9-1" gave us the date, and dropping it costs a price observation
   // its place in the gate's count for a formatting slip.
   const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(raw);
-  if (!match) return null;
+  if (!match || Number(match[1]) < 1900) return null;
   const [, year, month, day] = match;
-  if (Number(year) < 1900) return null;
-  if (month === undefined) return year;
-  if (Number(month) < 1 || Number(month) > 12) return null;
-  const yearMonth = `${year}-${month.padStart(2, '0')}`;
-  if (day === undefined) return yearMonth;
-  if (Number(day) < 1 || Number(day) > 31) return null;
-  return `${yearMonth}-${day.padStart(2, '0')}`;
+  const date = [year, month?.padStart(2, '0'), day?.padStart(2, '0')].filter(Boolean).join('-');
+  return isCalendarDate(date) ? date : null;
 }
 
 /**
@@ -411,7 +421,7 @@ export interface SportsEvidence {
 /** A price read on a named page, at a stated moment. Allow five minutes of clock skew. */
 export function isCitedObservation(observation: Partial<PriceObservation>, now = Date.now()): boolean {
   const observedAt = parseOffsetTimestamp(observation.observedAt);
-  return isWebUrl(observation.sourceUrl ?? '') && observedAt !== null && observedAt.getTime() <= now + 5 * 60_000;
+  return sourced(observation.sourceUrl) && observedAt !== null && observedAt.getTime() <= now + 5 * 60_000;
 }
 
 function isObservedOdds(
@@ -438,8 +448,9 @@ function isObservedOdds(
 /**
  * Turn whatever the model returned into a dossier the rest of the pipeline can
  * rely on: every stratum an array, every fact tiered and dated (or explicitly
- * marked as neither), every product slug normalised and every claimed Amazon
- * URL parsed before it is believed.
+ * marked as neither), every source address one a reader can open (or blank),
+ * every product slug normalised and every claimed Amazon URL parsed before it
+ * is believed.
  *
  * The Amazon rule is the one that costs money when it slips. A retailer or
  * news URL the model called an amazonUrl is dropped here, deterministically,
@@ -454,7 +465,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
       const f = asRecord(entry);
       return {
         fact: text(f.fact),
-        sourceUrl: text(f.sourceUrl),
+        sourceUrl: address(f.sourceUrl),
         tier: normaliseTier(f.tier),
         date: normaliseDate(f.date),
         publisher: text(f.publisher) || null,
@@ -488,7 +499,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
         product: text(f.product),
         failure: text(f.failure),
         timeframe: text(f.timeframe),
-        sourceUrl: text(f.sourceUrl),
+        sourceUrl: address(f.sourceUrl),
         tier: normaliseTier(f.tier),
       };
     })
@@ -500,7 +511,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
       return {
         audience: text(w.audience),
         reason: text(w.reason),
-        sourceUrl: text(w.sourceUrl),
+        sourceUrl: address(w.sourceUrl),
       };
     })
     .filter((w) => w.audience !== '' && w.reason !== '');
@@ -515,7 +526,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
         recency: normaliseDate(c.recency),
         denominator: text(c.denominator) || null,
         kind: normaliseComplaintKind(c.kind),
-        sourceUrl: text(c.sourceUrl),
+        sourceUrl: address(c.sourceUrl),
       };
     })
     .filter((c) => c.complaint !== '');
@@ -532,7 +543,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
         currency: normaliseCurrency(o.currency),
         retailer: text(o.retailer),
         dateChecked: normaliseDate(o.dateChecked),
-        sourceUrl: text(o.sourceUrl),
+        sourceUrl: address(o.sourceUrl),
         // Sports prices need this even when the topic has no scheduled start.
         ...(text(o.observedAt) ? { observedAt: text(o.observedAt) } : {}),
       };
@@ -546,7 +557,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
         claim: text(t.claim),
         source: text(t.source),
         year: normaliseYear(t.year),
-        sourceUrl: text(t.sourceUrl),
+        sourceUrl: address(t.sourceUrl),
       };
     })
     .filter((t) => t.claim !== '' && t.source !== '');
@@ -560,13 +571,13 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
         metric: text(c.metric),
         claimedValue: text(c.claimedValue) || null,
         claimedBy: text(c.claimedBy) || null,
-        claimedSourceUrl: text(c.claimedSourceUrl) || null,
+        claimedSourceUrl: address(c.claimedSourceUrl) || null,
         claimedConditions: text(c.claimedConditions) || null,
         measuredValue: text(c.measuredValue) || null,
         measuredBy,
         conditions: text(c.conditions) || null,
         measuredOn: normaliseDate(c.measuredOn),
-        measuredSourceUrl: text(c.measuredSourceUrl) || null,
+        measuredSourceUrl: address(c.measuredSourceUrl) || null,
         withdrawnValue: text(c.withdrawnValue) || null,
         // Tier 1 is ours to claim and nobody else's to assert for us: it is
         // true only when we ran the test, so a model that sets the flag on
@@ -592,14 +603,13 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
   // trusted: the value is model output over search-result text, and a
   // `javascript:` href on a published page is the whole of the damage. The
   // date is the record; the link is the part that is allowed to be missing.
-  const launchSource = text(launchRaw.sourceUrl);
   const launch: LaunchRelease | null =
     releaseDate === null || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)
       ? null
       : {
           product: text(launchRaw.product),
           releaseDate,
-          sourceUrl: isWebUrl(launchSource) ? launchSource : '',
+          sourceUrl: address(launchRaw.sourceUrl),
         };
 
   const unitRaw = asRecord(d.reviewUnit);
@@ -617,7 +627,7 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
   const eventStart = text(eventRaw.startsAt)
     ? {
         startsAt: text(eventRaw.startsAt),
-        sourceUrl: text(eventRaw.sourceUrl),
+        sourceUrl: address(eventRaw.sourceUrl),
         observedAt: text(eventRaw.observedAt),
       }
     : null;
@@ -649,6 +659,16 @@ export function normaliseDossier(raw: unknown, sports?: SportsEvidence): Researc
     // Only an event-bound piece carries one; the researcher checks it.
     ...(eventStart ? { eventStart } : {}),
   };
+}
+
+/** These findings without the facts that name no page a reader could open: nobody can check one. */
+export function withSourcedFactsOnly<T extends Partial<ResearchDossier>>(found: T): T {
+  return Array.isArray(found.facts) ? { ...found, facts: found.facts.filter((fact) => sourced(fact?.sourceUrl)) } : found;
+}
+
+/** Whether a post of this type compares products, and so has to have found some. */
+export function comparesProducts(postType: string): boolean {
+  return postType === 'guide' || postType === 'roundup';
 }
 
 /**
@@ -693,9 +713,6 @@ const PRICE_ONLY_REASON = /^(?:it(?:'s| is)? )?(?:too )?(?:expensive|pricey|cost
  * same way an explicit null does - the two are the same evidence.
  */
 const dated = (value: string | null | undefined): boolean => typeof value === 'string' && value !== '';
-
-/** A URL we could actually put in front of a reader. */
-const sourced = (url: unknown): boolean => /^https?:\/\/\S+$/i.test(text(url));
 
 /**
  * A complaint that carries its own evidence: a source a reader can open, and
@@ -792,7 +809,7 @@ export function checkEvidence(
   const preview = postType === 'preview';
   const sport = preview || !!sports;
   const launchWindow = !sport && inLaunchWindow(dossier.launch, now);
-  const bar = barFor(postType, category, launchWindow);
+  const bar = barFor(sport ? sportBarType(postType) : postType, category, launchWindow);
   const counts = countEvidence(dossier);
   if (preview) {
     const policy = sports ?? { blockedLinkDomains: [] };
@@ -864,6 +881,18 @@ function describe(
   ].join('\n');
 }
 
+/** Each count this piece has to reach, as "facts from a primary source (4)". */
+export function barNeeds(postType: string, category?: string, sport = false): string[] {
+  const bar = barFor(sport ? sportBarType(postType) : postType, category);
+  return (Object.entries(bar) as Array<[keyof EvidenceBar, number]>)
+    .filter(([, need]) => need > 0)
+    .map(([measure, need]) => {
+      const label = postType === 'preview' && measure === 'datedPriceObservations'
+        ? 'sourced decimal odds with an observation time' : STRATUM_OF[measure].label;
+      return `${label} (${need})`;
+    });
+}
+
 /**
  * The bar, in a sentence, for the prompt that has to clear it.
  *
@@ -874,14 +903,8 @@ function describe(
  * twice for the same reason.
  */
 export function describeBar(postType: string, category?: string, sport = false): string {
-  const bar = barFor(postType, category);
-  const needs = (Object.entries(bar) as Array<[keyof EvidenceBar, number]>)
-    .filter(([, need]) => need > 0)
-    .map(([measure, need]) => {
-      const label = postType === 'preview' && measure === 'datedPriceObservations'
-        ? 'sourced decimal odds with an observation time' : STRATUM_OF[measure].label;
-      return `${label} (${need})`;
-    });
+  const bar = barFor(sport ? sportBarType(postType) : postType, category);
+  const needs = barNeeds(postType, category, sport);
   if (sport || postType === 'preview') {
     return `The evidence check for this ${postType} requires at least ${needs.join(', ')}. Leave gaps explicit. Never invent evidence.`;
   }
@@ -934,4 +957,21 @@ export function assertEvidenceSufficient(
   dossier.sufficiency = checkEvidence(dossier, postType, category, new Date(), sports);
   if (!dossier.sufficiency.pass) throw new EvidenceGateError(dossier.sufficiency);
   return dossier;
+}
+
+/**
+ * The other way a dossier can be too thin: a post that needs products whose
+ * research found none, and whose discovery pass found none either. The page
+ * would have nothing on it for a reader to click.
+ */
+export class NoProductsError extends Error {
+  override readonly name = 'NoProductsError';
+
+  constructor(primaryKeyword: string, intent: string, postType: string) {
+    super(
+      `the dossier has no products and a discovery pass for "${primaryKeyword}" found none either, so there ` +
+        `would be nothing for a reader to click in ${/^[aeiou]/i.test(postType) ? 'an' : 'a'} ${postType} ` +
+        `on a query the SERP read calls ${intent}. Re-run research, or add the products to the topic brief by hand.`,
+    );
+  }
 }

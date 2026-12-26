@@ -19,12 +19,12 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
-import type { ArticleRow } from '../pipeline/types.js';
+import type { ApprovalDecision, ArticleRow } from '../pipeline/types.js';
 
 export const AGENT_EVENTS = {
   assemblySentBack: 'assembly_sent_back',
   articleAssembledAfterSendBack: 'article_assembled_after_send_back',
-  articleHeldAfterFailedReview: 'article_held_after_failed_review',
+  articleApprovalDecided: 'article_approval_decided',
   dailyAutoTopicEnabled: 'daily_auto_topic_enabled',
   dailyArticleScheduled: 'daily_article_scheduled',
   dailyArticlePublished: 'daily_article_published',
@@ -62,24 +62,34 @@ export interface AgentEventProperties {
     /** How many send-back rounds it took before assembly passed. */
     send_back_rounds: number;
   };
-  [AGENT_EVENTS.articleHeldAfterFailedReview]: {
+  [AGENT_EVENTS.articleApprovalDecided]: {
     article_id: string;
     platform_id: string;
-    /** The revision rounds the article had spent when its review was forced through. */
-    revision_rounds: number;
-    /** The specifics the review's claim audit could not support; null when it ran no audit. */
-    unsupported_specifics: number | null;
-    /** Whether it is a scheduled daily article, which holds back the site's next one while it waits. */
+    decision: ApprovalDecision;
+    /** Whether the SEO review had passed it before the approver saw it. */
+    review_passed: boolean;
+    /** Sentences the approver cut or reworded. */
+    edits: number;
+    /**
+     * Points it left for a person to settle; 0 when it approved, or held the article without a reading or on an
+     * answer that could not be used. When an edit broke the page, what was still open, which can be none.
+     */
+    reasons: number;
+    /** Whether the site started the article on its own. */
     daily_auto: boolean;
   };
   [AGENT_EVENTS.dailyAutoTopicEnabled]: {
     platform_id: string;
+    articles_per_day: number;
     scout_interval_hours: number;
     worker_enabled: boolean;
   };
-  [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties;
+  [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties & { picked_by: TopicPickedBy };
   [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
 }
+
+/** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */
+export type TopicPickedBy = 'agent' | 'order';
 
 /** The ids of one daily article, as its scheduled and published events carry them. */
 export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {

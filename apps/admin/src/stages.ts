@@ -43,6 +43,7 @@ export const STAGE_ORDER = [
   'edit',
   'assemble',
   'image',
+  'approve',
   'publish',
   'done',
 ] as const;
@@ -57,7 +58,8 @@ export type Stage = (typeof STAGE_ORDER)[number];
  * carries no `stage` column, so this is how a session is placed on the board -
  * the agent derives its own attempt grouping from exactly this map. It is a
  * lookup of a fixed name, not a guess: an agent that is not in it (topic_scout,
- * or anything added later) stays unplaced rather than landing on a stage.
+ * topic_picker, or anything added later) stays unplaced rather than landing on
+ * a stage.
  */
 export const AGENT_STAGE: Record<string, Stage> = {
   researcher: 'research',
@@ -69,6 +71,7 @@ export const AGENT_STAGE: Record<string, Stage> = {
   editor: 'edit',
   assembler: 'assemble',
   image_agent: 'image',
+  approver: 'approve',
   publisher: 'publish',
 };
 
@@ -113,6 +116,7 @@ export const STAGE_LABELS: Record<string, string> = {
   edit: 'edit',
   assemble: 'assemble',
   image: 'hero image',
+  approve: 'approval check',
   publish: 'publish',
   done: 'done',
 };
@@ -126,6 +130,7 @@ export const STAGE_LABELS: Record<string, string> = {
  */
 export const AGENTS = [
   'topic_scout',
+  'topic_picker',
   'researcher',
   'keyword_strategist',
   'angle_editor',
@@ -133,6 +138,7 @@ export const AGENTS = [
   'writer',
   'seo_reviewer',
   'editor',
+  'approver',
 ] as const;
 
 export type PromptAgent = (typeof AGENTS)[number];
@@ -140,6 +146,7 @@ export type PromptAgent = (typeof AGENTS)[number];
 /** The names the panel calls the prompt-running agents by. */
 export const AGENT_LABELS: Record<PromptAgent, string> = {
   topic_scout: 'Topic scout',
+  topic_picker: 'Topic picker',
   researcher: 'Researcher',
   keyword_strategist: 'Keyword strategist',
   angle_editor: 'Angle editor',
@@ -147,6 +154,7 @@ export const AGENT_LABELS: Record<PromptAgent, string> = {
   writer: 'Writer',
   seo_reviewer: 'SEO reviewer',
   editor: 'Editor',
+  approver: 'Approver',
 };
 
 /** Last-resort stage budget, used when the agent reports none at all. */

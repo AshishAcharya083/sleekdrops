@@ -178,7 +178,7 @@ export function toArticleRecord(slug, data, body, now = new Date()) {
     tags: Array.isArray(data.tags) ? data.tags.map(frontmatterText).filter(Boolean) : [],
     pubDate,
     updatedDate,
-    /** When a human last read the piece against its sources; null before we logged it. */
+    /** When the piece was last checked against its sources; null before we logged it. */
     lastReviewed: asDate(data.lastReviewed),
     /** How many sources the page lists - the evidence an agent can go and check. */
     sourceCount: Array.isArray(data.sources) ? data.sources.length : 0,
@@ -485,7 +485,7 @@ function articleFacts(article, url) {
     `- Type: ${article.postType}`,
     ...(article.pubDate ? [`- Published: ${isoDay(article.pubDate)}`] : []),
     ...(article.updatedDate ? [`- Updated: ${isoDay(article.updatedDate)}`] : []),
-    ...(article.lastReviewed ? [`- Last reviewed by an editor: ${isoDay(article.lastReviewed)}`] : []),
+    ...(article.lastReviewed ? [`- Last reviewed: ${isoDay(article.lastReviewed)}`] : []),
     ...(article.sourceCount > 0 ? [`- Sources listed on the page: ${article.sourceCount}`] : []),
     `- Length: ${article.wordCount} words${article.readTime ? `, ${article.readTime} min read` : ''}`,
     ...(article.tags.length > 0 ? [`- Tags: ${article.tags.join(', ')}`] : []),

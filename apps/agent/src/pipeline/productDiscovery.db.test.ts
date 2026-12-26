@@ -4,22 +4,21 @@
 // some; a betting platform links only what staff attached, so it has nothing
 // to discover and nothing to fail on.
 import '../lib/testOffline.js';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { withEnv } from '../lib/testEnv.js';
 import type { StubbedCall } from '../llm/modelStub.js';
+import { fakeSearchService } from '../tools/webSearchFake.js';
 import type { ArticleRow } from './types.js';
 
 const scratch = scratchDatabase('agent_product_discovery');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
-
-// testOffline cleared the search key, so the SERP reads come back empty
-// instead of reaching the network.
-const { pool, q, setSetting } = await import('../db/pool.js');
+if (reachable) await scratch.create();
+// Every search is answered by a stand-in that finds nothing.
+const { pool, q, setSetting } = await withEnv(
+  { SEARXNG_URL: 'http://search.test', ...(reachable ? { DATABASE_URL: scratch.url } : {}) },
+  () => import('../db/pool.js'),
+);
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { insertArticle } = await import('../db/testFixtures.js');
@@ -27,6 +26,7 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { runStage } = await import('./runner.js');
 
 before(async () => {
+  mock.method(globalThis, 'fetch', fakeSearchService().fetch);
   if (!reachable) return;
   await migrate();
   await seedPlatforms();
@@ -64,10 +64,11 @@ const TRANSACTIONAL_PLAN = {
 /** Runs the keyword stage on a fresh row; returns the row afterwards and every model call it made. */
 async function runKeywordStage(
   fields: Record<string, unknown>,
+  intent = TRANSACTIONAL_PLAN.intent,
 ): Promise<{ article: ArticleRow; calls: StubbedCall[] }> {
   const article = await insertArticle({
-    ...fields,
     post_type: 'guide',
+    ...fields,
     stage: 'keyword',
     status: 'running',
     claimed_by: 'test-worker',
@@ -78,7 +79,7 @@ async function runKeywordStage(
   await withModelStub(async (call) => {
     calls.push(call);
     if (call.prompt.startsWith('Propose the search queries')) return JSON.stringify({ candidates: ['afl round 1 tips'] });
-    if (call.prompt.startsWith('You are a senior SEO strategist')) return JSON.stringify(TRANSACTIONAL_PLAN);
+    if (call.prompt.startsWith('You are a senior SEO strategist')) return JSON.stringify({ ...TRANSACTIONAL_PLAN, intent });
     return JSON.stringify({ products: [] });
   }, () => runStage(article));
   const [ran] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
@@ -102,5 +103,16 @@ test('an Amazon site still looks for products, and fails the piece when it finds
   assert.equal(calls.filter(isDiscovery).length, 1);
   assert.equal(article.stage, 'keyword');
   assert.equal(article.status, 'failed');
+  assert.equal(article.failure_class, 'content');
   assert.match(article.error ?? '', /the dossier has no products and a discovery pass/);
+});
+
+test('a guide needs products whatever its readers are after, and an article only when they mean to buy', { skip }, async () => {
+  const site = { platform_id: 'sleekdrops', edition_id: 'au', category: 'Home' };
+  const guide = await runKeywordStage(site, 'Informational');
+  assert.equal(guide.article.failure_class, 'content');
+
+  const article = await runKeywordStage({ ...site, post_type: 'article' }, 'Informational');
+  assert.equal(article.calls.some(isDiscovery), false);
+  assert.equal(article.article.stage, 'angle');
 });

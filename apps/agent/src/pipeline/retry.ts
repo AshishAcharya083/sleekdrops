@@ -12,6 +12,7 @@
 // overwritten as the run passes through them again - what makes them safe is
 // that nothing may publish or approve output the run has not re-passed.
 import { q } from '../db/pool.js';
+import { SEARCH_DOWN } from './failures.js';
 import { STAGE_AGENT } from './runner.js';
 import { STAGE_ORDER, type Stage } from './types.js';
 
@@ -227,11 +228,13 @@ const VERDICT_CLEARED = 'error = NULL, failure_class = NULL, stage_attempts = 0,
 const restartsTheDraft = (stage: Stage): boolean => stageIndex(stage) <= stageIndex('write');
 
 /**
- * Both rewrite budgets, restarted for a new draft: the SEO review's edit
- * rounds, and the rounds assembly may send the article back for. Restarted
- * and kept together, since a new draft owes neither loop anything.
+ * What belongs to the draft being replaced, cleared for the new one: both
+ * rewrite budgets - the SEO review's edit rounds, and the rounds assembly may
+ * send the article back for - the mark of a person's feedback in it, and the
+ * approver's decision.
  */
-const REVISIONS_RESTARTED = 'revision_round = 0, assembly_rewrite_round = 0';
+const REVISIONS_RESTARTED =
+  'revision_round = 0, assembly_rewrite_round = 0, feedback_applied_at = NULL, approval = NULL';
 
 /**
  * Re-run `stage` against the article's stored upstream columns and continue
@@ -298,7 +301,8 @@ export async function rerunAll(id: string): Promise<RetryOutcome> {
  * lease of the run that stopped go with it - a queued row holding a claim
  * nobody holds is what the panel reads as a live worker - and the pass takes
  * its own attempt number, so the sessions of the re-run are distinguishable
- * from the ones that failed. `stale_from_stage` is left alone: nothing
+ * from the ones that failed - except after a run the web search stopped, which
+ * is the same attempt made again. `stale_from_stage` is left alone: nothing
  * upstream of where the article already is has been superseded.
  */
 export async function requeueInPlace(id: string): Promise<RetryOutcome> {
@@ -308,11 +312,11 @@ export async function requeueInPlace(id: string): Promise<RetryOutcome> {
 
   const [article] = await q<RequeuedArticle>(
     `UPDATE articles
-        SET attempt = attempt + 1, status = 'queued', ${VERDICT_CLEARED},
+        SET attempt = attempt + CASE WHEN failure_class = $2 THEN 0 ELSE 1 END, status = 'queued', ${VERDICT_CLEARED},
             ${CLAIM_CLEARED}, updated_at = now()
       WHERE id = $1 AND status IN ('failed', 'timed_out', 'cancelled')
       RETURNING id, stage, status, attempt, stale_from_stage`,
-    [id],
+    [id, SEARCH_DOWN],
   );
   if (!article) return { ok: false, status: 409, error: 'not retryable' };
   return { ok: true, article };

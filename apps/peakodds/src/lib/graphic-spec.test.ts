@@ -73,6 +73,7 @@ test('a worked example, or any graphic with an assumption, is illustrative', () 
 test('the numbers in a text are read as the agent reads them', () => {
   assert.deepEqual(numbersIn('IP67, T20 and the Galaxy S24'), []);
   assert.deepEqual(numbersIn('A$1,299 for 20h, +0.08 goals and 47%'), [1299, 20, 0.08, 47]);
+  assert.deepEqual(numbersIn('A$1,200, down from A$1,299.'), [1200, 1299]);
 });
 
 // ------------------------------------------------------------------ the pinned blocks

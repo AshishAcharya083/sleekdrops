@@ -5,11 +5,12 @@
 // actually throws or actually receives - rather than invented ones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EvidenceGateError } from '../content/evidence.js';
+import { EvidenceGateError, NoProductsError } from '../content/evidence.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import { dossierCheck } from '../agents/researcher.js';
 import { extractJson, repromptJson, requireKeys, type ShapeCheck } from '../llm/index.js';
+import { assertSearchWorked } from '../tools/searchOutage.js';
 
 const classOf = (err: unknown): string => classifyFailure(err).failureClass;
 
@@ -21,6 +22,20 @@ test('the parse failure that killed a card is transient', () => {
   );
   assert.equal(classOf(err), 'transient');
   assert.equal(classifyFailure(err).signal, 'parse');
+});
+
+test('a sweep in which no search found anything is an outage, and one with a single result is not a fault', () => {
+  const hit = { title: 'A test', url: 'https://example.com/test', content: 'Measured.' };
+  let err: unknown;
+  try {
+    assertSearchWorked([{ query: 'specs', results: [] }, { query: 'owners', results: [] }]);
+  } catch (outage) {
+    err = outage;
+  }
+  assert.deepEqual(classifyFailure(err), { failureClass: 'outage', signal: null });
+  // Thin results are a finding about the topic, and the evidence check's to judge.
+  assert.doesNotThrow(() => assertSearchWorked([{ query: 'specs', results: [] }, { query: 'owners', results: [hit] }]));
+  assert.doesNotThrow(() => assertSearchWorked([]), 'nothing was searched for');
 });
 
 test("extractJson's own two refusals are transient", () => {
@@ -126,7 +141,7 @@ test('an engine that hangs or falls over is transient', () => {
   }
 });
 
-test('the evidence gate is genuine - another gather reaches the same count', () => {
+test('a dossier too thin to write from is a verdict on the content - another gather reaches the same count', () => {
   const gate = new EvidenceGateError({
     pass: false,
     postType: 'guide',
@@ -135,16 +150,16 @@ test('the evidence gate is genuine - another gather reaches the same count', () 
     counts: {},
     checkedAt: new Date().toISOString(),
   });
-  assert.equal(classOf(gate), 'genuine');
-  assert.equal(classifyFailure(gate).signal, null);
+  for (const thin of [gate, new NoProductsError('best stick vacuum', 'Transactional', 'article')]) {
+    assert.deepEqual(classifyFailure(thin), { failureClass: 'content', signal: null }, thin.message);
+  }
 });
 
-test('content and contract failures are genuine, and so is anything unrecognised', () => {
+test('contract failures are genuine, and so is anything unrecognised', () => {
   for (const message of [
     'no affiliate links for a transactional piece: the dossier carried 3 product(s), the draft ' +
       'linked 3 /go/ slug(s), and healing recovered 0 of 3. There is nothing on the page for a ' +
       'reader to click.',
-    'the dossier has no products and a discovery pass for "best stick vacuum" found none either',
     'the post\'s frontmatter is not valid JSON — refusing to overwrite it',
     'researcher is set to run on claude-opus-5. No Claude credential is configured',
     'publish target for sleekdrops: DATABASE_URL is not set',

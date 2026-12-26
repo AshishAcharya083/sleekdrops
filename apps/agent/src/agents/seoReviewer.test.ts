@@ -240,6 +240,17 @@ test('a malformed model verdict degrades instead of throwing', () => {
   assert.equal(review.claimAudit, undefined);
 });
 
+test('an issue the model filed out of shape is kept, in words', () => {
+  const issues = ['The dek is out of date.', { severity: 'high', problem: 'No price.' }, null, { severity: 'high', issue: ' Wrong year. ', fix: '2027' }];
+  const review = finalizeReview(verdict({ issues } as unknown as Partial<SeoReview>), detectSlop(CLEAN), passingAudits());
+  assert.deepEqual(review.issues.slice(0, 4), [
+    { severity: 'medium', issue: 'The dek is out of date.', fix: '' },
+    { severity: 'high', issue: '{"severity":"high","problem":"No price."}', fix: '' },
+    { severity: 'medium', issue: 'null', fix: '' },
+    { severity: 'high', issue: 'Wrong year.', fix: '2027' },
+  ]);
+});
+
 test('dimensions fall back to the overall score when the model omits them', () => {
   const review = finalizeReview(
     { score: 84, pass: true, issues: [], summary: '' } as SeoReview,

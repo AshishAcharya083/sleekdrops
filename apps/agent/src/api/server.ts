@@ -92,9 +92,16 @@ import {
   explainerRotationOn,
   explainerRotationSchema,
 } from '../pipeline/explainerRotation.js';
-import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
+import {
+  AUTO_ARTICLES_PER_DAY_SETTING,
+  autoArticlesPerDay,
+  autoArticlesPerDaySchema,
+  currentDailyPlan,
+  dailyPublishingOn,
+} from '../pipeline/dailyArticles.js';
+import { isPublishMode, PUBLISH_MODES, PUBLISH_MODE_SETTING, publishModeOf } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
-import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
+import { dailyAutoTopicEnabledEvent } from '../pipeline/scheduler.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -125,7 +132,9 @@ import {
 } from '../pipeline/scout.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { parseTestStageParam, runTestStage } from '../pipeline/testStage.js';
+import { createArticleFromTopic } from '../pipeline/topicArticle.js';
 import {
+  ASSEMBLED_STAGES,
   STAGE_ORDER,
   type AffiliateLinkRow,
   type ArticleRow,
@@ -300,12 +309,13 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds, explainerRotation] =
+  const [rows, panel, engines, claudeUsage, articlesPerDay, revisionRounds, assemblyRewriteRounds, explainerRotation] =
     await Promise.all([
       platformSettings(platformId),
       llmSettingsForPanel(platformId),
       engineStatus(platformId),
       claudeUsageForPanel(platformId),
+      autoArticlesPerDay(platformId),
       maxRevisionRounds(platformId),
       maxAssemblyRewriteRounds(platformId),
       explainerRotationOn(platformId),
@@ -314,6 +324,7 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
     ...settingsPayload(rows),
     // The values the pipeline runs with, default included, for a platform
     // that has never saved its own.
+    [AUTO_ARTICLES_PER_DAY_SETTING]: articlesPerDay,
     [MAX_REVISION_ROUNDS_SETTING]: revisionRounds,
     [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: assemblyRewriteRounds,
     [EXPLAINER_ROTATION_SETTING]: explainerRotation,
@@ -365,52 +376,6 @@ async function singleRecovery(
     );
   }
   return c.json({ ok: true, item });
-}
-
-/** What an approval reads off the topic to seed the article it creates. */
-interface ApprovedTopic {
-  id: string;
-  title: string;
-  category: string;
-  post_type: string;
-  hero_image_url: string | null;
-  hero_alt: string | null;
-  edition_id: string;
-  event_starts_at: Date | null;
-}
-
-const APPROVED_TOPIC_COLUMNS =
-  'id, title, category, post_type, hero_image_url, hero_alt, edition_id, event_starts_at';
-
-/**
- * Queue the article an approved topic becomes, stamped with the profile
- * version in force right now - what the piece is written under, so a later
- * profile edit can always be told apart from what this article saw.
- */
-async function createArticleFromTopic(
-  platformId: string,
-  topic: ApprovedTopic,
-): Promise<{ id: string; title: string; stage: string; status: string }> {
-  const [article] = await q<{ id: string; title: string; stage: string; status: string }>(
-    `INSERT INTO articles
-       (platform_id, edition_id, topic_id, title, category, post_type, hero_image_url, hero_alt,
-        event_starts_at, profile_version)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-             (SELECT profile_version FROM platforms WHERE id = $1))
-     RETURNING id, title, stage, status`,
-    [
-      platformId,
-      topic.edition_id,
-      topic.id,
-      topic.title,
-      topic.category,
-      topic.post_type,
-      topic.hero_image_url,
-      topic.hero_alt,
-      topic.event_starts_at,
-    ],
-  );
-  return article;
 }
 
 /** ISO 8601 with an explicit offset: an event time without one is a guess. */
@@ -771,7 +736,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         'settings',
         async () => {
           const [publishMode, workerEnabled] = await Promise.all([
-            getSetting(platformId, 'publish_mode', 'approval'),
+            publishModeOf(platformId),
             getSetting(platformId, 'worker_enabled', true),
           ]);
           return { publishMode, workerEnabled };
@@ -816,18 +781,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const created: unknown[] = [];
     for (const id of ids) {
-      const [topic] = await q<ApprovedTopic>(
-        `UPDATE topics SET status = 'approved', updated_at = now()
-         WHERE id = $1 AND platform_id = $2 AND status = 'suggested'
-         RETURNING ${APPROVED_TOPIC_COLUMNS}`,
-        [id, platformId],
-      );
-      if (!topic) continue;
-      const article = await createArticleFromTopic(platformId, topic);
+      const article = await createArticleFromTopic({ platformId, topicId: id, from: 'suggested' });
+      if (!article) continue;
       // Pipeline work is picked up later by the worker's database poll, so the
       // entity ids logged here are what join those [pipeline] lines back to
       // this request's trace id.
-      log.info('article queued from topic approval', { topic_id: topic.id, article_id: article.id });
+      log.info('article queued from topic approval', { topic_id: id, article_id: article.id });
       created.push(article);
     }
     return c.json({ created });
@@ -951,18 +910,9 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const id = c.req.param('id');
     if (!(await topicBelongs(platformId, id))) return c.json({ error: 'topic not found' }, 404);
-    const [topic] = await q<ApprovedTopic>(
-      `UPDATE topics SET status = 'approved', updated_at = now()
-       WHERE id = $1 AND platform_id = $2 AND status = 'draft'
-       RETURNING ${APPROVED_TOPIC_COLUMNS}`,
-      [id, platformId],
-    );
-    if (!topic) return c.json({ error: 'draft topic not found or already approved' }, 409);
-    const article = await createArticleFromTopic(platformId, topic);
-    log.info('article queued from manual topic approval', {
-      topic_id: topic.id,
-      article_id: article.id,
-    });
+    const article = await createArticleFromTopic({ platformId, topicId: id, from: 'draft' });
+    if (!article) return c.json({ error: 'draft topic not found or already approved' }, 409);
+    log.info('article queued from manual topic approval', { topic_id: id, article_id: article.id });
     return c.json({ article });
   });
 
@@ -1051,8 +1001,10 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // control straight off a row - none of that is re-derived client-side. The
   // lease columns and `stageBudgets` are there for the same reason: how long a
   // claim has left, and how long its stage was allowed, are what decide
-  // whether a running article is slow or stuck.
+  // whether a running article is slow or stuck. What waits for a person comes
+  // first, so a busy site's newer articles cannot push it off the list.
   app.get('/api/articles', async (c) => {
+    const platform = c.get('platform');
     const rows = await q(
       `SELECT a.id, a.topic_id, a.title, a.slug, a.category, a.post_type, a.stage, a.status,
               a.revision_round, a.error, a.failure_class, a.stage_attempts,
@@ -1061,15 +1013,18 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
               a.attempt, a.stale_from_stage, a.claimed_at, a.heartbeat_at, a.lease_expires_at,
               a.edition_id, a.event_starts_at, a.odds_as_at,
               a.assembly_rewrite_round, ${assemblySendBackReasonSql('a')} AS assembly_send_back_reason,
+              CASE WHEN a.approval ->> 'decision' = 'held' THEN a.approval ->> 'summary' END AS approval_reason,
               ${reviewStaleSql('a')} AS review_stale
-       FROM articles a WHERE a.platform_id = $1 ORDER BY a.updated_at DESC LIMIT 200`,
-      [c.get('platform').id],
+       FROM articles a WHERE a.platform_id = $1
+       ORDER BY (a.status = 'waiting_approval') DESC, a.updated_at DESC LIMIT 200`,
+      [platform.id],
     );
     return c.json({
       articles: rows,
       stageBudgets: stageBudgets(),
       budgets: budgets(),
-      [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: await maxAssemblyRewriteRounds(c.get('platform').id),
+      [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: await maxAssemblyRewriteRounds(platform.id),
+      daily_plan: await currentDailyPlan(platform),
     });
   });
 
@@ -1222,7 +1177,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   // Admin feedback → one editor pass. Requires a draft to edit; works on done
   // (published) articles too — the piece re-runs edit → seo_review → assemble
-  // → image → publish, upserting the same post slug.
+  // → image → approve (on a site that publishes on its own) → publish,
+  // upserting the same post slug.
   app.post('/api/articles/:id/feedback', async (c) => {
     const { feedback } = (await c.req.json()) as { feedback?: string };
     if (!feedback?.trim()) return c.json({ error: 'feedback required' }, 400);
@@ -1426,26 +1382,26 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json(await offerCoverageResponse(article));
   });
 
-  // Rebuild the page from the offers now attached. Assembly is deterministic
-  // and LLM-free, so this costs nothing but the pass itself — and it is the
-  // only way an offer attached after the card was assembled reaches the
-  // reader, which is why the panel asks for it explicitly rather than
-  // re-queueing a card behind the operator's back.
+  // Rebuild the page from the offers now attached. It is the only way an offer
+  // attached after the card was assembled reaches the reader, which is why the
+  // panel asks for it explicitly rather than re-queueing a card behind the
+  // operator's back.
   //
   // Only a card that has already been assembled once: sending a piece still in
   // review forward to assemble would skip the stages it has not had yet, and a
   // card that has never been assembled will pick the offers up on its first
-  // pass anyway. In approval mode the rebuilt card comes back to the gate.
+  // pass anyway. In approval mode the rebuilt card comes back to the gate; on a
+  // site that publishes on its own the approver reads it again.
   app.post('/api/articles/:id/reassemble', async (c) => {
     const id = c.req.param('id');
     if (!(await articleBelongs(c.get('platform').id, id))) return c.json({ error: 'not found' }, 404);
     const rows = await q<{ id: string }>(
       `UPDATE articles SET stage = 'assemble', status = 'queued', error = NULL, updated_at = now()
        WHERE id = $1 AND status <> 'running'
-         AND stage IN ('assemble', 'image', 'publish', 'done')
+         AND stage = ANY($2::text[])
          AND draft_md IS NOT NULL AND outline IS NOT NULL AND frontmatter IS NOT NULL
        RETURNING id`,
-      [id],
+      [id, ASSEMBLED_STAGES],
     );
     if (rows.length === 0) {
       return c.json(
@@ -1906,8 +1862,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       llm = parsed.data;
     }
-    if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
-      return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
+    if (AUTO_ARTICLES_PER_DAY_SETTING in body) {
+      const parsed = autoArticlesPerDaySchema.safeParse(body[AUTO_ARTICLES_PER_DAY_SETTING]);
+      if (!parsed.success) {
+        return c.json({ error: describeIssue(AUTO_ARTICLES_PER_DAY_SETTING, parsed.error.issues[0]) }, 400);
+      }
     }
     if (EXPLAINER_ROTATION_SETTING in body) {
       const parsed = explainerRotationSchema.safeParse(body[EXPLAINER_ROTATION_SETTING]);
@@ -1921,14 +1880,14 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
       }
     }
-    if ('publish_mode' in body && !isPublishMode(body.publish_mode)) {
+    if (PUBLISH_MODE_SETTING in body && !isPublishMode(body[PUBLISH_MODE_SETTING])) {
       return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
     }
     const allowed = [
-      'daily_auto_topic',
+      AUTO_ARTICLES_PER_DAY_SETTING,
       EXPLAINER_ROTATION_SETTING,
       'models',
-      'publish_mode',
+      PUBLISH_MODE_SETTING,
       MAX_REVISION_ROUNDS_SETTING,
       MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
       'worker_enabled',

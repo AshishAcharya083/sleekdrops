@@ -18,6 +18,7 @@ export type Stage =
   | 'edit'
   | 'assemble'
   | 'image'
+  | 'approve'
   | 'publish'
   | 'done';
 
@@ -37,6 +38,7 @@ export const STAGE_ORDER: readonly Stage[] = [
   'edit',
   'assemble',
   'image',
+  'approve',
   'publish',
   'done',
 ];
@@ -56,6 +58,21 @@ export type ArticleStatus =
   | 'waiting_approval'
   | 'cancelled'
   | 'done';
+
+/** From assembly on: the stages of an article that has a built page, or is getting one. */
+export const ASSEMBLED_STAGES: readonly Stage[] = STAGE_ORDER.slice(STAGE_ORDER.indexOf('assemble'));
+
+/** The pipeline still has work to do on the article by itself. */
+export const ACTIVE_ARTICLE_STATUSES: readonly ArticleStatus[] = ['queued', 'running'];
+
+/** The article's run stopped before it was finished, and nothing happens until it is run again. */
+export const STOPPED_ARTICLE_STATUSES: readonly ArticleStatus[] = ['failed', 'timed_out'];
+
+/** The article may still go out as it is: being worked on, or waiting for a person. */
+export const PENDING_ARTICLE_STATUSES: readonly ArticleStatus[] = [...ACTIVE_ARTICLE_STATUSES, 'waiting_approval'];
+
+/** On a scout_runs row: the topic search has not finished. */
+export const PENDING_SCOUT_STATUSES: readonly string[] = ['queued', 'running'];
 
 /**
  * Status of one agent_sessions row. Mirrors ArticleStatus's timeout state.
@@ -121,7 +138,37 @@ export class StageTimeoutError extends Error {
   }
 }
 
+/** What the approver decided about an article: it goes out, or it waits for a person. */
+export const APPROVAL_DECISIONS = ['approved', 'held'] as const;
+
+export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number];
+
+/** The parts of a page the approver may take words out of. */
+export const APPROVAL_FIELDS = ['title', 'dek', 'body'] as const;
+
+export type ApprovalField = (typeof APPROVAL_FIELDS)[number];
+
+/** One change the approver made, as the page had it and as it reads now; `after` is empty for a cut. */
+export interface ApprovalEdit {
+  field: ApprovalField;
+  before: string;
+  after: string;
+}
+
+/** The approver's decision on one article, kept on the article for the person reading it later. */
+export interface ArticleApproval {
+  decision: ApprovalDecision;
+  /** Why, in a line: what the card of a held article says. */
+  summary: string;
+  /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
+  reasons: string[];
+  edits: ApprovalEdit[];
+  /** ISO 8601. */
+  decidedAt: string;
+}
+
 export interface ArticleRow {
+  /** Commissioned by the scheduler, so it counts towards the site's articles a day. */
   daily_auto?: boolean;
   id: string;
   topic_id: string | null;
@@ -164,6 +211,8 @@ export interface ArticleRow {
   outline: ContentBrief | null;
   draft_md: string | null;
   seo_review: SeoReview | null;
+  /** The approver's decision; null until it has made one, and always null on a site a person approves for. */
+  approval: ArticleApproval | null;
   frontmatter: Record<string, unknown> | null;
   affiliate_links: AffiliateLinkRow[] | null;
   /**
@@ -186,6 +235,8 @@ export interface ArticleRow {
   hero_image_source: HeroImageSource | null;
   /** Admin feedback awaiting application — consumed (cleared) by the editor stage. */
   feedback: string | null;
+  /** When the editor last worked a person's feedback into this draft; the approver changes no word of it after that. */
+  feedback_applied_at: Date | null;
   error: string | null;
   /**
    * The claim on this article: which worker is running its current stage and
@@ -227,6 +278,11 @@ export interface ArticleRow {
   updated_at: string;
 }
 
+/** Whether the article has been live. The ones from before `pub_date` was kept have only `published_at`. */
+export function hasBeenLive({ pub_date, published_at }: Pick<ArticleRow, 'pub_date' | 'published_at'>): boolean {
+  return pub_date !== null || published_at !== null;
+}
+
 /** A markdown reference the operator supplied (uploaded file or pasted block). */
 export interface ReferenceMaterial {
   name: string;
@@ -256,6 +312,7 @@ export interface TopicRow {
   /** Hero image attached at brief time — copied onto the article on approval. */
   hero_image_url: string | null;
   hero_alt: string | null;
+  created_at: Date;
 }
 
 export interface TopicSuggestion {
@@ -720,7 +777,17 @@ export interface SeoReview {
     picks: Array<{ pick: string; cons: string[]; hedged: boolean }>;
     notes: string;
   };
-  /** Set by the runner when revision rounds ran out with the review still failing; such an article never publishes without an editor. */
+  /**
+   * High issues an earlier review of this article raised itself. A later
+   * review re-checks only what changed since, so one the editor left alone can
+   * go unmentioned in it; the approver settles these as well.
+   */
+  earlierIssues?: SeoReview['issues'];
+  /**
+   * Set by the runner when revision rounds ran out with the review still
+   * failing. Where a site publishes on its own, the approver settles what is
+   * still open or holds the article for a person.
+   */
   forcedThrough?: boolean;
 }
 
