@@ -580,6 +580,21 @@ test('the sources shown are the ones the body cites, and a marker past the end g
   assert.match(body, /teardown\. Th/, 'the sentence survives, only the broken marker goes');
 });
 
+test('older research with an address nobody can open is still assembled, and no citation moves', async () => {
+  const [first, second] = (twoProducts as { facts: object[] }).facts;
+  const facts = [{ ...first, sourceUrl: 'http:///url?opi=89978449&q=CAESUgHEIkXX' }, second];
+  const { frontmatter, body } = await runAssembler(
+    ctx,
+    article({
+      research: { ...(twoProducts as object), facts } as never,
+      keyword_plan: vacuumPlan,
+      draft_md: `${linkedBody} Suction drops as the filter clogs.[1] Owners report tangles.[2]`,
+    }),
+  );
+  assert.deepEqual((frontmatter.sources as Array<{ url: string }>).map(({ url }) => new URL(url).pathname), ['/', '/shark']);
+  assert.deepEqual(citedSourceIndexes(body), [1, 2]);
+});
+
 test('every assembly stamps the date a human last reviewed the piece', async () => {
   const today = todayInSydney();
 

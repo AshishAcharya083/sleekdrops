@@ -2,11 +2,10 @@
  * What a card sent back from assembly says about itself on the board.
  *
  * When the agent's assembly check rejects a draft it sends the article back to
- * the edit stage with the reasons, a bounded number of times, instead of
- * failing it for a person (agent pipeline/assemblyRewrite.ts). While the
- * rewrite is under way the card says which round it is on and the first
- * reason, so an operator can tell a card working its way back from one that
- * is new to the lane.
+ * the edit stage with the reasons, a bounded number of times, before it is
+ * turned down (agent pipeline/assemblyRewrite.ts). While the rewrite is under
+ * way the card says which round it is on and the first reason, so an operator
+ * can tell a card working its way back from one that is new to the lane.
  *
  * Pure and dependency-free so it can be unit-tested (see send-back.test.ts).
  */

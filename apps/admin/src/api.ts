@@ -24,6 +24,7 @@ import { fmtSeconds, type SessionStatus, type StageBudgets } from './stages';
 export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
+import type { DailyPlan } from './daily-plan';
 import type { ImageModel } from './image-models';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
@@ -125,9 +126,10 @@ export interface ArticleSummary {
   error: string | null;
   /**
    * How the last stage run failed: 'transient' (the pipeline retried it and
-   * kept hitting a parse, timeout or transport fault) or 'genuine' (the stage
-   * rejected the content itself). Null on a card that has not failed, and on
-   * one that failed before the taxonomy existed.
+   * kept hitting a parse, timeout or transport fault), 'outage' (the web search
+   * was down), 'content' (its evidence or its draft was turned down) or
+   * 'genuine' (anything else that needs a person). Null on a card that has not
+   * failed, and on one that failed before the taxonomy existed.
    */
   failure_class: string | null;
   /** Attempts the last stage run took, the successful one included. */
@@ -136,6 +138,8 @@ export interface ArticleSummary {
   assembly_rewrite_round?: number;
   /** The first reason of a send-back assembly has not yet re-checked; null when none is pending. */
   assembly_send_back_reason?: string | null;
+  /** Why the approver held the article; null when it did not. Absent from an older agent. */
+  approval_reason?: string | null;
   published_at: string | null;
   created_at: string;
   updated_at: string;
@@ -241,6 +245,8 @@ export interface ArticleList {
   budgets?: StageBudgets;
   /** This platform's max_assembly_rewrite_rounds. Absent from an older agent. */
   max_assembly_rewrite_rounds?: number;
+  /** Where this platform stands with today's automated articles. Absent from an older agent. */
+  daily_plan?: DailyPlan;
 }
 
 /** Keyword strategist output — mirrors KeywordPlan in the agent app. */
@@ -334,6 +340,21 @@ export interface SeoReviewDetail {
 }
 
 /**
+ * The approver's decision on a finished article, with every change it made to
+ * the page. Mirrors ArticleApproval in the agent app.
+ */
+export interface ArticleApproval {
+  decision: 'approved' | 'held';
+  /** Why, in a line. */
+  summary: string;
+  /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
+  reasons: string[];
+  /** `after` is empty where the words were cut. */
+  edits: Array<{ field: 'title' | 'dek' | 'body'; before: string; after: string }>;
+  decidedAt: string;
+}
+
+/**
  * The research stage's deterministic verdict, as the pipeline stamped it onto
  * the dossier. The panel shows this because "research failed" on its own sends
  * an operator back to re-run the same stage; the shortfall says which stratum
@@ -364,6 +385,8 @@ export interface ArticleDetail {
     outline: unknown;
     draft_md: string | null;
     seo_review: SeoReviewDetail | null;
+    /** Null until the approver has decided; absent from an older agent. */
+    approval?: ArticleApproval | null;
     frontmatter: Record<string, unknown> | null;
     affiliate_links: Array<{ slug: string; default_url: string; note?: string }> | null;
   };
@@ -705,15 +728,17 @@ export interface Settings {
   models: Record<string, string>;
   publish_mode: string;
   max_revision_rounds: number;
-  /** How often assembly sends one article back to the writer before it needs a person. */
+  /** How often assembly sends one article back to the writer before it is turned down. */
   max_assembly_rewrite_rounds: number;
-  worker_enabled: boolean;
+  /** Absent until it is first saved, which counts as on. */
+  worker_enabled?: boolean;
   llm: LlmSettings;
   /** Derived server-side, read-only — the API ignores it on save. */
   llm_credentials?: Record<LlmCredentialKey, CredentialStatus>;
   scout_interval_hours: number;
-  daily_auto_topic?: boolean;
-  /** Whether the daily article runs an evergreen explainer after each preview. Absent from an older agent. */
+  /** How many articles a day the site starts and publishes on its own; 0 is off. Absent from an older agent. */
+  auto_articles_per_day?: number;
+  /** Whether the automated articles run an evergreen explainer after each preview. Absent from an older agent. */
   explainer_rotation?: boolean;
   /** Whether a published article is queued for its connected channels at all. */
   distribution_enabled?: boolean;

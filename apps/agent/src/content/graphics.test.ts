@@ -407,6 +407,7 @@ test('odds need the time they were seen with its offset and an IANA time zone, a
 test('numbers glued to a letter before them are names, not figures', () => {
   assert.deepEqual(numbersIn('IP67, T20 and the Galaxy S24'), []);
   assert.deepEqual(numbersIn('A$1,299 for 20h, +0.08 goals and 47%'), [1299, 20, 0.08, 47]);
+  assert.deepEqual(numbersIn('A$1,200, down from A$1,299.'), [1200, 1299]);
 });
 
 // ------------------------------------------------------------------ blocks in a body

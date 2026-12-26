@@ -30,6 +30,7 @@ import {
 } from './compliance.js';
 import { parseOffsetTimestamp, RAW_MERCHANT } from './contract.js';
 import { KEY_TAKEAWAYS } from './readability.js';
+import { isCalendarDay } from '../lib/calendarDate.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { type FieldValues, shapeOf } from '../llm/replyShape.js';
 import type { ResearchDossier } from '../pipeline/types.js';
@@ -127,11 +128,6 @@ const httpsUrl = () =>
     { message: 'must be an https URL' },
   );
 
-const isCalendarDay = (value: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const day = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
-};
 const date = () => z.string().refine(isCalendarDay, { message: 'must be the day the price was seen, as YYYY-MM-DD' });
 const currency = () => z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 currency code such as AUD');
 const price = () => z.number().finite().positive();
@@ -1017,7 +1013,7 @@ function printedText(graphic: Graphic): PrintedText[] {
  * ("T20", "IP67", "S24") is a name, not a figure; one with a unit after it
  * ("20h", "640g") is a figure. Signs are dropped: "+0.08" and "0.08" are one figure.
  */
-const NUMBER_IN_TEXT = /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|(?<![\p{L}\d.,])\d+(?:\.\d+)?/gu;
+const NUMBER_IN_TEXT = /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?!,?\d)|(?<![\p{L}\d.,])\d+(?:\.\d+)?/gu;
 
 export function numbersIn(textValue: string): number[] {
   return [...textValue.matchAll(NUMBER_IN_TEXT)].map((match) => Number(match[0].replaceAll(',', '')));

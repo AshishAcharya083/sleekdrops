@@ -116,6 +116,13 @@ test('a marker pointing past the end of the list is stripped, with its space', (
   );
 });
 
+test('of two markers side by side each is read, and a broken one goes without the other', () => {
+  const body = 'Both agree on it.[1][3] So does a third.[2] [9]';
+  assert.deepEqual(citedSourceIndexes(body), [1, 2, 3, 9]);
+  assert.equal(stripUnresolvedCitations(body, 2), 'Both agree on it.[1] So does a third.[2]');
+  assert.equal(stripUnresolvedCitations('Nobody says so.[8][9]', 2), 'Nobody says so.');
+});
+
 test('markdown links and link references are not citation markers', () => {
   const body = '[Shark Detect Pro](/go/shark-detect-pro) beats the [Dyson][1].\n\n[1]: https://a.example/1';
 

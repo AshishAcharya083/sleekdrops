@@ -32,8 +32,6 @@ export interface Props {
   lastReviewed?: Date;
   /** The category this piece is filed under - it sets the re-check cadence. */
   category?: string;
-  /** The accountable byline, named in the stamp. */
-  reviewedBy: string;
   /**
    * How the unit under review was obtained. When the pipeline recorded one,
    * the provenance block states it in full and the independence line below
@@ -51,17 +49,14 @@ const {
   updatedDate,
   lastReviewed,
   category,
-  reviewedBy,
   reviewUnit,
   measuredOurselves = false,
 } = Astro.props;
 const review = reviewStatus({ pubDate, updatedDate, lastReviewed, category });
-// Who signed it off, or why there is no sign-off to name. Composed here rather
-// than as conditional fragments in the markup, where the whitespace between
-// them lands in front of the punctuation.
+// No name beside the date: the pipeline can publish a piece nobody has read.
 const stampNote = review.inferred
   ? 'this piece predates our review log, so the date shown is its last editorial pass'
-  : `by the ${reviewedBy}`;
+  : null;
 // Past the cadence the stamp states the fact rather than accusing itself: how
 // long ago the check was, and what may have moved since. A shopper can act on
 // that. The forward-looking date is only shown while it is still ahead of us -
@@ -87,7 +82,7 @@ const updated =
     <time class="stamp-date" datetime={review.date.toISOString().slice(0, 10)}>
       {formatLong(review.date)}
     </time>
-    <span class="stamp-by">{stampNote}</span>
+    {stampNote && <span class="stamp-by">{stampNote}</span>}
     {/* Forward-looking and neutral, so the cadence is a commitment a reader can
         hold us to rather than something only visible once we have missed it. */}
     {staleNote

@@ -13,12 +13,12 @@
 // last time.
 import { createHash } from 'node:crypto';
 import { todayInSydney } from '../content/contract.js';
-import { getSetting, q } from '../db/pool.js';
+import { q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { dispatchContentUpdated } from '../tools/github.js';
 import { claimHeld, LeaseLostError, updateClaimed } from '../pipeline/lease.js';
 import { isReviewStale, PUBLISHER_REVIEW_STALE_ERROR } from '../pipeline/retry.js';
-import type { PublishMode } from '../pipeline/publishMode.js';
+import { type PublishMode, publishModeOf } from '../pipeline/publishMode.js';
 import type { ArticleRow } from '../pipeline/types.js';
 import { resolveIsolatedPublishTarget } from '../platform/publishTarget.js';
 import { loadPlatform } from '../platform/registry.js';
@@ -196,8 +196,7 @@ export async function runPublisher(
   };
   await abandonIfTaken();
 
-  const publishMode =
-    options.publishMode ?? (await getSetting<PublishMode>(platform.id, 'publish_mode', 'approval'));
+  const publishMode = options.publishMode ?? (await publishModeOf(platform.id));
   // "draft" mode parks the row unpublished; anything else goes live.
   const postStatus = publishMode === 'draft' ? 'draft' : 'published';
 

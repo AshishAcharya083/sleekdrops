@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import {
   AGENT_EVENTS,
   EVENTS_INGEST_TIMEOUT_MS,
+  isTopicPickedBy,
+  TOPIC_PICKED_BY,
   trackAgentEvent,
   type AgentEvent,
   type AgentEventName,
@@ -180,16 +182,31 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.articleAssembledAfterSendBack]: ['article_id', 'platform_id', 'send_back_rounds', 'app_source'],
-  [AGENT_EVENTS.articleHeldAfterFailedReview]: [
+  [AGENT_EVENTS.articleApprovalDecided]: [
     'article_id',
     'platform_id',
-    'revision_rounds',
-    'unsupported_specifics',
+    'decision',
+    'review_passed',
+    'edits',
+    'reasons',
     'daily_auto',
     'app_source',
   ],
-  [AGENT_EVENTS.dailyAutoTopicEnabled]: ['platform_id', 'scout_interval_hours', 'worker_enabled', 'app_source'],
-  [AGENT_EVENTS.dailyArticleScheduled]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.dailyAutoTopicEnabled]: [
+    'platform_id',
+    'articles_per_day',
+    'scout_interval_hours',
+    'worker_enabled',
+    'app_source',
+  ],
+  [AGENT_EVENTS.dailyArticleScheduled]: [
+    'platform_id',
+    'article_id',
+    'edition_id',
+    'post_type',
+    'picked_by',
+    'app_source',
+  ],
   [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
@@ -207,6 +224,11 @@ function taxonomyDrift(doc: string): string[] {
       .map((name) => `${name} documents properties [${sorted(documented.get(name))}], not [${sorted(EVENT_PROPERTIES[name as AgentEventName])}]`),
   ];
 }
+
+test('only the picker or the waiting order picks a topic', () => {
+  for (const by of TOPIC_PICKED_BY) assert.equal(isTopicPickedBy(by), true, by);
+  for (const value of ['operator', 'Agent', '', null, undefined]) assert.equal(isTopicPickedBy(value), false, String(value));
+});
 
 test('every event in AGENT_EVENTS is documented with its properties, and every documented event is in AGENT_EVENTS', () => {
   assert.deepEqual(taxonomyDrift(readRepoFile(DOC_PATH)), []);

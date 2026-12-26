@@ -169,7 +169,9 @@ is not, and neither is a statement attributed to a source the dossier does not
 name, however plausible that source is.
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
-that carry no specific.
+that carry no specific. Skip a figure the draft itself calls an assumption or an
+example, and a sum it works out on the page from such a figure or from figures
+the dossier carries.
 
 Research dossier:
 {
@@ -347,10 +349,12 @@ link a product that has no /go/ slug in the provided list):
 3. Every recommended product's own section/subsection ends with a one-line CTA
    on its own paragraph, e.g. [See today's price on Amazon](/go/<slug>).
 4. The verdict/conclusion links each named pick once more.
-5. A CTA always says where it goes. Amazon's Associates policies forbid a
-   button or link that leaves it unclear the reader is being sent to Amazon,
-   so vary the wording but keep the destination: "check the price on Amazon",
-   "see it on Amazon", "view at Amazon AU" — never "find out more", "buy now",
+5. A CTA always says where it goes, and every /go/ link opens Amazon. Never name
+   another shop in one, even when the research found the product there. Amazon's
+   Associates policies forbid a button or link that leaves it unclear the reader
+   is being sent to Amazon, so vary the wording but keep the destination:
+   "check the price on Amazon", "see it on Amazon",
+   "view at Amazon AU" — never "find out more", "buy now",
    "check the current price", the bare URL or "click here". The product name
    on its own is fine for the in-sentence first mention (rule 1).
 6. Beyond those spots, don't spam: one link per product per section is plenty.

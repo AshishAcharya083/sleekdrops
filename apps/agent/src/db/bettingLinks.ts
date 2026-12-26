@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { editionToday } from '../agents/context.js';
 import { isWebUrl, manualDestinationProblems } from '../content/contract.js';
 import { GO_SLUG } from '../content/offers.js';
+import { isCalendarDay } from '../lib/calendarDate.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import type { Edition, Platform } from '../platform/types.js';
 import { publishedPostsLinking } from '../tools/contentStore.js';
@@ -137,19 +138,9 @@ function linkFieldsSchema(platform: Pick<Platform, 'editions'>) {
 }
 
 const PROMO_CODE = /^[A-Z0-9-]{1,24}$/;
-const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 // expires_at is ends_on + 1 day and must keep a four-digit year: Postgres
 // would store 10000-01-01, which PunterGang's build cannot read.
 const LATEST_ENDS_ON = '9999-12-30';
-
-/** True for 'YYYY-MM-DD' naming a day the calendar has: not '2027-02-30'. */
-function isCalendarDay(text: string): boolean {
-  const match = CALENDAR_DAY.exec(text);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
 
 /**
  * The offer fields a create or an edit may send. Each is optional: on an edit
