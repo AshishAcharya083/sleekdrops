@@ -5,6 +5,7 @@
 // Every read names the platform: agent_sessions holds every site's runs, and
 // another site's sessions must never reach this one's list or filter.
 import { z } from 'zod';
+import { SECOND_MS } from '../lib/timeUnits.js';
 import { SESSION_STATUSES, type ArticleRow, type SessionStatus } from '../pipeline/types.js';
 import { q } from './pool.js';
 
@@ -88,8 +89,8 @@ export interface FinishedSession {
     /** The models that answered. */
     models: ReadonlySet<string>;
   };
-  /** When it started; the moment it is recorded when left out. */
-  started_at?: Date;
+  /** How long it ran, which with the moment it is recorded says when it started. */
+  elapsed_ms: number;
 }
 
 /** Record a run that has ended, with what it spent. Returns its id. */
@@ -99,7 +100,7 @@ export async function insertFinishedSession(session: FinishedSession): Promise<s
     `INSERT INTO agent_sessions
        (platform_id, article_id, agent, model, status, summary, error, kind, attempt,
         tokens_input, tokens_output, cost_usd, llm_calls, started_at, ended_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, now()), now())
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() - make_interval(secs => $14), now())
      RETURNING id`,
     [
       session.platform_id,
@@ -115,7 +116,7 @@ export async function insertFinishedSession(session: FinishedSession): Promise<s
       usage.tokensOutput,
       usage.costUsd,
       usage.llmCalls,
-      session.started_at ?? null,
+      session.elapsed_ms / SECOND_MS,
     ],
   );
   return row.id;

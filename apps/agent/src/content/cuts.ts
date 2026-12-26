@@ -2,9 +2,9 @@
 //
 // The model proposes each edit and this code decides whether it lands. An edit
 // may cut a claim or reword it shorter. It may not bring anything in: no
-// figure or amount the original words lack, no name the page lacks, no citation
-// marker, no address, no line break, and no link but one the line already has,
-// word for word. MIN_WORDS_KEPT bounds how much of the article may go.
+// figure, amount, name or "not" the original words lack, no citation marker, no
+// address, no line break, and no link but one the line already has, word for
+// word. MIN_WORDS_KEPT bounds how much of the article may go.
 //
 // Fewer words can still say something else, so an accepted edit is not yet a
 // page that can go out: the result is read again (pipeline/approval.ts).
@@ -12,6 +12,7 @@ import type { ApprovalEdit, ApprovalField } from '../pipeline/types.js';
 import { countWords, markdownBlocks, proseLines } from '../lib/markdownText.js';
 import { goSlugsIn } from './contract.js';
 import { mapOutsideGraphicBlocks } from './graphics.js';
+import { applySentenceReplacements, type SentenceReplacement } from './sentenceReplacements.js';
 import { citedSourceIndexes } from './sources.js';
 
 /**
@@ -35,7 +36,8 @@ export const EDIT_REFUSED = {
   figure: 'it adds a figure the original does not have',
   amount: 'it adds an amount in words, or "am" or "pm", the original does not have',
   negation: 'it only takes out a "not", which turns the sentence round',
-  name: 'it adds a name, or a capitalised word, the page does not have',
+  negated: 'it adds a "not", or a word like it, the original does not have',
+  name: 'it adds a name, or a capitalised word, the original does not have',
   marker: 'it adds a citation marker',
   link: 'it adds or changes a link or an address',
   lastLink: 'it removes the only link to a product',
@@ -55,7 +57,10 @@ const FIGURE = /(?<![\p{L}\p{N}[])\p{N}(?:[\p{L}\p{N}.,:%]*[\p{L}\p{N}%])?/gu;
 /** "One" and "first" are left out: they are as often a pronoun and a plain word. */
 const AMOUNT =
   /(?<!\p{L})(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|trillion|dozen|half|third|quarter|double|triple|twice|[ap]m)s?(?!\p{L})/giu;
-const NEGATION = /^(?:not|no|never|none|nor|neither)$/;
+/** Plain words a shorter sentence can open with, whether or not the page has them without a capital. */
+const OPENERS = ['we', 'it', 'they', 'this', 'these', 'there', 'some', 'most', 'what', 'how', 'who', 'when', 'where', 'why'];
+const NEGATION = /^(?:not|no|never|none|nor|neither|nobody|nothing|nowhere)$/;
+const WORD = /[\p{L}\p{N}]+/gu;
 /** Whatever a reader could follow: a link's target, a tag, a word with "//" or "@" in it, a domain. */
 const ADDRESS =
   /\]\([^)]*\)|<[/!\p{L}][^>]*>?|[^\s()[\]]*(?:\/\/|@)[^\s()[\]]*|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?:[^\s()[\]]*[^\s()[\].,;:!?'"])?/giu;
@@ -80,7 +85,7 @@ const added = (pattern: RegExp, { before, after }: ApprovalEdit): boolean => {
   return found(pattern, after).some((part) => !had.includes(part));
 };
 
-/** The words of a line, a contraction read out, without its negations. */
+/** The words of a line without its negations, a contraction and a "without" read out. */
 function wordsBesideNot(text: string): { rest: string; negations: number } {
   const all = text
     .toLowerCase()
@@ -88,15 +93,23 @@ function wordsBesideNot(text: string): { rest: string; negations: number } {
     .replace(/\bwon't\b/g, 'will not')
     .replace(/\b(?:can't|cannot)\b/g, 'can not')
     .replace(/n't\b/g, ' not')
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
+    .replace(/\bwithout\b/g, 'not with')
+    .match(WORD) ?? [];
   const rest = all.filter((word) => !NEGATION.test(word));
   return { rest: rest.join(' '), negations: all.length - rest.length };
 }
 
-/** Whether the edit does nothing but drop a "not". */
-function onlyDropsNegation({ before, after }: ApprovalEdit): boolean {
+/** Why an edit may not change what the sentence denies; null when it does not. */
+function negationRefusal({ before, after }: ApprovalEdit): string | null {
   const [was, now] = [wordsBesideNot(before), wordsBesideNot(after)];
-  return was.rest === now.rest && now.negations < was.negations;
+  if (now.negations > was.negations) return EDIT_REFUSED.negated;
+  return was.rest === now.rest && now.negations < was.negations ? EDIT_REFUSED.negation : null;
+}
+
+/** Whether the new words have a name the original lacks. A capital is no name when the page uses the word without one. */
+function addsName({ before, after }: ApprovalEdit, page: string): boolean {
+  const known = new Set([...OPENERS, ...(before.toLowerCase().match(WORD) ?? []), ...(page.match(WORD) ?? [])]);
+  return [...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()));
 }
 
 /** Whether an edit left bold marks or round brackets open, or half a link. */
@@ -120,11 +133,8 @@ function additionRefusal(edit: ApprovalEdit, page: string): string | null {
   if (citedSourceIndexes(after).some((marker) => !cited.includes(marker))) return EDIT_REFUSED.marker;
   if (added(FIGURE, edit)) return EDIT_REFUSED.figure;
   if (added(AMOUNT, edit)) return EDIT_REFUSED.amount;
-  if (onlyDropsNegation(edit)) return EDIT_REFUSED.negation;
-  const known = new Set(page.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-  if ([...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()))) return EDIT_REFUSED.name;
-  if (after.length > before.length) return EDIT_REFUSED.longer;
-  return null;
+  if (addsName(edit, page)) return EDIT_REFUSED.name;
+  return negationRefusal(edit) ?? (after.length > before.length ? EDIT_REFUSED.longer : null);
 }
 
 /** The line with the edit made, its spacing closed up and the markers of a cut claim gone with it. */
@@ -154,8 +164,15 @@ function tableRows(lines: readonly string[], at: number): number {
   return last - first + 1;
 }
 
-/** The prose with the edit made on the one line that carries it, or why it was refused. */
-function editProse(prose: string, edit: ApprovalEdit): { text: string } | { reason: string } {
+/** A line of the page and what it becomes, or why it may not change. */
+type LineChange = SentenceReplacement | { reason: string };
+
+/** The text with a change these rules let through. */
+const changed = (text: string, change: SentenceReplacement): string =>
+  applySentenceReplacements(text, [change], () => null).text;
+
+/** What the edit makes of the one line of prose that carries it. */
+function proseChange(prose: string, edit: ApprovalEdit): LineChange {
   const lines = prose.split('\n');
   const at = lines.findIndex((line) => line.includes(edit.before));
   const line = lines[at];
@@ -169,8 +186,7 @@ function editProse(prose: string, edit: ApprovalEdit): { text: string } | { reas
     if (broken) return { reason: EDIT_REFUSED.markup };
     // Whole links, words and all: the words of a shop link have to say where it leads.
     if (added(LINK, { ...edit, before: line, after: next })) return { reason: EDIT_REFUSED.link };
-    lines[at] = next;
-    return { text: lines.join('\n') };
+    return { original: line, replacement: next };
   }
   // Nothing readable is left of the line, so the line goes.
   if (HEADING.test(line)) return { reason: EDIT_REFUSED.emptyHeading };
@@ -179,8 +195,10 @@ function editProse(prose: string, edit: ApprovalEdit): { text: string } | { reas
     return { reason: EDIT_REFUSED.emptyTable };
   }
   const alone = !(lines[at - 1] ?? '').trim() && !(lines[at + 1] ?? '').trim();
-  lines.splice(at, alone && at + 1 < lines.length ? 2 : 1);
-  return { text: lines.join('\n') };
+  const end = Math.min(at + (alone ? 2 : 1), lines.length);
+  const gone = lines.slice(at, end).join('\n');
+  if (end < lines.length) return { original: `${gone}\n`, replacement: '' };
+  return { original: at > 0 ? `\n${gone}` : gone, replacement: '' };
 }
 
 function editBody(body: string, edit: ApprovalEdit, leastWords: number): { text: string } | { reason: string } {
@@ -193,9 +211,9 @@ function editBody(body: string, edit: ApprovalEdit, leastWords: number): { text:
   let reason: string | null = null;
   const text = mapOutsideGraphicBlocks(body, (prose) => {
     if (!prose.includes(edit.before)) return prose;
-    const edited = editProse(prose, edit);
-    if ('text' in edited) return edited.text;
-    reason = edited.reason;
+    const change = proseChange(prose, edit);
+    if ('original' in change) return changed(prose, change);
+    reason = change.reason;
     return prose;
   });
   if (reason !== null) return { reason };
@@ -209,8 +227,9 @@ function editBody(body: string, edit: ApprovalEdit, leastWords: number): { text:
 function editHeadline(headline: string, edit: ApprovalEdit): { text: string } | { reason: string } {
   const found = occurrences(headline, edit.before);
   if (found !== 1) return { reason: found === 0 ? EDIT_REFUSED.notFound : EDIT_REFUSED.repeated };
-  const text = editedLine(headline, edit).trim();
-  return HAS_WORDS.test(text) ? { text } : { reason: EDIT_REFUSED.emptyHeadline };
+  const replacement = editedLine(headline, edit).trim();
+  if (!HAS_WORDS.test(replacement)) return { reason: EDIT_REFUSED.emptyHeadline };
+  return { text: changed(headline, { original: headline, replacement }) };
 }
 
 /**

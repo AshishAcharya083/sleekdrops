@@ -483,12 +483,12 @@ test("one platform's failed scout is one error line with its stack, and the tick
   assert.equal(errors[0].fields.platform_id, broken);
   assert.match(String(errors[0].fields.stack), /\n\s+at /, 'the stack, not only the message');
   assert.deepEqual(
-    lines.filter((line) => line.level === 'info').map((line) => line.fields),
-    [
+    new Set(lines.filter((line) => line.level === 'info').map((line) => line.fields)),
+    new Set([
       { platform_id: broken, scout_interval_hours: 24 },
       { platform_id: healthy, scout_interval_hours: 24 },
-    ],
-    'one scout due line per platform that was due',
+    ]),
+    'one scout due line per platform that was due, in either order',
   );
   assert.equal((await scoutQueueStatus(healthy)).queued, 1, 'the next platform still scouted');
 });

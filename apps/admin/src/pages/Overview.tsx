@@ -217,7 +217,7 @@ export function Overview({
 const STUCK_GROUPS: Array<{ key: string; title: string; match: (run: StuckRun) => boolean }> = [
   {
     key: 'timed_out',
-    title: 'Timed out - stopped by the stage budget',
+    title: 'Timed out - an article the site started itself is run again after an hour, up to 3 attempts',
     match: (run) => run.status === 'timed_out',
   },
   {
@@ -242,10 +242,10 @@ const byLongestRunning = (a: StuckRun, b: StuckRun): number =>
   (b.elapsed_seconds ?? 0) - (a.elapsed_seconds ?? 0) || a.article_id.localeCompare(b.article_id);
 
 /**
- * Stuck / timed out, above the stat row. A run that has wedged is the only
- * thing on this tab that will not resolve itself, and the panel's whole
- * failure mode was that it read the same as a healthy one: a 2702-minute
- * session sat in the sessions table with an error of "…" and no way out.
+ * Stuck / timed out, above the stat row. A run that has wedged does not
+ * resolve itself, and the panel's whole failure mode was that it read the same
+ * as a healthy one: a 2702-minute session sat in the sessions table with an
+ * error of "…" and no way out.
  *
  * `runs` is the derived list, absent only until the article list has loaded
  * once. A list that could not be loaded at all is reported as unknown rather
@@ -370,7 +370,7 @@ function NeedsAttention({
         <h2>Stuck / timed out</h2>
         <span className="spacer" />
         <span className="badge red">
-          {runs.length} run{runs.length === 1 ? '' : 's'} need{runs.length === 1 ? 's' : ''} you
+          {runs.length} run{runs.length === 1 ? '' : 's'}
         </span>
       </div>
       <ApiErrorBanner error={error} />

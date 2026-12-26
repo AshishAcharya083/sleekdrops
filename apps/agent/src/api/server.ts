@@ -132,6 +132,7 @@ import {
 } from '../pipeline/scout.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { parseTestStageParam, runTestStage } from '../pipeline/testStage.js';
+import { createArticleFromTopic } from '../pipeline/topicArticle.js';
 import {
   STAGE_ORDER,
   type AffiliateLinkRow,
@@ -374,52 +375,6 @@ async function singleRecovery(
     );
   }
   return c.json({ ok: true, item });
-}
-
-/** What an approval reads off the topic to seed the article it creates. */
-interface ApprovedTopic {
-  id: string;
-  title: string;
-  category: string;
-  post_type: string;
-  hero_image_url: string | null;
-  hero_alt: string | null;
-  edition_id: string;
-  event_starts_at: Date | null;
-}
-
-const APPROVED_TOPIC_COLUMNS =
-  'id, title, category, post_type, hero_image_url, hero_alt, edition_id, event_starts_at';
-
-/**
- * Queue the article an approved topic becomes, stamped with the profile
- * version in force right now - what the piece is written under, so a later
- * profile edit can always be told apart from what this article saw.
- */
-async function createArticleFromTopic(
-  platformId: string,
-  topic: ApprovedTopic,
-): Promise<{ id: string; title: string; stage: string; status: string }> {
-  const [article] = await q<{ id: string; title: string; stage: string; status: string }>(
-    `INSERT INTO articles
-       (platform_id, edition_id, topic_id, title, category, post_type, hero_image_url, hero_alt,
-        event_starts_at, profile_version)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-             (SELECT profile_version FROM platforms WHERE id = $1))
-     RETURNING id, title, stage, status`,
-    [
-      platformId,
-      topic.edition_id,
-      topic.id,
-      topic.title,
-      topic.category,
-      topic.post_type,
-      topic.hero_image_url,
-      topic.hero_alt,
-      topic.event_starts_at,
-    ],
-  );
-  return article;
 }
 
 /** ISO 8601 with an explicit offset: an event time without one is a guess. */
@@ -825,18 +780,12 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const created: unknown[] = [];
     for (const id of ids) {
-      const [topic] = await q<ApprovedTopic>(
-        `UPDATE topics SET status = 'approved', updated_at = now()
-         WHERE id = $1 AND platform_id = $2 AND status = 'suggested'
-         RETURNING ${APPROVED_TOPIC_COLUMNS}`,
-        [id, platformId],
-      );
-      if (!topic) continue;
-      const article = await createArticleFromTopic(platformId, topic);
+      const article = await createArticleFromTopic({ platformId, topicId: id, from: 'suggested' });
+      if (!article) continue;
       // Pipeline work is picked up later by the worker's database poll, so the
       // entity ids logged here are what join those [pipeline] lines back to
       // this request's trace id.
-      log.info('article queued from topic approval', { topic_id: topic.id, article_id: article.id });
+      log.info('article queued from topic approval', { topic_id: id, article_id: article.id });
       created.push(article);
     }
     return c.json({ created });
@@ -960,18 +909,9 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const id = c.req.param('id');
     if (!(await topicBelongs(platformId, id))) return c.json({ error: 'topic not found' }, 404);
-    const [topic] = await q<ApprovedTopic>(
-      `UPDATE topics SET status = 'approved', updated_at = now()
-       WHERE id = $1 AND platform_id = $2 AND status = 'draft'
-       RETURNING ${APPROVED_TOPIC_COLUMNS}`,
-      [id, platformId],
-    );
-    if (!topic) return c.json({ error: 'draft topic not found or already approved' }, 409);
-    const article = await createArticleFromTopic(platformId, topic);
-    log.info('article queued from manual topic approval', {
-      topic_id: topic.id,
-      article_id: article.id,
-    });
+    const article = await createArticleFromTopic({ platformId, topicId: id, from: 'draft' });
+    if (!article) return c.json({ error: 'draft topic not found or already approved' }, 409);
+    log.info('article queued from manual topic approval', { topic_id: id, article_id: article.id });
     return c.json({ article });
   });
 
@@ -1060,7 +1000,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // control straight off a row - none of that is re-derived client-side. The
   // lease columns and `stageBudgets` are there for the same reason: how long a
   // claim has left, and how long its stage was allowed, are what decide
-  // whether a running article is slow or stuck.
+  // whether a running article is slow or stuck. What waits for a person comes
+  // first, so a busy site's newer articles cannot push it off the list.
   app.get('/api/articles', async (c) => {
     const platform = c.get('platform');
     const rows = await q(
@@ -1073,7 +1014,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
               a.assembly_rewrite_round, ${assemblySendBackReasonSql('a')} AS assembly_send_back_reason,
               CASE WHEN a.approval ->> 'decision' = 'held' THEN a.approval ->> 'summary' END AS approval_reason,
               ${reviewStaleSql('a')} AS review_stale
-       FROM articles a WHERE a.platform_id = $1 ORDER BY a.updated_at DESC LIMIT 200`,
+       FROM articles a WHERE a.platform_id = $1
+       ORDER BY (a.status = 'waiting_approval') DESC, a.updated_at DESC LIMIT 200`,
       [platform.id],
     );
     return c.json({
@@ -1234,7 +1176,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   // Admin feedback → one editor pass. Requires a draft to edit; works on done
   // (published) articles too — the piece re-runs edit → seo_review → assemble
-  // → image → publish, upserting the same post slug.
+  // → image → approve (on a site that publishes on its own) → publish,
+  // upserting the same post slug.
   app.post('/api/articles/:id/feedback', async (c) => {
     const { feedback } = (await c.req.json()) as { feedback?: string };
     if (!feedback?.trim()) return c.json({ error: 'feedback required' }, 400);

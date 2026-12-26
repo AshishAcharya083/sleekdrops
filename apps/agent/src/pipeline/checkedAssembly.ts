@@ -3,7 +3,7 @@
 // wording repaired (complianceRepair.ts). The assemble stage and an
 // operator's test run of it both go through here, so a test shows the body
 // the pipeline would publish.
-import type { AssembledArticle } from '../agents/assembler.js';
+import { type AssembledArticle, runAssembler } from '../agents/assembler.js';
 import type { PromptContext } from '../agents/context.js';
 import type { UsageTracker } from '../llm/index.js';
 import { assembleWithRepair, type RepairedAssembly } from './complianceRepair.js';
@@ -51,4 +51,14 @@ export async function assembleWithCheckedGraphics(
   await keepGraphics(graphics);
   const checked: ArticleRow = { ...article, draft_md: graphics.body };
   return { ...(await assembleWithRepair(ctx, checked, offers, tracker, repairModel)), graphics };
+}
+
+/**
+ * A page that has been through the assembly above, assembled again once words
+ * were cut from it. A cut never touches a graphic (content/cuts.ts), so there
+ * are none to settle, and nothing is reworded: a repair would write into a page
+ * that has been read. A breach is thrown, and the cut is not kept.
+ */
+export function assembleAfterCuts(ctx: PromptContext, article: ArticleRow, offers: ProductOffer[]): Promise<AssembledArticle> {
+  return runAssembler(ctx, article, offers);
 }

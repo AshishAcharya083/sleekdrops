@@ -27,7 +27,7 @@ import { activePlatforms } from './platforms.js';
 import { requeueInPlace } from './retry.js';
 import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
-import type { ArticleRow } from './types.js';
+import { createArticleFromTopic } from './topicArticle.js';
 
 // Don't pile up suggestions nobody has triaged yet. Counted per platform, since
 // each platform's suggestions are triaged on their own; a platform's
@@ -39,7 +39,10 @@ const TICK_INTERVAL_MS = 60_000;
 /** How soon a site that starts its own articles searches again once it has no topic left to pick. */
 const EMPTY_SCOUT_INTERVAL_HOURS = 6;
 
-/** How long the topic picker may think before the first topic in line is taken instead. */
+/**
+ * How long the topic picker may think before the first topic in line is taken
+ * instead. Far less than the engine gives a call: the clock waits for it.
+ */
 const PICK_TIMEOUT_MINUTES = 3;
 
 const defaultLog = createLogger('scheduler');
@@ -117,7 +120,7 @@ async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDep
   if (topics.length === 1) return { topic: first, pickedBy: 'order', session: null };
 
   const usage = new UsageTracker();
-  const startedAt = new Date();
+  const startedAt = Date.now();
   let model: string | null = null;
   const run = (outcome: Pick<FinishedSession, 'status' | 'summary' | 'error'>): TopicChoice['session'] => ({
     platform_id: platform.id,
@@ -126,7 +129,7 @@ async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDep
     kind: 'pipeline',
     attempt: 1,
     usage,
-    started_at: startedAt,
+    elapsed_ms: Date.now() - startedAt,
     ...outcome,
   });
   try {
@@ -165,8 +168,7 @@ async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDep
  * Start an article from the chosen topic, unless something changed while it
  * was being chosen. The lock and the second look at the day keep two agents
  * from starting one each; the topic's own status keeps a person's decision on
- * it. Both writes are one statement, so a failed insert leaves the topic
- * waiting.
+ * it.
  */
 async function commissionArticle(platform: Platform, choice: TopicChoice, deps: SchedulerDeps): Promise<string | null> {
   const settings = await dailySettings(platform.id);
@@ -174,20 +176,10 @@ async function commissionArticle(platform: Platform, choice: TopicChoice, deps: 
     await lockAdvisoryXact(client, 'daily-topic', platform.id);
     const day = await daySoFar(platform, client);
     if (day.retryId !== null || dailyPlan(settings, day).state !== 'due') return null;
-    const { rows } = await client.query<Pick<ArticleRow, 'id' | 'edition_id' | 'post_type'>>(
-      `WITH picked AS (
-         UPDATE topics t SET status = 'approved', updated_at = now()
-          WHERE t.id = $1 AND t.platform_id = $2 AND t.status = 'suggested' RETURNING t.*
-       )
-       INSERT INTO articles (platform_id, edition_id, topic_id, title, category, post_type,
-                             hero_image_url, hero_alt, event_starts_at, profile_version, daily_auto)
-       SELECT t.platform_id, t.edition_id, t.id, t.title, t.category, t.post_type,
-              t.hero_image_url, t.hero_alt, t.event_starts_at, p.profile_version, true
-         FROM picked t JOIN platforms p ON p.id = t.platform_id
-       RETURNING id, edition_id, post_type`,
-      [choice.topic.id, platform.id],
+    return createArticleFromTopic(
+      { platformId: platform.id, topicId: choice.topic.id, from: 'suggested', dailyAuto: true },
+      client,
     );
-    return rows[0] ?? null;
   });
   if (article) {
     const properties = {
@@ -247,7 +239,8 @@ export async function scheduleScout(
 
 /**
  * One pass over every active platform: queue its scout when due and start its
- * next article. Never rejects - each failure is one error line.
+ * next article. The platforms are seen to side by side, so none waits for
+ * another's topic picker. Never rejects - each failure is one error line.
  */
 export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   const log = deps.log ?? defaultLog;
@@ -262,12 +255,15 @@ export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   try {
     // A killed worker's request goes back onto the same durable queue.
     await recoverStaleScoutRuns();
-    for (const platform of await (deps.platforms ?? activePlatforms)()) {
-      // One platform's failure (a bad setting, a missing edition) must not stop
-      // the others from being scheduled.
-      await scheduleScout(platform, new Date(), deps).catch(failed('schedule_scout', platform.id));
-      await scheduleArticle(platform, deps).catch(failed('schedule_daily_article', platform.id));
-    }
+    const platforms = await (deps.platforms ?? activePlatforms)();
+    await Promise.all(
+      platforms.map(async (platform) => {
+        // One platform's failure (a bad setting, a missing edition) must not stop
+        // the others from being scheduled.
+        await scheduleScout(platform, new Date(), deps).catch(failed('schedule_scout', platform.id));
+        await scheduleArticle(platform, deps).catch(failed('schedule_daily_article', platform.id));
+      }),
+    );
   } catch (err) {
     failed('scheduler_tick')(err);
   }

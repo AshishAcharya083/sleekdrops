@@ -257,6 +257,10 @@ test('a row the frontmatter schema would refuse is dropped, not shipped', () => 
   assert.equal(rows.length, 1);
   assert.equal(rows[0].sourceUrl, undefined, 'an unopenable link is dropped, the figure is not');
   assert.equal(rows[0].date, undefined);
+  const [row] = pageClaims([
+    claim({ measuredValue: '1,684 nits', measuredBy: 'Notebookcheck', measuredSourceUrl: 'http:///url?q=x', measuredOn: '2026-06-31' }),
+  ]);
+  assert.deepEqual([row.value, row.sourceUrl, row.date], ['1,684 nits', undefined, undefined]);
 });
 
 test('coverage of the sibling model is not coverage of this one', () => {

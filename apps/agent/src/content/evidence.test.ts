@@ -432,6 +432,8 @@ test('a date only survives when the source actually gave one', () => {
   assert.equal(normaliseDate('2026-9'), '2026-09');
   assert.equal(normaliseDate('recently'), null);
   assert.equal(normaliseDate('2026-09-32'), null);
+  assert.equal(normaliseDate('2026-06-31'), null);
+  assert.equal(normaliseDate('2026-2-29'), null);
   assert.equal(normaliseDate('2026-13'), null);
   assert.equal(normaliseDate('1899'), null);
   assert.equal(normaliseDate(''), null);

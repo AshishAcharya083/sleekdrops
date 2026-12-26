@@ -8,6 +8,9 @@
 import type { Settings } from './api.ts';
 import { plural } from './format.ts';
 
+/** The most articles a day a site may be set to. Mirrors autoArticlesPerDaySchema in the agent app. */
+export const MAX_AUTO_ARTICLES_PER_DAY = 10;
+
 /** Where a site stands with today's automated articles. Mirrors DAILY_PLAN_STATES in the agent app. */
 export type DailyPlanState =
   | 'off'
@@ -24,8 +27,9 @@ export type DailyPlanState =
 export interface DailyPlan {
   state: DailyPlanState;
   per_day: number;
+  /** Of the articles started today, how many have gone out. */
   published: number;
-  /** Of today's, how many the approver held for a person. */
+  /** And how many the approver held for a person. */
   held: number;
   /** When the next one may start; null when it does not wait on the clock. */
   next_at: string | null;
@@ -43,7 +47,7 @@ export function dailyPlanNote(plan: DailyPlan, showTime: (iso: string | null) =>
   const held = plan.held > 0 ? `, ${plan.held} held for you` : '';
   const today = (rest: string): DailyPlanNote => ({
     tone: 'info',
-    text: `${plan.published} of ${wanted} published today${held}. ${rest}`,
+    text: `Today's automated articles: ${plan.published} of ${plan.per_day} out${held}. ${rest}`,
   });
   switch (plan.state) {
     case 'off':
@@ -58,7 +62,7 @@ export function dailyPlanNote(plan: DailyPlan, showTime: (iso: string | null) =>
     case 'running':
       return today('One is in progress.');
     case 'done':
-      return today(`The next day's start from ${showTime(plan.next_at)}.`);
+      return today(`The next day's articles start from ${showTime(plan.next_at)}.`);
     case 'waiting':
       return today(`The next one starts from ${showTime(plan.next_at)}.`);
     case 'out_of_tries':

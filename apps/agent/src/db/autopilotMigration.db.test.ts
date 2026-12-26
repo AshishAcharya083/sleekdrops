@@ -17,7 +17,8 @@ if (reachable) {
 
 const { getSetting, pool, q, setSetting } = await import('./pool.js');
 const { migrate } = await import('./migrate.js');
-const { insertArticle } = await import('./testFixtures.js');
+const { checkConstraintValues, insertArticle, sqlState } = await import('./testFixtures.js');
+const { FAILURE_CLASSES } = await import('../pipeline/failures.js');
 
 const THIN = 'Evidence is too thin to write a guide from: owner reviews 0/3.';
 
@@ -70,6 +71,12 @@ test('a site on its daily switch keeps one article a day, and the others stay of
 
 test('only an article its evidence stopped is filed as turned down on its content', { skip }, async () => {
   assert.deepEqual(await classes(), EXPECTED);
+});
+
+test('an article is filed under the classes the pipeline has, or under none', { skip }, async () => {
+  assert.deepEqual(await checkConstraintValues('articles', 'articles_failure_class_check'), [...FAILURE_CLASSES]);
+  const file = "UPDATE articles SET failure_class = 'unheard-of' WHERE title = 'engine fault'";
+  assert.equal(await sqlState(file), '23514', 'a check violation');
 });
 
 test('running the migration again changes nothing, a number saved since included', { skip }, async () => {

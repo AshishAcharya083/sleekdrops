@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   formatOfferPrice,
   offerCoverage,
+  offerEvidence,
   offerLinkRow,
   offerPriceIsStale,
   pickOfferFrom,
@@ -71,6 +72,20 @@ test('the pick carries the price, the day it was seen and the pre-order promise'
     preorder: true,
     releaseDate: '2026-10-02',
   });
+});
+
+test('an offer is evidence for the price as the page prints it, and names who entered it', () => {
+  assert.deepEqual(offerEvidence(offer()), {
+    product: 'Google Pixel 11 Pro',
+    merchant: 'JB Hi-Fi',
+    price: 'A$1,699',
+    priceSeenOn: '2026-09-18',
+    preorder: false,
+    releaseDate: null,
+    enteredBy: "the site's own editor",
+  });
+  const fed = offerEvidence(offer({ product_name: '', price: null, source: 'feed' }));
+  assert.deepEqual([fed.product, fed.price, fed.enteredBy], ['pixel-11-pro', null, "a merchant's feed"]);
 });
 
 test('an offer with no price ships no stamp rather than an empty one', () => {

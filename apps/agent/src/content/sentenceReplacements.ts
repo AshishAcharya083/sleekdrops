@@ -37,16 +37,18 @@ function rejection({ original, replacement }: SentenceReplacement, text: string)
 
 /**
  * Each acceptable replacement applied in order, to every place its original
- * appears; the rest returned with the reason they were refused.
+ * appears; the rest returned with the reason they were refused. A caller with
+ * rules of its own (cuts.ts) passes what decides that in place of the ones above.
  */
 export function applySentenceReplacements(
   text: string,
   replacements: readonly SentenceReplacement[],
+  refusal: (replacement: SentenceReplacement, text: string) => string | null = rejection,
 ): { text: string; rejected: RejectedReplacement[] } {
   let result = text;
   const rejected: RejectedReplacement[] = [];
   for (const replacement of replacements) {
-    const reason = rejection(replacement, result);
+    const reason = refusal(replacement, result);
     if (reason) {
       rejected.push({ ...replacement, reason });
       continue;

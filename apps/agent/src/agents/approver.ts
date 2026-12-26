@@ -8,28 +8,38 @@
 // approval is worked out in pipeline/approval.ts, which looks up every quote it
 // gives, and its edits are held to content/cuts.ts.
 import { z } from 'zod';
+import { shapeOf } from '../lib/replyShape.js';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
-import type { ArticleSource } from '../content/sources.js';
+import type { OfferEvidence } from '../content/offers.js';
 import type { MonetisationMode } from '../platform/types.js';
 import { type PromptContext, siteContext, SOURCE_DISCIPLINE_BY_MODE } from './context.js';
 
 /** The agent id its sessions and its model override carry. */
 export const APPROVER_AGENT = 'approver';
 
-/**
- * How an issue the review raised stands now:
- *  - removed: the page no longer says it.
- *  - supported: the research carries it, in the words quoted.
- *  - derived: worked out on the page from figures the research carries, or
- *    called an assumption by the page itself.
- *  - cosmetic: it is about how the page reads, and misleads nobody.
- *  - open: it stands.
- */
+/** How an issue the review raised stands now. */
 export const ISSUE_VERDICTS = ['removed', 'supported', 'derived', 'cosmetic', 'open'] as const;
 
 export type IssueVerdict = (typeof ISSUE_VERDICTS)[number];
+
+/** What each verdict says, and what the answer has to give with it. */
+const VERDICT_MEANINGS: Readonly<Record<IssueVerdict, string>> = {
+  removed: `the page no longer says it, in any words, or now says only the part of
+  it that is true.`,
+  supported: `the research carries it. Put the words that carry it in "quotes",
+  copied exactly from the research, in whole phrases. Together they must hold
+  every figure in it.`,
+  derived: `the page works it out, or calls it an assumption. Put in "quotes" the
+  words it comes from, copied exactly from the research or the page, and give the
+  working in "why".`,
+  cosmetic: `it is about wording, tone, length, structure, search terms, how
+  strongly the page argues or something it leaves out, and no reader would be
+  misled. Say in "why" how you know. Never use this for a fact.`,
+  open: 'it stands. Say why in one plain sentence.',
+};
 
 export const approverReplySchema = z.object({
   issues: z.array(
@@ -43,20 +53,31 @@ export const approverReplySchema = z.object({
   problems: z.array(z.object({ quote: z.string(), why: z.string() })),
   edits: z.array(z.object({ field: z.enum(APPROVAL_FIELDS), original: z.string(), replacement: z.string() })),
   /** Said outright, so that a page never goes out on an answer that only lists nothing. */
-  canGoOut: z.boolean(),
-  summary: z.string(),
+  canGoOut: z
+    .boolean()
+    .describe('true when the page can go out exactly as it stands; when it cannot, the lists above say why'),
+  summary: z
+    .string()
+    .describe('one or two plain sentences: whether the page can go out as it stands and, if not, the main reason'),
 });
 
 export type ApproverReply = z.infer<typeof approverReplySchema>;
 
 export const closingReplySchema = z.object({
-  checks: z.array(z.object({ number: z.number().int(), ok: z.boolean(), why: z.string().default('') })),
+  checks: z.array(
+    z.object({
+      number: z.number().int(),
+      ok: z.boolean(),
+      why: z.string().default('').describe('what is wrong, or "" when it is ok'),
+    }),
+  ),
 });
 
 export type ClosingReply = z.infer<typeof closingReplySchema>;
 
-/** The dossier without the parts that plan the article instead of evidencing it, and what a person briefed it with. */
+/** The dossier without the parts that plan the article instead of evidencing it, and what a person gave it to work from. */
 export type Evidence = Omit<ResearchDossier, 'keywords' | 'faqIdeas' | 'sufficiency'> & {
+  attachedOffers?: OfferEvidence[];
   operatorBrief?: { instructions: TopicRow['instructions']; references: TopicRow['research_notes'] };
 };
 
@@ -65,9 +86,9 @@ export interface PrintedPage extends EditableText {
   tags: readonly string[];
   heroAlt: string | null;
   /** The structured facts printed beside the body: picks with prices, measured claims, the launch date. */
-  beside: Record<string, unknown>;
+  beside: Omit<PageFacts, 'sources'>;
   /** In the order the body's citation markers count them. */
-  sources: readonly ArticleSource[];
+  sources: NonNullable<PageFacts['sources']>;
 }
 
 export interface ApproverInput {
@@ -135,6 +156,15 @@ may change. Return an empty "edits" list.`;
 const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is. You
 have no web access, and what you remember is not evidence.`;
 
+/** The sources as the page lists them, numbered as its citation markers number them. */
+const sourceLines = (sources: PrintedPage['sources']): string =>
+  sources
+    .map(({ publisher, date, url }, index) => {
+      const from = [publisher, date].filter(Boolean).join(', ');
+      return `[${index + 1}] ${from ? `${from}: ` : ''}${url}`;
+    })
+    .join('\n');
+
 /** The page as a reader gets it, then the research, as both requests show them. */
 function pageAndResearch(ctx: PromptContext, page: PrintedPage, evidence: Evidence | null): string {
   return `THE PAGE
@@ -145,7 +175,7 @@ Dek: ${page.dek}
 Tags: ${page.tags.join(', ') || '(none)'}
 Image description: ${page.heroAlt ?? '(none)'}
 Sources, as the citation markers number them:
-${page.sources.map((source, index) => `[${index + 1}] ${source.publisher}${source.date ? `, ${source.date}` : ''}: ${source.url}`).join('\n') || '(none)'}
+${sourceLines(page.sources) || '(none)'}
 Printed beside the body:
 ${JSON.stringify(page.beside, null, 2)}
 
@@ -184,17 +214,7 @@ come from a source. A fact may stay when one of these is true:
 
 ISSUES. Earlier readings raised the numbered issues below. The page may have
 changed since, and a reading can be wrong. Give each one a verdict:
-- "removed": the page no longer says it, in any words.
-- "supported": the research carries it. Put the words that carry it in "quotes",
-  copied exactly from the research, in whole phrases. Together they must hold
-  every figure in it.
-- "derived": the page works it out, or calls it an assumption. Put in "quotes" the
-  words it comes from, copied exactly from the research or the page, and give the
-  working in "why".
-- "cosmetic": it is about wording, tone, length, structure, search terms or how
-  strongly the page argues, and no reader would be misled. Say in "why" how you
-  know. Never use this for a fact.
-- "open": it stands. Say why in one plain sentence.
+${ISSUE_VERDICTS.map((verdict) => `- "${verdict}": ${VERDICT_MEANINGS[verdict]}`).join('\n')}
 An issue marked [serious] comes from a reviewer who could open live pages, and
 those are newer than the research. The research cannot settle it, so it is never
 "supported" or "derived". Where it says a fact is wrong or out of date, leave it
@@ -207,7 +227,7 @@ mislead a reader and is not already in the issues:
 - a fact credited to the wrong source, or a citation marker on a claim that
   source does not make
 - the page disagreeing with itself or with the research: two prices for one
-  thing, or a title or dek promising what the body denies
+  thing, or a title, dek or heading promising what the body denies
 - a rule, a sum or a comparison that comes out the wrong way round
 - advice on health, safety, money or a bet that goes further than a sourced fact
   in the research, or that another line of the page contradicts
@@ -231,12 +251,7 @@ ${issues.map((issue, index) => `${index + 1}. ${issue}`).join('\n') || '(none)'}
 ${pageAndResearch(ctx, page, evidence)}
 
 Return JSON:
-{"issues": [{"number": number, "verdict": "removed"|"supported"|"derived"|"cosmetic"|"open",
-             "quotes": [string], "why": string}],
- "problems": [{"quote": string, "why": string}],
- "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
- "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
- "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}`,
+${shapeOf(approverReplySchema)}`,
   };
 }
 
@@ -269,7 +284,7 @@ ${[...points.map((point) => `Point: ${point}`), ...changes.map(changeLine)].map(
 ${pageAndResearch(ctx, page, evidence)}
 
 Return JSON:
-{"checks": [{"number": number, "ok": boolean, "why": string}]}`,
+${shapeOf(closingReplySchema)}`,
   };
 }
 

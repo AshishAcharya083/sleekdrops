@@ -8,14 +8,15 @@
 // immediately with the operator-facing reason intact. Either way the card
 // carries the class and the attempt count, so the panel can say whether the
 // failure needs a human or just another run. A run stopped from outside - its
-// budget spent, or its lease taken - is not classified and not retried: the
-// card already says what stopped it, and repeating the attempt would cost the
-// same budget again to learn nothing. A run that meets the Claude
+// budget spent, or its lease taken - is not classified and not retried here:
+// the card already says what stopped it, and repeating the attempt at once
+// would cost the same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
+import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
@@ -66,7 +67,7 @@ import {
 import { assembledColumns, assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
 import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
-import { classifyFailure, MAX_STAGE_ATTEMPTS, retriesAtOnce, stageRetryDelayMs } from './failures.js';
+import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import {
   LEASE_LOST_MESSAGE,
   LEASE_RELEASED,
@@ -250,19 +251,22 @@ export function summariseReview(review: SeoReview): string {
  * would carry on to its next write, and to the model calls between them - and
  * the run that took the article over has already recorded what became of it.
  *
+ * `stamped` names the columns set to the moment of the write.
+ *
  * Exported only so a test can drive the guard against a real row: every stage
  * body that uses it is in this file.
  */
 export async function updateArticle(
   article: ArticleRow,
   fields: Record<string, unknown>,
+  stamped: readonly string[] = [],
 ): Promise<void> {
-  if (await updateClaimed(article, fields)) return;
+  if (await updateClaimed(article, fields, stamped)) return;
   log.warn('stage output dropped: the article moved on while the stage ran', {
     article_id: article.id,
     stage: article.stage,
     claimed_by: article.claimed_by,
-    columns: Object.keys(fields),
+    columns: [...Object.keys(fields), ...stamped],
   });
   throw new LeaseLostError();
 }
@@ -283,17 +287,25 @@ async function finishArticle(article: ArticleRow, fields: Record<string, unknown
   return false;
 }
 
-/** Ensure the brief's slug doesn't collide with another article. */
-async function uniqueSlug(articleId: string, want: string): Promise<string> {
+/**
+ * The brief's slug, numbered when another article, a post or a page of the
+ * site has it. Publishing at the slug of a post replaces that post, and one
+ * from before this platform has no article to go by.
+ */
+async function uniqueSlug(article: ArticleRow, want: string): Promise<string> {
+  const ownPost = article.pub_date ? article.slug : null;
   for (let n = 0; n < 20; n++) {
     const candidate = n === 0 ? want : `${want}-${n + 1}`;
-    const clash = await q('SELECT 1 FROM articles WHERE slug = $1 AND id <> $2', [
-      candidate,
-      articleId,
-    ]);
+    if (isSitePage(article.platform_id, candidate)) continue;
+    const clash = await q(
+      `SELECT 1 FROM articles WHERE slug = $1 AND id <> $2
+       UNION ALL
+       SELECT 1 FROM posts WHERE platform_id = $3 AND slug = $1 AND slug IS DISTINCT FROM $4`,
+      [candidate, article.id, article.platform_id, ownPost],
+    );
     if (clash.length === 0) return candidate;
   }
-  return `${want}-${articleId.slice(0, 8)}`;
+  return `${want}-${article.id.slice(0, 8)}`;
 }
 
 /** Where a finished stage sends the article, and the line its session carries. */
@@ -397,7 +409,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'outline': {
       const brief = await runOutliner(ctx, article, model!, tracker);
-      brief.slug = await uniqueSlug(article.id, brief.slug);
+      brief.slug = await uniqueSlug(article, brief.slug);
       // The shape goes in its own column as well as inside the brief: the
       // brief is what carries it into the writer and reviewer prompts, the
       // column is the record of the decision an operator can see and query.
@@ -445,14 +457,17 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
           ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
           : {};
-      await updateArticle(article, {
-        draft_md: revised.body,
-        ...retitled,
-        revision_round: article.revision_round + 1,
-        // Admin feedback is consumed by exactly one edit pass.
-        feedback: null,
-        ...(article.feedback ? { feedback_applied_at: new Date().toISOString() } : {}),
-      });
+      await updateArticle(
+        article,
+        {
+          draft_md: revised.body,
+          ...retitled,
+          revision_round: article.revision_round + 1,
+          // Admin feedback is consumed by exactly one edit pass.
+          feedback: null,
+        },
+        article.feedback ? ['feedback_applied_at'] : [],
+      );
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
         'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
       }`;
@@ -499,7 +514,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       // editorial feedback loop all come back here with it set.
       const firstPublish = article.published_at === null;
       const result = await runPublisher(article);
-      await updateArticle(article, { published_at: new Date().toISOString() });
+      await updateArticle(article, {}, ['published_at']);
       if (article.topic_id) {
         await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
           article.topic_id,
@@ -919,8 +934,9 @@ async function runStageAttempts(
         if (err instanceof StageTimeoutError) {
           // Terminal whatever the taxonomy would make of the word "timeout":
           // a stage that spent its whole budget and stopped is not a hiccup,
-          // and another attempt costs the same budget again to find out. It
-          // is the operator's to retry, from the card that says so.
+          // and another attempt costs the same budget again to find out. It is
+          // the operator's to retry, from the card that says so, or the daily
+          // scheduler's when the site started the article itself.
           await finishSession('timed_out', `${stage} timed out`, err.message);
           // The article keeps its stage and everything the run had written: a
           // half-finished draft is the operator's to look at and retry from,
@@ -971,9 +987,8 @@ async function runStageAttempts(
         }
 
         const message = scrubSecrets(err instanceof Error ? err.message : String(err));
-        const verdict = classifyFailure(err);
-        const { failureClass, signal } = verdict;
-        const retrying = retriesAtOnce(verdict, attempt);
+        const { failureClass, signal } = classifyFailure(err);
+        const retrying = failureClass === 'transient' && attempt < MAX_STAGE_ATTEMPTS;
 
         await finishSession(
           'failed',

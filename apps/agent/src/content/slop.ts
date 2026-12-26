@@ -74,6 +74,12 @@ export interface SlopFinding {
   fix: string;
 }
 
+/** The rules that find another article of the site inside this one. */
+export const COPIED_PASSAGE_RULES = {
+  passage: 'Verbatim passage recycled from a published article',
+  opening: 'Opening reused from a published article',
+} as const;
+
 export interface SlopReport {
   /** 0-100, 100 = clean. Below 70 is a high-severity failure. */
   score: number;
@@ -1999,7 +2005,7 @@ function corpusFindings(markdown: string, corpus: CorpusArticle[]): SlopFinding[
       const passage = tokens.slice(from, from + worstRun.words).map((t) => t.word).join(' ');
       out.push({
         category: 'repetition',
-        rule: 'Verbatim passage recycled from a published article',
+        rule: COPIED_PASSAGE_RULES.passage,
         matches: [excerpt(passage, 120)],
         lines: [draft[worstRun.run.at].line],
         count: worstRun.words,
@@ -2064,7 +2070,7 @@ function corpusFindings(markdown: string, corpus: CorpusArticle[]): SlopFinding[
       const openingLine = proseTokens(lines)[0]?.line ?? 1;
       out.push({
         category: 'repetition',
-        rule: 'Opening reused from a published article',
+        rule: COPIED_PASSAGE_RULES.opening,
         matches: similar
           .slice(0, EXAMPLES_PER_RULE)
           .map((m) => `${m.doc.slug} (${Math.round(m.similarity * 100)}%): ${excerpt(openingSentence(m.doc.body), 60)}`),

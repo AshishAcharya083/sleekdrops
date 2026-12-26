@@ -13,7 +13,7 @@
 // The web sweep still runs first and unconditionally. It is the evidence
 // floor — breadth the model does not have to think to ask for — and the search
 // tool is what the model uses on top of it to check the specifics that matter.
-import { chatJson, requireKeys, type ShapeCheck, UsageTracker } from '../llm/index.js';
+import { chatJson, requireKeys, type ShapeCheck, UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { atMostAtOnce } from '../lib/atMostAtOnce.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
@@ -548,6 +548,13 @@ Example shape: {${strata.map((s) => `"${s.key}": ["...", "..."]`).join(', ')}}`,
     },
   };
 
+  // Nothing usable, from searches that mostly failed, says nothing about the topic.
+  const blameSearch = (err: unknown): never => {
+    const fellShort = err instanceof EvidenceGateError || err instanceof UnusableJsonError;
+    const down = fellShort ? sweeps.find(mostlyFailed) : undefined;
+    throw down ? new SearchOutageError(down) : err;
+  };
+
   // De-duped: two strata can land on the same phrasing, and a repeated query
   // is a search that returns what we already have.
   const searches = await researchSweep([...new Set(planned.flatMap((s) => s.queries))], recorded);
@@ -707,7 +714,7 @@ Return JSON:
     },
     tracker,
     dossierCheck(article.post_type, eventStartsAt !== null, !!sports),
-  );
+  ).catch(blameSearch);
 
   // Normalize defensively - downstream link integrity, tiering and the
   // evidence gate all depend on this shape being real rather than claimed.
@@ -724,18 +731,13 @@ Return JSON:
   // checked, by a reader or by the stages after this one.
   const checkable = <T extends Partial<ResearchDossier>>(found: T): T => (brief ? found : withSourcedFactsOnly(found));
   const normalised = checkable(normaliseDossier(dossier, sports));
-  try {
-    return await sweepUntilSufficient(normalised, article, async (shortfalls) => {
-      const addition = checkable(
-        await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, recorded),
-      );
-      // Both sports passes filter every price during normalisation.
-      return eventStartsAt && !sports ? withCitedPricesOnly(addition) : addition;
-    }, sports);
-  } catch (err) {
-    const down = err instanceof EvidenceGateError ? sweeps.find(mostlyFailed) : undefined;
-    throw down ? new SearchOutageError(down) : err;
-  }
+  return sweepUntilSufficient(normalised, article, async (shortfalls) => {
+    const addition = checkable(
+      await runTargetedResweep(ctx, article, topic, normalised, shortfalls, model, tracker, recorded),
+    );
+    // Both sports passes filter every price during normalisation.
+    return eventStartsAt && !sports ? withCitedPricesOnly(addition) : addition;
+  }, sports).catch(blameSearch);
 }
 
 /** When the event an event-bound article previews starts; null when it is not event-bound. */

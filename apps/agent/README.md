@@ -18,7 +18,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 7 | `writer` | write | Full markdown draft in the site voice; answer-first sections, sourced claims, products linked only as `/go/<slug>` with mandated placements (tables, per-product CTAs, conclusion) |
 | 8 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 9 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
-| 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the stage fails for a person |
+| 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the article is turned down |
 | 11 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
 | 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). No web search |
 | 13 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
@@ -31,7 +31,8 @@ the post type needs, and where that evidence is actually gathered. The bar is
 per post type (a guide carries the full owner set, a trend article is held to
 sourcing depth, and so is everything on a betting site but a preview) and eases
 for categories with no Australian owner corpus. A fact counts only with an
-address a reader can open, unless a person's own brief supplied it.
+address a reader can open. In an article whose topic a person briefed by hand,
+no fact needs one.
 Widen the topic brief or re-run research; there is nothing to fix in the draft,
 because there is no draft.
 
@@ -51,8 +52,8 @@ publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
-A web search that was down for most of a research sweep is `transient` too, but the card fails at once: the search stays down for hours, and every retry would pay for the same research again.
-Any other failure goes straight to `failed` on the first attempt, because another run reaches the same verdict.
+Any other failure goes straight to `failed` on the first attempt, because another run right after it reaches the same verdict.
+It is an `outage` when the web search was down for most of a research sweep: the search stays down for hours, and every retry would pay for the same research again.
 It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
 The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.
 
@@ -80,19 +81,25 @@ The model answers and code decides what the answer comes to
 - An issue it does not mention stays open, and so does a problem it found itself.
 - A claim it calls supported needs the words from the research that carry it, one
   it calls worked out needs what it starts from and the working, and those words
-  are looked up. A claim it calls removed must be gone from the page.
+  are looked up.
+- A claim it calls removed is looked up on the page. It stays open while its words
+  are there, and when the page cannot show that it is gone, the closing check has
+  to clear it.
 - What the SEO reviewer itself called serious may come from a live page newer than
-  the research, so the research never settles it. The words have to go.
+  the research, so the research never settles it. The words it quotes have to go.
+  When only some of them have, or when an earlier review raised it and the editor
+  may have put it right around them, the closing check has to clear it.
 - An edit cuts words or says the same thing shorter (`content/cuts.ts`). One that
-  brings in a figure, a name, a link or a citation, that breaks a table, that
-  takes out only a "not", or that together with the others cuts more than 15% of
+  brings in a figure, a name, a link, a citation or a "not", that breaks a table,
+  that takes out only a "not", or that together with the others cuts more than 15% of
   the article is refused.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
 - Some reviews hold the page without a reading: nothing in it that the top
-  search results do not already say, no position taken, no fact to check, or
-  more than 12 facts the research does not support.
+  search results do not already say, no position taken, no fact to check, a
+  passage or an opening it shares with another article of the site, or more than
+  12 facts the research does not support.
 
 The decision, its reasons and every edit are kept in `articles.approval` and
 shown on the article's page.
@@ -512,6 +519,9 @@ What the log says:
   - Any other failure, such as an engine fault, a timeout or a missing credential,
     is run again after an hour, 3 attempts in all. The day's last topic still gets
     its own, so a day can end up to two tries over.
+  - An article the web search stopped keeps its topic and is run again every 3
+    hours until the search is back, for up to a day. Those runs are not counted,
+    and no other topic is started meanwhile.
   - An article the approver holds waits for you and does not count as published.
     Another topic takes its place, until 2 wait for each article due so far that day.
   - With no suitable topic waiting, the topic scout searches again after 6 hours
@@ -944,7 +954,7 @@ answers 409 for a platform that does not earn through betting links.
   the published-posts check)
 - `articles` — the work unit ("card"): stage, status, dossier/keyword plan/
   brief/draft/review/frontmatter/approval JSONB, revision round, error, failure
-  class (`transient`/`content`/`genuine`) and the attempts the last stage run took
+  class (`transient`/`outage`/`content`/`genuine`) and the attempts the last stage run took
 - `agent_sessions` — one row per agent run: model, tokens in/out, cost USD,
   duration, summary/error
 - `settings` — publish_mode, automated articles per day, per-agent models,

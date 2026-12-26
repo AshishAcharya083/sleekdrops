@@ -11,6 +11,7 @@
 // `fact` and `sourceUrl` - including the rows already in Postgres, written
 // before the researcher was tiered.
 import { claimTier, cohortRaterFor } from './claims.js';
+import { isCalendarDate } from '../lib/calendarDate.js';
 import { hostLabel } from '../lib/hostLabel.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 
@@ -113,12 +114,9 @@ function claimRowTier(claim: DossierClaim): SourceTier {
   return cohortRaterFor(claim.measuredBy, claim.measuredSourceUrl) === null ? 'unknown' : 'aggregator';
 }
 
-/** The three date shapes a source may carry; anything else is not a date. */
-const SOURCE_DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
-
 function statedDate(date: string | null | undefined): string | undefined {
   const stated = date?.trim();
-  return stated && SOURCE_DATE.test(stated) ? stated : undefined;
+  return stated && isCalendarDate(stated) ? stated : undefined;
 }
 
 function statedTier(tier: string | null | undefined): SourceTier | undefined {

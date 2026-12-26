@@ -290,6 +290,22 @@ test('a topic is not turned down on searches that mostly failed', async () => {
   assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'fewer than half');
 });
 
+test('a dossier that never came is put down to the searches when they mostly failed', async () => {
+  const outcome = (searches: Omit<SerpRead, 'query'>) =>
+    withModelStub(
+      async ({ prompt }) => (prompt.startsWith('Plan web research') ? '{}' : 'I found nothing to go on.'),
+      () =>
+        runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, null, 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query, i) => ({ query, ...(i === 0 ? FOUND : searches) })),
+        }),
+    ).then(
+      () => 'passed',
+      (err: Error) => err.name,
+    );
+  assert.equal(await outcome(REFUSED), 'SearchOutageError');
+  assert.equal(await outcome(FOUND), 'UnusableJsonError');
+});
+
 test('evidence that is there passes, however many searches failed', async () => {
   const { sufficiency } = await researchGuide(sufficient(), {}, { search: (_sweep, query) => (query > 0 ? REFUSED : FOUND) });
   assert.equal(sufficiency?.pass, true);

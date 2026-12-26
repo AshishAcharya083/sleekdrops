@@ -3,7 +3,8 @@
 // An answer is only words, so whatever can be looked up is looked up: the words
 // an issue is about, on the page; the words that are said to carry a fact, in
 // the research. An issue the answer does not mention stays open, and so does one
-// whose verdict does not hold up.
+// whose verdict does not hold up. What is called removed and cannot be seen to
+// be gone is put to the closing check.
 import type { ApproverReply } from '../agents/approver.js';
 import { ISSUE_PREFIX } from '../agents/seoReviewer.js';
 import { numbersIn } from '../content/graphics.js';
@@ -14,7 +15,7 @@ import type { SeoReview } from './types.js';
 /** Characters of a claim or an issue a reason quotes. */
 export const REASON_CHARS = 240;
 
-/** Fewest words that prove anything, over all the quotes: "the" and "$24.95" are in any research. */
+/** Fewest words that prove anything, over all the quotes: "the" and "$24.95" are in any research, and on any page. */
 const PROOF_WORDS = 4;
 
 /** Issue classes about how a page is written, which never keep one from going out. */
@@ -26,9 +27,6 @@ const STYLE_PREFIXES: readonly string[] = [
   ISSUE_PREFIX.assembly,
 ];
 
-/** How a problem the approver found is put to it again, as an issue to settle like the review's own. */
-const FOUND_PREFIX = 'Found on an earlier reading - ';
-
 /**
  * What an issue is about, which says what can settle it:
  *  - fact: something the page states. The research or a cut settles it.
@@ -39,6 +37,7 @@ const FOUND_PREFIX = 'Found on an earlier reading - ';
 type IssueAbout = 'fact' | 'finding' | 'other';
 
 type ReviewIssue = SeoReview['issues'][number];
+type Problem = ApproverReply['problems'][number];
 type Verdict = ApproverReply['issues'][number];
 
 /** Something the approver has to give a verdict on. */
@@ -47,84 +46,25 @@ export interface OpenIssue {
   /** How the reviewer would put it right; empty unless it wrote the issue itself. */
   fix: string;
   about: IssueAbout;
-  /** The words of the page it is about; null when it quotes none. */
+  /** The claim it is about; null when it quotes none. */
   claim: string | null;
+  /** What it says, for the person who settles it when the approver cannot. */
+  title: string;
+  /** The words it quotes that the page had when the approver was first asked about it. */
+  onPage: readonly string[];
   /** The approver's edits when it was raised; null when others may have changed the page since. */
   raisedAfter: number | null;
 }
 
-/** Each issue once, without the ones about style. */
-function ofSubstance(issues: readonly ReviewIssue[]): ReviewIssue[] {
-  const each = new Map(issues.map((issue) => [issue.issue, issue]));
-  return [...each.values()].filter(({ issue }) => !STYLE_PREFIXES.some((prefix) => issue.startsWith(prefix)));
-}
-
-function openIssue({ issue: text, fix, severity }: ReviewIssue, raisedAfter: number | null): OpenIssue {
-  if (text.startsWith(ISSUE_PREFIX.claim)) {
-    const claim = /^(?:\[\w+\] )?"([\s\S]*?)"(?: - |$)/.exec(text.slice(ISSUE_PREFIX.claim.length))?.[1] ?? null;
-    return { text, fix: '', about: 'fact', claim, raisedAfter };
-  }
-  const written = !Object.values(ISSUE_PREFIX).some((prefix) => text.startsWith(prefix));
-  return {
-    text,
-    fix: written ? fix : '',
-    about: written && severity === 'high' ? 'finding' : 'other',
-    claim: null,
-    raisedAfter,
-  };
-}
-
-/** The issues the approver has to settle, from this review and the ones before it. */
-export function issuesToSettle(review: SeoReview | null): OpenIssue[] {
-  const own = ofSubstance(review?.issues ?? []);
-  const earlier = ofSubstance(review?.earlierIssues ?? []).filter(({ issue }) => !own.some((other) => other.issue === issue));
-  // This review read the page as it stands, so only the approver can have changed it since.
-  return [...own.map((issue) => openIssue(issue, 0)), ...earlier.map((issue) => openIssue(issue, null))];
-}
-
-/** The high issues a review leaves for the ones after it, its own and the ones it was left. */
-export function issuesToCarry(review: SeoReview | null): ReviewIssue[] {
-  const high = [...(review?.issues ?? []), ...(review?.earlierIssues ?? [])].filter(({ severity }) => severity === 'high');
-  return ofSubstance(high);
-}
-
-/** The issue as the approver reads it. */
-export function asked({ text, fix, about }: OpenIssue): string {
-  return `${about === 'finding' ? '[serious] ' : ''}${text}${fix ? ` Suggested fix: ${fix}` : ''}`;
-}
-
-/** The issues the next reading settles: these, and what this one found that is not among them. */
-export function withFound(
-  issues: readonly OpenIssue[],
-  problems: ApproverReply['problems'],
-  raisedAfter: number,
-): OpenIssue[] {
-  const known = new Set(issues.map(({ claim }) => claim !== null && asRead(claim)));
-  const found = problems.filter(({ quote }) => !known.has(asRead(quote)));
-  return [
-    ...issues,
-    ...found.map(
-      ({ quote, why }): OpenIssue => ({
-        text: `${FOUND_PREFIX}"${quote}" - ${why}`,
-        fix: '',
-        about: 'fact',
-        claim: quote,
-        raisedAfter,
-      }),
-    ),
-  ];
-}
+// ── Looking words up ────────────────────────────────────────────────────────
 
 const CITATION_MARKERS = /\[\d{1,3}\]/g;
 const withoutMarkers = (text: string): string => text.replace(CITATION_MARKERS, '');
+const straightQuotes = (text: string): string => text.replace(/[‘’‛`]/g, "'").replace(/[“”„]/g, '"');
 
 /** Text as a reader sees it: no markup, one case, one kind of quote mark and dash, single spaces. */
 function asRead(text: string): string {
-  return withoutLinkAddresses(text)
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[‘’‛`]/g, "'")
-    .replace(/[“”„]/g, '"')
+  return straightQuotes(withoutLinkAddresses(text).normalize('NFKC').toLowerCase())
     .replace(/[‐-―−]/g, '-')
     .replace(/\\(?=["\\/|])/g, '')
     .replace(/[*_|#>]+/g, ' ')
@@ -160,11 +100,130 @@ function says({ marked, plain }: Lookup, words: string): boolean {
   return false;
 }
 
-/** Whether a claim is on the page, or every part of one quoted with a gap. */
-function stillSays(page: Lookup, claim: string): boolean {
-  const parts = claim.split(/…|\.{3}/).filter((part) => /[\p{L}\p{N}]/u.test(part));
+/** Whether these words are on the page, or every part of words quoted with a gap. */
+function printed(page: Lookup, words: string): boolean {
+  const parts = words.split(/…|\.{3}/).filter((part) => /[\p{L}\p{N}]/u.test(part));
   return parts.length > 0 && parts.every((part) => says(page, part));
 }
+
+/** What a text quotes, in double marks or single, where it is enough to know again. */
+function quotedIn(text: string): string[] {
+  const straight = straightQuotes(text);
+  const double = [...straight.matchAll(/"([^"]+)"/g)];
+  const single = [...straight.replace(/"[^"]+"/g, ' ').matchAll(/(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)];
+  return [...double, ...single].map(([, words]) => words).filter((words) => countWords([words]) >= PROOF_WORDS);
+}
+
+/** A claim without what the audit wrote around the page's words: "Table row:", "(FAQ)", a second pair of quote marks. */
+const bare = (claim: string): string =>
+  straightQuotes(claim)
+    .replace(/^\p{L}[\p{L} ]{0,30}: /u, '')
+    .replace(/\s*\([^()]*\)$/, '')
+    .replace(/^(["'])(.*)\1$/s, '$2');
+
+/** The words an issue quotes that this page has: a claim whole when it is there whole, or else what it quotes. */
+function quotedOnPage(text: string, claim: string | null, page: Lookup): string[] {
+  if (claim === null) return quotedIn(text).filter((words) => printed(page, words));
+  if (printed(page, claim)) return [claim];
+  const parts = new Set([...bare(claim).split(' / ').map(bare), ...quotedIn(claim)]);
+  return [...parts].filter((words) => countWords([words]) >= PROOF_WORDS && printed(page, words));
+}
+
+/** The issue's words that are still on the page. */
+const stillThere = ({ onPage }: OpenIssue, page: Lookup): string[] => onPage.filter((words) => printed(page, words));
+
+/** The figures of its claim that are on the page and not in the research: the claim again, or a sum the page works out. */
+function figuresLeft({ claim }: OpenIssue, page: Lookup, research: Lookup): number[] {
+  const [onPage, researched] = [page, research].map(({ plain }) => numbersIn(plain));
+  return numbersIn(withoutMarkers(claim ?? '')).filter((figure) => onPage.includes(figure) && !researched.includes(figure));
+}
+
+// ── What there is to settle ─────────────────────────────────────────────────
+
+/** Each issue once, without the ones about style. */
+function ofSubstance(issues: readonly ReviewIssue[]): ReviewIssue[] {
+  const each = new Map(issues.map((issue) => [issue.issue, issue]));
+  return [...each.values()].filter(({ issue }) => !STYLE_PREFIXES.some((prefix) => issue.startsWith(prefix)));
+}
+
+function reviewIssue({ issue: text, fix, severity }: ReviewIssue, raisedAfter: number | null, page: Lookup): OpenIssue {
+  if (text.startsWith(ISSUE_PREFIX.claim)) {
+    const claim = /^(?:\[\w+\] )?"([\s\S]*?)"(?: - |$)/.exec(text.slice(ISSUE_PREFIX.claim.length))?.[1] ?? null;
+    const title = claim === null ? text : `Not in the research: "${excerpt(claim, REASON_CHARS)}"`;
+    return { text, fix: '', about: 'fact', claim, title, onPage: claim === null ? [] : quotedOnPage(text, claim, page), raisedAfter };
+  }
+  const written = !Object.values(ISSUE_PREFIX).some((prefix) => text.startsWith(prefix));
+  return {
+    text,
+    fix: written ? fix : '',
+    about: written && severity === 'high' ? 'finding' : 'other',
+    claim: null,
+    title: text,
+    onPage: quotedOnPage(text, null, page),
+    raisedAfter,
+  };
+}
+
+/** A problem the approver found itself, to settle like the review's own. */
+const foundIssue = ({ quote, why }: Problem, raisedAfter: number, page: Lookup): OpenIssue => ({
+  text: `Found on an earlier reading - "${quote}" - ${why}`,
+  fix: '',
+  about: 'fact',
+  claim: quote,
+  title: `"${excerpt(quote, REASON_CHARS)}"`,
+  onPage: quotedOnPage(quote, quote, page),
+  raisedAfter,
+});
+
+/** The issues the approver has to settle on this page, from its review and the ones before that. */
+export function issuesToSettle(review: SeoReview | null, page: Lookup): OpenIssue[] {
+  const own = ofSubstance(review?.issues ?? []);
+  const earlier = ofSubstance(review?.earlierIssues ?? []).filter(({ issue }) => !own.some((other) => other.issue === issue));
+  // This review read the page as it stands, so only the approver can have changed it since.
+  return [
+    ...own.map((issue) => reviewIssue(issue, 0, page)),
+    // An earlier count of claims names none, and this review has counted again.
+    ...earlier.map((issue) => reviewIssue(issue, null, page)).filter(({ about, claim }) => about !== 'fact' || claim !== null),
+  ];
+}
+
+/** The high issues a review leaves for the ones after it, its own and the ones it was left. */
+export function issuesToCarry(review: SeoReview | null): ReviewIssue[] {
+  const high = [...(review?.issues ?? []), ...(review?.earlierIssues ?? [])].filter(({ severity }) => severity === 'high');
+  return ofSubstance(high);
+}
+
+/** The issue as the approver reads it. */
+export function asked({ text, fix, about }: OpenIssue): string {
+  return `${about === 'finding' ? '[serious] ' : ''}${text}${fix ? ` Suggested fix: ${fix}` : ''}`;
+}
+
+/** The issues the next reading settles: these, and what this one found that is not among them. */
+export function withFound(
+  issues: readonly OpenIssue[],
+  problems: readonly Problem[],
+  { edits, page }: Pick<Ground, 'edits' | 'page'>,
+): OpenIssue[] {
+  const known = new Set(issues.map(({ claim }) => claim !== null && asRead(claim)));
+  const found = problems.filter(({ quote }) => !known.has(asRead(quote)));
+  return [...issues, ...found.map((problem) => foundIssue(problem, edits, page))];
+}
+
+// ── Whether an answer settles it ────────────────────────────────────────────
+
+/** What a verdict is held against. */
+export interface Ground {
+  page: Lookup;
+  research: Lookup;
+  /** The approver's edits so far, in this run. */
+  edits: number;
+  /** Whether an earlier run's edits are in the page as well, made after the review or before it. */
+  editedBefore: boolean;
+  mayEdit: boolean;
+}
+
+/** Whether nothing has changed on the page since the issue was raised, as far as this run can tell. */
+const untouched = ({ raisedAfter }: OpenIssue, { edits }: Ground): boolean => raisedAfter !== null && edits <= raisedAfter;
 
 /** Words the quotes have besides the claim they are to prove. */
 function wordsBeside(quotes: readonly string[], claim: string | null): number {
@@ -175,37 +234,33 @@ function wordsBeside(quotes: readonly string[], claim: string | null): number {
   return countWords(beside);
 }
 
-/** What a verdict is held against. */
-export interface Ground {
-  page: Lookup;
-  research: Lookup;
-  /** The approver's edits so far. */
-  edits: number;
-  mayEdit: boolean;
-}
-
 /**
  * What is wrong with a verdict that would settle an issue, or null when it
  * holds up. These are faults in the answer, so the approver may try again.
  */
-function verdictFault(
-  { about, claim, raisedAfter }: OpenIssue,
-  { verdict, quotes: given, why }: Verdict,
-  { page, research, edits }: Ground,
-): string | null {
+function verdictFault(issue: OpenIssue, { verdict, quotes: given, why }: Verdict, ground: Ground): string | null {
+  const { about, claim, onPage, raisedAfter } = issue;
+  const { page, research } = ground;
   const quotes = given.filter((quote) => asRead(quote) !== '');
   const named = (quote: string): string => `"${excerpt(quote, REASON_CHARS)}"`;
+  const saysStill = ([words]: readonly string[]): string => `the page still says ${words === claim ? 'it' : named(words)}`;
   switch (verdict) {
     case 'open':
       return null;
-    case 'removed':
-      if (claim !== null && stillSays(page, claim)) return 'called removed, but the page still says it';
-      return raisedAfter !== null && edits <= raisedAfter
-        ? 'called removed, but nothing has been cut since it was raised'
-        : null;
-    case 'cosmetic':
+    case 'removed': {
+      const left = stillThere(issue, page);
+      // Two cases are for the closing check: some of the words are gone, which may have been the wrong ones, and
+      // all are left of what an earlier review called serious, which the editor may have put right around them.
+      const standing = about === 'fact' || (about === 'finding' && raisedAfter !== null);
+      if (standing && left.length > 0 && left.length === onPage.length) return `called removed, but ${saysStill(left)}`;
+      return untouched(issue, ground) && !ground.editedBefore ? 'called removed, but nothing has been cut since it was raised' : null;
+    }
+    case 'cosmetic': {
       if (about === 'fact') return 'called cosmetic, but it is about a fact';
+      const left = stillThere(issue, page);
+      if (about === 'finding' && left.length > 0) return `called cosmetic, but the review called it serious and ${saysStill(left)}`;
       return why.trim() === '' ? 'called cosmetic, without saying why' : null;
+    }
     case 'supported': {
       if (about === 'finding') return 'called supported, but the review may have seen a page newer than the research';
       if (quotes.length === 0) return 'called supported, with no words from the research';
@@ -228,41 +283,40 @@ function verdictFault(
   }
 }
 
-/** An issue as a person reads it: the words of the page it is about, or its own. */
-function named({ text, claim }: OpenIssue): string {
-  if (claim === null) return excerpt(text, REASON_CHARS);
-  const quoted = `"${excerpt(claim, REASON_CHARS)}"`;
-  return text.startsWith(FOUND_PREFIX) ? quoted : `Not in the research: ${quoted}`;
-}
+const verdictsOn = (reply: ApproverReply, index: number): Verdict[] => reply.issues.filter(({ number }) => number === index + 1);
 
 /** Something that keeps the page from going out. */
 export interface Blocker {
-  /** In words a person can act on. */
-  reason: string;
-  /** The words of the page it is about; null when it quotes none. */
-  quote: string | null;
+  /** What it is about; null when it is the answer itself that cannot be relied on. */
+  issue: OpenIssue | null;
+  /** Why it does; empty when the closing check has still to say. */
+  why: string;
   /** What was wrong with the answer, when the fault is there; null when it is in the page. */
   fault: string | null;
+}
+
+const because = (title: string, why: string): string => (why ? `${title} - ${why}` : title);
+
+/** A blocker in a line a person can act on. */
+export function reasonOf({ issue, why }: Blocker): string {
+  if (issue === null) return `The approver's answer cannot be relied on: ${why}.`;
+  return because(issue.claim === null ? excerpt(issue.title, REASON_CHARS) : issue.title, why);
 }
 
 /** Everything an answer leaves standing between the page and its readers. */
 export function blockersIn(reply: ApproverReply, issues: readonly OpenIssue[], ground: Ground): Blocker[] {
   const unsettled = issues.flatMap((issue, index): Blocker[] => {
-    const verdicts = reply.issues.filter(({ number }) => number === index + 1);
+    const verdicts = verdictsOn(reply, index);
     const open = verdicts.find(({ verdict }) => verdict === 'open');
-    if (open) {
-      const reason = `${named(issue)} - ${open.why.trim() || 'the approver left it open'}`;
-      return [{ reason, quote: issue.claim, fault: null }];
-    }
+    if (open) return [{ issue, why: open.why.trim() || 'the approver left it open', fault: null }];
     const fault =
       verdicts.length === 0
         ? 'the approver gave no verdict on it'
         : verdicts.map((verdict) => verdictFault(issue, verdict, ground)).find((found) => found !== null);
-    if (!fault) return [];
-    return [{ reason: `${named(issue)} - ${fault}`, quote: issue.claim, fault: `Issue ${index + 1}: ${fault}.` }];
+    return fault ? [{ issue, why: fault, fault: `Issue ${index + 1}: ${fault}.` }] : [];
   });
   const found = reply.problems.map(
-    ({ quote, why }): Blocker => ({ reason: `"${excerpt(quote, REASON_CHARS)}" - ${why}`, quote, fault: null }),
+    (problem): Blocker => ({ issue: foundIssue(problem, ground.edits, ground.page), why: problem.why, fault: null }),
   );
   const [stray] = reply.issues.filter(({ number }) => number < 1 || number > issues.length);
   const outOfStep = stray ? [`it answers issue ${stray.number}, and there is none`] : [];
@@ -274,25 +328,42 @@ export function blockersIn(reply: ApproverReply, issues: readonly OpenIssue[], g
   return [
     ...unsettled,
     ...found,
-    ...[...outOfStep, ...overreach, ...unexplained].map(
-      (fault): Blocker => ({ reason: `The approver's answer cannot be relied on: ${fault}.`, quote: null, fault: `The answer: ${fault}.` }),
-    ),
+    ...[...outOfStep, ...overreach, ...unexplained].map((why): Blocker => ({ issue: null, why, fault: `The answer: ${why}.` })),
   ];
 }
 
-/** What is left of the blockers after an edit: a cut settles one whose words were on the page and are no longer. */
-export function leftAfter(blockers: readonly Blocker[], before: Lookup, after: Lookup): Blocker[] {
-  return blockers.filter(({ quote }) => quote === null || !stillSays(before, quote) || stillSays(after, quote));
+/**
+ * What the answer calls removed and nobody can see is gone: no words of it were
+ * ever found on the page, or some of them are left, or a figure of it is, or no
+ * cut of this run can have done it. Any of these can be right, so they do not
+ * hold the page: the closing check reads it for them.
+ */
+export function unconfirmed(reply: ApproverReply, issues: readonly OpenIssue[], ground: Ground): Blocker[] {
+  const unseen = issues.filter((issue, index) => {
+    const verdicts = verdictsOn(reply, index);
+    if (issue.about === 'other' || !verdicts.some(({ verdict }) => verdict === 'removed')) return false;
+    return (
+      issue.onPage.length === 0 ||
+      stillThere(issue, ground.page).length > 0 ||
+      figuresLeft(issue, ground.page, ground.research).length > 0 ||
+      untouched(issue, ground)
+    );
+  });
+  return unseen.map((issue) => ({ issue, why: '', fault: null }));
 }
 
-/**
- * A blocker whose words are cut, as the closing check is asked about it. A
- * figure of it that is still on the page is pointed out: it can be the claim
- * again, in the dek or a chart, or a sum the page works out by itself.
- */
-export function pointToCheck({ reason, quote }: Blocker, page: Lookup, research: Lookup): string {
-  const printed = numbersIn(page.plain);
-  const researched = numbersIn(research.plain);
-  const left = numbersIn(withoutMarkers(quote ?? '')).filter((figure) => printed.includes(figure) && !researched.includes(figure));
-  return left.length > 0 ? `${reason} (The page still has ${left.join(', ')}, and the research does not.)` : reason;
+/** Whether the last cuts may have settled a blocker: it quotes words, and none that were on the page still are. */
+export function maybeCut({ issue }: Blocker, page: Lookup): boolean {
+  if (issue === null || (issue.claim === null && quotedIn(issue.text).length === 0)) return false;
+  return stillThere(issue, page).length === 0;
+}
+
+/** A blocker as the closing check is asked about it, with any figure of its claim that is still on the page. */
+export function pointToCheck(blocker: Blocker, page: Lookup, research: Lookup): string {
+  const { issue, why } = blocker;
+  if (issue === null) return reasonOf(blocker);
+  const left = figuresLeft(issue, page, research);
+  const hint = left.length > 0 ? ` (The page still has ${left.join(', ')}, and the research does not.)` : '';
+  // The issue's own text says why it was raised, when nothing has been said about it since.
+  return `${why ? because(issue.title, why) : issue.text}${hint}`;
 }

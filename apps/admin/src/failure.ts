@@ -6,7 +6,7 @@
  * auto-retries the transient ones. By the time a card is on the board as
  * failed, the interesting question is no longer "did it fail" - the red status
  * badge already says so - it is "does this need me, another topic, or just
- * running again". That is the whole job of this badge.
+ * running again, now or later". That is the whole job of this badge.
  *
  * Pure and dependency-free so it can be unit-tested (see failure.test.ts).
  */
@@ -28,7 +28,8 @@ interface FailedArticle {
   stage_attempts: number;
 }
 
-const RUN_AGAIN_BY_ITSELF =
+/** What becomes of a stopped article without anybody's help. */
+export const RUN_AGAIN_BY_ITSELF =
   'An article the site started itself is run again after an hour, up to 3 attempts.';
 
 export function failureNote(article: FailedArticle): FailureNote | null {
@@ -44,10 +45,19 @@ export function failureNote(article: FailedArticle): FailureNote | null {
         badge: `retry it${tried}`,
         tone: 'amber',
         title:
-          'A model, search or network fault, not a problem with the article: malformed JSON, a timeout, ' +
-          'a dropped connection, a throttled provider or a web search that was down. ' +
+          'A model or network fault, not a problem with the article: malformed JSON, a timeout, ' +
+          'a dropped connection or a throttled provider. ' +
           (attempts > 1 ? 'The pipeline already retried it and kept hitting the same fault. ' : '') +
           `Running it again is usually all it needs. ${RUN_AGAIN_BY_ITSELF}`,
+      };
+    case 'outage':
+      return {
+        label: 'retry it later',
+        badge: `retry it later${tried}`,
+        tone: 'amber',
+        title:
+          'The web search was down, which says nothing about the topic. Running it again works once the ' +
+          'search is back. An article the site started itself is run again every 3 hours, for up to a day.',
       };
     case 'content':
       return {

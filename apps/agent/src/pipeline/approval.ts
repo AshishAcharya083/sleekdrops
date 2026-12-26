@@ -8,8 +8,9 @@
 //
 // A page goes out only on an answer that read it as it stands and asked for
 // nothing more. After the last reading's cuts that answer is the closing check,
-// which looks only at whether they did what they were for.
-import { runAssembler, type AssembledArticle, articleHeroAlt, AssemblyValidationError } from '../agents/assembler.js';
+// which looks only at whether they did what they were for. It is also asked
+// about what an answer calls removed and nothing here can see is gone.
+import { type AssembledArticle, articleHeroAlt, AssemblyValidationError, withArticleHeroAlt } from '../agents/assembler.js';
 import {
   type ApproverReply,
   type ClosingReply,
@@ -19,10 +20,12 @@ import {
   runClosingCheck,
 } from '../agents/approver.js';
 import type { PromptContext } from '../agents/context.js';
-import { MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
+import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
 import { stripComplianceFooter } from '../content/compliance.js';
+import { storedPageFacts } from '../content/contract.js';
 import { applyCuts, type EditableText } from '../content/cuts.js';
-import type { ArticleSource } from '../content/sources.js';
+import { offerEvidence } from '../content/offers.js';
+import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { excerpt } from '../lib/excerpt.js';
 import { plural } from '../lib/plural.js';
 import { UnusableJsonError, type UsageTracker } from '../llm/index.js';
@@ -30,14 +33,18 @@ import {
   asked,
   type Blocker,
   blockersIn,
+  type Ground,
   issuesToSettle,
-  leftAfter,
   type Lookup,
   lookup,
+  maybeCut,
   pointToCheck,
   REASON_CHARS,
+  reasonOf,
+  unconfirmed,
   withFound,
 } from './approvalIssues.js';
+import { assembleAfterCuts } from './checkedAssembly.js';
 import type {
   ApprovalDecision,
   ApprovalEdit,
@@ -61,11 +68,17 @@ export interface ApprovalResult {
 export interface ApprovalDeps {
   read?: typeof runApprover;
   close?: typeof runClosingCheck;
-  assemble?: typeof runAssembler;
+  assemble?: typeof assembleAfterCuts;
+  now?: () => Date;
 }
+
+const COPIED_PASSAGE_ISSUES = Object.values(COPIED_PASSAGE_RULES).map((rule) => `${ISSUE_PREFIX.scan}${rule}`);
 
 /** What the review found that no amount of cutting puts right. */
 function beyondCutting(review: SeoReview | null): string[] {
+  const copied = (review?.issues ?? []).some(({ issue }) => COPIED_PASSAGE_ISSUES.some((found) => issue.startsWith(found)));
+  // Found on its own it does not fail a review, and no cut can say the same thing in other words.
+  if (copied) return ['the review found that part of it repeats another article of the site'];
   if (!review || review.pass) return [];
   const { competitorDelta: delta, positionCheck: position, claimAudit: audit } = review;
   return [
@@ -80,13 +93,17 @@ function beyondCutting(review: SeoReview | null): string[] {
   ];
 }
 
-function evidenceOf(dossier: ResearchDossier | null, topic: TopicRow | null): Evidence | null {
+function evidenceOf(dossier: ResearchDossier | null, topic: TopicRow | null, offers: readonly ProductOffer[]): Evidence | null {
   if (!dossier) return null;
   const { keywords: _keywords, faqIdeas: _faqIdeas, sufficiency: _sufficiency, ...evidence } = dossier;
-  // The writer had a person's own brief as well, and works from it as from the research.
-  return topic?.source === 'manual'
-    ? { ...evidence, operatorBrief: { instructions: topic.instructions, references: topic.research_notes } }
-    : evidence;
+  return {
+    ...evidence,
+    ...(offers.length > 0 ? { attachedOffers: offers.map(offerEvidence) } : {}),
+    // The writer had a person's own brief as well, and works from it as from the research.
+    ...(topic?.source === 'manual'
+      ? { operatorBrief: { instructions: topic.instructions, references: topic.research_notes } }
+      : {}),
+  };
 }
 
 function leaves(value: unknown): string[] {
@@ -96,26 +113,27 @@ function leaves(value: unknown): string[] {
 }
 
 function printedPage(article: ArticleRow, ctx: PromptContext): PrintedPage {
-  const frontmatter = article.frontmatter ?? {};
-  const { picks, claims, launch } = frontmatter;
+  const { sources, ...beside } = storedPageFacts(article.frontmatter);
   return {
     title: article.outline?.seoTitle ?? article.title,
     dek: article.outline?.dek ?? '',
     body: stripComplianceFooter(article.draft_md ?? '', ctx.edition).trim(),
     tags: article.outline?.tags ?? [],
     heroAlt: articleHeroAlt(article),
-    beside: { ...(picks ? { picks } : {}), ...(claims ? { claims } : {}), ...(launch ? { launch } : {}) },
-    sources: (frontmatter.sources as ArticleSource[] | undefined) ?? [],
+    beside,
+    sources: sources ?? [],
   };
 }
 
 function withEdits(article: ArticleRow, page: EditableText): ArticleRow {
   const brief = article.outline;
-  return {
-    ...article,
-    draft_md: page.body,
-    ...(brief ? { outline: { ...brief, seoTitle: page.title, dek: page.dek }, title: page.title } : {}),
-  };
+  if (!brief) return { ...article, draft_md: page.body };
+  const edited = { ...article, draft_md: page.body, title: page.title, outline: { ...brief, seoTitle: page.title, dek: page.dek } };
+  // A picture nobody described carries the headline (agents/imageAgent.ts).
+  const heroAlt = articleHeroAlt(article);
+  return heroAlt?.includes(brief.seoTitle)
+    ? withArticleHeroAlt(edited, heroAlt.split(brief.seoTitle).join(page.title))
+    : edited;
 }
 
 /** Everything a reader sees on the page, to look words up in. */
@@ -123,14 +141,12 @@ function printed({ title, dek, tags, heroAlt, body, beside }: PrintedPage): Look
   return lookup([title, dek, tags.join(' '), heroAlt ?? '', body, ...leaves(beside)].join('\n'));
 }
 
-const reasonsOf = (blockers: readonly Blocker[]): string[] => blockers.map(({ reason }) => reason);
-
 /** Why the page waits, in one line. */
 function heldBecause(reply: ApproverReply, blockers: readonly Blocker[]): string {
   if (reply.canGoOut && blockers.every(({ fault }) => fault !== null)) {
     return `The approver found nothing wrong, but could not back that up on ${plural(blockers.length, 'point')}.`;
   }
-  return reply.summary.trim() || blockers[0].reason;
+  return reply.summary.trim() || reasonOf(blockers[0]);
 }
 
 /** What the closing check did not clear, in words a person can act on. */
@@ -169,12 +185,13 @@ export async function decideApproval(
   tracker: UsageTracker,
   deps: ApprovalDeps = {},
 ): Promise<ApprovalResult> {
-  const { read = runApprover, close = runClosingCheck, assemble = runAssembler } = deps;
+  const { read = runApprover, close = runClosingCheck, assemble = assembleAfterCuts, now = () => new Date() } = deps;
   let edited: ApprovalResult['edited'] = null;
   // An earlier run's edits are in the page this one reads.
-  const edits: ApprovalEdit[] = [...(article.approval?.edits ?? [])];
+  const editsBefore = article.approval?.edits ?? [];
+  const edits: ApprovalEdit[] = [];
   const decided = (decision: ApprovalDecision, summary: string, reasons: string[] = []): ApprovalResult => ({
-    approval: { decision, summary, reasons, edits, decidedAt: new Date().toISOString() },
+    approval: { decision, summary, reasons, edits: [...editsBefore, ...edits], decidedAt: now().toISOString() },
     edited,
   });
   const unusable = (): ApprovalResult => decided('held', 'The approver gave no answer that could be used.');
@@ -184,24 +201,49 @@ export async function decideApproval(
   const unfixable = beyondCutting(article.seo_review);
   if (unfixable.length > 0) return decided('held', `Held without a reading: ${unfixable.join('; ')}.`);
 
-  let issues = issuesToSettle(article.seo_review);
   // Words a person has asked for or read are theirs, and a live page is corrected by one.
   const mayEdit = !article.approval && !article.feedback_applied_at && article.pub_date === null;
-  const evidence = evidenceOf(article.research, topic);
+  const evidence = evidenceOf(article.research, topic, offers);
   const research = lookup(leaves(evidence).join('\n'));
   let current = article;
   let page = printedPage(current, ctx);
+  let issues = issuesToSettle(article.seo_review, printed(page));
   const fullBody = page.body;
   let notes: string[] = [];
+
+  /** What the closing check does not clear, reading the page as it is now; null when its answer cannot be used. */
+  const uncleared = async (points: readonly Blocker[], changes: readonly ApprovalEdit[]): Promise<string[] | null> => {
+    const asPrinted = printed(page);
+    const input = { page, evidence, points: points.map((point) => pointToCheck(point, asPrinted, research)), changes };
+    const closing = await usable(close(ctx, input, model, tracker));
+    return closing && notCleared(closing, [
+      ...points.map(reasonOf),
+      ...changes.map((edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}"`),
+    ]);
+  };
 
   for (let reading = 1; ; reading++) {
     const reply = await usable(
       read(ctx, { page, evidence, issues: issues.map(asked), mayEdit, notes }, model, tracker),
     );
     if (!reply) return unusable();
-    const ground = { page: printed(page), research, edits: edits.length, mayEdit };
+    const ground: Ground = {
+      page: printed(page),
+      research,
+      edits: edits.length,
+      editedBefore: editsBefore.length > 0,
+      mayEdit,
+    };
     const blockers = blockersIn(reply, issues, ground);
-    if (blockers.length === 0 && reply.edits.length === 0) return decided('approved', reply.summary.trim());
+    const unseen = unconfirmed(reply, issues, ground);
+    if (blockers.length === 0 && reply.edits.length === 0) {
+      const left = unseen.length > 0 ? await uncleared(unseen, []) : [];
+      if (!left) return unusable();
+      if (left.length === 0) return decided('approved', reply.summary.trim());
+      if (reading === MAX_READINGS) return pointsLeft(left);
+      notes = left.map((point) => `Called removed, and a second look at the page says it is not: ${point}`);
+      continue;
+    }
 
     const proposed = reply.edits.map(({ field, original, replacement }) => ({ field, before: original, after: replacement }));
     const cut = applyCuts(page, mayEdit ? proposed : [], fullBody);
@@ -216,7 +258,7 @@ export async function decideApproval(
         if (!(err instanceof AssemblyValidationError)) throw err;
         const [{ message }] = err.problems;
         const why = blockers.length > 0 ? `${heldBecause(reply, blockers)} ` : '';
-        return decided('held', `${why}An edit it asked for breaks the page: ${message}.`, reasonsOf(blockers));
+        return decided('held', `${why}An edit it asked for breaks the page: ${message}.`, blockers.map(reasonOf));
       }
       edits.push(...cut.applied);
       page = printedPage(current, ctx);
@@ -226,25 +268,22 @@ export async function decideApproval(
     );
 
     if (reading === MAX_READINGS) {
-      if (!changed && blockers.length > 0) return decided('held', heldBecause(reply, blockers), [...reasonsOf(blockers), ...refusals]);
+      if (!changed && blockers.length > 0) {
+        return decided('held', heldBecause(reply, blockers), [...blockers.map(reasonOf), ...refusals]);
+      }
       const after = printed(page);
-      const left = [...reasonsOf(leftAfter(blockers, ground.page, after)), ...refusals];
-      if (left.length > 0) return pointsLeft(left);
+      const standing = [...blockers.filter((blocker) => !maybeCut(blocker, after)).map(reasonOf), ...refusals];
+      if (standing.length > 0) return pointsLeft(standing);
       // Nobody has read the page with these cuts made.
-      const points = blockers.map((blocker) => pointToCheck(blocker, after, research));
-      const closing = await usable(close(ctx, { page, evidence, points, changes: cut.applied }, model, tracker));
-      if (!closing) return unusable();
-      const uncleared = notCleared(closing, [
-        ...reasonsOf(blockers),
-        ...cut.applied.map((edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}"`),
-      ]);
-      if (uncleared.length > 0) return pointsLeft(uncleared);
+      const left = await uncleared([...blockers, ...unseen], cut.applied);
+      if (!left) return unusable();
+      if (left.length > 0) return pointsLeft(left);
       return decided('approved', 'The last cuts took out what was left to settle, and the page was checked again after them.');
     }
     notes = [...blockers.flatMap(({ fault }) => fault ?? []), ...refusals];
     // The same page and nothing to tell the approver: it would answer the same.
-    if (!changed && notes.length === 0) return decided('held', heldBecause(reply, blockers), reasonsOf(blockers));
-    issues = withFound(issues, reply.problems, ground.edits);
+    if (!changed && notes.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
+    issues = withFound(issues, reply.problems, ground);
   }
 }
 

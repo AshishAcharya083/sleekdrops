@@ -56,7 +56,7 @@ Topics to choose from:
     article, Tech, au edition, suggested 5 hour(s) ago
     Found on: no source recorded
 
-Return JSON: {"choice": number (the number in brackets),
-"reason": string (one or two plain sentences: why this topic, and why the research will find what the check needs)}
+Return JSON:
+{"choice": number (the number in brackets), "reason": text (one or two plain sentences: why this topic, and why the research will find what the check needs)}
 
 === outcome: ok

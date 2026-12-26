@@ -215,7 +215,7 @@ test('a web search that is down fails the card at once: it outlasts any backoff'
   assert.equal(runs, 1);
   assert.deepEqual(waits, []);
   assert.equal(failed.status, 'failed');
-  assert.equal(failed.failure_class, 'transient', 'so the daily scheduler runs it again later');
+  assert.equal(failed.failure_class, 'outage');
   assert.equal(failed.stage_attempts, 1);
 });
 

@@ -21,6 +21,7 @@ import {
   parseOffsetTimestamp,
   PROVENANCES,
   sourceSchema,
+  storedPageFacts,
   SUB_SCORE_TOLERANCE,
   validateArticle,
   voiceById,
@@ -60,13 +61,19 @@ test('a beat id the site cannot render never reaches frontmatter', () => {
   assert.equal(frontmatterSchema.shape.author.safeParse('home-desk').success, false);
 });
 
-test('a URL the browser would execute rather than follow never reaches frontmatter', () => {
+test('a URL that opens no page never reaches frontmatter', () => {
   // `z.string().url()` accepts `javascript:` and `data:`, so the field that
   // ends up in an `href` on the published page has to check the scheme
   // itself. The assembler drops such a link before it gets here; this is the
   // contract saying so, for the values that arrive any other way - an
   // operator edit, a re-assembly over prior frontmatter, a hand-written post.
-  const hostile = ['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd'];
+  const hostile = [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'file:///etc/passwd',
+    'http:///url?opi=89978449',
+    'https://notebookcheck/review',
+  ];
   for (const url of hostile) {
     assert.equal(launchSchema.safeParse({ product: 'iPhone 18 Pro', releaseDate: '2026-09-11', sourceUrl: url }).success, false, url);
     assert.equal(sourceSchema.safeParse({ url }).success, false, url);
@@ -84,6 +91,20 @@ test('a URL the browser would execute rather than follow never reaches frontmatt
     true,
   );
   assert.equal(sourceSchema.safeParse({ url: 'http://www.gsmarena.com/x' }).success, true, 'plain http still opens');
+});
+
+test('a source is dated to a day the calendar has', () => {
+  const dated = (date: string) => sourceSchema.safeParse({ url: 'https://www.gsmarena.com/x', date }).success;
+  assert.deepEqual(['2026', '2026-06', '2026-06-30'].map(dated), [true, true, true]);
+  assert.deepEqual(['2026-06-31', '2026-13', '2026-00-00'].map(dated), [false, false, false]);
+});
+
+test('the facts beside a stored page are read field by field, without one that breaks the contract', () => {
+  const sources = [{ url: 'https://www.choice.com.au/mats', publisher: 'Choice' }];
+  const { picks, claims, launch, sources: read } = storedPageFacts({ sources, picks: 'none', title: 'Dog cooling mats' });
+  assert.deepEqual(read, sources);
+  assert.deepEqual([picks, claims, launch], [undefined, undefined, undefined]);
+  assert.deepEqual(Object.values(storedPageFacts(null)), [undefined, undefined, undefined, undefined]);
 });
 
 test('a byline belongs to the platform publishing it', () => {

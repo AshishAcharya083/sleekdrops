@@ -29,9 +29,8 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { TOPIC_PICKER_AGENT } = await import('../agents/topicPicker.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { clearPlatformCache, loadPlatform } = await import('../platform/registry.js');
-const { AUTO_ARTICLES_PER_DAY_SETTING, HELD_PER_ARTICLE, MAX_ARTICLE_ATTEMPTS, TRIES_PER_ARTICLE } = await import(
-  './dailyArticles.js'
-);
+const { AUTO_ARTICLES_PER_DAY_SETTING, HELD_PER_ARTICLE, MAX_ARTICLE_ATTEMPTS, SEARCH_GAP_HOURS, TRIES_PER_ARTICLE } =
+  await import('./dailyArticles.js');
 const { EXPLAINER_ROTATION_SETTING } = await import('./explainerRotation.js');
 const { scheduleArticle, scheduleScout } = await import('./scheduler.js');
 
@@ -168,6 +167,7 @@ const PUBLISHED = { stage: 'done', status: 'done', pub_date: new Date() };
 const THIN = { stage: 'research', status: 'failed', failure_class: 'content', error: 'Evidence is too thin to write from.' };
 const HELD = { stage: 'publish', status: 'waiting_approval' };
 const ENGINE_FAULT = { stage: 'write', status: 'failed', failure_class: 'transient', error: 'socket hang up' };
+const SEARCH_DOWN = { stage: 'research', status: 'failed', failure_class: 'outage', error: '9 of 9 web searches brought nothing back' };
 
 const plan = async () => (await call<{ daily_plan: DailyPlan }>(app, SITE, '/api/articles')).body.daily_plan;
 const planState = async () => (await plan()).state;
@@ -437,6 +437,30 @@ test('a run that timed out, and one that found no credential, are both tried aga
 test('an article is given up on after its last attempt, and another topic takes its place', { skip }, async () => {
   await suggest('Stick vacuums');
   await ownArticle(2, { ...ENGINE_FAULT, attempt: MAX_ARTICLE_ATTEMPTS });
+  assert.equal(await started(), 'Stick vacuums');
+});
+
+test('an article the web search stopped keeps its topic until the search is back', { skip }, async () => {
+  await suggest('Stick vacuums');
+  const stopped = await ownArticle(SEARCH_GAP_HOURS - 0.5, SEARCH_DOWN);
+  assert.equal(await started(), null, 'the search is given time to come back');
+  assert.equal(await planState(), 'waiting');
+
+  const stoppedAgain = `UPDATE articles SET status = 'failed', failure_class = 'outage',
+    created_at = now() - make_interval(hours => $1), updated_at = now() - make_interval(hours => $1)`;
+  for (let runs = 0; runs <= MAX_ARTICLE_ATTEMPTS; runs++) {
+    await q(stoppedAgain, [SEARCH_GAP_HOURS]);
+    const { article: again } = await tick();
+    assert.deepEqual([again?.id, again?.status, again?.attempt], [stopped, 'queued', 1], 'the same attempt, made again');
+  }
+
+  await q(`${stoppedAgain}, attempt = $2`, [SEARCH_GAP_HOURS, MAX_ARTICLE_ATTEMPTS]);
+  assert.equal((await tick()).article?.id, stopped, 'its last attempt has not been made yet');
+});
+
+test('an article the web search stopped is given up on after a day', { skip }, async () => {
+  await suggest('Stick vacuums');
+  await ownArticle(25, SEARCH_DOWN);
   assert.equal(await started(), 'Stick vacuums');
 });
 

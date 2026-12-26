@@ -128,6 +128,30 @@ export function pickOfferFrom(offer: ProductOffer, today: string): PickOffer | n
   };
 }
 
+/** An attached offer as evidence for what the page says about it: nobody researched it, a person entered it. */
+export interface OfferEvidence {
+  product: string;
+  merchant: string | null;
+  /** As the page prints it. */
+  price: string | null;
+  priceSeenOn: string | null;
+  preorder: boolean;
+  releaseDate: string | null;
+  enteredBy: string;
+}
+
+export function offerEvidence(offer: ProductOffer): OfferEvidence {
+  return {
+    product: offer.product_name || offer.go_slug,
+    merchant: offer.merchant,
+    price: formatOfferPrice(offer.price, offer.currency),
+    priceSeenOn: offer.price_observed_on,
+    preorder: offer.preorder,
+    releaseDate: offer.release_date,
+    enteredBy: offer.source === 'editor' ? "the site's own editor" : `a merchant's ${offer.source}`,
+  };
+}
+
 /** The provenance note an offer-backed affiliate row carries. */
 export function offerLinkNote(offer: ProductOffer, articleSlug: string): string {
   const price = formatOfferPrice(offer.price, offer.currency);

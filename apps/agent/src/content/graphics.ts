@@ -30,7 +30,9 @@ import {
 } from './compliance.js';
 import { parseOffsetTimestamp, RAW_MERCHANT } from './contract.js';
 import { KEY_TAKEAWAYS } from './readability.js';
+import { isCalendarDay } from '../lib/calendarDate.js';
 import { describeIssue } from '../lib/inputIssue.js';
+import { type FieldValues, shapeOf } from '../lib/replyShape.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 import { PEAKODDS_PLATFORM_ID, PEAKODDS_SPORTS, type PeakoddsSport } from '../platform/peakodds/index.js';
 import { SLEEKDROPS_PLATFORM_ID } from '../platform/sleekdrops/index.js';
@@ -126,11 +128,6 @@ const httpsUrl = () =>
     { message: 'must be an https URL' },
   );
 
-const isCalendarDay = (value: string): boolean => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const day = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
-};
 const date = () => z.string().refine(isCalendarDay, { message: 'must be the day the price was seen, as YYYY-MM-DD' });
 const currency = () => z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 currency code such as AUD');
 const price = () => z.number().finite().positive();
@@ -604,8 +601,6 @@ export function graphicTypesOffered(menu: GraphicMenu): GraphicType[] {
 }
 
 /** The values an enumerated field may take in this article, where the article narrows them. */
-type FieldValues = Readonly<Record<string, readonly string[]>>;
-
 function fieldValuesFor(menu: GraphicMenu): FieldValues {
   const { sport } = menu;
   if (sport === null) return {};
@@ -614,26 +609,6 @@ function fieldValuesFor(menu: GraphicMenu): FieldValues {
     kind: PROGRESSION_KINDS.filter((kind) => PROGRESSION_KIND_SPORTS[kind].includes(sport)),
     surface: SURFACES.filter((surface) => SURFACE_SPORTS[surface].includes(sport)),
   };
-}
-
-/** A schema as the field names and kinds of value a writer fills in, such as {"label": text, "value": number}. */
-function shapeOf(schema: z.ZodTypeAny, values: FieldValues, key = ''): string {
-  if (schema instanceof z.ZodEffects) return shapeOf(schema.innerType(), values, key);
-  if (schema instanceof z.ZodOptional) return shapeOf(schema.unwrap(), values, key);
-  if (schema instanceof z.ZodObject) {
-    const fields = Object.entries(schema.shape as Record<string, z.ZodTypeAny>).map(
-      ([name, field]) => `"${name}"${field.isOptional() ? '?' : ''}: ${shapeOf(field, values, name)}`,
-    );
-    return `{${fields.join(', ')}}`;
-  }
-  if (schema instanceof z.ZodArray) return `[${shapeOf(schema.element, values, key)}, ...]`;
-  if (schema instanceof z.ZodTuple) return `[${(schema.items as z.ZodTypeAny[]).map((item) => shapeOf(item, values, key)).join(', ')}]`;
-  if (schema instanceof z.ZodEnum) {
-    const options = values[key] ?? (schema.options as string[]);
-    return options.map((option) => `"${option}"`).join(' | ');
-  }
-  if (schema instanceof z.ZodNumber) return 'number';
-  return 'text';
 }
 
 /** Each type this article may carry, what it shows and the data it needs, as a writer reads them. */

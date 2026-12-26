@@ -58,7 +58,7 @@ import {
   ToneBadge,
 } from '../components';
 import { dailyPlanNote } from '../daily-plan';
-import { failureBadge, failureNote } from '../failure';
+import { failureBadge, failureNote, RUN_AGAIN_BY_ITSELF } from '../failure';
 import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
 import { HeroImageField } from '../HeroImageField';
@@ -926,7 +926,8 @@ function ArticlePanel({
                   <p className="oneline">
                     {timedOutSentence(budgetSeconds, {
                       error: timedOutSession?.error ?? article.error,
-                    })}
+                    })}{' '}
+                    {RUN_AGAIN_BY_ITSELF}
                   </p>
                   <BudgetLine budgetSeconds={budgetSeconds} />
                   {/* Already scrubbed by the agent, and rendered exactly as it

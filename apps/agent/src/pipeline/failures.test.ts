@@ -24,7 +24,7 @@ test('the parse failure that killed a card is transient', () => {
   assert.equal(classifyFailure(err).signal, 'parse');
 });
 
-test('a sweep in which no search found anything is transient, and one with a single result is not a fault', () => {
+test('a sweep in which no search found anything is an outage, and one with a single result is not a fault', () => {
   const hit = { title: 'A test', url: 'https://example.com/test', content: 'Measured.' };
   let err: unknown;
   try {
@@ -32,7 +32,7 @@ test('a sweep in which no search found anything is transient, and one with a sin
   } catch (outage) {
     err = outage;
   }
-  assert.deepEqual(classifyFailure(err), { failureClass: 'transient', signal: 'search' });
+  assert.deepEqual(classifyFailure(err), { failureClass: 'outage', signal: null });
   // Thin results are a finding about the topic, and the evidence check's to judge.
   assert.doesNotThrow(() => assertSearchWorked([{ query: 'specs', results: [] }, { query: 'owners', results: [hit] }]));
   assert.doesNotThrow(() => assertSearchWorked([]), 'nothing was searched for');

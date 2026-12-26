@@ -9,6 +9,7 @@
 import { claimTier, isUs } from './claims.js';
 import { blockedDomainsIn, isDecimalOdds } from './compliance.js';
 import { parseAmazonUrl, parseOffsetTimestamp, slugify } from './contract.js';
+import { isCalendarDate } from '../lib/calendarDate.js';
 import { siteUrl } from '../lib/siteUrl.js';
 import { DAY_MS } from '../lib/timeUnits.js';
 import type {
@@ -376,15 +377,10 @@ export function normaliseDate(value: unknown): string | null {
   // "2026-9-1" gave us the date, and dropping it costs a price observation
   // its place in the gate's count for a formatting slip.
   const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(raw);
-  if (!match) return null;
+  if (!match || Number(match[1]) < 1900) return null;
   const [, year, month, day] = match;
-  if (Number(year) < 1900) return null;
-  if (month === undefined) return year;
-  if (Number(month) < 1 || Number(month) > 12) return null;
-  const yearMonth = `${year}-${month.padStart(2, '0')}`;
-  if (day === undefined) return yearMonth;
-  if (Number(day) < 1 || Number(day) > 31) return null;
-  return `${yearMonth}-${day.padStart(2, '0')}`;
+  const date = [year, month?.padStart(2, '0'), day?.padStart(2, '0')].filter(Boolean).join('-');
+  return isCalendarDate(date) ? date : null;
 }
 
 /**

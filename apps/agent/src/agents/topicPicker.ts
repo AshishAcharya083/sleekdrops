@@ -10,9 +10,11 @@ import { z } from 'zod';
 import { getPostTypes } from '../content/catalogue.js';
 import { barNeeds, comparesProducts, SPORT_SOURCES } from '../content/evidence.js';
 import { hostLabel } from '../lib/hostLabel.js';
+import { shapeOf } from '../lib/replyShape.js';
 import { siteUrl } from '../lib/siteUrl.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
+import type { ArticleRow, TopicRow } from '../pipeline/types.js';
 import type { Platform } from '../platform/types.js';
 import { editionToday } from './context.js';
 
@@ -20,19 +22,20 @@ import { editionToday } from './context.js';
 export const TOPIC_PICKER_AGENT = 'topic_picker';
 
 /** A waiting suggestion, as the scout filed it. */
-export interface PickableTopic {
-  id: string;
-  title: string;
-  post_type: string;
-  category: string;
-  edition_id: string;
-  angle: string | null;
-  why_trending: string | null;
-  keywords: string[];
-  sources: string[];
-  event_starts_at: Date | null;
-  created_at: Date;
-}
+export type PickableTopic = Pick<
+  TopicRow,
+  | 'id'
+  | 'title'
+  | 'post_type'
+  | 'category'
+  | 'edition_id'
+  | 'angle'
+  | 'why_trending'
+  | 'keywords'
+  | 'sources'
+  | 'event_starts_at'
+  | 'created_at'
+>;
 
 export interface PublishedTopic {
   title: string;
@@ -43,9 +46,7 @@ export interface PublishedTopic {
 }
 
 /** A topic whose research could not find the evidence it was held to. */
-export interface TopicFailure {
-  title: string;
-  post_type: string;
+export interface TopicFailure extends Pick<ArticleRow, 'title' | 'post_type'> {
   reason: string;
 }
 
@@ -59,6 +60,16 @@ export interface TopicPickerInput {
   failures: readonly TopicFailure[];
   now: Date;
 }
+
+const pickSchema = (topicCount: number) =>
+  z.object({
+    choice: z.number().int().min(1).max(topicCount).describe('the number in brackets'),
+    reason: z
+      .string()
+      .trim()
+      .min(1)
+      .describe('one or two plain sentences: why this topic, and why the research will find what the check needs'),
+  });
 
 const bullets = (lines: readonly string[]): string =>
   lines.length > 0 ? lines.map((line) => `- ${line}`).join('\n') : '- (none)';
@@ -152,8 +163,8 @@ ${bullets(inProgress.map((title) => `"${title}"`))}
 Topics to choose from:
 ${topics.map((topic, index) => describeTopic(topic, index + 1, now)).join('\n\n')}
 
-Return JSON: {"choice": number (the number in brackets),
-"reason": string (one or two plain sentences: why this topic, and why the research will find what the check needs)}`,
+Return JSON:
+${shapeOf(pickSchema(topics.length))}`,
   };
 }
 
@@ -164,10 +175,7 @@ export async function runTopicPicker(
   model: string,
   tracker: UsageTracker,
 ): Promise<{ topic: PickableTopic; reason: string }> {
-  const schema = z.object({
-    choice: z.number().int().min(1).max(input.topics.length),
-    reason: z.string().trim().min(1),
-  });
+  const schema = pickSchema(input.topics.length);
   const { choice, reason } = await chatJson<z.infer<typeof schema>>(
     { platformId: platform.id, model, ...topicPickerRequest(platform, input) },
     tracker,

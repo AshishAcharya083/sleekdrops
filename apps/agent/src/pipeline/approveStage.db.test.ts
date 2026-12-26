@@ -30,7 +30,7 @@ const { ISSUE_PREFIX } = await import('../agents/seoReviewer.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { ClaudeUsageHoldError } = await import('../llm/claudeUsage.js');
 const { withModelStub } = await import('../llm/modelStub.js');
-const { issuesToSettle } = await import('./approvalIssues.js');
+const { issuesToSettle, lookup } = await import('./approvalIssues.js');
 const { retryFromStage } = await import('./retry.js');
 const { runStage } = await import('./runner.js');
 const { claimNext } = await import('./worker.js');
@@ -290,7 +290,8 @@ test('from its last failed review to the live site, nobody is asked', { skip }, 
   assert.equal((await runNext(failing)).row.stage, 'assemble');
   assert.equal((await runNext()).row.stage, 'image');
   assert.equal((await runNext()).row.stage, 'approve');
-  const toSettle = issuesToSettle((await article(id)).seo_review);
+  const { seo_review: review, draft_md: draft } = await article(id);
+  const toSettle = issuesToSettle(review, lookup(draft ?? ''));
   assert.ok(toSettle.some(({ claim }) => claim === UNSUPPORTED), 'the award');
   assert.ok(toSettle.some(({ text }) => text === earlier.issue), 'and what an earlier round left');
   const verdicts = (removed: boolean) =>

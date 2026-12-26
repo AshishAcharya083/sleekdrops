@@ -7,7 +7,8 @@
 // holds for a person, does not count: another topic takes its place, up to
 // TRIES_PER_ARTICLE tries for each article wanted, of which HELD_PER_ARTICLE
 // may end held. One that stopped for a reason other than its content is tried
-// again before a new topic is picked.
+// again before a new topic is picked, and one the web search stopped keeps its
+// topic until the search is back.
 //
 // dailyPlan decides all of that from the numbers alone. The scheduler acts on
 // its answer and the panel prints it, so the two cannot disagree.
@@ -16,9 +17,11 @@ import { z } from 'zod';
 import { getSetting, pool } from '../db/pool.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import type { Platform } from '../platform/types.js';
-import { ELIGIBLE_TOPICS_SQL } from './dailyTopics.js';
+import { ELIGIBLE_TOPICS_SQL, eligibleTopicsParams } from './dailyTopics.js';
 import { stageMayStartSql } from './eventWindow.js';
+import { SEARCH_DOWN, TURNED_DOWN } from './failures.js';
 import { publishModeOf, type PublishMode } from './publishMode.js';
+import { ACTIVE_ARTICLE_STATUSES, PENDING_SCOUT_STATUSES, STOPPED_ARTICLE_STATUSES } from './types.js';
 
 /** The per-platform setting saying how many articles a day the site starts and publishes on its own. */
 export const AUTO_ARTICLES_PER_DAY_SETTING = 'auto_articles_per_day';
@@ -44,7 +47,13 @@ export const HELD_PER_ARTICLE = 2;
 /** The least time after a new article, or a failure, before the next one starts. */
 export const START_GAP_HOURS = 1;
 
-/** Runs one article gets on its own, when what stopped it was not its content. */
+/**
+ * The same after a run the web search stopped. Longer, because such a run can
+ * have paid for a whole research, and a search that is down stays down for hours.
+ */
+export const SEARCH_GAP_HOURS = 3;
+
+/** Runs one article gets on its own, when what stopped it was not its content. One the web search stopped is not counted. */
 export const MAX_ARTICLE_ATTEMPTS = 3;
 
 /** How long after it was started an article is still worth trying again. */
@@ -87,12 +96,17 @@ export interface DaySoFar {
   held: number;
   /** Runs spent on the articles started today. */
   tries: number;
-  /** One is queued or running. */
+  /**
+   * One is queued or running. A run whose lease has lapsed counts: the next
+   * sweep queues it again, and it would then be written beside a second one.
+   */
   inProgress: boolean;
   /** The latest start or failure; null when there has been none lately. */
   lastEventAt: Date | null;
   /** An article that stopped for a reason other than its content and has a run left. */
   retryId: string | null;
+  /** The reason was that the web search was down. */
+  searchWasDown: boolean;
   /** A topic search is under way. */
   scouting: boolean;
   /** Topics that could be picked now. */
@@ -151,7 +165,8 @@ export function dailyPlan(settings: DailySettings, day: DaySoFar): DailyPlan {
   if (!settings.switchedOn) return plan('paused');
   if (day.inProgress) return plan('running');
 
-  const gapEndsAt = day.lastEventAt && new Date(day.lastEventAt.getTime() + START_GAP_HOURS * HOUR_MS);
+  const gapHours = day.searchWasDown ? SEARCH_GAP_HOURS : START_GAP_HOURS;
+  const gapEndsAt = day.lastEventAt && new Date(day.lastEventAt.getTime() + gapHours * HOUR_MS);
   const inGap = gapEndsAt !== null && day.now < gapEndsAt;
   if (day.retryId !== null) return inGap ? plan('waiting', gapEndsAt) : plan('due');
   if (day.published >= perDay) return plan('done', day.endsAt);
@@ -179,6 +194,7 @@ interface DaySoFarRow {
   in_progress: boolean;
   last_event_at: Date | null;
   retry_id: string | null;
+  search_was_down: boolean;
   scouting: boolean;
   topics: number;
 }
@@ -192,20 +208,22 @@ export async function daySoFar(platform: Platform, db: pg.Pool | pg.PoolClient =
   if (!home) throw new Error(`platform ${platform.id} has no edition to take its day from`);
   const { rows } = await (db as pg.Pool).query<DaySoFarRow>(
     `WITH day AS (
-       SELECT date_trunc('day', now(), $2) AS starts_at,
-              (date_trunc('day', now() AT TIME ZONE $2) + interval '1 day') AT TIME ZONE $2 AS ends_at
+       SELECT date_trunc('day', now(), $5) AS starts_at,
+              ((now() AT TIME ZONE $5)::date + 1)::timestamp AT TIME ZONE $5 AS ends_at
      ), own AS (
-       SELECT a.id, a.status, a.attempt, a.created_at, a.updated_at, a.pub_date,
+       SELECT a.id, a.status, a.attempt, a.failure_class, a.created_at, a.updated_at, a.pub_date,
               a.created_at >= day.starts_at AS today,
-              a.status = 'running' OR (a.status = 'queued' AND ${stageMayStartSql('a')}) AS in_progress,
-              a.status IN ('failed', 'timed_out') AS stopped,
-              a.status IN ('failed', 'timed_out') AND a.failure_class IS DISTINCT FROM 'content'
-                AND a.attempt < $3 AND a.created_at > now() - make_interval(hours => $4)
+              a.status = ANY($6::text[]) AND (a.status = 'running' OR ${stageMayStartSql('a')}) AS in_progress,
+              a.status = ANY($7::text[]) AS stopped,
+              a.status = ANY($7::text[]) AND a.failure_class IS DISTINCT FROM $8
+                AND (a.attempt < $9 OR a.failure_class = $13) AND a.created_at > now() - make_interval(hours => $10)
                 AND ${stageMayStartSql('a')} AS retryable
          FROM articles a, day
         WHERE a.platform_id = $1 AND a.daily_auto
-          AND (a.created_at >= day.starts_at OR a.created_at > now() - make_interval(hours => $4)
-               OR a.status IN ('queued', 'running'))
+          AND (a.created_at >= day.starts_at OR a.created_at > now() - make_interval(hours => $10)
+               OR a.status = ANY($6::text[]))
+     ), again AS (
+       SELECT id, failure_class FROM own WHERE retryable ORDER BY updated_at, id LIMIT 1
      )
      SELECT now() AS now, day.starts_at, day.ends_at,
             (SELECT count(*)::int FROM own WHERE today AND pub_date IS NOT NULL) AS published,
@@ -213,12 +231,24 @@ export async function daySoFar(platform: Platform, db: pg.Pool | pg.PoolClient =
             (SELECT COALESCE(sum(attempt), 0)::int FROM own WHERE today) AS tries,
             EXISTS (SELECT 1 FROM own WHERE in_progress) AS in_progress,
             (SELECT max(GREATEST(created_at, CASE WHEN stopped THEN updated_at END)) FROM own) AS last_event_at,
-            (SELECT id FROM own WHERE retryable ORDER BY updated_at, id LIMIT 1) AS retry_id,
-            EXISTS (SELECT 1 FROM scout_runs r WHERE r.platform_id = $1 AND r.status IN ('queued', 'running')
-                       AND r.started_at > now() - make_interval(hours => $5)) AS scouting,
-            (SELECT count(*)::int FROM ${ELIGIBLE_TOPICS_SQL} AND t.platform_id = $1) AS topics
+            (SELECT id FROM again) AS retry_id,
+            EXISTS (SELECT 1 FROM again WHERE failure_class = $13) AS search_was_down,
+            EXISTS (SELECT 1 FROM scout_runs r WHERE r.platform_id = $1 AND r.status = ANY($11::text[])
+                       AND r.started_at > now() - make_interval(hours => $12)) AS scouting,
+            (SELECT count(*)::int FROM ${ELIGIBLE_TOPICS_SQL}) AS topics
        FROM day`,
-    [platform.id, home.timeZone, MAX_ARTICLE_ATTEMPTS, RETRY_WINDOW_HOURS, SCOUT_WAIT_HOURS],
+    [
+      ...eligibleTopicsParams(platform.id),
+      home.timeZone,
+      ACTIVE_ARTICLE_STATUSES,
+      STOPPED_ARTICLE_STATUSES,
+      TURNED_DOWN,
+      MAX_ARTICLE_ATTEMPTS,
+      RETRY_WINDOW_HOURS,
+      PENDING_SCOUT_STATUSES,
+      SCOUT_WAIT_HOURS,
+      SEARCH_DOWN,
+    ],
   );
   const [row] = rows;
   return {
@@ -231,6 +261,7 @@ export async function daySoFar(platform: Platform, db: pg.Pool | pg.PoolClient =
     inProgress: row.in_progress,
     lastEventAt: row.last_event_at,
     retryId: row.retry_id,
+    searchWasDown: row.search_was_down,
     scouting: row.scouting,
     topics: row.topics,
   };

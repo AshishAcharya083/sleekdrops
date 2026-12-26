@@ -4,7 +4,7 @@
 // nothing about the topic, and the evidence check would turn it down unread.
 import type { SerpRead } from './webSearch.js';
 
-/** pipeline/failures.ts recognises it by name: the search comes back, so the stage is worth another run. */
+/** pipeline/failures.ts recognises it by name: the search comes back, so the article is worth another run. */
 export class SearchOutageError extends Error {
   override readonly name = 'SearchOutageError';
 

@@ -31,7 +31,7 @@ import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '.
 import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
-import { autoArticlesBlocker } from '../daily-plan';
+import { autoArticlesBlocker, MAX_AUTO_ARTICLES_PER_DAY } from '../daily-plan';
 import {
   ApiErrorBanner,
   BusyButton,
@@ -555,20 +555,24 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
               <>
                 {articlesBlocker && <strong>{articlesBlocker} </strong>}
                 The topic picker chooses what to write, and the approver publishes each finished article or holds it for
-                you. 0 is off, 10 is the most. These articles stay off social channels.
+                you. These articles stay off social channels.
               </>
             }
           >
             {(control) => (
-              <input
+              <select
                 {...control}
-                className="input num"
-                type="number"
-                min={0}
-                max={10}
-                value={settings.auto_articles_per_day ?? 0}
+                className="select"
+                value={String(settings.auto_articles_per_day ?? 0)}
                 onChange={(e) => edit({ ...settings, auto_articles_per_day: Number(e.target.value) })}
-              />
+              >
+                <option value="0">off - you pick the topics yourself</option>
+                {Array.from({ length: MAX_AUTO_ARTICLES_PER_DAY }, (_, i) => i + 1).map((count) => (
+                  <option key={count} value={count}>
+                    {count} a day
+                  </option>
+                ))}
+              </select>
             )}
           </Field>
           <Field

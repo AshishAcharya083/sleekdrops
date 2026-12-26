@@ -71,6 +71,19 @@ test('a list item or a table row quoted whole is removed with its line', () => {
   assert.equal(edited('| Kmart | $9 | 25 minutes |'), BODY.replace('\n| Kmart | $9 | 25 minutes |', ''));
 });
 
+test('the last line of the page can go, and nothing is left where it stood', () => {
+  const alone = { ...PAGE, body: `${FILLER}\n\nBuy two at the end.` };
+  assert.equal(edited('Buy two at the end.', '', 'body', alone).trimEnd(), FILLER);
+  const listed = { ...PAGE, body: `${FILLER}\n\n- One.\n- Buy two at the end.` };
+  assert.equal(edited('- Buy two at the end.', '', 'body', listed), `${FILLER}\n\n- One.`);
+});
+
+test('a line that stands on the page twice is told apart by what else is quoted, and only one goes', () => {
+  const page = { ...PAGE, body: `- Keep it cool.\n- Keep it dry.\n\n${FILLER}\n\n- Keep it cool.\n- Keep it flat.` };
+  assert.equal(refusal('- Keep it cool.', '', 'body', page), EDIT_REFUSED.repeated);
+  assert.equal(edited('- Keep it dry.', '', 'body', page), page.body.replace('\n- Keep it dry.', ''));
+});
+
 test('a paragraph cut to nothing leaves no hole behind', () => {
   const body = `One.\n\nTwo is wrong.\n\n${FILLER}`;
   assert.equal(edited('Two is wrong.', '', 'body', { ...PAGE, body }), `One.\n\n${FILLER}`);
@@ -90,6 +103,17 @@ test('nothing new comes in with an edit', () => {
   assert.equal(refusal('Buy two.', 'Buy [two](/go/other-holder).'), EDIT_REFUSED.link);
   assert.equal(refusal('Buy two.', 'Buy two\nof them.'), EDIT_REFUSED.lineBreak);
   assert.equal(refusal('Buy two.', 'Buy two for the beach.'), EDIT_REFUSED.longer);
+});
+
+test('a capital is no name on a word the page also uses without one, or that opens a plain sentence', () => {
+  const page = { ...PAGE, body: `Woolworths sells it, and Prime members pay less. Everyone else can buy two.\n\n${FILLER}` };
+  const edited_ = (before: string, after: string) => edited(before, after, 'body', page).split('\n')[0];
+  assert.equal(edited_('Everyone else can buy two.', 'Drinks stay cold.'), 'Woolworths sells it, and Prime members pay less. Drinks stay cold.');
+  assert.equal(edited_('Everyone else can buy two.', 'We say buy two.'), 'Woolworths sells it, and Prime members pay less. We say buy two.');
+  assert.equal(edited_('Everyone else can buy two.', 'What else is there?'), 'Woolworths sells it, and Prime members pay less. What else is there?');
+  // Elsewhere on the page it is a name, and only a name.
+  assert.equal(refusal('Everyone else can buy two.', 'Prime buyers get two.', 'body', page), EDIT_REFUSED.name);
+  assert.equal(refusal('Everyone else can buy two.', 'Buy at Woolworths.', 'body', page), EDIT_REFUSED.name);
 });
 
 test('an amount cannot be swapped for another, however it is written', () => {
@@ -115,6 +139,18 @@ test('a sentence cannot be turned round by dropping its "not"', () => {
     // The sentence can still go, and so can the part around the "not".
     assert.equal(edited(line, '', 'body', page), FILLER);
   }
+});
+
+test('a sentence cannot be turned round by adding a "not" either, or a word that says one', () => {
+  const page = { ...PAGE, body: `The holder is safe in a dishwasher, and everybody who tried it says so.\n\n${FILLER}` };
+  const whole = 'is safe in a dishwasher, and everybody who tried it says so.';
+  for (const after of ['is not safe in a dishwasher.', "isn't safe in a dishwasher.", 'is safe, and nobody says so.', 'is safe without a dishwasher.']) {
+    assert.equal(refusal(whole, after, 'body', page), EDIT_REFUSED.negated, after);
+  }
+  const denied = { ...PAGE, body: `Nobody has tested it without a lid, and nothing says it is safe.\n\n${FILLER}` };
+  assert.match(edited('Nobody has tested it without a lid, and nothing says it is safe.', 'It is not tested.', 'body', denied), /^It is not tested\./);
+  assert.equal(refusal('without a lid', 'with a lid', 'body', denied), EDIT_REFUSED.negation);
+  assert.equal(refusal('nothing says', 'says', 'body', denied), EDIT_REFUSED.negation);
 });
 
 test('no address comes in, whatever it looks like', () => {

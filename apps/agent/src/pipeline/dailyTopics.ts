@@ -8,6 +8,8 @@
 import { q } from '../db/pool.js';
 import type { TopicFailure, PickableTopic, PublishedTopic, TopicPickerInput } from '../agents/topicPicker.js';
 import { COMMISSION_LEAD_HOURS, commissionMayStartSql } from './eventWindow.js';
+import { TURNED_DOWN } from './failures.js';
+import { type ArticleRow, PENDING_ARTICLE_STATUSES } from './types.js';
 
 /** How long a suggestion with no event stays worth picking. */
 export const TOPIC_FRESH_HOURS = 7 * 24;
@@ -22,21 +24,33 @@ const MAX_CANDIDATES = 40;
 const RECENT_ARTICLES = 30;
 const RECENT_FAILURES = 15;
 
-/** The FROM and WHERE of every topic a site could start an article from now; `t` is the topic. */
+/**
+ * The FROM and WHERE of every topic a site could start an article from now; `t`
+ * is the topic. The first parameters of a query with it are
+ * eligibleTopicsParams, and its own come after them.
+ */
 export const ELIGIBLE_TOPICS_SQL = `topics t
   JOIN scout_runs s ON s.id = t.scout_run_id AND s.platform_id = t.platform_id
                    AND s.edition_id = t.edition_id AND s.status = 'done'
- WHERE t.status = 'suggested'
-   AND ${commissionMayStartSql('t', String(COMMISSION_LEAD_HOURS))}
+ WHERE t.platform_id = $1 AND t.status = 'suggested'
+   AND ${commissionMayStartSql('t', '$2')}
    AND CASE WHEN t.post_type = 'preview'
-            THEN t.event_starts_at <= now() + make_interval(hours => ${EVENT_HORIZON_HOURS})
-            ELSE t.created_at > now() - make_interval(hours => ${TOPIC_FRESH_HOURS}) END`;
+            THEN t.event_starts_at <= now() + make_interval(hours => $3)
+            ELSE t.created_at > now() - make_interval(hours => $4) END`;
+
+/** $1 to $4 of a query with ELIGIBLE_TOPICS_SQL in it: the site, and the hours the rule counts in. */
+export const eligibleTopicsParams = (platformId: string): [string, number, number, number] => [
+  platformId,
+  COMMISSION_LEAD_HOURS,
+  EVENT_HORIZON_HOURS,
+  TOPIC_FRESH_HOURS,
+];
 
 /** Whether this site has any topic it could start an article from now. */
 export async function anyTopicEligible(platformId: string): Promise<boolean> {
   const [row] = await q<{ eligible: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM ${ELIGIBLE_TOPICS_SQL} AND t.platform_id = $1) AS eligible`,
-    [platformId],
+    `SELECT EXISTS (SELECT 1 FROM ${ELIGIBLE_TOPICS_SQL}) AS eligible`,
+    eligibleTopicsParams(platformId),
   );
   return row.eligible;
 }
@@ -52,7 +66,7 @@ export type RotationTurn = 'preview' | 'explainer' | null;
  */
 export async function rotationTurn(platformId: string, rotates: boolean, dayStart: Date): Promise<RotationTurn> {
   if (!rotates) return null;
-  const [last] = await q<{ post_type: string }>(
+  const [last] = await q<Pick<ArticleRow, 'post_type'>>(
     `SELECT post_type FROM articles
       WHERE platform_id = $1 AND daily_auto AND pub_date IS NOT NULL
       ORDER BY created_at DESC, id DESC LIMIT 1`,
@@ -77,13 +91,13 @@ export async function topicCandidates(platformId: string, turn: RotationTurn): P
   const rows = await q<PickableTopic>(
     `SELECT t.id, t.title, t.post_type, t.category, t.edition_id, t.angle, t.why_trending, t.keywords,
             t.sources, t.event_starts_at, t.created_at
-       FROM ${ELIGIBLE_TOPICS_SQL} AND t.platform_id = $1
-      ORDER BY CASE WHEN $2::text IS NULL OR (t.post_type = 'preview') = ($2 = 'preview') THEN 0 ELSE 1 END,
-               CASE WHEN t.event_starts_at <= now() + make_interval(hours => ${EVENT_HORIZON_HOURS})
+       FROM ${ELIGIBLE_TOPICS_SQL}
+      ORDER BY CASE WHEN $5::text IS NULL OR (t.post_type = 'preview') = ($5 = 'preview') THEN 0 ELSE 1 END,
+               CASE WHEN t.event_starts_at <= now() + make_interval(hours => $3)
                     THEN t.event_starts_at END ASC NULLS LAST,
                t.created_at DESC, t.id
       LIMIT ${MAX_CANDIDATES}`,
-    [platformId, turn],
+    [...eligibleTopicsParams(platformId), turn],
   );
   const due = turn === null ? [] : rows.filter((topic) => (topic.post_type === 'preview') === (turn === 'preview'));
   return due.length > 0 ? due : rows;
@@ -99,17 +113,17 @@ export async function pickerBackground(
       ORDER BY pub_date DESC, created_at DESC LIMIT ${RECENT_ARTICLES}`,
     [platformId],
   );
-  const inProgress = await q<{ title: string }>(
+  const inProgress = await q<Pick<ArticleRow, 'title'>>(
     `SELECT title FROM articles
-      WHERE platform_id = $1 AND pub_date IS NULL AND status IN ('queued', 'running', 'waiting_approval')
+      WHERE platform_id = $1 AND pub_date IS NULL AND status = ANY($2::text[])
       ORDER BY created_at DESC LIMIT ${RECENT_ARTICLES}`,
-    [platformId],
+    [platformId, PENDING_ARTICLE_STATUSES],
   );
   const failures = await q<TopicFailure>(
     `SELECT title, post_type, split_part(error, E'\\n', 1) AS reason FROM articles
-      WHERE platform_id = $1 AND status = 'failed' AND stage = 'research' AND failure_class = 'content'
+      WHERE platform_id = $1 AND status = 'failed' AND stage = 'research' AND failure_class = $2
       ORDER BY created_at DESC LIMIT ${RECENT_FAILURES}`,
-    [platformId],
+    [platformId, TURNED_DOWN],
   );
   return { published, inProgress: inProgress.map((row) => row.title), failures };
 }

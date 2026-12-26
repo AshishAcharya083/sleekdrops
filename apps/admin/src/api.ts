@@ -126,10 +126,10 @@ export interface ArticleSummary {
   error: string | null;
   /**
    * How the last stage run failed: 'transient' (the pipeline retried it and
-   * kept hitting a parse, timeout or transport fault), 'content' (its evidence
-   * or its draft was turned down) or 'genuine' (anything else that needs a
-   * person). Null on a card that has not failed, and on one that failed before
-   * the taxonomy existed.
+   * kept hitting a parse, timeout or transport fault), 'outage' (the web search
+   * was down), 'content' (its evidence or its draft was turned down) or
+   * 'genuine' (anything else that needs a person). Null on a card that has not
+   * failed, and on one that failed before the taxonomy existed.
    */
   failure_class: string | null;
   /** Attempts the last stage run took, the successful one included. */
@@ -728,7 +728,7 @@ export interface Settings {
   models: Record<string, string>;
   publish_mode: string;
   max_revision_rounds: number;
-  /** How often assembly sends one article back to the writer before it needs a person. */
+  /** How often assembly sends one article back to the writer before it is turned down. */
   max_assembly_rewrite_rounds: number;
   /** Absent until it is first saved, which counts as on. */
   worker_enabled?: boolean;

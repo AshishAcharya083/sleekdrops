@@ -21,6 +21,12 @@ test('a genuine failure reads as "this one is yours"', () => {
   assert.match(note?.title ?? '', /not retried/);
 });
 
+test('a search that was down asks for patience, not for a person or another topic', () => {
+  const note = failureNote({ status: 'failed', failure_class: 'outage', stage_attempts: 1 });
+  assert.deepEqual([note?.badge, note?.tone], ['retry it later', 'amber']);
+  assert.match(note?.title ?? '', /says nothing about the topic/);
+});
+
 test('an article turned down for its content asks for another topic, not for a person', () => {
   const note = failureNote({ status: 'failed', failure_class: 'content', stage_attempts: 1 });
   assert.equal(note?.badge, 'try another topic');

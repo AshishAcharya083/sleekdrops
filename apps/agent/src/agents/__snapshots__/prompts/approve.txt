@@ -67,16 +67,17 @@ come from a source. A fact may stay when one of these is true:
 
 ISSUES. Earlier readings raised the numbered issues below. The page may have
 changed since, and a reading can be wrong. Give each one a verdict:
-- "removed": the page no longer says it, in any words.
+- "removed": the page no longer says it, in any words, or now says only the part of
+  it that is true.
 - "supported": the research carries it. Put the words that carry it in "quotes",
   copied exactly from the research, in whole phrases. Together they must hold
   every figure in it.
 - "derived": the page works it out, or calls it an assumption. Put in "quotes" the
   words it comes from, copied exactly from the research or the page, and give the
   working in "why".
-- "cosmetic": it is about wording, tone, length, structure, search terms or how
-  strongly the page argues, and no reader would be misled. Say in "why" how you
-  know. Never use this for a fact.
+- "cosmetic": it is about wording, tone, length, structure, search terms, how
+  strongly the page argues or something it leaves out, and no reader would be
+  misled. Say in "why" how you know. Never use this for a fact.
 - "open": it stands. Say why in one plain sentence.
 An issue marked [serious] comes from a reviewer who could open live pages, and
 those are newer than the research. The research cannot settle it, so it is never
@@ -90,7 +91,7 @@ mislead a reader and is not already in the issues:
 - a fact credited to the wrong source, or a citation marker on a claim that
   source does not make
 - the page disagreeing with itself or with the research: two prices for one
-  thing, or a title or dek promising what the body denies
+  thing, or a title, dek or heading promising what the body denies
 - a rule, a sum or a comparison that comes out the wrong way round
 - advice on health, safety, money or a bet that goes further than a sourced fact
   in the research, or that another line of the page contradicts
@@ -180,12 +181,7 @@ THE RESEARCH
 }
 
 Return JSON:
-{"issues": [{"number": number, "verdict": "removed"|"supported"|"derived"|"cosmetic"|"open",
-             "quotes": [string], "why": string}],
- "problems": [{"quote": string, "why": string}],
- "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
- "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
- "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
+{"issues": [{"number": number, "verdict": "removed" | "supported" | "derived" | "cosmetic" | "open", "quotes": [text, ...], "why": text}, ...], "problems": [{"quote": text, "why": text}, ...], "edits": [{"field": "title" | "dek" | "body", "original": text, "replacement": text}, ...], "canGoOut": true | false (true when the page can go out exactly as it stands; when it cannot, the lists above say why), "summary": text (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
 
 === call 2: chat model=snapshot-model temperature=0 maxTokens=- json=true search=false
 --- system
@@ -256,16 +252,17 @@ come from a source. A fact may stay when one of these is true:
 
 ISSUES. Earlier readings raised the numbered issues below. The page may have
 changed since, and a reading can be wrong. Give each one a verdict:
-- "removed": the page no longer says it, in any words.
+- "removed": the page no longer says it, in any words, or now says only the part of
+  it that is true.
 - "supported": the research carries it. Put the words that carry it in "quotes",
   copied exactly from the research, in whole phrases. Together they must hold
   every figure in it.
 - "derived": the page works it out, or calls it an assumption. Put in "quotes" the
   words it comes from, copied exactly from the research or the page, and give the
   working in "why".
-- "cosmetic": it is about wording, tone, length, structure, search terms or how
-  strongly the page argues, and no reader would be misled. Say in "why" how you
-  know. Never use this for a fact.
+- "cosmetic": it is about wording, tone, length, structure, search terms, how
+  strongly the page argues or something it leaves out, and no reader would be
+  misled. Say in "why" how you know. Never use this for a fact.
 - "open": it stands. Say why in one plain sentence.
 An issue marked [serious] comes from a reviewer who could open live pages, and
 those are newer than the research. The research cannot settle it, so it is never
@@ -279,7 +276,7 @@ mislead a reader and is not already in the issues:
 - a fact credited to the wrong source, or a citation marker on a claim that
   source does not make
 - the page disagreeing with itself or with the research: two prices for one
-  thing, or a title or dek promising what the body denies
+  thing, or a title, dek or heading promising what the body denies
 - a rule, a sum or a comparison that comes out the wrong way round
 - advice on health, safety, money or a bet that goes further than a sourced fact
   in the research, or that another line of the page contradicts
@@ -353,12 +350,7 @@ THE RESEARCH
 }
 
 Return JSON:
-{"issues": [{"number": number, "verdict": "removed"|"supported"|"derived"|"cosmetic"|"open",
-             "quotes": [string], "why": string}],
- "problems": [{"quote": string, "why": string}],
- "edits": [{"field": "title"|"dek"|"body", "original": string, "replacement": string}],
- "canGoOut": boolean (true when the page can go out exactly as it stands; when it cannot, the lists above say why),
- "summary": string (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
+{"issues": [{"number": number, "verdict": "removed" | "supported" | "derived" | "cosmetic" | "open", "quotes": [text, ...], "why": text}, ...], "problems": [{"quote": text, "why": text}, ...], "edits": [{"field": "title" | "dek" | "body", "original": text, "replacement": text}, ...], "canGoOut": true | false (true when the page can go out exactly as it stands; when it cannot, the lists above say why), "summary": text (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
 
 === call 3: chat model=snapshot-model temperature=0 maxTokens=- json=true search=false
 --- system
@@ -489,6 +481,6 @@ THE RESEARCH
 }
 
 Return JSON:
-{"checks": [{"number": number, "ok": boolean, "why": string}]}
+{"checks": [{"number": number, "ok": true | false, "why": text (what is wrong, or "" when it is ok)}, ...]}
 
 === outcome: ok

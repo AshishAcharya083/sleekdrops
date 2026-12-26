@@ -829,6 +829,15 @@ test('the board carries the retry state so the panel derives nothing', { skip },
   assert.ok('claimed_at' in listed && 'heartbeat_at' in listed && 'lease_expires_at' in listed);
 });
 
+test('what waits for a person is listed before anything newer', { skip }, async () => {
+  const waiting = await seed({ stage: 'publish', status: 'waiting_approval', updated_at: new Date('2026-01-01T00:00:00Z') });
+  const newer = await seed();
+
+  const res = await app.fetch(new Request('http://localhost/api/articles', { headers: AUTH }));
+  const listed = ((await res.json()) as { articles: Array<{ id: string }> }).articles.map(({ id }) => id);
+  assert.ok(listed.indexOf(waiting) !== -1 && listed.indexOf(waiting) < listed.indexOf(newer));
+});
+
 test('both article payloads carry the stage budgets the panel measures against', { skip }, async () => {
   const id = await seed();
   const expected = Object.fromEntries(STAGE_ORDER.map((stage) => [stage, stageBudgetSeconds(stage)]));

@@ -9,7 +9,7 @@
 // editor reads, and the article runs edit -> seo_review -> assemble again. The
 // loop is bounded per article by max_assembly_rewrite_rounds, counted apart
 // from the SEO review's own revision rounds; only once it is spent does the
-// stage fail for a person, as it always has.
+// stage fail, and the article is turned down.
 import { z } from 'zod';
 import { type AssemblyProblem, AssemblyValidationError } from '../agents/assembler.js';
 import { ISSUE_PREFIX } from '../agents/seoReviewer.js';
@@ -26,7 +26,7 @@ const DEFAULT_MAX_ASSEMBLY_REWRITE_ROUNDS = 2;
 /** What an operator may set it to: no send-backs at all, up to five. */
 export const maxAssemblyRewriteRoundsSchema = z.number().int().min(0).max(5);
 
-/** How many times this platform sends one article back from assembly before it needs a person. */
+/** How many times this platform sends one article back from assembly before it is turned down. */
 export function maxAssemblyRewriteRounds(platformId: string): Promise<number> {
   return getSetting<number>(platformId, MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, DEFAULT_MAX_ASSEMBLY_REWRITE_ROUNDS);
 }

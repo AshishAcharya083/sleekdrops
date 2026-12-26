@@ -21,10 +21,9 @@ test('a site that starts none of its own says nothing about them', () => {
 test('the board says how many of the day are out and what the next one waits for', () => {
   for (const state of ['running', 'scouting', 'no_topic', 'due'] as const) {
     assert.equal(note(state)?.tone, 'info', state);
-    assert.match(note(state)?.text ?? '', /^1 of 3 automated articles published today\. \S/, state);
+    assert.match(note(state)?.text ?? '', /^Today's automated articles: 1 of 3 out\. \S/, state);
   }
-  assert.match(note('running', { per_day: 1, published: 0 })?.text ?? '', /^0 of 1 automated article published today\./);
-  assert.match(note('due', { held: 2 })?.text ?? '', /^1 of 3 automated articles published today, 2 held for you\. /);
+  assert.match(note('due', { held: 2 })?.text ?? '', /^Today's automated articles: 1 of 3 out, 2 held for you\. /);
 });
 
 test('a plan that waits on the clock says until when', () => {

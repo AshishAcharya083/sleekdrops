@@ -59,6 +59,18 @@ export type ArticleStatus =
   | 'cancelled'
   | 'done';
 
+/** The pipeline still has work to do on the article by itself. */
+export const ACTIVE_ARTICLE_STATUSES: readonly ArticleStatus[] = ['queued', 'running'];
+
+/** The article's run stopped before it was finished, and nothing happens until it is run again. */
+export const STOPPED_ARTICLE_STATUSES: readonly ArticleStatus[] = ['failed', 'timed_out'];
+
+/** The article may still go out as it is: being worked on, or waiting for a person. */
+export const PENDING_ARTICLE_STATUSES: readonly ArticleStatus[] = [...ACTIVE_ARTICLE_STATUSES, 'waiting_approval'];
+
+/** On a scout_runs row: the topic search has not finished. */
+export const PENDING_SCOUT_STATUSES: readonly string[] = ['queued', 'running'];
+
 /**
  * Status of one agent_sessions row. Mirrors ArticleStatus's timeout state.
  * Mirrors apps/admin/src/stages.ts (SESSION_STATUSES), the panel's status filter.
@@ -292,6 +304,7 @@ export interface TopicRow {
   /** Hero image attached at brief time — copied onto the article on approval. */
   hero_image_url: string | null;
   hero_alt: string | null;
+  created_at: Date;
 }
 
 export interface TopicSuggestion {

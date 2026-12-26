@@ -10,6 +10,7 @@ import {
   type DailySettings,
   type DaySoFar,
   HELD_PER_ARTICLE,
+  SEARCH_GAP_HOURS,
   START_GAP_HOURS,
   TRIES_PER_ARTICLE,
 } from './dailyArticles.js';
@@ -30,6 +31,7 @@ const day = (hour: number, fields: Partial<DaySoFar> = {}): DaySoFar => ({
   inProgress: false,
   lastEventAt: null,
   retryId: null,
+  searchWasDown: false,
   scouting: false,
   topics: 5,
   ...fields,
@@ -99,6 +101,18 @@ test('an article that stopped for a passing reason goes first, whatever has gone
   const stopped = { retryId: 'an-article', lastEventAt: at(9) };
   assert.equal(stateOf({}, day(12, { ...stopped, published: 1, tries: 2, topics: 0 })), 'due');
   assert.equal(stateOf({}, day(9.5, stopped)), 'waiting', 'after the same gap as any other start');
+});
+
+test('an article the web search stopped waits longer, and nothing starts in its place', () => {
+  const stopped = { retryId: 'an-article', searchWasDown: true, lastEventAt: at(9), tries: 1 };
+  assert.deepEqual(dailyPlan(ON, day(9 + START_GAP_HOURS, stopped)), {
+    state: 'waiting',
+    per_day: 1,
+    published: 0,
+    held: 0,
+    next_at: at(9 + SEARCH_GAP_HOURS).toISOString(),
+  });
+  assert.equal(stateOf({}, day(9 + SEARCH_GAP_HOURS, stopped)), 'due');
 });
 
 test('a pick waits for a topic search, and says when there is nothing to pick', () => {

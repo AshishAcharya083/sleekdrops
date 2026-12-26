@@ -124,6 +124,7 @@ async function recordSession(
   summary: string,
   error: string | null,
   tracker: UsageTracker,
+  startedAt: number,
 ): Promise<string> {
   return insertFinishedSession({
     platform_id: article.platform_id,
@@ -136,6 +137,7 @@ async function recordSession(
     kind: 'test',
     attempt: article.attempt ?? 1,
     usage: tracker,
+    elapsed_ms: Date.now() - startedAt,
   });
 }
 
@@ -188,6 +190,7 @@ export async function runTestStage(
       `${stage} test could not start`,
       failure.message,
       tracker,
+      startedAt,
     );
     throw failure;
   }
@@ -216,6 +219,7 @@ export async function runTestStage(
       `${stage} test run - nothing written to the article`,
       null,
       tracker,
+      startedAt,
     );
     return {
       sessionId,
@@ -245,6 +249,7 @@ export async function runTestStage(
         : `${stage} test failed`,
       failure.message,
       tracker,
+      startedAt,
     );
     throw failure;
   }
