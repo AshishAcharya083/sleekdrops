@@ -33,6 +33,7 @@ const { runAssembler } = await import('./assembler.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 const { selectShape, shapeRecord, structureBrief } = await import('../content/shapes.js');
+const { appendComplianceFooter } = await import('../content/compliance.js');
 
 import type { SweepDeps } from './researcher.js';
 import type { StubbedCall } from '../llm/modelStub.js';
@@ -383,6 +384,24 @@ for (const editionId of ['global', 'au']) {
     }
   });
 }
+
+test('the editor is not shown the footer of an assembled page, and hands the draft back as it got it', async () => {
+  const sports = promptContextFromSeed(peakoddsSeed, 'au');
+  const assembled = (body: string) => appendComplianceFooter(body, sports.edition);
+  for (const [draft_md, expected] of [
+    [assembled('Swans by a goal.'), assembled('Swans by two goals.')],
+    ['Swans by a goal.', 'Swans by two goals.'],
+  ]) {
+    const { body } = await withModelStub(
+      async ({ prompt }) => {
+        assert.ok(prompt.includes('Swans by a goal.') && !prompt.includes(sports.edition.complianceFooter));
+        return 'Swans by two goals.';
+      },
+      () => runEditor(sports, article({ draft_md }), 'm', tracker()),
+    );
+    assert.equal(body, expected);
+  }
+});
 
 test('a PunterGang article without picks still follows its edition and link rules', async () => {
   const sports = promptContextFromSeed(peakoddsSeed, 'global');

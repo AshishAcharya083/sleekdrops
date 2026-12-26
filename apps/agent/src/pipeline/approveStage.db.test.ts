@@ -372,7 +372,7 @@ test('the footer on every PunterGang page is not a copied passage when a person 
   const edition = await getEdition(PUNTERGANG, 'au');
   const page = (body: string) => appendComplianceFooter(body, edition);
   await insertPost(q, { platform_id: PUNTERGANG, edition_id: 'au', slug: 'another-preview', body_md: page('Collingwood start as favourites on Saturday.') });
-  const draft = page('Carlton have won four of their last five at the ground.');
+  const revised = 'Carlton beat Collingwood by nine points in August.';
   await insertArticle({
     platform_id: PUNTERGANG,
     category: 'AFL',
@@ -382,7 +382,7 @@ test('the footer on every PunterGang page is not a copied passage when a person 
     status: 'queued',
     lease_expires_at: null,
     feedback: 'Say who won.',
-    draft_md: draft,
+    draft_md: page('Carlton have won four of their last five at the ground.'),
     keyword_plan: JSON.stringify({
       primaryKeyword: 'carlton v collingwood',
       secondaryKeywords: [],
@@ -397,7 +397,7 @@ test('the footer on every PunterGang page is not a copied passage when a person 
   const prompts: string[] = [];
   const passing: ModelStub = async ({ prompt }) => {
     prompts.push(prompt);
-    if (prompt.startsWith('Revise this draft')) return draft;
+    if (prompt.startsWith('Revise this draft')) return revised;
     if (prompt.startsWith('Audit every specific')) return '{"claims": [], "notes": ""}';
     if (prompt.startsWith('Grade one thing')) return '{"additions": [], "verdict": "adds-substantially"}';
     return '{"dimensions": {}, "score": 92, "pass": true, "issues": [], "position": {"takesStance": true}, "summary": ""}';
@@ -408,10 +408,9 @@ test('the footer on every PunterGang page is not a copied passage when a person 
   const copied = (text: string) => Object.values(COPIED_PASSAGE_RULES).some((rule) => text.includes(rule));
   assert.ok(row.seo_review, 'it was reviewed again');
   assert.deepEqual(row.seo_review.issues.filter(({ issue }) => copied(issue)), []);
-  const [edit, ...reviews] = prompts;
-  assert.ok(!copied(edit), 'nor is the editor told to rewrite it');
-  assert.ok(edit.includes(edition.complianceFooter) && row.draft_md?.includes(edition.complianceFooter), 'the draft keeps it');
-  assert.deepEqual(reviews.map((prompt) => prompt.includes(edition.complianceFooter)), [false, false, false]);
+  assert.ok(!copied(prompts[0]), 'nor is the editor told to rewrite it');
+  assert.deepEqual(prompts.map((prompt) => prompt.includes(edition.complianceFooter)), [false, false, false, false], 'no model is shown it');
+  assert.equal(row.draft_md, page(revised), 'and the draft keeps it, word for word');
 });
 
 test('a new draft owes the old one nothing: not its decision, nor the feedback worked into it', { skip }, async () => {

@@ -604,20 +604,22 @@ test('a problem it found and cut is settled once the words are gone', async () =
 });
 
 test('a wrong citation marker can be cut and the words stay, once the closing check has seen that it is gone', async () => {
-  const row = await pageWith('Both sources say the finals move earlier.[1][2]');
-  const quote = 'Both sources say the finals move earlier.[1]';
-  const marked = { quote, why: 'Source 1 says nothing about the finals.' };
-  const { approval, edited, closings } = await decideThen(
-    { ...row, draft_md: row.draft_md!.replace(/earlier\.(?:\[\d\])*/, 'earlier.[1]') },
-    [
-      reply({ problems: [marked], edits: [{ field: 'body', original: quote, replacement: quote.replace('[1]', '') }] }),
-      reply({ issues: [verdict()] }),
-    ],
-    clears(),
-  );
-  assert.equal(approval.decision, 'approved');
-  assert.equal(closings.length, 1);
-  assert.match(edited?.article.draft_md ?? '', /the finals move earlier\.(?!\[)/);
+  for (const sentence of ['Both sources say the finals move earlier.', 'The finals move earlier.']) {
+    const row = await pageWith(`${sentence}[1][2]`);
+    const quote = `${sentence}[1]`;
+    const marked = { quote, why: 'Source 1 says nothing about the finals.' };
+    const { approval, edited, closings } = await decideThen(
+      { ...row, draft_md: row.draft_md!.replace(/earlier\.(?:\[\d\])*/, 'earlier.[1]') },
+      [
+        reply({ problems: [marked], edits: [{ field: 'body', original: quote, replacement: sentence }] }),
+        reply({ issues: [verdict()] }),
+      ],
+      clears(),
+    );
+    assert.equal(approval.decision, 'approved');
+    assert.equal(closings.length, 1, sentence);
+    assert.match(edited?.article.draft_md ?? '', /the finals move earlier\.(?!\[)/i);
+  }
 });
 
 test('an edit asked for with nothing open is made, and the page read again before it goes out', async () => {

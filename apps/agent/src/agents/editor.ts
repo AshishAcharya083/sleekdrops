@@ -18,7 +18,7 @@
 // unverified", the fix is to cut or hedge it — not to go and find a number
 // nobody reviewed and slide it into a draft on its way out.
 import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
-import { stripComplianceFooter } from '../content/compliance.js';
+import { appendComplianceFooter, stripComplianceFooter } from '../content/compliance.js';
 import { voiceFor } from '../content/contract.js';
 import { articleGraphicMenu, GRAPHIC_EDIT_RULE, graphicWritingBrief } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
@@ -130,7 +130,9 @@ export async function runEditor(
   model: string,
   tracker: UsageTracker,
 ): Promise<EditedDraft> {
-  const draft = article.draft_md ?? '';
+  // Sent back after assembly, a page carries the site's own footer. It is not the model's to change.
+  const stored = article.draft_md ?? '';
+  const draft = stripComplianceFooter(stored, ctx.edition);
   const feedback = article.feedback?.trim();
   const planBrief = keywordPlanBrief(article.keyword_plan);
   const angleBrief = editorialAngleBrief(article.editorial_angle, ctx.platform);
@@ -142,9 +144,9 @@ export async function runEditor(
   const issues = issuesForEditor(article.seo_review);
   // Same corpus the reviewer scanned against, and the article's own published
   // body excluded for the same reason: a feedback round on a live piece is not
-  // a near-duplicate of itself, and nor is the footer every page carries.
+  // a near-duplicate of itself.
   const corpus = await loadPublishedCorpus(ctx.platform.id, { excludeSlug: article.slug });
-  const slopReport = voiceScanBrief(stripComplianceFooter(draft, ctx.edition), corpus);
+  const slopReport = voiceScanBrief(draft, corpus);
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
   // that are not in the list is prompt the model has to read past.
@@ -236,7 +238,9 @@ Reply with the complete revised markdown body only — no frontmatter, no H1, no
   });
   tracker.add(result);
 
-  return parseEditReply(result.text, titleMayChange);
+  const edited = parseEditReply(result.text, titleMayChange);
+  // Put back at once: a person can publish a draft that was not assembled again.
+  return draft === stored ? edited : { ...edited, body: appendComplianceFooter(edited.body, ctx.edition) };
 }
 
 /**
