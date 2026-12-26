@@ -29,7 +29,9 @@ An article that fails the evidence gate stops at `research` with `status =
 'failed'` and a message naming each thin stratum, what it found against what
 the post type needs, and where that evidence is actually gathered. The bar is
 per post type (a guide carries the full owner set, a trend article is held to
-sourcing depth) and eases for categories with no Australian owner corpus.
+sourcing depth, and so is everything on a betting site but a preview) and eases
+for categories with no Australian owner corpus. A fact counts only with an
+address a reader can open, unless a person's own brief supplied it.
 Widen the topic brief or re-run research; there is nothing to fix in the draft,
 because there is no draft.
 
@@ -48,7 +50,7 @@ deployment; only an automated article is run again by itself (see
 publishing can take it live.
 
 Every other stage failure is **classified before the card is failed** (`pipeline/failures.ts`).
-A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx, a research sweep in which no search found anything - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
+A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx, a web search that was down for most of a research sweep - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
 Any other failure goes straight to `failed` on the first attempt, because another run reaches the same verdict.
 It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
 The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.

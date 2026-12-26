@@ -39,6 +39,12 @@ test('a category the evidence check asks less of gets its own line, only while a
   assert.match(eased, /^- guide in Health: .*facts from owner reviews \(1\)/);
 });
 
+test('the post types that compare products are held to finding some', () => {
+  const prompt = promptFor([guide({}), guide({ post_type: 'article' })]);
+  assert.match(prompt, /^- guide: products a reader can buy \(3\), /m);
+  assert.match(prompt, /^- article: facts from a primary source/m);
+});
+
 test('an address on no real site is not shown as where a topic was found', () => {
   const prompt = promptFor([guide({ sources: ['http:///url?opi=1', 'https://www.choice.com.au/vacuums'] })]);
   assert.match(prompt, /Found on: choice\.com\.au$/m);

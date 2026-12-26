@@ -8,7 +8,9 @@
 // the site has published lately and which topics its research had to drop.
 import { z } from 'zod';
 import { getPostTypes } from '../content/catalogue.js';
-import { barNeeds, SPORT_SOURCES } from '../content/evidence.js';
+import { barNeeds, comparesProducts, SPORT_SOURCES } from '../content/evidence.js';
+import { hostLabel } from '../lib/hostLabel.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import type { Platform } from '../platform/types.js';
@@ -61,15 +63,10 @@ export interface TopicPickerInput {
 const bullets = (lines: readonly string[]): string =>
   lines.length > 0 ? lines.map((line) => `- ${line}`).join('\n') : '- (none)';
 
-/** The site an address is on; null for one on no real site, which a search can hand back. */
-function hostOf(url: string): string | null {
-  const host = URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '';
-  return host.includes('.') ? host : null;
-}
-
 function describeTopic(topic: PickableTopic, number: number, now: Date): string {
   const age = Math.max(0, Math.round((now.getTime() - topic.created_at.getTime()) / HOUR_MS));
-  const hosts = [...new Set((topic.sources ?? []).map(hostOf).filter((host) => host !== null))];
+  const pages = (topic.sources ?? []).map(siteUrl).filter((page) => page !== null);
+  const hosts = [...new Set(pages.map(hostLabel))];
   return [
     `[${number}] ${topic.title}`,
     `    ${topic.post_type}, ${topic.category}, ${topic.edition_id} edition, suggested ${age} hour(s) ago${
@@ -90,7 +87,11 @@ const PRODUCT_SOURCES = {
 
 /** What the check asks of each post type on offer, and of a category where it asks something else. */
 function evidenceNeeds(topics: readonly PickableTopic[], platform: Platform, sport: boolean): string[] {
-  const needs = (postType: string, category?: string): string => barNeeds(postType, category, sport).join(', ');
+  const needs = (postType: string, category?: string): string =>
+    [
+      ...(!sport && comparesProducts(postType) ? ['products a reader can buy (3)'] : []),
+      ...barNeeds(postType, category, sport),
+    ].join(', ');
   return getPostTypes(platform).flatMap(({ id }) => {
     const offered = topics.filter((topic) => topic.post_type === id);
     if (offered.length === 0) return [];

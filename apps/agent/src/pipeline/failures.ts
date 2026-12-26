@@ -154,7 +154,7 @@ export function classifyFailure(err: unknown): FailureVerdict {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
   }
 
-  // Every search came back empty: nothing has been said about the topic yet.
+  // The web search was down: nothing has been said about the topic yet.
   if (err instanceof Error && err.name === 'SearchOutageError') {
     return { failureClass: 'transient', signal: 'search' };
   }

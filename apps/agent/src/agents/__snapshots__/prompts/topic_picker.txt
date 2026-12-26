@@ -28,7 +28,7 @@ Weigh these, the first one most:
 What the check needs from each post type. Hold each topic to the list for its own
 type: a shorter list is no reason to choose a topic.
 - article: facts from a primary source (4), facts from independent expert reviews (2), competing-coverage read (1)
-- guide: facts from a primary source (4), facts from independent expert reviews (3), facts from owner reviews (3), attributed tested claims (2), failure modes (3), owner complaints with a named source and a denominator (4), sourced buyer exclusions (1), dated price observations (3), competing-coverage read (1)
+- guide: products a reader can buy (3), facts from a primary source (4), facts from independent expert reviews (3), facts from owner reviews (3), attributed tested claims (2), failure modes (3), owner complaints with a named source and a denominator (4), sourced buyer exclusions (1), dated price observations (3), competing-coverage read (1)
 
 Most topics fall short of these two. What counts as each:
 - a primary source: the maker, the standards body or the retailer's own listing

@@ -35,6 +35,7 @@ import {
   SOURCE_DISCIPLINE_BY_MODE,
   withAgentGoal,
 } from './context.js';
+import { wordFloor } from './keywordStrategist.js';
 import { type ArticleRow, type ContentBrief, type KeywordPlan, plannedGraphicSchema } from '../pipeline/types.js';
 import type { MonetisationMode, Platform } from '../platform/types.js';
 
@@ -141,7 +142,7 @@ Return JSON:
  "primaryKeyword": string,
  "secondaryKeywords": string[],
  "tags": string[] (4-7 lowercase tags),
- "wordCountTarget": number (guides ≥1500, roundups ≥1200, articles ≥700),
+ "wordCountTarget": number (${plan ? plan.wordCountTarget : `at least ${wordFloor(article.post_type, ctx.platform.monetisation)}`}),
  "sections": [{"heading": string (H2 text, written for this piece),
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly ${budget.passages} of the sections),

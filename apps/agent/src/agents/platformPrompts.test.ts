@@ -563,6 +563,11 @@ test('the event evidence check names each missing citation', () => {
   assert.match(problems[1], /eventStart\.sourceUrl/);
   assert.match(problems[2], /eventStart\.observedAt/);
   assert.match(problems[3], /^2 of 3 priceObservations lack a sourceUrl or an observedAt time/);
+
+  for (const sourceUrl of ['http:///url?opi=1', 42 as never]) {
+    const [problem] = researcher.eventEvidenceProblems({ ...citedDossier, eventStart: { ...citedDossier.eventStart!, sourceUrl } });
+    assert.match(problem, /eventStart\.sourceUrl/);
+  }
 });
 
 test('an observation time in the future was not observed', () => {

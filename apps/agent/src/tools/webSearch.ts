@@ -5,7 +5,6 @@
 // looked up the same way research looked it up.
 import { z } from 'zod';
 import { config } from '../config.js';
-import { isWebUrl } from '../content/contract.js';
 import { atMostAtOnce } from '../lib/atMostAtOnce.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
@@ -14,6 +13,7 @@ import { httpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 import { plural } from '../lib/plural.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
@@ -33,7 +33,6 @@ const RESULTS_ASKED_FOR = 10;
 const SNIPPET_CHARS = 400;
 /** How much of SearXNG's list of engines that failed an empty search quotes. */
 const FAILED_ENGINES_CHARS = 300;
-const NAMES_A_HOST = /^https?:\/\/[^/]/i;
 
 const log = createLogger('web-search');
 const searchTurn = atMostAtOnce(SEARCHES_AT_ONCE);
@@ -52,6 +51,8 @@ export interface SerpRead {
   query: string;
   /** Ranked organic results - the closest thing to reading the SERP. */
   results: SearchHit[];
+  /** Set when the search failed, which says nothing about what there is to find. */
+  failed?: true;
 }
 
 export interface ImageHit {
@@ -134,16 +135,17 @@ export async function webSearch(query: string, maxResults = 6, deps: WebSearchDe
 
 /**
  * Several searches, a few at a time. A search that fails, times out or answers with
- * something other than results comes back empty for its query: a thin
- * dossier is a finding, a crashed stage is not.
+ * something other than results comes back empty for its query, marked as failed: a
+ * thin dossier is a finding, a crashed stage is not.
  */
 export async function webSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
   const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP, deps), deps)));
   logOutcomes(settled);
-  return settled.map((outcome, i) => ({
-    query: queries[i],
-    results: outcome.status === 'fulfilled' ? outcome.value.hits : [],
-  }));
+  return settled.map((outcome, i) =>
+    outcome.status === 'fulfilled'
+      ? { query: queries[i], results: outcome.value.hits }
+      : { query: queries[i], results: [], failed: true },
+  );
 }
 
 /** Image results for a query - candidate hero images for the image agent: the full image and its title. */
@@ -312,18 +314,6 @@ function parsedItems<T>(items: unknown[], schema: z.ZodType<T, z.ZodTypeDef, unk
     const result = schema.safeParse(item);
     return result.success ? [result.data] : [];
   });
-}
-
-/**
- * An http(s) address as a URL, or null when it is on no real site. SearXNG can
- * hand back a Google result as "http:///url?...", which URL parsing takes for a
- * page on a host called "url": nobody can open it, and no article can cite it.
- */
-function siteUrl(address: string): URL | null {
-  const text = address.trim();
-  if (!isWebUrl(text) || !NAMES_A_HOST.test(text)) return null;
-  const url = new URL(text);
-  return url.hostname.includes('.') ? url : null;
 }
 
 /**

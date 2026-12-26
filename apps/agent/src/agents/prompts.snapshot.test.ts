@@ -55,6 +55,7 @@ const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { ApproverInput } from './approver.js';
 import type { AssemblyProblem } from './assembler.js';
+import type { SweepDeps } from './researcher.js';
 import type { TopicPickerInput } from './topicPicker.js';
 import type {
   ApprovalEdit,
@@ -442,13 +443,15 @@ test('topic picker', async () => {
   await capture('topic_picker', () => runTopicPicker(ctx.platform, input, MODEL, tracker()));
 });
 
+const nothingFound: SweepDeps = { search: async (queries) => queries.map((query) => ({ query, results: [] })) };
+
 test('research', async () => {
-  await capture('research', () => runResearcher(ctx, article({ research: null }), topic, MODEL, tracker()));
+  await capture('research', () => runResearcher(ctx, article({ research: null }), topic, MODEL, tracker(), nothingFound));
 });
 
 test('research product discovery', async () => {
   await capture('research-discovery', () =>
-    runProductDiscovery(ctx, article(), topic, 'cordless stick vacuum', MODEL, tracker()),
+    runProductDiscovery(ctx, article(), topic, 'cordless stick vacuum', MODEL, tracker(), nothingFound),
   );
 });
 
@@ -737,6 +740,17 @@ const pgArticle = (overrides: Partial<ArticleRow> = {}): ArticleRow =>
     editorial_angle: pgAngle,
     ...overrides,
   });
+
+test('puntergang research', async () => {
+  const [{ fact: content, sourceUrl: url }] = pgDossier.facts;
+  const oneResult: SweepDeps = {
+    search: async (queries) => queries.map((query) => ({ query, results: [{ title: 'Window dates', url, content }] })),
+    readPage: async () => ({ text: content, readAt: NOW.toISOString() }),
+  };
+  await capture('puntergang-research', () =>
+    runResearcher(puntergang, pgArticle({ research: null }), null, MODEL, tracker(), oneResult),
+  );
+});
 
 test('puntergang angle', async () => {
   await capture('puntergang-angle', () => runAngleEditor(puntergang, pgArticle(), null, MODEL, tracker()));

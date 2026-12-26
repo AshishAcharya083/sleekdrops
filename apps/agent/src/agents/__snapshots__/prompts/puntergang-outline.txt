@@ -291,7 +291,7 @@ Return JSON:
  "primaryKeyword": string,
  "secondaryKeywords": string[],
  "tags": string[] (4-7 lowercase tags),
- "wordCountTarget": number (guides ≥1500, roundups ≥1200, articles ≥700),
+ "wordCountTarget": number (1100),
  "sections": [{"heading": string (H2 text, written for this piece),
                "kind": string (the shape's section kind this heading executes),
                "extractable": boolean (true for exactly 2 of the sections),

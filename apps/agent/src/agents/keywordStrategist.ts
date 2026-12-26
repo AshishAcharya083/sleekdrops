@@ -180,7 +180,7 @@ const WORD_FLOOR: Record<string, number> = { guide: 1500, roundup: 1200, article
  * products: it is researched to an article's depth, so it is not stretched
  * past an article's floor.
  */
-function wordFloor(postType: string, monetisation?: MonetisationMode): number {
+export function wordFloor(postType: string, monetisation?: MonetisationMode): number {
   return (monetisation === 'betting' ? undefined : WORD_FLOOR[postType]) ?? WORD_FLOOR.article;
 }
 

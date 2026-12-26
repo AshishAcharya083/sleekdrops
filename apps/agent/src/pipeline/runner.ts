@@ -14,7 +14,7 @@
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS } from '../content/contract.js';
-import { NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
+import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
@@ -349,7 +349,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       const plan = await runKeywordStrategist(ctx, article, topic, model!, tracker);
       await updateArticle(article, { keyword_plan: JSON.stringify(plan) });
       // Earliest point at which "this piece has nothing to link" is knowable:
-      // the dossier is built, and the SERP read has just named the intent.
+      // the dossier is built, and the SERP read has just named the intent. A
+      // guide or a roundup compares products whatever the intent.
       // Deal with it here rather than at assemble - outline, write, review
       // and up to two edit rounds all run on Opus 5 in between.
       //
@@ -362,7 +363,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       if (
         buildsAmazonLinks(ctx.platform.monetisation) &&
         (article.research?.products?.length ?? 0) === 0 &&
-        MONETISED_INTENTS.has(plan.intent)
+        (MONETISED_INTENTS.has(plan.intent) || comparesProducts(article.post_type))
       ) {
         const products = await runProductDiscovery(
           ctx,

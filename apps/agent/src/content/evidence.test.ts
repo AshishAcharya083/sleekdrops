@@ -497,6 +497,23 @@ test('complaint volume and tested-claim years are validated, not trusted', () =>
   assert.deepEqual(dossier.testedClaims.map((t) => t.year), [2025, null]);
 });
 
+test('an address no reader could open is left out, and what it was given for is kept', () => {
+  const dead = 'http:///url?opi=89978449&q=CAESUgHEIkXX';
+  const dossier = normaliseDossier({
+    facts: [
+      { fact: 'a', sourceUrl: dead },
+      { fact: 'b', sourceUrl: 'the club site' },
+      { fact: 'c', sourceUrl: ' https://www.choice.com.au/vacuums ' },
+    ],
+    claims: [{ subject: 'p', metric: 'Run time', measuredValue: '61 min', measuredBy: 'Choice', measuredSourceUrl: dead }],
+    launch: { product: 'p', releaseDate: '2026-09-18', sourceUrl: dead },
+  });
+
+  assert.deepEqual(dossier.facts.map((f) => f.sourceUrl), ['', '', 'https://www.choice.com.au/vacuums']);
+  assert.deepEqual(dossier.claims?.map((c) => [c.measuredValue, c.measuredSourceUrl]), [['61 min', null]]);
+  assert.deepEqual(dossier.launch, { product: 'p', releaseDate: '2026-09-18', sourceUrl: '' });
+});
+
 test('missing strata become empty arrays rather than undefined holes', () => {
   const dossier = normaliseDossier({ summary: 'x', keywords: { primary: 'k' } });
 

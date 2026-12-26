@@ -10,6 +10,7 @@ import {
   planStrata,
   researchSweep,
   resweepPlan,
+  runProductDiscovery,
   runResearcher,
   sweepUntilSufficient,
 } from './researcher.js';
@@ -23,6 +24,7 @@ import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import type { ArticleRow, ResearchDossier, TopicRow } from '../pipeline/types.js';
 
 const AU = editionMarket({ ...sleekdropsSeed.editions[0], platformId: sleekdropsSeed.platform.id });
+const READ_AT = '2026-12-26T00:05:00.000Z';
 
 const complete: ResearchDossier = {
   summary: 'The 2026 Galaxy Z line, and which of the three to buy.',
@@ -66,10 +68,14 @@ test('a dossier that simply omits the owner-experience strata is rejected', () =
   assert.doesNotMatch(complaint, /"priceObservations"/);
 });
 
-test('a guide with no products is rejected — that is an empty affiliate table', () => {
-  const noProducts = { ...complete, products: [] };
-  assert.match(String(dossierCheck('guide')(noProducts)), /products/);
-  assert.match(String(dossierCheck('roundup')(noProducts)), /products/);
+test('a guide with no products is asked for them once, and the list itself every time', () => {
+  const { products: _products, ...leftOut } = complete;
+  for (const postType of ['guide', 'roundup']) {
+    const check = dossierCheck(postType);
+    assert.match(String(check({ ...complete, products: [] })), /"products" must list 3-6 contenders/);
+    assert.match(String(check(leftOut)), /"products" must list 3-6 contenders/);
+    assert.equal(check({ ...complete, products: [] }), null, 'nothing to sell is an answer');
+  }
 });
 
 test('a plain article may legitimately have no products', () => {
@@ -244,6 +250,83 @@ test('when no search finds anything, research stops unless a person supplied the
   assert.ok(prompts.some((prompt) => prompt.startsWith('Synthesize a research dossier')));
 });
 
+/** A guide's research on a stubbed model, which files `first` and then, when asked again, `second`. */
+function researchGuide(
+  first: Partial<ResearchDossier>,
+  second: Partial<ResearchDossier>,
+  { search, topic = null }: { search: (sweep: number, query: number) => Omit<SerpRead, 'query'>; topic?: TopicRow | null },
+) {
+  let sweeps = 0;
+  return withModelStub(
+    async ({ prompt }) =>
+      prompt.startsWith('Plan web research') ? '{}' : JSON.stringify(prompt.startsWith('Synthesize') ? first : second),
+    () =>
+      runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, topic, 'm', new UsageTracker(), {
+        search: async (queries) => {
+          sweeps += 1;
+          return queries.map((query, i) => ({ query, ...search(sweeps, i) }));
+        },
+        readPage: async () => ({ text: 'Measured.', readAt: READ_AT }),
+      }),
+  );
+}
+
+const FOUND = { results: [{ title: 'A test', url: 'https://example.com/test', content: 'Measured.' }] };
+const NOTHING = { results: [] };
+const REFUSED = { results: [], failed: true as const };
+
+test('a topic is not turned down on searches that mostly failed', async () => {
+  const thin = { ...sufficient(), facts: sufficient().facts.filter((fact) => fact.tier !== 'expert') };
+  const outcome = (search: (sweep: number, query: number) => Omit<SerpRead, 'query'>) =>
+    researchGuide(thin, { facts: [] }, { search }).then(
+      () => 'passed',
+      (err: Error) => err.name,
+    );
+
+  assert.equal(await outcome(() => FOUND), 'EvidenceGateError');
+  assert.equal(await outcome((sweep, query) => (sweep === 1 && query > 0 ? REFUSED : FOUND)), 'SearchOutageError', 'one answered');
+  assert.equal(await outcome((sweep) => (sweep === 2 ? REFUSED : FOUND)), 'SearchOutageError', 'the second sweep was refused');
+  assert.equal(await outcome((sweep) => (sweep === 2 ? NOTHING : FOUND)), 'EvidenceGateError', 'it found nothing, honestly');
+  assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'half');
+});
+
+test('evidence that is there passes, however many searches failed', async () => {
+  const { sufficiency } = await researchGuide(sufficient(), {}, { search: (_sweep, query) => (query > 0 ? REFUSED : FOUND) });
+  assert.equal(sufficiency?.pass, true);
+});
+
+test('a fact counts only with a page to check it on, unless a person supplied the material', async () => {
+  const unsourced = {
+    ...sufficient(),
+    facts: sufficient().facts.map((fact, i) => {
+      if (fact.tier !== 'expert') return fact;
+      return { ...fact, sourceUrl: i % 2 === 0 ? '' : 'http:///url?opi=89978449&q=CAESUgHEIkXX' };
+    }),
+  };
+  const search = () => FOUND;
+  await assert.rejects(researchGuide(unsourced, { facts: unsourced.facts }, { search }), EvidenceGateError);
+
+  const found = sufficient().facts.filter((fact) => fact.tier === 'expert');
+  const { facts } = await researchGuide(unsourced, { facts: found }, { search });
+  assert.deepEqual(facts.filter((fact) => fact.tier === 'expert'), found, 'what nobody can check is left out');
+
+  const topic = { source: 'manual', instructions: 'Use my test results.' } as TopicRow;
+  assert.equal((await researchGuide(unsourced, {}, { search, topic })).sufficiency?.pass, true);
+});
+
+test('finding no product while the searches fail says nothing about the topic', async () => {
+  const discover = (searches: Omit<SerpRead, 'query'>) =>
+    withModelStub(
+      async () => '{"products": []}',
+      () =>
+        runProductDiscovery(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, null, 'stick vacuum', 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query) => ({ query, ...searches })),
+        }),
+    );
+  await assert.rejects(discover(REFUSED), { name: 'SearchOutageError' });
+  assert.deepEqual(await discover(NOTHING), []);
+});
+
 test('a dossier that already clears the bar never pays for a second sweep', async () => {
   let sweeps = 0;
   const dossier = await sweepUntilSufficient(sufficient(), guideArticle, async () => {
@@ -406,8 +489,6 @@ test('a re-sweep’s figure for the second product survives the merge', () => {
     ['Dyson V15 Detect', 'Shark Detect Pro'],
   );
 });
-
-const READ_AT = '2026-12-26T00:05:00.000Z';
 
 /** Search results for `query`: one hit per url, its snippet named after it. */
 function serp(query: string, urls: string[]): SerpRead {

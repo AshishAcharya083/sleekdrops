@@ -121,10 +121,10 @@ test('a search that errors, times out or answers without JSON comes back empty f
     });
     assert.deepEqual(searches, [
       { query: 'ok', results: [{ title: 'Ok', url: 'https://ok.example', content: 'fine' }] },
-      { query: 'refused', results: [] },
-      { query: 'slow', results: [] },
-      { query: 'html', results: [] },
-      { query: 'shapeless', results: [] },
+      { query: 'refused', results: [], failed: true },
+      { query: 'slow', results: [], failed: true },
+      { query: 'html', results: [], failed: true },
+      { query: 'shapeless', results: [], failed: true },
     ]);
   } finally {
     output.restore();
