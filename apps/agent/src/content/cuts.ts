@@ -282,15 +282,16 @@ export function applyCuts(
       refuse(EDIT_REFUSED.notFound);
       continue;
     }
-    // A cut takes the stop and the markers along, so only the words can say whether it is made.
-    const cut = edit.after.trim() === '';
-    const sought = cut ? edit.before.replace(SENTENCE_END, '') : edit.before;
-    const covered = applied.some(
-      ({ field, before, after }) =>
-        field === edit.field && (cut ? before.includes(sought) : before === edit.before && after === edit.after),
-    );
-    // Made above already, or a cut inside an edit made above and gone with it: there is nothing left to do.
-    if (covered && !current[edit.field].includes(sought)) continue;
+    // Listed twice, or a cut of words an edit above took out: there is nothing left to do. A cut takes the stop
+    // and the markers along, so what is gone is known by its words alone.
+    const cutWords = edit.before.replace(SENTENCE_END, '');
+    const gone = !current[edit.field].includes(edit.before);
+    const made = applied.some(({ field, before, after }) => {
+      if (field !== edit.field) return false;
+      if (edit.after.trim() !== '') return before === edit.before && after === edit.after;
+      return before.includes(cutWords) && !after.includes(cutWords) && (gone || before.includes(edit.before));
+    });
+    if (made) continue;
     const addition = additionRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
     if (addition) {
       refuse(addition);

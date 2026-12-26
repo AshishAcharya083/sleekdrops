@@ -279,7 +279,7 @@ test('the edits of every round together share one allowance', () => {
   assert.deepEqual(two.refused, [{ ...edit(second), reason: EDIT_REFUSED.tooMuch }]);
 });
 
-test('an edit listed twice, or a cut inside a longer one, is made once and not refused', () => {
+test('an edit listed twice, or a cut of what an earlier one took out, is made once and not refused', () => {
   const sentence = edit('It costs $24.95.[2]');
   for (const again of [sentence, edit('costs $24.95')]) {
     const { page, applied, refused } = applyCuts(PAGE, [sentence, again]);
@@ -291,9 +291,27 @@ test('an edit listed twice, or a cut inside a longer one, is made once and not r
   const bare = applyCuts(PAGE, [edit('It costs $24.95'), sentence]);
   assert.deepEqual([bare.applied.length, bare.refused], [1, []]);
 
+  // Whatever else on the page starts with the same words.
+  const page = { ...PAGE, body: `${BODY}\n\nIt costs $24.95 at Kmart as well.` };
+  for (const again of [sentence, edit('It costs $24.95.'), edit('It costs $24.95')]) {
+    assert.deepEqual(applyCuts(page, [sentence, again]).refused, []);
+    assert.match(applyCuts(page, [sentence, again]).page.body, /It costs \$24\.95 at Kmart as well\.$/);
+  }
+  assert.deepEqual(applyCuts(page, [edit('It costs $24.95.'), sentence]).refused, []);
+  assert.equal(applyCuts(page, [edit('It costs $24.95 at Kmart as well.'), sentence]).applied.length, 2);
+
+  // The same words in another part of the page are another cut.
+  const both = applyCuts({ ...PAGE, dek: 'Buy two. Keep one cold.' }, [edit('Buy two.', '', 'dek'), edit('Buy two.')]);
+  assert.equal(both.applied.length, 2);
+
   const shorter = edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.[2]');
-  const twice = applyCuts(PAGE, [shorter, shorter]);
-  assert.deepEqual([twice.applied, twice.refused], [[shorter], []]);
+  for (const again of [shorter, edit('Buy two.')]) {
+    const { applied, refused } = applyCuts(PAGE, [shorter, again]);
+    assert.deepEqual([applied, refused], [[shorter], []]);
+  }
+
+  // A marker on its own has no words an earlier cut could have taken out.
+  assert.equal(applyCuts(PAGE, [edit('Buy two.'), edit('[1]')]).applied.length, 2);
 
   // Words an earlier edit was about and kept are still to be cut.
   const kept = applyCuts(PAGE, [edit('It costs $24.95.[2] Buy two.', 'It costs $24.95.'), edit('It costs $24.95.')]);
