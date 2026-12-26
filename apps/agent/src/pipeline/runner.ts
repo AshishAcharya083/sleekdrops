@@ -290,18 +290,19 @@ async function finishArticle(article: ArticleRow, fields: Record<string, unknown
 /**
  * The brief's slug, numbered when another article, a post or a page of the
  * site has it. Publishing at the slug of a post replaces that post, and one
- * from before this platform has no article to go by.
+ * from before this platform has no article to go by. An article that has been
+ * live keeps its own: at another, its old page would stay up beside the new one.
  */
 async function uniqueSlug(article: ArticleRow, want: string): Promise<string> {
-  const ownPost = hasBeenLive(article) ? article.slug : null;
+  if (hasBeenLive(article) && article.slug) return article.slug;
   for (let n = 0; n < 20; n++) {
     const candidate = n === 0 ? want : `${want}-${n + 1}`;
     if (isSitePage(article.platform_id, candidate)) continue;
     const clash = await q(
       `SELECT 1 FROM articles WHERE slug = $1 AND id <> $2
        UNION ALL
-       SELECT 1 FROM posts WHERE platform_id = $3 AND slug = $1 AND slug IS DISTINCT FROM $4`,
-      [candidate, article.id, article.platform_id, ownPost],
+       SELECT 1 FROM posts WHERE platform_id = $3 AND slug = $1`,
+      [candidate, article.id, article.platform_id],
     );
     if (clash.length === 0) return candidate;
   }

@@ -97,6 +97,8 @@ test('an article that is live keeps its slug when it is written again', { skip }
   for (const [slug, live] of Object.entries({ [WANTED]: { pub_date: new Date() }, 'cot-mattresses': { published_at: new Date() } })) {
     await insertPost(q, { platform_id: 'sleekdrops', edition_id: 'au', slug });
     assert.equal(await slugFor(slug, { slug, ...live }), slug);
+    // At a new address its old page would stay up beside the new one.
+    assert.equal(await slugFor('another-address', { slug: `${slug}-live`, ...live }), `${slug}-live`);
   }
 });
 
