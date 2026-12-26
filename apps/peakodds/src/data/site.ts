@@ -25,3 +25,14 @@ export const SITE_SPORTS: readonly string[] = [
   'NFL',
   'Combat Sports',
 ];
+
+/** The logo mark crawlers take for the site's Organization: the header's ticket. */
+export const SITE_LOGO_PATH = '/brand/puntergang-logo.svg';
+
+/**
+ * The day the pages built from this code alone last changed in substance:
+ * the calculators, the trust and Advertise pages, and a sport or edition page
+ * with no posts yet. It is their sitemap lastmod, so move it on whenever their
+ * copy changes, and never for a change that leaves what they say alone.
+ */
+export const FIXED_PAGES_UPDATED = '2026-12-25';

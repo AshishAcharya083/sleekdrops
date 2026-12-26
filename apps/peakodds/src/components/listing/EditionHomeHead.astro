@@ -1,0 +1,29 @@
+---
+// An edition home's head tags: the site's share image, hreflang links to
+// every edition's home with the Global one as x-default, and its WebSite and
+// Organization JSON-LD with the logo.
+import HeadTags from '@components/layout/HeadTags.astro';
+import { editionHref, type Edition } from '@data/editions';
+import { ALL_EDITIONS, editionAlternates } from '@lib/page-head';
+import type { PageMeta } from '@lib/page-meta';
+import { SITE_SHARE_IMAGE } from '@lib/share-image';
+import { editionHomeStructuredData } from '@lib/structured-data';
+
+interface Props {
+  edition: Edition;
+  meta: PageMeta;
+}
+
+const { edition, meta } = Astro.props;
+---
+
+<HeadTags
+  type="website"
+  title={meta.title}
+  description={meta.description}
+  path={editionHref(edition.id)}
+  edition={edition}
+  image={SITE_SHARE_IMAGE}
+  alternates={editionAlternates(ALL_EDITIONS)}
+  structuredData={[editionHomeStructuredData(edition, meta.description, Astro.site)]}
+/>

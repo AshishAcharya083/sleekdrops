@@ -35,6 +35,7 @@ test('each edit marks only the panel it was made in', () => {
   assert.deepEqual(dirtyPanels({ ...SAVED, llm: { ...SAVED.llm, image_model: 'imagen-4.0-generate-001' } }), ['gemini']);
   assert.deepEqual(dirtyPanels({ ...SAVED, max_revision_rounds: 3 }), ['pipeline']);
   assert.deepEqual(dirtyPanels({ ...SAVED, explainer_rotation: true }), ['pipeline']);
+  assert.deepEqual(dirtyPanels({ ...SAVED, auto_articles_per_day: 2 }), ['pipeline']);
   assert.deepEqual(dirtyPanels({ ...SAVED, facebook_link_placement: 'in_body' }), ['distribution']);
   assert.deepEqual(dirtyPanels({ ...SAVED, models: {} }), ['models']);
 });
@@ -48,6 +49,7 @@ test('a credential typed or cleared marks its engine panel', () => {
 test('a value typed and removed again, or a default chosen explicitly, is not an edit', () => {
   assert.deepEqual(dirtyPanels({ ...SAVED, llm: { ...SAVED.llm, claude_model: '' } }), []);
   assert.deepEqual(dirtyPanels({ ...SAVED, distribution_link_placement: 'first_comment' }), []);
+  assert.deepEqual(dirtyPanels({ ...SAVED, auto_articles_per_day: 0 }), []);
   assert.deepEqual(dirtyPanels({ ...SAVED, models: { writer: 'claude-opus-5', editor: '' } }), []);
 });
 

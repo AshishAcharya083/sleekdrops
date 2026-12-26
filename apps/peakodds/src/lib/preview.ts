@@ -8,6 +8,8 @@ import { isEventExpired } from './expiry.ts';
 import { sportInSentence, sportSlug, startWords, type StartWords } from './listing.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
 import type { PeakOddsPost } from './posts.ts';
+import { siteUrl } from './site-url.ts';
+import { SCHEMA_CONTEXT, breadcrumbStructuredData, listingCrumbs } from './structured-data.ts';
 
 export type StartLabel = StartWords['upcoming'];
 
@@ -43,7 +45,7 @@ export function articleStructuredData(
   canonicalUrl: string,
 ): Record<string, unknown> {
   return {
-    '@context': 'https://schema.org',
+    '@context': SCHEMA_CONTEXT,
     '@type': 'Article',
     headline: post.title,
     description: post.description || post.title,
@@ -57,26 +59,21 @@ export function articleStructuredData(
 }
 
 /** A post's canonical address on the site: 'https://puntergang.com/au/<slug>'. */
-export function postCanonicalUrl(post: Pick<PeakOddsPost, 'editionId' | 'slug'>, site: URL): string {
-  return new URL(editionHref(post.editionId, post.slug), site).href;
+export function postCanonicalUrl(post: Pick<PeakOddsPost, 'editionId' | 'slug'>, site: URL | undefined): string {
+  return siteUrl(editionHref(post.editionId, post.slug), site);
 }
 
 /** A post's BreadcrumbList: its edition home, its sport's page, then the post itself. */
 export function postBreadcrumbStructuredData(
   post: Pick<PeakOddsPost, 'title' | 'sport' | 'editionId' | 'slug'>,
   edition: Pick<Edition, 'id' | 'name'>,
-  site: URL,
+  site: URL | undefined,
 ): Record<string, unknown> {
   const crumbs = [
-    { name: `${SITE_NAME} ${edition.name}`, url: new URL(editionHref(edition.id), site).href },
-    { name: post.sport, url: new URL(editionHref(edition.id, sportSlug(post.sport)), site).href },
-    { name: post.title, url: postCanonicalUrl(post, site) },
+    ...listingCrumbs(edition, { name: post.sport, slug: sportSlug(post.sport) }),
+    { name: post.title, path: editionHref(post.editionId, post.slug) },
   ];
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: crumbs.map((crumb, index) => ({ '@type': 'ListItem', position: index + 1, name: crumb.name, item: crumb.url })),
-  };
+  return breadcrumbStructuredData(crumbs, site);
 }
 
 /** JSON for a <script type="application/ld+json">, with '<' escaped so no value can close the script. */

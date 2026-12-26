@@ -12,9 +12,12 @@ import { excerpt } from '../lib/excerpt.js';
 import { httpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
+import { plural } from '../lib/plural.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
-import { type SearchCategory, type WebAccess, webAccess } from './webAccess.js';
+import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
+import type { PageRead } from './webpage.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -26,6 +29,14 @@ const SEARCH_SERVICE = 'SearXNG';
 const SEARCHES_AT_ONCE = 3;
 const LONGEST_TURN_MS = 60 * SECOND_MS;
 const RESULTS_ASKED_FOR = 10;
+/**
+ * The words a query names a period with, the shorter period first. Mirrors
+ * apps/admin/src/platform.ts (scoutQueriesHint), which explains them to an admin.
+ */
+const NAMED_PERIODS: ReadonlyArray<readonly [RegExp, SearchPeriod]> = [
+  [/\b(?:this\s+week(?:end)?s?|right\s+now)\b/i, 'week'],
+  [/\bthis\s+months?\b/i, 'month'],
+];
 /** How much of a result's snippet a search listing quotes. */
 const SNIPPET_CHARS = 400;
 /** How much of SearXNG's list of engines that failed an empty search quotes. */
@@ -38,14 +49,18 @@ export interface SearchHit {
   title: string;
   url: string;
   content: string;
-  /** Text a caller read from the page itself, already cut to its own limit. Absent when only the snippet is known. */
-  pageText?: string;
+  /** The day the result is dated, YYYY-MM-DD, or only its month or year when no more is known. */
+  published?: string;
+  /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
+  page?: Pick<PageRead, 'text' | 'readAt'>;
 }
 
 export interface SerpRead {
   query: string;
   /** Ranked organic results - the closest thing to reading the SERP. */
   results: SearchHit[];
+  /** Set when the search failed, which says nothing about what there is to find. */
+  failed?: true;
 }
 
 export interface ImageHit {
@@ -80,6 +95,7 @@ const MODEL_RUN: Patience = { paceWaitMs: 10 * SECOND_MS, goesFirst: true };
 interface Search<T> {
   query: string;
   category: SearchCategory;
+  within?: SearchPeriod;
   maxResults: number;
   patience: Patience;
   read: Record<SearchService, (results: unknown[]) => T[]>;
@@ -90,16 +106,20 @@ interface Answered<T> {
   answeredBy: SearchService;
 }
 
+const siteAddress = z.string().trim().refine((address) => siteUrl(address) !== null);
+
 const webResult = z.object({
-  url: z.string(),
+  url: siteAddress,
   title: z.string().optional().default(''),
   content: z.string().optional().default(''),
+  publishedDate: z.unknown(),
 });
 
 const webAccessResult = z.object({
-  url: z.string(),
+  url: siteAddress,
   title: z.string().optional().default(''),
   snippet: z.string().optional().default(''),
+  published_at: z.unknown(),
 });
 
 const imageResult = z.object({
@@ -119,21 +139,47 @@ const searchReply = z.object({
 
 /** One search, its ranked results only. */
 export async function webSearch(query: string, maxResults = 6, deps: WebSearchDeps = {}): Promise<SearchHit[]> {
-  return searchOnce(pageSearch(query, maxResults, MODEL_RUN), deps);
+  return searchOnce(pageSearch(query, maxResults, MODEL_RUN, deps), deps);
 }
 
 /**
  * Several searches, a few at a time. A search that fails, times out or answers with
- * something other than results comes back empty for its query: a thin
- * dossier is a finding, a crashed stage is not.
+ * something other than results comes back empty for its query, marked as failed: a
+ * thin dossier is a finding, a crashed stage is not.
  */
 export async function webSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
-  const settled = await Promise.allSettled(queries.map((query) => search(pageSearch(query, maxResults, SWEEP), deps)));
+  return sweep(queries, maxResults, () => undefined, deps);
+}
+
+/**
+ * webSearchMany for what is new: a query that names a period is searched within
+ * it, and without it only when that finds nothing or fails. To a search engine
+ * "this week" is only two words, and it answers with pages that are months old.
+ */
+export async function recentWebSearchMany(queries: string[], maxResults = 6, deps: WebSearchDeps = {}): Promise<SerpRead[]> {
+  return sweep(queries, maxResults, periodNamedIn, deps);
+}
+
+/** The period a query asks about in its own words, as in "best sellers this month"; undefined when it names none. */
+export function periodNamedIn(query: string): SearchPeriod | undefined {
+  return NAMED_PERIODS.find(([words]) => words.test(query))?.[1];
+}
+
+async function sweep(
+  queries: string[],
+  maxResults: number,
+  periodOf: (query: string) => SearchPeriod | undefined,
+  deps: WebSearchDeps,
+): Promise<SerpRead[]> {
+  const settled = await Promise.allSettled(
+    queries.map((query) => searchPeriodFirst({ ...pageSearch(query, maxResults, SWEEP, deps), within: periodOf(query) }, deps)),
+  );
   logOutcomes(settled);
-  return settled.map((outcome, i) => ({
-    query: queries[i],
-    results: outcome.status === 'fulfilled' ? outcome.value.hits : [],
-  }));
+  return settled.map((outcome, i) =>
+    outcome.status === 'fulfilled'
+      ? { query: queries[i], results: outcome.value.hits }
+      : { query: queries[i], results: [], failed: true },
+  );
 }
 
 /** Image results for a query - candidate hero images for the image agent: the full image and its title. */
@@ -153,12 +199,17 @@ export async function imageSearch(query: string, maxResults = 8, deps: WebSearch
   );
 }
 
+/** An image to download, a scheme-relative address read as https; none when the address is on no real site. */
 function imageHit(address: string, title: string): ImageHit[] {
-  const url = webUrl(address);
-  return url ? [{ url, description: title }] : [];
+  const url = siteUrl(address.startsWith('//') ? `https:${address}` : address);
+  return url ? [{ url: url.toString(), description: title }] : [];
 }
 
-function pageSearch(query: string, maxResults: number, patience: Patience): Search<SearchHit> {
+function pageSearch(query: string, maxResults: number, patience: Patience, { now = Date.now }: WebSearchDeps): Search<SearchHit> {
+  const pageHit = (title: string, url: string, content: string, date: unknown): SearchHit => {
+    const published = publishedDay(date, now());
+    return { title, url, content, ...(published ? { published } : {}) };
+  };
   return {
     query,
     category: 'general',
@@ -166,8 +217,9 @@ function pageSearch(query: string, maxResults: number, patience: Patience): Sear
     patience,
     read: {
       web_access: (results) =>
-        parsedItems(results, webAccessResult).map(({ url, title, snippet }) => ({ title, url, content: snippet })),
-      searxng: (results) => parsedItems(results, webResult).map(({ url, title, content }) => ({ title, url, content })),
+        parsedItems(results, webAccessResult).map(({ url, title, snippet, published_at }) => pageHit(title, url, snippet, published_at)),
+      searxng: (results) =>
+        parsedItems(results, webResult).map(({ url, title, content, publishedDate }) => pageHit(title, url, content, publishedDate)),
     },
   };
 }
@@ -177,6 +229,25 @@ async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[
   logOutcomes([outcome]);
   if (outcome.status === 'rejected') throw outcome.reason;
   return outcome.value.hits;
+}
+
+/**
+ * A search kept to its period, and asked again without it when that finds
+ * nothing or fails: fewer engines can search by date, and an older result is
+ * still better than none.
+ */
+async function searchPeriodFirst<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answered<T>> {
+  const { within, ...anyTime } = wanted;
+  if (within) {
+    try {
+      const recent = await search(wanted, deps);
+      if (recent.hits.length > 0) return recent;
+      log.info('nothing found within the period; asking without it', { period: within });
+    } catch (err) {
+      log.warn('search within the period failed; asking without it', { period: within, error: errorText(err) });
+    }
+  }
+  return search(anyTime, deps);
 }
 
 async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answered<T>> {
@@ -198,7 +269,7 @@ async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answer
 }
 
 async function askOnce<T>(
-  { query, category, maxResults, read }: Search<T>,
+  { query, category, within, maxResults, read }: Search<T>,
   patienceMs: number,
   deps: WebSearchDeps,
 ): Promise<Answered<T> | { retryInMs: number }> {
@@ -206,8 +277,14 @@ async function askOnce<T>(
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
   if (client.ready() || (client.configured && !hasFallback)) {
     try {
-      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults));
-      if ('results' in answer) return { hits: read.web_access(answer.results), answeredBy: 'web_access' };
+      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within);
+      if ('results' in answer) {
+        const hits = read.web_access(answer.results);
+        if (hits.length === 0 && answer.results.length > 0) {
+          throw new Error(`web access ${category} search found ${nothingUsableIn(answer.results)}`);
+        }
+        return { hits, answeredBy: 'web_access' };
+      }
       if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
       if (!hasFallback) throw new Error(answer.problem);
     } catch (err) {
@@ -215,7 +292,7 @@ async function askOnce<T>(
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
   }
-  return { hits: read.searxng(await searchSearxng(query, category, deps)), answeredBy: 'searxng' };
+  return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
 }
 
 function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
@@ -232,12 +309,23 @@ function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): 
   });
 }
 
-/** One bounded call to SearXNG's JSON search, its results as it sent them. */
-async function searchSearxng(query: string, category: SearchCategory, deps: WebSearchDeps): Promise<unknown[]> {
+/** One bounded call to SearXNG's JSON search, its results as `read` makes them out. */
+async function searchSearxng<T>(
+  query: string,
+  category: SearchCategory,
+  within: SearchPeriod | undefined,
+  read: (results: unknown[]) => T[],
+  deps: WebSearchDeps,
+): Promise<T[]> {
   const base = deps.searxngUrl ?? config.searxngUrl;
   if (!base) throw new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
   const url = new URL(`${base}/search`);
-  url.search = new URLSearchParams({ q: query, format: 'json', categories: category }).toString();
+  url.search = new URLSearchParams({
+    q: query,
+    format: 'json',
+    categories: category,
+    ...(within ? { time_range: within } : {}),
+  }).toString();
   try {
     const res = await (deps.fetch ?? fetch)(url, {
       headers: { Accept: 'application/json' },
@@ -254,13 +342,14 @@ async function searchSearxng(query: string, category: SearchCategory, deps: WebS
     const reply = searchReply.safeParse(body);
     if (!reply.success) throw new Error(`${SEARCH_SERVICE} ${category} search answered without a results list`);
     const { results, unresponsive_engines } = reply.data;
-    if (results.length === 0 && unresponsive_engines.length > 0) {
+    const hits = read(results);
+    if (hits.length === 0 && (results.length > 0 || unresponsive_engines.length > 0)) {
+      const found = results.length > 0 ? nothingUsableIn(results) : 'nothing';
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
-      throw new Error(
-        `${SEARCH_SERVICE} ${category} search found nothing, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}`,
-      );
+      const failed = engines ? `, and these engines failed: ${excerpt(engines, FAILED_ENGINES_CHARS)}` : '';
+      throw new Error(`${SEARCH_SERVICE} ${category} search found ${found}${failed}`);
     }
-    return results;
+    return hits;
   } catch (err) {
     // The abort arrives as a DOMException nobody can act on; say what happened.
     if (isAbort(err)) {
@@ -268,6 +357,10 @@ async function searchSearxng(query: string, category: SearchCategory, deps: WebS
     }
     throw err;
   }
+}
+
+function nothingUsableIn(results: unknown[]): string {
+  return `nothing usable in ${plural(results.length, 'result')}`;
 }
 
 function isAbort(err: unknown): boolean {
@@ -282,16 +375,6 @@ function parsedItems<T>(items: unknown[], schema: z.ZodType<T, z.ZodTypeDef, unk
   });
 }
 
-/** An absolute http(s) URL, with a scheme-relative one read as https; anything else is no image to download. */
-function webUrl(value: string): string | null {
-  try {
-    const url = new URL(value.startsWith('//') ? `https:${value}` : value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Render SERP reads for a keyword-analysis prompt: ranked position, domain and
  * the snippet, so the model can judge who holds the page and in what format.
@@ -303,7 +386,10 @@ export function formatSerps(serps: SerpRead[]): string {
         serp.results.length === 0
           ? '(no results)'
           : serp.results
-              .map((r, i) => `${i + 1}. ${r.title}\n   ${domainOf(r.url)} — ${r.url}\n   ${excerpt(r.content, SNIPPET_CHARS)}`)
+              .map(
+                (r, i) =>
+                  `${i + 1}. ${r.title}\n   ${domainOf(r.url)} — ${r.url}\n${publishedLine(r, '   ')}   ${excerpt(r.content, SNIPPET_CHARS)}`,
+              )
               .join('\n');
       return `### SERP: "${serp.query}"\n${ranked}`;
     })
@@ -321,12 +407,17 @@ export function formatSearches(searches: SerpRead[]): string {
           : s.results
               .map(
                 (r) =>
-                  `- ${r.title}\n  URL: ${r.url}\n  ${excerpt(r.content, SNIPPET_CHARS)}` +
-                  (r.pageText ? `\n  Page text: ${r.pageText}` : ''),
+                  `- ${r.title}\n  URL: ${r.url}\n${publishedLine(r, '  ')}  ${excerpt(r.content, SNIPPET_CHARS)}` +
+                  (r.page ? `\n  Page text (read at ${r.page.readAt}): ${r.page.text}` : ''),
               )
               .join('\n')),
     )
     .join('\n\n');
+}
+
+/** The line a listing dates a result with, so a model can tell news from an old page; empty when it has no date. */
+export function publishedLine({ published }: Pick<SearchHit, 'published'>, indent: string): string {
+  return published ? `${indent}Published: ${published}\n` : '';
 }
 
 function domainOf(url: string): string {

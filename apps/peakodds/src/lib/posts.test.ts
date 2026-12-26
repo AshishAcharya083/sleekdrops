@@ -135,7 +135,7 @@ test('a missing content cache fails with the command that fills it', async () =>
   await assert.rejects(loadPosts('/nonexistent/posts.json'), /No PeakOdds content at \/nonexistent\/posts.json\. Run `pnpm --filter @hulaki\/peakodds fetch-content` first\./);
 });
 
-test('pages read only their own edition’s posts from the content cache', async () => {
+test('a post has its page only in its own edition', async () => {
   const root = await mkdtemp(join(tmpdir(), 'peakodds-posts-'));
   const previousCwd = process.cwd();
   try {

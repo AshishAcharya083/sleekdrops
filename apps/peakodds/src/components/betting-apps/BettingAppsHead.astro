@@ -1,11 +1,12 @@
 ---
-// A best-betting-apps page's Open Graph tags and its ItemList and
-// BreadcrumbList JSON-LD, for the layout's head slot. Apps are named only:
-// no address, rating or review.
-import { SITE_NAME } from '@data/site';
-import { bettingAppsStructuredData, type BettingAppsPage } from '@lib/betting-app-pages';
+// A best-betting-apps page's head tags: the site's share image, hreflang
+// links between the editions' own best-betting-apps pages, and its ItemList
+// and BreadcrumbList JSON-LD. Apps are named only: no address, rating or review.
+import HeadTags from '@components/layout/HeadTags.astro';
+import { getEdition } from '@data/editions';
+import { bettingAppsAlternates, bettingAppsPageEdition, bettingAppsStructuredData, type BettingAppsPage } from '@lib/betting-app-pages';
 import type { BettingAppsMeta } from '@lib/page-meta';
-import { jsonLdText } from '@lib/preview';
+import { SITE_SHARE_IMAGE } from '@lib/share-image';
 
 interface Props {
   page: BettingAppsPage;
@@ -13,15 +14,15 @@ interface Props {
 }
 
 const { page, meta } = Astro.props;
-// BaseLayout has already failed the page, naming the setting, when there is no site.
-if (!Astro.site) throw new Error('PEAKODDS_SITE_URL is not set');
-const canonicalUrl = new URL(meta.canonicalPath, Astro.site).href;
-const structuredData = jsonLdText(bettingAppsStructuredData(page, Astro.site));
 ---
 
-<meta property="og:type" content="website" />
-<meta property="og:title" content={meta.title} />
-<meta property="og:description" content={meta.description} />
-<meta property="og:url" content={canonicalUrl} />
-<meta property="og:site_name" content={SITE_NAME} />
-<script is:inline type="application/ld+json" set:html={structuredData} />
+<HeadTags
+  type="website"
+  title={meta.title}
+  description={meta.description}
+  path={meta.canonicalPath}
+  edition={getEdition(bettingAppsPageEdition(page))}
+  image={SITE_SHARE_IMAGE}
+  alternates={bettingAppsAlternates(page)}
+  structuredData={[bettingAppsStructuredData(page, Astro.site)]}
+/>

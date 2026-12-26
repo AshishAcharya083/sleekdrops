@@ -1,7 +1,10 @@
 // The site's one reader of posts. scripts/fetch-content.mjs copies PeakOdds'
 // published `posts` rows from Supabase into CONTENT_CACHE_FILE before a build;
-// every page reads them through getEditionPosts and getPost, which turn each
-// row into a typed PeakOddsPost or fail the build naming the post.
+// every page reads them through loadPosts, getEditionPosts and getPost, which
+// turn each row into a typed PeakOddsPost or fail the build naming the post.
+// Listings read every post with loadPosts, since each edition lists both
+// editions' posts; a post's own page is built only in its edition
+// (getEditionPosts).
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isEditionId, type EditionId } from '../data/editions.ts';
@@ -59,7 +62,7 @@ const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SOURCE_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
 
-/** Published posts of one edition, newest pubDate first, then slug ascending. */
+/** Published posts of one edition, newest pubDate first, then slug ascending: the posts that have a page in it. */
 export async function getEditionPosts(editionId: EditionId): Promise<PeakOddsPost[]> {
   const posts = await loadPosts();
   return posts.filter((post) => post.editionId === editionId);

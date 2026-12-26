@@ -74,6 +74,12 @@ export interface SlopFinding {
   fix: string;
 }
 
+/** The rules that find another article of the site inside this one. */
+export const COPIED_PASSAGE_RULES = {
+  passage: 'Verbatim passage recycled from a published article',
+  opening: 'Opening reused from a published article',
+} as const;
+
 export interface SlopReport {
   /** 0-100, 100 = clean. Below 70 is a high-severity failure. */
   score: number;
@@ -151,7 +157,6 @@ const BANNED_WORDS: Array<{ word: string; instead: string }> = [
   { word: 'showcasing', instead: 'showing' },
   { word: 'streamline', instead: 'simplify, speed up' },
   { word: 'streamlined', instead: 'simpler, faster' },
-  { word: 'paramount', instead: 'the thing that matters most' },
   { word: 'culminate', instead: 'end in' },
   { word: 'culminates', instead: 'ends in' },
   { word: 'spearhead', instead: 'lead' },
@@ -190,6 +195,13 @@ const CONTEXTUAL_WORDS: Array<{ rule: string; re: RegExp; fix: string }> = [
     // Keep literal navigation: GPS, menus, maps.
     re: /\bnavigat(?:e|es|ing|ion)\b(?=\s+(?:the\s+)?(?:complexit|challeng|landscape|world|maze|nuance|trade-?off|market|decision|process|choice))/gi,
     fix: 'Say "handle", "work through", or name the actual step.',
+  },
+  {
+    rule: 'AI vocabulary: "paramount"',
+    // Lower case only: "Paramount+" is where Australians watch the UFC, and no
+    // edit can take a broadcaster's name out of a piece about its broadcast.
+    re: /\bparamount\b/g,
+    fix: 'Replace with: the thing that matters most.',
   },
   {
     rule: 'AI vocabulary: "comprehensive" (as a filler adjective)',
@@ -1993,7 +2005,7 @@ function corpusFindings(markdown: string, corpus: CorpusArticle[]): SlopFinding[
       const passage = tokens.slice(from, from + worstRun.words).map((t) => t.word).join(' ');
       out.push({
         category: 'repetition',
-        rule: 'Verbatim passage recycled from a published article',
+        rule: COPIED_PASSAGE_RULES.passage,
         matches: [excerpt(passage, 120)],
         lines: [draft[worstRun.run.at].line],
         count: worstRun.words,
@@ -2058,7 +2070,7 @@ function corpusFindings(markdown: string, corpus: CorpusArticle[]): SlopFinding[
       const openingLine = proseTokens(lines)[0]?.line ?? 1;
       out.push({
         category: 'repetition',
-        rule: 'Opening reused from a published article',
+        rule: COPIED_PASSAGE_RULES.opening,
         matches: similar
           .slice(0, EXAMPLES_PER_RULE)
           .map((m) => `${m.doc.slug} (${Math.round(m.similarity * 100)}%): ${excerpt(openingSentence(m.doc.body), 60)}`),

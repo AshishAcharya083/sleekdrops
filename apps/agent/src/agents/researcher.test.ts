@@ -10,16 +10,21 @@ import {
   planStrata,
   researchSweep,
   resweepPlan,
+  runProductDiscovery,
+  runResearcher,
   sweepUntilSufficient,
 } from './researcher.js';
 import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
 import { captureConsole } from '../lib/captureConsole.js';
-import { editionMarket } from './context.js';
+import { UsageTracker } from '../llm/index.js';
+import { withModelStub } from '../llm/modelStub.js';
+import { editionMarket, promptContextFromSeed } from './context.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
-import type { ArticleRow, ResearchDossier } from '../pipeline/types.js';
+import type { ArticleRow, ResearchDossier, TopicRow } from '../pipeline/types.js';
 
 const AU = editionMarket({ ...sleekdropsSeed.editions[0], platformId: sleekdropsSeed.platform.id });
+const READ_AT = '2026-12-26T00:05:00.000Z';
 
 const complete: ResearchDossier = {
   summary: 'The 2026 Galaxy Z line, and which of the three to buy.',
@@ -63,14 +68,20 @@ test('a dossier that simply omits the owner-experience strata is rejected', () =
   assert.doesNotMatch(complaint, /"priceObservations"/);
 });
 
-test('a guide with no products is rejected — that is an empty affiliate table', () => {
-  const noProducts = { ...complete, products: [] };
-  assert.match(String(dossierCheck('guide')(noProducts)), /products/);
-  assert.match(String(dossierCheck('roundup')(noProducts)), /products/);
+test('a guide with no products is asked for them once, and the list itself every time', () => {
+  const { products: _products, ...leftOut } = complete;
+  for (const postType of ['guide', 'roundup']) {
+    const check = dossierCheck(postType);
+    assert.match(String(check({ ...complete, products: [] })), /"products" must list 3-6 contenders/);
+    assert.match(String(check(leftOut)), /"products" must list 3-6 contenders/);
+    assert.equal(check({ ...complete, products: [] }), null, 'nothing to sell is an answer');
+  }
 });
 
 test('a plain article may legitimately have no products', () => {
   assert.equal(dossierCheck('article')({ ...complete, products: [] }), null);
+  // Nor does anything on a betting site, where a guide explains a market.
+  assert.equal(dossierCheck('guide', false, true)({ ...complete, products: [] }), null);
 });
 
 test('empty facts, a missing summary and a missing keyword are all named at once', () => {
@@ -215,6 +226,123 @@ function sufficient(): ResearchDossier {
 }
 
 const guideArticle = { title: 'Best cordless stick vacuums', post_type: 'guide', category: 'Home' } as ArticleRow;
+
+test('when no search finds anything, research stops unless a person supplied the material', async () => {
+  const prompts: string[] = [];
+  const research = (topic: TopicRow | null) =>
+    withModelStub(
+      async ({ prompt }) => {
+        prompts.push(prompt);
+        return '{}';
+      },
+      () =>
+        runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, topic, 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query) => ({ query, results: [] })),
+        }),
+    );
+
+  await assert.rejects(research(null), { name: 'SearchOutageError' });
+  assert.equal(prompts.length, 1, 'the searches were planned, and no dossier was asked for');
+
+  await assert.rejects(research({ source: 'manual', instructions: 'Use the attached test results.' } as TopicRow), {
+    name: 'UnusableJsonError',
+  });
+  assert.ok(prompts.some((prompt) => prompt.startsWith('Synthesize a research dossier')));
+});
+
+/** A guide's research on a stubbed model, which files `first` and then, when asked again, `second`. */
+function researchGuide(
+  first: Partial<ResearchDossier>,
+  second: Partial<ResearchDossier>,
+  { search, topic = null }: { search: (sweep: number, query: number) => Omit<SerpRead, 'query'>; topic?: TopicRow | null },
+) {
+  let sweeps = 0;
+  return withModelStub(
+    async ({ prompt }) =>
+      prompt.startsWith('Plan web research') ? '{}' : JSON.stringify(prompt.startsWith('Synthesize') ? first : second),
+    () =>
+      runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, topic, 'm', new UsageTracker(), {
+        search: async (queries) => {
+          sweeps += 1;
+          return queries.map((query, i) => ({ query, ...search(sweeps, i) }));
+        },
+        readPage: async () => ({ text: 'Measured.', readAt: READ_AT }),
+      }),
+  );
+}
+
+const FOUND = { results: [{ title: 'A test', url: 'https://example.com/test', content: 'Measured.' }] };
+const NOTHING = { results: [] };
+const REFUSED = { results: [], failed: true as const };
+
+test('a topic is not turned down on searches that mostly failed', async () => {
+  const thin = { ...sufficient(), facts: sufficient().facts.filter((fact) => fact.tier !== 'expert') };
+  const outcome = (search: (sweep: number, query: number) => Omit<SerpRead, 'query'>) =>
+    researchGuide(thin, { facts: [] }, { search }).then(
+      () => 'passed',
+      (err: Error) => err.name,
+    );
+
+  assert.equal(await outcome(() => FOUND), 'EvidenceGateError');
+  assert.equal(await outcome((sweep, query) => (sweep === 1 && query > 0 ? REFUSED : FOUND)), 'SearchOutageError', 'one answered');
+  assert.equal(await outcome((sweep) => (sweep === 2 ? REFUSED : FOUND)), 'SearchOutageError', 'the second sweep was refused');
+  assert.equal(await outcome((sweep) => (sweep === 2 ? NOTHING : FOUND)), 'EvidenceGateError', 'it found nothing, honestly');
+  assert.equal(await outcome((sweep, query) => (sweep === 1 && query % 2 === 1 ? REFUSED : FOUND)), 'EvidenceGateError', 'fewer than half');
+});
+
+test('a dossier that never came is put down to the searches when they mostly failed', async () => {
+  const outcome = (searches: Omit<SerpRead, 'query'>) =>
+    withModelStub(
+      async ({ prompt }) => (prompt.startsWith('Plan web research') ? '{}' : 'I found nothing to go on.'),
+      () =>
+        runResearcher(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, null, 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query, i) => ({ query, ...(i === 0 ? FOUND : searches) })),
+        }),
+    ).then(
+      () => 'passed',
+      (err: Error) => err.name,
+    );
+  assert.equal(await outcome(REFUSED), 'SearchOutageError');
+  assert.equal(await outcome(FOUND), 'UnusableJsonError');
+});
+
+test('evidence that is there passes, however many searches failed', async () => {
+  const { sufficiency } = await researchGuide(sufficient(), {}, { search: (_sweep, query) => (query > 0 ? REFUSED : FOUND) });
+  assert.equal(sufficiency?.pass, true);
+});
+
+test('a fact counts only with a page to check it on, unless a person supplied the material', async () => {
+  const unsourced = {
+    ...sufficient(),
+    facts: sufficient().facts.map((fact, i) => {
+      if (fact.tier !== 'expert') return fact;
+      return { ...fact, sourceUrl: i % 2 === 0 ? '' : 'http:///url?opi=89978449&q=CAESUgHEIkXX' };
+    }),
+  };
+  const search = () => FOUND;
+  await assert.rejects(researchGuide(unsourced, { facts: unsourced.facts }, { search }), EvidenceGateError);
+
+  const found = sufficient().facts.filter((fact) => fact.tier === 'expert');
+  const { facts } = await researchGuide(unsourced, { facts: found }, { search });
+  assert.deepEqual(facts.filter((fact) => fact.tier === 'expert'), found, 'what nobody can check is left out');
+
+  const topic = { source: 'manual', instructions: 'Use my test results.' } as TopicRow;
+  assert.equal((await researchGuide(unsourced, {}, { search, topic })).sufficiency?.pass, true);
+});
+
+test('finding no product while the searches fail says nothing about the topic', async () => {
+  const discover = (...searches: Array<Omit<SerpRead, 'query'>>) =>
+    withModelStub(
+      async () => '{"products": []}',
+      () =>
+        runProductDiscovery(promptContextFromSeed(sleekdropsSeed, 'au'), guideArticle, null, 'stick vacuum', 'm', new UsageTracker(), {
+          search: async (queries) => queries.map((query, i) => ({ query, ...searches[i % searches.length] })),
+        }),
+    );
+  await assert.rejects(discover(REFUSED), { name: 'SearchOutageError' });
+  assert.deepEqual(await discover(NOTHING), []);
+  assert.deepEqual(await discover(REFUSED, FOUND), [], 'one of its two searches answered');
+});
 
 test('a dossier that already clears the bar never pays for a second sweep', async () => {
   let sweeps = 0;
@@ -394,13 +522,13 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
     readPage: async (url) => {
       read.push(url);
       if (url === 'https://broken.example') throw new Error('HTTP 403 fetching broken.example');
-      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}` };
+      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}`, readAt: READ_AT };
     },
   });
 
   // The shared page is read once, and only the top two of each search are read.
   assert.deepEqual(read.sort(), ['https://broken.example', 'https://maker.example/spec', 'https://shared.example/review']);
-  const pageText = (query: number, hit: number) => searches[query].results[hit].pageText;
+  const pageText = (query: number, hit: number) => searches[query].results[hit].page?.text;
   assert.match(pageText(0, 0) ?? '', /^Full text of https:\/\/maker\.example\/spec\. x+…$/);
   assert.equal(pageText(0, 0)?.length, 1_500);
   assert.equal(pageText(0, 1), pageText(1, 0));
@@ -410,6 +538,27 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
   assert.equal(pageText(1, 2), undefined);
 });
 
+test('a page read in a sweep says when it was read, and the later of its day and the search\'s stands', async () => {
+  const sweepOne = async (fromSearch: string | undefined, fromPage: string | undefined) => {
+    const [search] = await researchSweep(['cash rate'], {
+      search: async ([query]) => {
+        const found = serp(query, ['https://bank.example/rate']);
+        return [{ ...found, results: found.results.map((hit) => ({ ...hit, published: fromSearch })) }];
+      },
+      readPage: async () => ({ text: 'The rate is 4.85.', readAt: READ_AT, published: fromPage }),
+    });
+    return search.results[0];
+  };
+
+  const keptCurrent = await sweepOne('2026-12-09', '2001-01-01');
+  assert.deepEqual(keptCurrent.page, { text: 'The rate is 4.85.', readAt: READ_AT });
+  assert.equal(keptCurrent.published, '2026-12-09');
+  assert.equal((await sweepOne('2026-12-01', '2026-12-22')).published, '2026-12-22');
+  assert.equal((await sweepOne(undefined, '2026-12-22')).published, '2026-12-22');
+  assert.equal((await sweepOne('2026-12-01', undefined)).published, '2026-12-01');
+  assert.equal((await sweepOne(undefined, undefined)).published, undefined);
+});
+
 test('a sweep says once how many of its pages could not be read, and why', async () => {
   const urls = ['https://refused.example', 'https://fine.example', 'https://gone.example'];
   const output = captureConsole(['warn']);
@@ -417,7 +566,7 @@ test('a sweep says once how many of its pages could not be read, and why', async
     await researchSweep(['a', 'b', 'c'], {
       search: async (queries) => queries.map((query, i) => serp(query, [urls[i]])),
       readPage: async (url) => {
-        if (url === urls[1]) return { text: 'Fine.' };
+        if (url === urls[1]) return { text: 'Fine.', readAt: READ_AT };
         throw new Error(`the site refused ${url}`);
       },
     });
@@ -433,10 +582,13 @@ test('a sweep says once how many of its pages could not be read, and why', async
 test('an excerpt spends none of its characters on link addresses', async () => {
   const [search] = await researchSweep(['specs'], {
     search: async ([query]) => [serp(query, ['https://maker.example/spec'])],
-    readPage: async () => ({ text: '[Best headphones](https://maker.example/a/very/long/address) last [30 hours](https://maker.example/battery).' }),
+    readPage: async () => ({
+      text: '[Best headphones](https://maker.example/a/very/long/address) last [30 hours](https://maker.example/battery).',
+      readAt: READ_AT,
+    }),
   });
 
-  assert.equal(search.results[0].pageText, 'Best headphones last 30 hours.');
+  assert.equal(search.results[0].page?.text, 'Best headphones last 30 hours.');
 });
 
 test('a sweep reads at most four pages at a time', async () => {
@@ -452,7 +604,7 @@ test('a sweep reads at most four pages at a time', async () => {
       return new Promise((resolve) => {
         pending.push(() => {
           inFlight -= 1;
-          resolve({ text: url });
+          resolve({ text: url, readAt: READ_AT });
         });
       });
     },
@@ -468,5 +620,5 @@ test('a sweep reads at most four pages at a time', async () => {
   }
   const searches = await sweeping;
   assert.equal(mostInFlight, 4);
-  assert.deepEqual(searches.flatMap((s) => s.results.map((hit) => hit.pageText)), urls);
+  assert.deepEqual(searches.flatMap((s) => s.results.map((hit) => hit.page?.text)), urls);
 });

@@ -32,7 +32,8 @@ import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
 import { calculatorHref, calculatorName } from '@lib/calculator-pages';
-import { pageMeta } from '@lib/page-meta';
+import { calculatorMeta } from '@lib/page-meta';
+import { siteUrl } from '@lib/site-url';
 
 interface Props {
   edition: Edition;
@@ -41,8 +42,8 @@ interface Props {
 
 const { edition, page } = Astro.props;
 const canonicalPath = calculatorHref(edition.id, page);
-const pageLink = new URL(canonicalPath, Astro.site).href;
-const meta = pageMeta(edition, { heading: page.title, summary: page.description });
+const pageLink = siteUrl(canonicalPath, Astro.site);
+const meta = calculatorMeta(edition, page);
 const { name, panelLabel, linkSubject } = CALCULATOR_KINDS[page.kind];
 const edition_ = editionLabel(edition.id);
 const home = { label: edition.name, href: editionHref(edition.id) };
@@ -52,14 +53,8 @@ const faqHeading = `${page.layout === 'hub' ? name : calculatorName(page)} quest
 const explainerId = (index: number): string => `calculator-explainer-${index + 1}`;
 ---
 
-<SiteLayout title={meta.title} description={page.description} canonicalPath={canonicalPath} edition={edition}>
-  <CalculatorHead
-    slot="head"
-    edition={edition}
-    page={page}
-    meta={{ title: meta.title, description: page.description }}
-    canonicalPath={canonicalPath}
-  />
+<SiteLayout {...meta} canonicalPath={canonicalPath} edition={edition}>
+  <CalculatorHead slot="head" edition={edition} page={page} meta={meta} />
   <ListingPage>
     <Masthead
       size="slim"

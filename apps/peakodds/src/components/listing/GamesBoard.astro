@@ -3,14 +3,14 @@
 // games board: a column per day in the edition's zone, three, two or one
 // across, each headed by its weekday, date and a Today or Tomorrow marker
 // that sits inside the heading row, so every column's first ticket lines up.
-// Previews without a confirmed start get the last column. Each preview is a
-// compact ticket stub. The empty slot (the empty upcoming panel) shows in
-// place of the board when it has no games.
+// Previews without a confirmed start get the last column, and each day lists
+// the edition's own previews first. Each preview is a compact ticket stub. The
+// home renders the board only when it has games.
 //
 // In the browser (scripts/games-board.ts) games that start after the build
 // hide, a column left with none hides with them, the heading's count follows,
-// the markers are decided again and a board left empty gives way to the empty
-// slot.
+// the markers are decided again and a board left empty hides with its
+// heading.
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import PostCard from '@components/listing/PostCard.astro';
 import SectionHeading from '@components/listing/SectionHeading.astro';
@@ -27,71 +27,61 @@ interface Props {
 
 const { listing, edition, now } = Astro.props;
 const days = groupByDay(listing.upcoming, edition);
-const hasGames = days.length > 0;
 ---
 
 <div data-games>
   <SectionHeading title="Upcoming previews" id="games" lead>
-    {
-      hasGames && (
-        <span slot="note" data-games-note>
-          <span data-games-count>{plural(listing.upcoming.length, 'preview')}</span> · by start time
-        </span>
-      )
-    }
+    <span slot="note" data-games-note>
+      <span data-games-count>{plural(listing.upcoming.length, 'preview')}</span> · by start time
+    </span>
   </SectionHeading>
-  {
-    hasGames && (
-      <div class="board" data-games-board data-time-zone={edition.timeZone}>
-        {days.map(({ day, previews }, index) => {
-          const headingId = `games-${day?.key ?? 'unconfirmed'}`;
-          const marker = day ? dayMarker(day.key, now, edition) : null;
-          return (
-            <section
-              class="day"
-              aria-labelledby={headingId}
-              data-day-column
-              data-day={day?.key}
-              style={`--rise-index: ${index}`}
-            >
-              <h3 class="day-head" id={headingId}>
-                {day ? (
-                  <>
-                    <span class="weekday">{day.weekday}</span>
-                    <span class="date">
-                      <Eyebrow parts={[day.shortDate]} />
-                    </span>
-                    <span class="marker" data-day-marker hidden={marker === null}>
-                      {marker}
-                    </span>
-                  </>
-                ) : (
-                  <span class="weekday" data-unconfirmed>
-                    Start to be confirmed
+  <div class="board" data-games-board data-time-zone={edition.timeZone}>
+    {
+      days.map(({ day, previews }, index) => {
+        const headingId = `games-${day?.key ?? 'unconfirmed'}`;
+        const marker = day ? dayMarker(day.key, now, edition) : null;
+        return (
+          <section
+            class="day"
+            aria-labelledby={headingId}
+            data-day-column
+            data-day={day?.key}
+            style={`--rise-index: ${index}`}
+          >
+            <h3 class="day-head" id={headingId}>
+              {day ? (
+                <>
+                  <span class="weekday">{day.weekday}</span>
+                  <span class="date">
+                    <Eyebrow parts={[day.shortDate]} />
                   </span>
-                )}
-              </h3>
-              <ul class="tickets" role="list">
-                {previews.map((post) => (
-                  <li data-games-ticket>
-                    <PostCard
-                      post={post}
-                      edition={edition}
-                      round={listing.roundOf.get(post.slug)?.name ?? null}
-                      expired={listing.expiredSlugs.has(post.slug)}
-                      size="compact"
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
-    )
-  }
-  <div data-games-empty hidden={hasGames}>
-    <slot name="empty" />
+                  <span class="marker" data-day-marker hidden={marker === null}>
+                    {marker}
+                  </span>
+                </>
+              ) : (
+                <span class="weekday" data-unconfirmed>
+                  Start to be confirmed
+                </span>
+              )}
+            </h3>
+            <ul class="tickets" role="list">
+              {previews.map((post) => (
+                <li data-games-ticket>
+                  <PostCard
+                    post={post}
+                    edition={edition}
+                    round={listing.roundOf.get(post.slug)?.name ?? null}
+                    expired={listing.expiredSlugs.has(post.slug)}
+                    size="compact"
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })
+    }
   </div>
 </div>
 

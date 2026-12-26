@@ -37,12 +37,12 @@ const { withModelStub } = await import('../llm/modelStub.js');
 const { insertArticle } = await import('../db/testFixtures.js');
 const { graphicBlockMarkdown, graphicBlocks } = await import('../content/graphics.js');
 
-import type { ArticleRow } from './types.js';
+import type { ArticleApproval, ArticleRow } from './types.js';
 
 if (reachable) {
   await migrate();
   await seedPlatforms();
-  await setSetting('peakodds', 'models', { editor: 'gemini-2.5-flash' });
+  await setSetting('peakodds', 'models', { editor: 'gemini-2.5-flash', approver: 'gemini-2.5-flash' });
 }
 
 after(async () => {
@@ -138,6 +138,30 @@ test('a test run of assemble repairs flagged wording in what it returns and writ
   const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
   assert.equal(unchanged.draft_md, draft, 'the stored draft keeps its wording');
   assert.equal(unchanged.status, 'failed');
+});
+
+test('a test run of approve returns the decision and its edits, and writes none of it', { skip }, async () => {
+  const claim = 'Prize money doubles.';
+  const article = await seedGolfDraft(
+    `The PGA Tour has moved three events for 2027.\n\n${claim} ${'Fields stay at 144 for every full event. '.repeat(6)}`,
+  );
+  const answers = [
+    { problems: [{ quote: claim, why: 'Not in the research.' }], edits: [{ field: 'body', original: claim, replacement: '' }] },
+    { issues: [{ number: 1, verdict: 'removed' }], summary: 'Nothing else needs research.' },
+    { checks: [{ number: 1, ok: true }] },
+  ];
+
+  const result = await withModelStub(
+    async () => JSON.stringify({ issues: [], problems: [], edits: [], canGoOut: true, summary: '', ...answers.shift() }),
+    () => runTestStage(article, 'approve'),
+  );
+
+  const { decision, edits } = result.output as ArticleApproval;
+  assert.equal(decision, 'approved');
+  assert.deepEqual(edits, [{ field: 'body', before: claim, after: '' }]);
+  const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
+  assert.deepEqual([unchanged.draft_md, unchanged.approval], [article.draft_md, null]);
+  assert.deepEqual([unchanged.stage, unchanged.status], ['assemble', 'failed'], 'and it moves nowhere');
 });
 
 test('a test run of assemble drops a graphic the research cannot back, as the pipeline does', { skip }, async () => {

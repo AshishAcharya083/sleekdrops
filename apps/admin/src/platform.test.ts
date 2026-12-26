@@ -21,6 +21,7 @@ import {
   PLATFORM_STORAGE_KEY,
   platformHeaders,
   resolveSelection,
+  scoutQueriesHint,
   siteAdvertiseUrl,
   siteArticleUrl,
   visibleTabs,
@@ -254,6 +255,18 @@ test('Betting links shows only on a platform that earns through betting links', 
     'Settings',
   ]);
   assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'none' })), ['Overview', 'Published', 'Channels', 'Settings']);
+});
+
+// [repo.mirrored-code]: the words and periods apps/agent/src/tools/webSearch.test.ts (periodNamedIn) pins, on the
+// platforms apps/agent/src/agents/topicScout.db.test.ts pins.
+test('the scout queries hint explains the period words only where the agent goes by them', () => {
+  const order = "Searched for every edition, before that edition's own queries below.";
+  const periods =
+    'In both, a query that says "this week", "this weekend" or "right now" gets pages from the last week only, ' +
+    'and one that says "this month" from the last month. Older pages are used only when that finds none or fails.';
+  assert.equal(scoutQueriesHint(platform({ monetisation: 'amazon' })), `${order} ${periods}`);
+  assert.equal(scoutQueriesHint(platform({ monetisation: 'none' })), `${order} ${periods}`);
+  assert.equal(scoutQueriesHint(platform({ monetisation: 'betting' })), order);
 });
 
 // [repo.mirrored-code]: the same literals as apps/peakodds/src/lib/advertise.test.ts (advertiseHref).

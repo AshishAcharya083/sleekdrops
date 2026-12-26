@@ -7,7 +7,7 @@
 import { q } from '../db/pool.js';
 import { chatJson, type ChatOptions, requireKeys, UsageTracker } from '../llm/index.js';
 import { fetchPublishedPosts } from '../tools/contentStore.js';
-import { formatSearches, webSearchMany } from '../tools/webSearch.js';
+import { formatSearches, recentWebSearchMany, webSearchMany, type WebSearchDeps } from '../tools/webSearch.js';
 import { parseOffsetTimestamp, slugify } from '../content/contract.js';
 import { getPostTypes } from '../content/catalogue.js';
 import {
@@ -25,6 +25,9 @@ import { blockedTopicReason } from '../platform/topicRules.js';
 function normalizeTitle(title: string): string {
   return slugify(title);
 }
+
+/** The texts in a list the model was asked for. It can send one on its own, or something else in place of one. */
+const texts = (value: unknown): string[] => [value ?? []].flat().filter((entry): entry is string => typeof entry === 'string');
 
 /** What one edition's sweep searches for: the platform's queries, then the edition's. */
 export function scoutQueries(ctx: PromptContext): string[] {
@@ -104,8 +107,10 @@ export async function runTopicScout(
   model: string,
   tracker: UsageTracker,
   scoutRunId: string | null = null,
+  deps: WebSearchDeps = {},
 ): Promise<TopicSuggestion[]> {
   const { platform, edition } = ctx;
+  const now = deps.now ?? Date.now;
   // Build the avoid-list: everything published on the site + every topic the
   // scout has ever suggested for this platform (approved, rejected or pending
   // alike).
@@ -121,7 +126,11 @@ export async function runTopicScout(
     ...previous.map((t) => t.title),
   ];
 
-  const searches = await webSearchMany(scoutQueries(ctx), 6);
+  // In a sports query "this week" is when the match is played. The league's own
+  // fixture page often carries an older day or none, and a period would drop it.
+  // Mirrors apps/admin/src/platform.ts (scoutQueriesHint).
+  const sweep = platform.monetisation === 'betting' ? webSearchMany : recentWebSearchMany;
+  const searches = await sweep(scoutQueries(ctx), 6, deps);
   const evidence = formatSearches(searches);
 
   const suggestions = await chatJson<{ topics: TopicSuggestion[] }>(
@@ -139,9 +148,11 @@ export async function runTopicScout(
   for (const topic of suggestions.topics ?? []) {
     if (!topic?.title || !platform.categories.includes(topic.category)) continue;
     if (!postTypes.includes(topic.postType)) topic.postType = postTypes[0];
+    topic.keywords = texts(topic.keywords);
+    topic.sources = texts(topic.sources);
     // A hard block, applied to what the model returned rather than trusted to
     // the queries: a sweep broad enough to surface racing must still file none.
-    const subject = [topic.title, topic.angle ?? '', ...[topic.keywords ?? []].flat()].join('\n');
+    const subject = [topic.title, topic.angle ?? '', ...topic.keywords].join('\n');
     if (blockedTopicReason(platform, subject)) continue;
     // An event-bound suggestion is only as good as its start time: one that
     // cannot be read, or has already passed, would schedule a preview of
@@ -149,7 +160,7 @@ export async function runTopicScout(
     let eventStartsAt: Date | null = null;
     if (topic.eventStartsAt !== undefined && topic.eventStartsAt !== null) {
       eventStartsAt = parseOffsetTimestamp(topic.eventStartsAt);
-      if (!eventStartsAt || eventStartsAt.getTime() <= Date.now()) continue;
+      if (!eventStartsAt || eventStartsAt.getTime() <= now()) continue;
     }
     const rows = await q(
       `INSERT INTO topics (platform_id, edition_id, scout_run_id, title, norm_title, category, post_type,
@@ -166,9 +177,9 @@ export async function runTopicScout(
         topic.category,
         topic.postType,
         topic.angle ?? '',
-        JSON.stringify(topic.keywords ?? []),
+        JSON.stringify(topic.keywords),
         topic.whyTrending ?? '',
-        JSON.stringify(topic.sources ?? []),
+        JSON.stringify(topic.sources),
         eventStartsAt?.toISOString() ?? null,
       ],
     );

@@ -6,6 +6,7 @@
 import {
   CALCULATOR_PAGES,
   MAIN_CALCULATOR_SLUG,
+  calculatorPage,
   calculatorPagesFor,
   type BetTypePage,
   type CalculatorKind,
@@ -14,7 +15,10 @@ import {
 } from '../data/calculators.ts';
 import { EDITIONS, editionHref, getEdition, type Edition, type EditionId } from '../data/editions.ts';
 import { SITE_NAME } from '../data/site.ts';
+import { ALL_EDITIONS, editionAlternates, type EditionAlternate } from './page-head.ts';
 import type { SectionCurrent } from './sections-nav.ts';
+import { siteUrl } from './site-url.ts';
+import { SCHEMA_CONTEXT, breadcrumbList, editionCrumb, type Crumb } from './structured-data.ts';
 
 export interface CalculatorRoute {
   readonly edition: Edition;
@@ -93,19 +97,23 @@ function calculatorLink(editionId: EditionId, page: BetTypePage): CalculatorLink
   return { name: calculatorName(page), href: calculatorHref(editionId, page), summary: page.summary };
 }
 
-export interface CalculatorAlternate {
-  readonly hreflang: string;
-  readonly href: string;
+/**
+ * The page's copy on each edition that has one, with the Global copy as
+ * x-default, for its hreflang links; none when only one edition has the page.
+ */
+export function calculatorAlternates(slug: string): readonly EditionAlternate[] {
+  const editions = ALL_EDITIONS.filter((id) => calculatorPagesFor(id).some((page) => page.slug === slug));
+  return editionAlternates(editions, slug);
 }
 
-/**
- * The page's copy on each edition that has one, for its hreflang links, or
- * none when only one edition has the page.
- */
-export function calculatorAlternates(slug: string): readonly CalculatorAlternate[] {
-  const editions = EDITIONS.filter((edition) => calculatorPagesFor(edition.id).some((page) => page.slug === slug));
-  if (editions.length < 2) return [];
-  return editions.map((edition) => ({ hreflang: edition.locale, href: editionHref(edition.id, slug) }));
+/** The trail to a page: its edition home, then the edition's main bet calculator, then the page unless it is that hub. */
+export function calculatorCrumbs(edition: Pick<Edition, 'id' | 'name'>, page: CalculatorPage): Crumb[] {
+  const hub = calculatorPage(edition.id, MAIN_CALCULATOR_SLUG);
+  return [
+    editionCrumb(edition),
+    { name: calculatorName(hub), path: calculatorHref(edition.id, hub) },
+    ...(page.slug === hub.slug ? [] : [{ name: calculatorName(page), path: calculatorHref(edition.id, page) }]),
+  ];
 }
 
 /**
@@ -126,11 +134,12 @@ export function calculatorSectionCurrent(editionId: EditionId, path: string): Se
   return page.slug === MAIN_CALCULATOR_SLUG ? 'page' : 'true';
 }
 
-/** The page's WebApplication and FAQPage JSON-LD, one graph, for jsonLdText. */
-export function calculatorStructuredData(page: CalculatorPage, editionId: EditionId, canonicalUrl: string): Record<string, unknown> {
-  const { locale } = getEdition(editionId);
+/** The page's WebApplication, FAQPage and BreadcrumbList JSON-LD, one graph, for jsonLdText. */
+export function calculatorStructuredData(page: CalculatorPage, editionId: EditionId, site: URL | undefined): Record<string, unknown> {
+  const edition = getEdition(editionId);
+  const canonicalUrl = siteUrl(calculatorHref(editionId, page), site);
   return {
-    '@context': 'https://schema.org',
+    '@context': SCHEMA_CONTEXT,
     '@graph': [
       {
         '@type': 'WebApplication',
@@ -141,20 +150,21 @@ export function calculatorStructuredData(page: CalculatorPage, editionId: Editio
         operatingSystem: 'Any',
         browserRequirements: 'Requires JavaScript',
         isAccessibleForFree: true,
-        inLanguage: locale,
+        inLanguage: edition.locale,
         keywords: page.keywords.join(', '),
         publisher: { '@type': 'Organization', name: SITE_NAME },
       },
       {
         '@type': 'FAQPage',
         url: canonicalUrl,
-        inLanguage: locale,
+        inLanguage: edition.locale,
         mainEntity: page.faq.map((item) => ({
           '@type': 'Question',
           name: item.question,
           acceptedAnswer: { '@type': 'Answer', text: item.answer },
         })),
       },
+      breadcrumbList(calculatorCrumbs(edition, page), site),
     ],
   };
 }

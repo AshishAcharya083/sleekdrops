@@ -25,7 +25,7 @@ export function buildsAmazonLinks(mode: MonetisationMode): boolean {
   return mode === 'amazon';
 }
 
-/** Agent ids that may carry a goal: 'scout' plus every Stage except 'publish' | 'done'. */
+/** Agent ids that may carry a goal: 'scout' plus every Stage except 'approve' | 'publish' | 'done'. */
 export type AgentId =
   | 'scout'
   | 'research'

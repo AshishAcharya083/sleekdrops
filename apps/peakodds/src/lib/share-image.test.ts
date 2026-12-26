@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { postArtwork } from './artwork.ts';
-import { SHARE_IMAGE_SIZE, shareImageAlt, shareImageHref, shareImageSvg, type SiteStyles } from './share-image.ts';
+import { SITE_SHARE_IMAGE, SHARE_IMAGE_SIZE, shareImageAlt, shareImageHref, shareImageSvg, siteShareImageSvg, type SiteStyles } from './share-image.ts';
 
 const POST = { sport: 'Football', slug: 'harbour-city-v-ridgeway-united', editionId: 'au' } as const;
 const STYLES_DIR = new URL('../styles/', import.meta.url);
@@ -48,4 +48,27 @@ test('a share image that names a colour tokens.css does not define fails, naming
 test('the share image\'s alt text names the sport as it reads mid-sentence', () => {
   assert.equal(shareImageAlt({ sport: 'Rugby Union' }), 'A flat rugby union illustration on a paper disc, on a dotted background');
   assert.equal(shareImageAlt({ sport: 'AFL' }), 'A flat AFL illustration on a paper disc, on a dotted background');
+});
+
+const LOGO = new URL('../../public/brand/puntergang-logo.svg', import.meta.url);
+
+test("the site's share image sits beside the editions' folders, never where a post's could", () => {
+  assert.equal(SITE_SHARE_IMAGE.href, '/share/puntergang.png');
+  assert.match(SITE_SHARE_IMAGE.alt, /PunterGang ticket logo/);
+});
+
+test("the site's share image is the logo mark centred on cream and the halftone, in plain colours", async () => {
+  const logo = await readFile(LOGO, 'utf8');
+  const svg = siteShareImageSvg(await siteStyles(), logo);
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="1200" height="630" viewBox="0 0 1200 630">/);
+  assert.match(svg, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 48 40" x="384" y="135" width="432" height="360">/);
+  assert.ok(svg.includes('<path d="M33 7V33"'), 'carries the logo mark');
+  assert.match(svg, /\.share-fill\{fill:#fff1c9\}/, 'the page cream');
+  assert.doesNotMatch(svg, /var\(|aria-label|role=/);
+  assert.equal((svg.match(/<\/svg>/g) ?? []).length, 2, 'the logo and the image each close once');
+});
+
+test("a logo with no viewBox fails the render rather than draw a mark of the wrong shape", async () => {
+  const styles = await siteStyles();
+  assert.throws(() => siteShareImageSvg(styles, '<svg width="48"></svg>'), /no viewBox/);
 });

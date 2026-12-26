@@ -1,6 +1,7 @@
-// How an edition's posts are listed: which sport and round each post belongs
-// to, the slugs of the sport and round pages, the order of every list and
-// the counts the pages print. Pure: pages pass in the posts and one build-time
+// How an edition lists posts: which sport and round each post belongs to, the
+// slugs of the sport and round pages, the order of every list and the counts
+// the pages print. Every edition lists the posts of both editions, its own
+// first (ownEditionFirst). Pure: pages pass in the posts and one build-time
 // `now`, and every expiry decision goes through isEventExpired.
 import type { Edition, EditionId } from '../data/editions.ts';
 import { SITE_SPORTS } from '../data/site.ts';
@@ -14,9 +15,9 @@ export interface RoundRef {
 }
 
 export interface RoundListing extends RoundRef {
-  /** The round's previews, by start time. */
+  /** The round's previews, own edition first, each by start time. */
   readonly previews: readonly PeakOddsPost[];
-  /** The round's guides and articles, newest first. */
+  /** The round's guides and articles, own edition first, each newest first. */
   readonly reading: readonly PeakOddsPost[];
   /** The first and last start among the round's dated posts; null when none has a start. */
   readonly startsBetween: { readonly first: Date; readonly last: Date } | null;
@@ -29,11 +30,11 @@ export interface RoundListing extends RoundRef {
 export interface SportListing {
   readonly slug: string;
   readonly name: string;
-  /** Previews that have not started, by start time; previews with no start last. */
+  /** Previews that have not started, own edition first, each by start time; previews with no start last. */
   readonly upcoming: readonly PeakOddsPost[];
-  /** Previews that have started, most recent start first. */
+  /** Previews that have started, own edition first, each most recent start first. */
   readonly expired: readonly PeakOddsPost[];
-  /** Guides and articles, newest first. */
+  /** Guides and articles, own edition first, each newest first. */
   readonly reading: readonly PeakOddsPost[];
   /** Newest first. */
   readonly rounds: readonly RoundListing[];
@@ -42,9 +43,9 @@ export interface SportListing {
 export interface EditionListing {
   /** Sports with posts, most posts first, then the site's other sports by name, each with an empty page. */
   readonly sports: readonly SportListing[];
-  /** Every upcoming preview in the edition, by start time. */
+  /** Every upcoming preview of both editions, by start time; groupByDay puts the edition's own first within each day. */
   readonly upcoming: readonly PeakOddsPost[];
-  /** Every guide and article in the edition, newest first. */
+  /** Every guide and article of both editions, own edition first, each newest first. */
   readonly reading: readonly PeakOddsPost[];
   /** The round each post is listed under, by post slug. */
   readonly roundOf: ReadonlyMap<string, RoundListing>;
@@ -55,6 +56,7 @@ export interface EditionListing {
 export interface DayGroup {
   /** The day's heading in the edition's zone, as formatDayHeading gives it; null for previews with no start. */
   readonly day: DayHeading | null;
+  /** The edition's own previews first, each group by start time. */
   readonly previews: readonly PeakOddsPost[];
 }
 
@@ -145,19 +147,29 @@ export function postRound(post: Pick<PeakOddsPost, 'title' | 'tags'>): RoundRef 
 }
 
 /**
- * The edition's posts grouped by sport and round, with expiry decided at `now`.
- * `siteSports` names every sport the site covers; those with no posts in this
- * edition are listed with an empty page.
+ * Posts with the edition's own first, then the other edition's, each group in
+ * the order given. A reader sees every post, the ones written for them first.
+ */
+export function ownEditionFirst<T extends Pick<PeakOddsPost, 'editionId'>>(posts: readonly T[], editionId: EditionId): T[] {
+  return [...posts.filter((post) => post.editionId === editionId), ...posts.filter((post) => post.editionId !== editionId)];
+}
+
+/**
+ * The posts of both editions as `editionId` lists them, grouped by sport and
+ * round, own edition first in every list, with expiry decided at `now`.
+ * `siteSports` names every sport the site covers; those with no posts are
+ * listed with an empty page.
  */
 export function editionListing(
   posts: readonly PeakOddsPost[],
   now: Date,
+  editionId: EditionId,
   siteSports: readonly string[] = SITE_SPORTS,
 ): EditionListing {
   const bySport = groupBy(posts, (post) => sportSlug(post.sport));
   const roundOf = new Map<string, RoundListing>();
   const withPosts = [...bySport].map(([slug, sportPosts]) => {
-    const sport = sportListing(slug, sportPosts, now);
+    const sport = sportListing(slug, sportPosts, now, editionId);
     for (const round of sport.rounds) {
       for (const post of [...round.previews, ...round.reading]) roundOf.set(post.slug, round);
     }
@@ -171,13 +183,13 @@ export function editionListing(
     if (!bySport.has(slug) && !unpublishedNames.has(slug)) unpublishedNames.set(slug, name);
   }
   const unpublished = [...unpublishedNames]
-    .map(([slug, name]) => sportListing(slug, [], now, name))
+    .map(([slug, name]) => sportListing(slug, [], now, editionId, name))
     .sort((a, b) => compareText(a.name, b.name));
   const sports = [...withPosts.map(({ sport }) => sport), ...unpublished];
   return {
     sports,
     upcoming: sports.flatMap((sport) => sport.upcoming).sort(byStartAscending),
-    reading: posts.filter(isReading),
+    reading: ownEditionFirst(posts.filter(isReading), editionId),
     roundOf,
     expiredSlugs: new Set(sports.flatMap((sport) => sport.expired).map((post) => post.slug)),
   };
@@ -189,10 +201,16 @@ export function hasPosts(sport: SportListing): boolean {
 
 /**
  * Fails the build when a sport page and a post page would share a URL:
- * /<edition>/<sport> and /<edition>/<slug> have the same shape.
+ * /<edition>/<sport> and /<edition>/<slug> have the same shape. Only the
+ * edition's own posts have a page under it.
  */
 export function assertNoSportSlugClash(editionId: EditionId, listing: EditionListing): void {
-  const postSlugs = new Set(listing.sports.flatMap(allPosts).map((post) => post.slug));
+  const postSlugs = new Set(
+    listing.sports
+      .flatMap(allPosts)
+      .filter((post) => post.editionId === editionId)
+      .map((post) => post.slug),
+  );
   for (const sport of listing.sports) {
     if (postSlugs.has(sport.slug)) {
       throw new Error(
@@ -202,8 +220,11 @@ export function assertNoSportSlugClash(editionId: EditionId, listing: EditionLis
   }
 }
 
-/** Upcoming previews grouped by the day they start in the edition's zone, in start order. */
-export function groupByDay(previews: readonly PeakOddsPost[], edition: Pick<Edition, 'locale' | 'timeZone'>): DayGroup[] {
+/**
+ * Upcoming previews, given in start order, grouped by the day they start in the
+ * edition's zone, with the edition's own previews first within each day.
+ */
+export function groupByDay(previews: readonly PeakOddsPost[], edition: Pick<Edition, 'id' | 'locale' | 'timeZone'>): DayGroup[] {
   const groups: { day: DayGroup['day']; previews: PeakOddsPost[] }[] = [];
   for (const preview of previews) {
     const day = preview.eventStartsAt ? formatDayHeading(preview.eventStartsAt, edition) : null;
@@ -211,7 +232,7 @@ export function groupByDay(previews: readonly PeakOddsPost[], edition: Pick<Edit
     if (last && last.day?.key === day?.key) last.previews.push(preview);
     else groups.push({ day, previews: [preview] });
   }
-  return groups;
+  return groups.map((group) => ({ day: group.day, previews: ownEditionFirst(group.previews, edition.id) }));
 }
 
 export type DayMarker = 'Today' | 'Tomorrow';
@@ -291,15 +312,23 @@ export function sportInSentence(name: string): string {
   return name === name.toUpperCase() ? name : name.toLowerCase();
 }
 
-function sportListing(slug: string, posts: readonly PeakOddsPost[], now: Date, name = posts[0]?.sport ?? slug): SportListing {
+function sportListing(
+  slug: string,
+  posts: readonly PeakOddsPost[],
+  now: Date,
+  editionId: EditionId,
+  name = posts[0]?.sport ?? slug,
+): SportListing {
   const previews = posts.filter((post) => post.postType === 'preview');
+  const upcoming = previews.filter((post) => !isEventExpired(post.eventStartsAt, now)).sort(byStartAscending);
+  const expired = previews.filter((post) => isEventExpired(post.eventStartsAt, now)).sort((a, b) => byStartAscending(b, a));
   return {
     slug,
     name,
-    upcoming: previews.filter((post) => !isEventExpired(post.eventStartsAt, now)).sort(byStartAscending),
-    expired: previews.filter((post) => isEventExpired(post.eventStartsAt, now)).sort((a, b) => byStartAscending(b, a)),
-    reading: posts.filter(isReading),
-    rounds: sportRounds(posts, now),
+    upcoming: ownEditionFirst(upcoming, editionId),
+    expired: ownEditionFirst(expired, editionId),
+    reading: ownEditionFirst(posts.filter(isReading), editionId),
+    rounds: sportRounds(posts, now, editionId),
   };
 }
 
@@ -310,7 +339,7 @@ function sportListing(slug: string, posts: readonly PeakOddsPost[], now: Date, n
  * later playing (next season's Round 5, another tournament's Final): the first
  * keeps the plain slug and each later one adds its year.
  */
-function sportRounds(posts: readonly PeakOddsPost[], now: Date): RoundListing[] {
+function sportRounds(posts: readonly PeakOddsPost[], now: Date, editionId: EditionId): RoundListing[] {
   const byRound = new Map<string, { ref: RoundRef; posts: PeakOddsPost[] }>();
   for (const post of posts) {
     if (post.postType === 'guide') continue;
@@ -328,7 +357,7 @@ function sportRounds(posts: readonly PeakOddsPost[], now: Date): RoundListing[] 
       const slug = index === 0 ? ref.slug : uniqueSlug(`${ref.slug}-${new Date(playing.first).getUTCFullYear()}`, taken);
       taken.add(slug);
       placed.push({
-        round: roundListing({ slug, name: ref.name }, playing.posts, now),
+        round: roundListing({ slug, name: ref.name }, playing.posts, now, editionId),
         latest: playing.last,
         dated: playing.dated,
         sequence: roundSequence(ref.name),
@@ -439,7 +468,7 @@ function playings(posts: readonly PeakOddsPost[]): Playing[] {
   return result;
 }
 
-function roundListing(ref: RoundRef, posts: readonly PeakOddsPost[], now: Date): RoundListing {
+function roundListing(ref: RoundRef, posts: readonly PeakOddsPost[], now: Date, editionId: EditionId): RoundListing {
   const previews = posts.filter((post) => post.postType === 'preview').sort(byStartAscending);
   const starts = posts.flatMap((post) => (post.eventStartsAt ? [post.eventStartsAt.getTime()] : []));
   const previewStarts = previews.map((post) => post.eventStartsAt);
@@ -447,8 +476,8 @@ function roundListing(ref: RoundRef, posts: readonly PeakOddsPost[], now: Date):
   const lastPreviewStartsAt = allPreviewsDated ? previews[previews.length - 1].eventStartsAt : null;
   return {
     ...ref,
-    previews,
-    reading: posts.filter(isReading).sort(byListingOrder),
+    previews: ownEditionFirst(previews, editionId),
+    reading: ownEditionFirst(posts.filter(isReading).sort(byListingOrder), editionId),
     startsBetween:
       starts.length > 0 ? { first: new Date(Math.min(...starts)), last: new Date(Math.max(...starts)) } : null,
     lastPreviewStartsAt,
@@ -514,7 +543,7 @@ function byStartAscending(a: PeakOddsPost, b: PeakOddsPost): number {
   return startTime(a) - startTime(b) || compareText(a.slug, b.slug);
 }
 
-/** Newest published day first, then by slug: the order getEditionPosts returns. */
+/** Newest published day first, then by slug: the order loadPosts returns. */
 function byListingOrder(a: PeakOddsPost, b: PeakOddsPost): number {
   return compareText(b.pubDate, a.pubDate) || compareText(a.slug, b.slug);
 }

@@ -30,8 +30,9 @@ function column(day: string | null, tickets: FakeElement[], builtMarker: string 
 
 interface Games {
   readonly page: FakeElement;
+  /** The [data-games] section: the heading and the board. */
+  readonly section: FakeElement;
   readonly board: FakeElement;
-  readonly empty: FakeElement;
   /** The heading's note, 'n previews · by start time', and the count inside it. */
   readonly note: FakeElement;
   readonly count: FakeElement;
@@ -43,9 +44,9 @@ function games(columns: FakeElement[]): Games {
   count.textContent = `${builtCount} previews`;
   const note = new FakeElement(document, { 'data-games-note': '' }, [count]);
   const board = new FakeElement(document, { 'data-games-board': '', 'data-time-zone': SYDNEY }, columns);
-  const empty = new FakeElement(document, { 'data-games-empty': '', hidden: '' });
-  const page = new FakeElement(document, {}, [new FakeElement(document, { 'data-games': '' }, [new FakeElement(document, {}, [note]), board, empty])]);
-  return { page, board, empty, note, count };
+  const section = new FakeElement(document, { 'data-games': '' }, [new FakeElement(document, {}, [note]), board]);
+  const page = new FakeElement(document, {}, [section]);
+  return { page, section, board, note, count };
 }
 
 function settle(page: FakeElement, now: Date): void {
@@ -60,11 +61,11 @@ test('a game that has started hides, and its day keeps showing while another gam
   const started = ticket('2026-12-19T06:30:00Z');
   const later = ticket('2026-12-19T11:15:00Z');
   const saturday = column('2026-12-19', [started, later], 'Today');
-  const { page, board, empty } = games([saturday]);
+  const { page, section, board } = games([saturday]);
   settle(page, SATURDAY_NIGHT);
   assert.deepEqual([started.hidden, later.hidden, saturday.hidden], [true, false, false]);
   assert.equal(board.hidden, false);
-  assert.equal(empty.hidden, true);
+  assert.equal(section.hidden, false);
 });
 
 test('a day whose games have all started hides with them', () => {
@@ -112,25 +113,17 @@ test('the heading counts only the games still to start', () => {
   assert.equal(note.hidden, false);
 });
 
-test('a board whose games have all started hides, the empty panel shows in its place and the heading drops its count', () => {
-  const { page, board, empty, note } = games([column('2026-12-19', [ticket('2026-12-19T06:30:00Z')], 'Today')]);
+test('a board whose games have all started hides with its whole section, heading included', () => {
+  const { page, section, board } = games([column('2026-12-19', [ticket('2026-12-19T06:30:00Z')], 'Today')]);
   settle(page, SATURDAY_NIGHT);
   assert.equal(board.hidden, true);
-  assert.equal(empty.hidden, false);
-  assert.equal(note.hidden, true);
-});
-
-test('with no board built the empty panel is left showing', () => {
-  const empty = new FakeElement(document, { 'data-games-empty': '' });
-  const page = new FakeElement(document, {}, [new FakeElement(document, { 'data-games': '' }, [empty])]);
-  settle(page, SATURDAY_NIGHT);
-  assert.equal(empty.hidden, false);
+  assert.equal(section.hidden, true);
 });
 
 test('settling the board again leaves it as the first run did', () => {
   const started = ticket('2026-12-19T06:30:00Z');
-  const { page, board, empty } = games([column('2026-12-19', [started]), column('2026-12-20', [ticket('2026-12-20T04:00:00Z')])]);
+  const { page, section, board } = games([column('2026-12-19', [started]), column('2026-12-20', [ticket('2026-12-20T04:00:00Z')])]);
   settle(page, SATURDAY_NIGHT);
   settle(page, SATURDAY_NIGHT);
-  assert.deepEqual([started.hidden, board.hidden, empty.hidden], [true, false, true]);
+  assert.deepEqual([started.hidden, board.hidden, section.hidden], [true, false, false]);
 });

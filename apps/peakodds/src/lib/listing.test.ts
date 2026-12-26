@@ -6,6 +6,7 @@ import {
   emptyRoundTitle,
   dayMarker,
   groupByDay,
+  ownEditionFirst,
   postRound,
   sportCounts,
   sportInSentence,
@@ -21,7 +22,7 @@ import {
 import type { PeakOddsPost } from './posts.ts';
 import { SITE_SPORTS } from '../data/site.ts';
 
-const SYDNEY = { locale: 'en-AU', timeZone: 'Australia/Sydney' };
+const SYDNEY = { id: 'au', locale: 'en-AU', timeZone: 'Australia/Sydney' } as const;
 const NOW = new Date('2026-11-18T00:00:00Z');
 
 function post(slug: string, fields: Partial<PeakOddsPost> = {}): PeakOddsPost {
@@ -96,6 +97,7 @@ test('the edition lists upcoming previews by kick-off, and a preview expires the
       post('guide', { postType: 'guide', pubDate: '2026-11-16' }),
     ],
     NOW,
+    'au',
   );
   assert.deepEqual(slugs(listing.upcoming), ['sooner', 'later', 'no-start-yet']);
   assert.deepEqual(slugs(sport(listing, 'Football').expired), ['started-now', 'last-week']);
@@ -112,6 +114,7 @@ test('sports with posts come first, most posts first, then the other sports the 
       post('d', { sport: 'Darts', postType: 'guide' }),
     ],
     NOW,
+    'au',
     ['NRL', 'Cricket', 'AFL', 'Tennis', 'NRL', 'Rugby Union'],
   );
   assert.deepEqual(
@@ -124,11 +127,11 @@ test('sports with posts come first, most posts first, then the other sports the 
 });
 
 test('an edition with no posts and no other sports lists no sports', () => {
-  assert.deepEqual(editionListing([], NOW, []).sports, []);
+  assert.deepEqual(editionListing([], NOW, 'au', []).sports, []);
 });
 
 test('every sport the site covers gets a page, even one no edition has published', () => {
-  const listing = editionListing([post('a', { sport: 'Cricket', postType: 'guide' })], NOW);
+  const listing = editionListing([post('a', { sport: 'Cricket', postType: 'guide' })], NOW, 'au');
   assert.deepEqual(
     listing.sports.map((item) => item.name),
     ['Cricket', 'AFL', 'Basketball', 'Combat Sports', 'Football', 'Golf', 'NFL', 'NRL', 'Rugby Union', 'Tennis'],
@@ -148,6 +151,7 @@ test('a sports-index card counts what its pages list: upcoming first, expired on
       post('t', { sport: 'Tennis', postType: 'guide' }),
     ],
     NOW,
+    'au',
     ['Golf'],
   );
   assert.deepEqual(sportCounts(sport(listing, 'Football')), ['1 upcoming', '1 guide']);
@@ -167,6 +171,7 @@ test('rounds run newest first, and a round expires only once every preview has s
       post('round-guide', { postType: 'guide', title: 'How round 1 prices settle' }),
     ],
     NOW,
+    'au',
   );
   const rounds = sport(listing, 'Football').rounds;
   assert.deepEqual(
@@ -199,6 +204,7 @@ test('rounds with no start yet sit in round order above or below the dated round
       post('r3-talk', { postType: 'article', tags: ['Round 3'], pubDate: '2026-11-17' }),
     ],
     NOW,
+    'au',
   );
   assert.deepEqual(
     sport(listing, 'Football').rounds.map(({ slug }) => slug),
@@ -210,6 +216,7 @@ test('a round page with articles but no previews says no previews yet, not nothi
   const listing = editionListing(
     [post('r6-talk', { postType: 'article', tags: ['Round 6'] })],
     NOW,
+    'au',
   );
   const [round6] = sport(listing, 'Football').rounds;
   assert.equal(emptyRoundTitle(round6), 'No Round 6 previews yet');
@@ -225,6 +232,7 @@ test('next season\'s round of the same name gets its own page, and the earlier o
       post('2027-recap', { postType: 'article', tags: ['Round 5'], pubDate: '2027-03-16' }),
     ],
     NOW,
+    'au',
   );
   const rounds = sport(listing, 'Football').rounds;
   assert.deepEqual(
@@ -237,12 +245,81 @@ test('next season\'s round of the same name gets its own page, and the earlier o
 });
 
 test('a sport page that would share its URL with a post fails the build, naming both', () => {
-  const clash = editionListing([post('afl', { sport: 'Football', postType: 'guide' })], NOW, ['AFL']);
+  const clash = editionListing([post('afl', { sport: 'Football', postType: 'guide' })], NOW, 'au', ['AFL']);
   assert.throws(
     () => assertNoSportSlugClash('au', clash),
     /sport page for 'AFL' and the post 'afl' would both be \/au\/afl/,
   );
-  assert.doesNotThrow(() => assertNoSportSlugClash('au', editionListing([post('afl-round-5-tips')], NOW)));
+  assert.doesNotThrow(() => assertNoSportSlugClash('au', editionListing([post('afl-round-5-tips')], NOW, 'au')));
+});
+
+test("an edition's own posts come first, then the other edition's, each group in the order given", () => {
+  const posts = [
+    post('global-newest', { editionId: 'global' }),
+    post('au-newer'),
+    post('global-older', { editionId: 'global' }),
+    post('au-older'),
+  ];
+  assert.deepEqual(slugs(ownEditionFirst(posts, 'au')), ['au-newer', 'au-older', 'global-newest', 'global-older']);
+  assert.deepEqual(slugs(ownEditionFirst(posts, 'global')), ['global-newest', 'global-older', 'au-newer', 'au-older']);
+  assert.deepEqual(ownEditionFirst([], 'au'), []);
+});
+
+test('every list of an edition holds both editions\' posts, its own first', () => {
+  const posts = [
+    post('global-guide', { editionId: 'global', postType: 'guide', pubDate: '2026-11-17' }),
+    post('au-guide', { postType: 'guide', pubDate: '2026-11-16' }),
+    preview('global-round-5-sooner', '2026-11-19T08:00:00Z', { editionId: 'global', tags: ['Round 5'] }),
+    preview('au-round-5-later', '2026-11-20T08:00:00Z', { tags: ['Round 5'] }),
+    preview('global-started', '2026-11-17T08:00:00Z', { editionId: 'global', tags: ['Round 4'] }),
+    preview('au-started-earlier', '2026-11-16T08:00:00Z', { tags: ['Round 4'] }),
+    post('global-round-5-notes', { editionId: 'global', postType: 'article', tags: ['Round 5'], pubDate: '2026-11-15' }),
+    post('au-round-5-notes', { postType: 'article', tags: ['Round 5'], pubDate: '2026-11-14' }),
+  ];
+  const au = editionListing(posts, NOW, 'au');
+  const football = sport(au, 'Football');
+  assert.deepEqual(slugs(au.reading), ['au-guide', 'au-round-5-notes', 'global-guide', 'global-round-5-notes']);
+  assert.deepEqual(slugs(football.upcoming), ['au-round-5-later', 'global-round-5-sooner']);
+  assert.deepEqual(slugs(football.expired), ['au-started-earlier', 'global-started']);
+  const round5 = football.rounds.find((round) => round.slug === 'round-5');
+  assert.deepEqual(slugs(round5?.previews ?? []), ['au-round-5-later', 'global-round-5-sooner']);
+  assert.deepEqual(slugs(round5?.reading ?? []), ['au-round-5-notes', 'global-round-5-notes']);
+  assert.equal(round5?.lastPreviewStartsAt?.toISOString(), '2026-11-20T08:00:00.000Z', 'a round expires at its last start, whatever the order');
+  assert.deepEqual(slugs(au.upcoming), ['global-round-5-sooner', 'au-round-5-later'], 'the games board keeps start order for its days');
+
+  const global = editionListing(posts, NOW, 'global');
+  assert.deepEqual(slugs(sport(global, 'Football').upcoming), ['global-round-5-sooner', 'au-round-5-later']);
+  assert.deepEqual(slugs(global.reading), ['global-guide', 'global-round-5-notes', 'au-guide', 'au-round-5-notes']);
+});
+
+test('only the edition\'s own posts can clash with its sport pages', () => {
+  const otherEdition = editionListing([post('afl', { editionId: 'global', postType: 'guide' })], NOW, 'au', ['AFL']);
+  assert.doesNotThrow(() => assertNoSportSlugClash('au', otherEdition));
+  assert.throws(() => assertNoSportSlugClash('global', otherEdition), /would both be \/global\/afl/);
+});
+
+test("each day of upcoming previews lists the edition's own first, in the edition's zone", () => {
+  const previews = [
+    // 08:00 Saturday in Sydney, still Friday in UTC.
+    preview('global-fri-utc', '2026-11-20T21:00:00Z', { editionId: 'global' }),
+    preview('au-sat-sooner', '2026-11-21T02:00:00Z'),
+    preview('global-sat', '2026-11-21T04:00:00Z', { editionId: 'global' }),
+    preview('au-sat-later', '2026-11-21T06:00:00Z'),
+    preview('global-unscheduled', '2026-11-21T06:00:00Z', { editionId: 'global', eventStartsAt: null }),
+    preview('au-unscheduled', '2026-11-21T06:00:00Z', { eventStartsAt: null }),
+  ];
+  const byDay = (edition: Parameters<typeof groupByDay>[1]) =>
+    groupByDay(previews, edition).map(({ day, previews: dayPreviews }) => [day?.key ?? null, slugs(dayPreviews)]);
+  assert.deepEqual(byDay(SYDNEY), [
+    ['2026-11-21', ['au-sat-sooner', 'au-sat-later', 'global-fri-utc', 'global-sat']],
+    [null, ['au-unscheduled', 'global-unscheduled']],
+  ]);
+  assert.deepEqual(byDay({ id: 'global', locale: 'en-GB', timeZone: 'UTC' }), [
+    ['2026-11-20', ['global-fri-utc']],
+    ['2026-11-21', ['global-sat', 'au-sat-sooner', 'au-sat-later']],
+    [null, ['global-unscheduled', 'au-unscheduled']],
+  ]);
+  assert.deepEqual(groupByDay([], SYDNEY), []);
 });
 
 test('upcoming previews are grouped by the day they start in the edition zone, not the UTC day', () => {

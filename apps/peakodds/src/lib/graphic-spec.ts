@@ -279,7 +279,7 @@ export function isIllustrative(graphic: Pick<GraphicBlock, 'type' | 'assumptions
  * digit run glued to a letter before it ("T20", "IP67") is a name, not a
  * figure. Signs are dropped: "+0.08" and "0.08" are one figure.
  */
-const NUMBER_IN_TEXT = /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|(?<![\p{L}\d.,])\d+(?:\.\d+)?/gu;
+const NUMBER_IN_TEXT = /(?<![\p{L}\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?!,?\d)|(?<![\p{L}\d.,])\d+(?:\.\d+)?/gu;
 
 export function numbersIn(textValue: string): number[] {
   return [...textValue.matchAll(NUMBER_IN_TEXT)].map((match) => Number(match[0].replaceAll(',', '')));

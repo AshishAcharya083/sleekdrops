@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { config } from '../config.js';
+import { todayIn } from '../content/contract.js';
+import { normaliseDate } from '../content/evidence.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { createLogger, type Logger } from '../lib/log.js';
+import { isThisMachine } from '../lib/thisMachine.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../lib/timeUnits.js';
 
 const SERVICE = 'web access';
@@ -15,6 +18,8 @@ const SET_ASIDE_MS = 5 * MINUTE_MS;
 const SHORTEST_PACE_WAIT_MS = SECOND_MS;
 /** How much of the service's reason a page it could not read is given. */
 const UNREADABLE_REASON_CHARS = 300;
+/** Where a new day begins before it does anywhere else. */
+const FIRST_TO_SEE_A_DAY = 'Pacific/Kiritimati';
 
 const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 const ACCESS_REFUSED_STATUSES = new Set([401, 421]);
@@ -40,10 +45,16 @@ const searchBody = z.object({ results: z.array(z.unknown()) });
 
 const pageBody = z.object({
   final_url: z.string(),
-  metadata: z.object({ title: z.string().nullish() }).catch({}),
+  metadata: z.object({ title: z.string().nullish(), published_at: z.unknown() }).catch({}),
   content: z.string(),
   next_offset: z.number().nullish(),
   warnings: z.array(z.string()).catch([]),
+  fetched_at: z
+    .string()
+    .datetime({ offset: true })
+    .transform((time) => new Date(time).toISOString())
+    .optional()
+    .catch(undefined),
 });
 
 export const SEARCH_CATEGORIES = ['general', 'images'] as const;
@@ -51,6 +62,25 @@ export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
 
 export function isSearchCategory(value: unknown): value is SearchCategory {
   return typeof value === 'string' && (SEARCH_CATEGORIES as readonly string[]).includes(value);
+}
+
+/** How far back a search may look, in the words both search services take. */
+export const SEARCH_PERIODS = ['week', 'month'] as const;
+export type SearchPeriod = (typeof SEARCH_PERIODS)[number];
+
+export function isSearchPeriod(value: unknown): value is SearchPeriod {
+  return typeof value === 'string' && (SEARCH_PERIODS as readonly string[]).includes(value);
+}
+
+/**
+ * The day a search service or a page gives for itself, or only its month or
+ * year when it gives no more. Undefined when that cannot be read, or has not
+ * begun anywhere at `now`: that is the day of the match a page is about, not of
+ * the page.
+ */
+export function publishedDay(date: unknown, now: number): string | undefined {
+  const day = normaliseDate(date);
+  return day && day <= todayIn(FIRST_TO_SEE_A_DAY, new Date(now)) ? day : undefined;
 }
 
 export type SearchAnswer = { results: unknown[] } | { retryInMs: number; problem: string };
@@ -61,6 +91,9 @@ export interface ServicePage {
   content: string;
   truncated: boolean;
   warnings: string[];
+  published?: string;
+  /** When the service read the page, which can be hours ago: it keeps pages for a while. */
+  readAt?: string;
 }
 
 export type PageAnswer = { page: ServicePage } | { unreadable: string };
@@ -68,7 +101,8 @@ export type PageAnswer = { page: ServicePage } | { unreadable: string };
 export interface WebAccess {
   readonly configured: boolean;
   ready(): boolean;
-  search(query: string, category: SearchCategory, limit: number): Promise<SearchAnswer>;
+  /** `within` keeps the results to that long before now. */
+  search(query: string, category: SearchCategory, limit: number, within?: SearchPeriod): Promise<SearchAnswer>;
   readPage(url: string, maxChars: number): Promise<PageAnswer>;
 }
 
@@ -90,6 +124,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? defaultLog;
   const configured = url !== '';
+  const unusable = settingsProblem(url, token);
 
   let failuresInARow = 0;
   let lastAnswerAt = 0;
@@ -124,7 +159,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
 
   async function post(operation: string, path: string, body: Record<string, unknown>, timeoutMs: number): Promise<Reply> {
     const startedAt = now();
-    if (token && !SENDABLE_TOKEN.test(token)) throw noteFailure(unsendableToken(), startedAt);
+    if (unusable) throw noteFailure(new Error(unusable), startedAt);
     const { status, ok, text } = await send(path, body, timeoutMs).catch((err: Error) => {
       throw noteFailure(err, startedAt);
     });
@@ -172,9 +207,10 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
 
     ready: () => configured && now() >= setAsideUntil,
 
-    async search(query, category, limit) {
+    async search(query, category, limit, within) {
       const operation = `${category} search`;
-      const reply = await post(operation, '/v1/search', { query, limit, category, scope: 'web' }, SEARCH_TIMEOUT_MS);
+      const body = { query, limit, category, scope: 'web', ...(within ? { freshness: within } : {}) };
+      const reply = await post(operation, '/v1/search', body, SEARCH_TIMEOUT_MS);
       if (reply.ok) {
         const parsed = searchBody.safeParse(reply.body);
         if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a results list`);
@@ -197,10 +233,19 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
       }
       const parsed = pageBody.safeParse(reply.body);
       if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a page`);
-      const { final_url, metadata, content, next_offset, warnings } = parsed.data;
+      const { final_url, metadata, content, next_offset, warnings, fetched_at } = parsed.data;
       if (content.trim() === '') return { unreadable: unreadableReason('the page has no readable text') };
+      const published = publishedDay(metadata.published_at, now());
       return {
-        page: { url: final_url, title: metadata.title ?? '', content, truncated: typeof next_offset === 'number', warnings },
+        page: {
+          url: final_url,
+          title: metadata.title ?? '',
+          content,
+          truncated: typeof next_offset === 'number',
+          warnings,
+          ...(published ? { published } : {}),
+          ...(fetched_at ? { readAt: fetched_at } : {}),
+        },
       };
     },
   };
@@ -237,8 +282,23 @@ function isTimeout(err: unknown): boolean {
   return err instanceof Error && err.name === 'TimeoutError';
 }
 
-function unsendableToken(): Error {
-  return new Error('WEB_ACCESS_TOKEN has a space, a line break or another character a header cannot carry');
+/**
+ * Why nothing may be sent with these settings, or null when it may. The address
+ * is parsed, because fetch also reads "http:/host" as plain http to that host.
+ */
+function settingsProblem(address: string, token: string): string | null {
+  if (token && !SENDABLE_TOKEN.test(token)) {
+    return 'WEB_ACCESS_TOKEN has a space, a line break or another character a header cannot carry';
+  }
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  if (url.username || url.password) {
+    return 'WEB_ACCESS_URL has a user name or a password in it, and the service takes only WEB_ACCESS_TOKEN';
+  }
+  if (token && url.protocol === 'http:' && !isThisMachine(url)) {
+    return 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine';
+  }
+  return null;
 }
 
 function unreachable(err: unknown): Error {

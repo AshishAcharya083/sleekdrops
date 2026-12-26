@@ -11,6 +11,7 @@
 // `fact` and `sourceUrl` - including the rows already in Postgres, written
 // before the researcher was tiered.
 import { claimTier, cohortRaterFor } from './claims.js';
+import { isCalendarDate } from '../lib/calendarDate.js';
 import { hostLabel } from '../lib/hostLabel.js';
 import type { ResearchDossier } from '../pipeline/types.js';
 
@@ -113,12 +114,9 @@ function claimRowTier(claim: DossierClaim): SourceTier {
   return cohortRaterFor(claim.measuredBy, claim.measuredSourceUrl) === null ? 'unknown' : 'aggregator';
 }
 
-/** The three date shapes a source may carry; anything else is not a date. */
-const SOURCE_DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
-
 function statedDate(date: string | null | undefined): string | undefined {
   const stated = date?.trim();
-  return stated && SOURCE_DATE.test(stated) ? stated : undefined;
+  return stated && isCalendarDate(stated) ? stated : undefined;
 }
 
 function statedTier(tier: string | null | undefined): SourceTier | undefined {
@@ -133,8 +131,13 @@ function statedTier(tier: string | null | undefined): SourceTier | undefined {
  * from search results), and `new URL()` percent-encodes the characters that
  * would otherwise let one break out of the `<script type="application/ld+json">`
  * block it is rendered into.
+ *
+ * Looser than lib/siteUrl.ts on purpose. Research is cleared of an address
+ * nobody can open when it is filed, but older research still holds some, and
+ * the markers in its article are numbered against this list: a row left out
+ * would move every later marker to the wrong source.
  */
-function parseSourceUrl(stated: string | null | undefined): URL | null {
+export function parseSourceUrl(stated: string | null | undefined): URL | null {
   const raw = stated?.trim();
   if (!raw) return null;
   let parsed: URL;
@@ -295,11 +298,12 @@ export function numberedSourceList(sources: readonly ArticleSource[]): string {
 }
 
 /**
- * A bracketed citation marker: `[3]`, but never a markdown link (`[text](url)`)
- * or link reference (`[text][3]`, `[3]: url`). Any space in front of it is part
- * of the match so removing a broken marker does not leave one behind.
+ * A bracketed citation marker: `[3]`, also straight after another one, but
+ * never a markdown link (`[text](url)`) or link reference (`[text][3]`,
+ * `[3]: url`). Any space in front of it is part of the match so removing a
+ * broken marker does not leave one behind.
  */
-const CITATION_MARKER = /[ \t]?(?<!\])\[(\d{1,3})\](?![(:])/g;
+const CITATION_MARKER = /[ \t]?(?<!\](?<!\[\d{1,3}\]))\[(\d{1,3})\](?![(:])/g;
 
 /**
  * Drop the citation markers that point at a source the article does not carry.

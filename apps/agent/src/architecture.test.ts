@@ -917,10 +917,30 @@ function hostingSpecProblems(source: string): string[] {
       ];
   const analytics = !agent ? [] : analyticsNameProblems(namesAt(agent, 'env'), namesAt(agent, 'optionalEnv'));
   const search = searchServiceProblems(services.find(([name]) => name === SEARCH_SERVICE)?.[1]);
+  const external = externalServiceProblems(mapAt(spec, 'external'), services);
   const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
     : [];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...sourcemapKey];
+  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
+}
+
+/** Hera refuses a deploy while an external service has no value or does not answer, so one the app runs without is never declared as one. */
+function externalServiceProblems(external: YamlMap, services: Array<[string, YamlMap]>): string[] {
+  return Object.entries(external).flatMap(([name, entry]) => {
+    if (!isMap(entry)) return [];
+    // Hera also gives an entry's names to every service the entry lists.
+    const isRequired = (key: string) =>
+      services.some(
+        ([service, spec]) =>
+          (namesAt(spec, 'env').includes(key) || namesAt(entry, 'services').includes(service)) &&
+          !namesAt(spec, 'optionalEnv').includes(key),
+      );
+    const urlEnv = stringAt(entry, 'urlEnv');
+    const optional = [...(urlEnv ? [urlEnv] : []), ...namesAt(entry, 'credentials')].filter((key) => !isRequired(key));
+    return optional.length > 0
+      ? [`[repo.hosting-spec] external.${name} makes Hera refuse a deploy while that service is off or unset, but no service requires ${optional.join(', ')} - keep an optional service to env and optionalEnv`]
+      : [];
+  });
 }
 
 /** The search service is private, built from its own Dockerfile, and compiles nothing into its image. */
@@ -1151,6 +1171,24 @@ test('an agent without the analytics server key required, or with the source map
   assert.deepEqual(hostingSpecProblems(withOptional('DEVTEAM_ANALYTICS_SOURCEMAP_KEY')), [
     '[repo.hosting-spec] .devteam/app.yml declares DEVTEAM_ANALYTICS_SOURCEMAP_KEY - it uploads source maps at build time and never belongs in the running agent',
   ]);
+});
+
+test('an external service no service requires is caught, and one a service requires is not', () => {
+  const external = ['external:', '  web-access:', '    urlEnv: WEB_ACCESS_URL', '    credentials: [WEB_ACCESS_TOKEN]', '    services: [agent]'].join('\n');
+  const problemsOf = (spec: string) => hostingSpecProblems(`${spec}\n${external}`);
+  const caught = (names: string) => [
+    `[repo.hosting-spec] external.web-access makes Hera refuse a deploy while that service is off or unset, but no service requires ${names} - keep an optional service to env and optionalEnv`,
+  ];
+  const required = GOOD_SPEC.join('\n').replace('[ADMIN_TOKEN, ', '[WEB_ACCESS_URL, WEB_ACCESS_TOKEN, ADMIN_TOKEN, ');
+  const optional = (names: string) => required.replace('optionalEnv: [', `optionalEnv: [${names}, `);
+
+  assert.deepEqual(problemsOf(required), []);
+  assert.deepEqual(problemsOf(GOOD_SPEC.join('\n')), []);
+  assert.deepEqual(problemsOf(optional('WEB_ACCESS_URL, WEB_ACCESS_TOKEN')), caught('WEB_ACCESS_URL, WEB_ACCESS_TOKEN'));
+  assert.deepEqual(problemsOf(optional('WEB_ACCESS_TOKEN')), caught('WEB_ACCESS_TOKEN'));
+
+  const worker = '  worker:\n    env: [WEB_ACCESS_URL, WEB_ACCESS_TOKEN]';
+  assert.deepEqual(problemsOf(`${optional('WEB_ACCESS_URL, WEB_ACCESS_TOKEN')}\n${worker}`), []);
 });
 
 test('a search service that is missing, public, built elsewhere or compiling names into its image is caught', () => {

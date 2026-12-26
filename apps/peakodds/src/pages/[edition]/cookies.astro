@@ -2,9 +2,11 @@
 import type { GetStaticPaths } from 'astro';
 import SiteLayout from '@layouts/SiteLayout.astro';
 import ConsentPreferences from '@components/consent/ConsentPreferences.astro';
+import TrustHead from '@components/trust/TrustHead.astro';
 import TrustPage from '@components/trust/TrustPage.astro';
 import { EDITIONS, editionHref, type Edition } from '@data/editions';
 import { SITE_NAME } from '@data/site';
+import { trustPage } from '@data/trust-pages';
 import { EDITION_COOKIE } from '@lib/edition-choice';
 import { analyticsConfig } from '@lib/analytics-config';
 import { pageMeta } from '@lib/page-meta';
@@ -17,12 +19,14 @@ interface Props {
 }
 
 const { edition } = Astro.props;
+const trust = trustPage('cookies');
 // Hera Analytics is named only by a build that can start it.
 const hasHera = analyticsConfig(import.meta.env) !== null;
-const meta = pageMeta(edition, { heading: 'Cookies', summary: `The cookies ${SITE_NAME} uses, and your analytics choice` });
+const meta = pageMeta(edition, { heading: trust.title, summary: `The cookies ${SITE_NAME} uses, and your analytics choice` });
 ---
 
 <SiteLayout {...meta} canonicalPath={editionHref(edition.id, 'cookies')} edition={edition}>
+  <TrustHead slot="head" edition={edition} meta={meta} segment={trust.id} name={trust.title} />
   <TrustPage
     edition={edition}
     page="cookies"

@@ -11,6 +11,8 @@
 //
 // The two hard rules at the foot are coded rather than prompted, because a
 // rule a model is asked to follow is a rule that fails silently.
+import { isCalendarDate } from '../lib/calendarDate.js';
+import { siteUrl } from '../lib/siteUrl.js';
 import type { MeasuredClaim } from '../pipeline/types.js';
 
 /**
@@ -247,21 +249,12 @@ const clean = (value: string | null | undefined): string | undefined => {
  */
 const cleanUrl = (value: string | null | undefined): string | undefined => {
   const stated = clean(value);
-  if (stated === undefined) return undefined;
-  try {
-    const parsed = new URL(stated);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? stated : undefined;
-  } catch {
-    return undefined;
-  }
+  return stated !== undefined && siteUrl(stated) !== null ? stated : undefined;
 };
-
-/** The three date shapes a source may carry; anything else is not a date. */
-const SOURCE_DATE = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/;
 
 const cleanDate = (value: string | null | undefined): string | undefined => {
   const stated = clean(value);
-  return stated !== undefined && SOURCE_DATE.test(stated) ? stated : undefined;
+  return stated !== undefined && isCalendarDate(stated) ? stated : undefined;
 };
 
 /**

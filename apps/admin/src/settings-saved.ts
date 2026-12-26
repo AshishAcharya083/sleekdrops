@@ -12,7 +12,7 @@ export function settingsSavedProps(saved: Settings): EventProps {
     publish_mode: saved.publish_mode,
     worker_enabled: saved.worker_enabled,
     scout_interval_hours: saved.scout_interval_hours,
-    daily_auto_topic: saved.daily_auto_topic === true,
+    auto_articles_per_day: saved.auto_articles_per_day ?? 0,
     explainer_rotation: saved.explainer_rotation === true,
     max_revision_rounds: saved.max_revision_rounds,
     max_assembly_rewrite_rounds: saved.max_assembly_rewrite_rounds,

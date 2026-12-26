@@ -336,7 +336,7 @@ export const blogFrontmatterSchema = z
     pubDate: z.coerce.date(),
     updatedDate: z.coerce.date().optional(),
     /**
-     * When a human last reviewed the piece against its sources - a different
+     * When the piece was last checked against its sources - a different
      * promise from when it was published or last edited, and shown as such.
      * Optional: every post published before the assembler stamped one has none.
      */

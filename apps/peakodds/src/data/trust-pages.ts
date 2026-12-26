@@ -13,3 +13,9 @@ export const TRUST_PAGES: readonly TrustPage[] = [
   { id: 'privacy', title: 'Privacy' },
   { id: 'cookies', title: 'Cookies' },
 ];
+
+export function trustPage(id: TrustPageId): TrustPage {
+  const page = TRUST_PAGES.find((candidate) => candidate.id === id);
+  if (!page) throw new Error(`Unknown PunterGang trust page '${id}'`);
+  return page;
+}

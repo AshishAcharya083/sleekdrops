@@ -34,7 +34,7 @@ function editionSports(editionId: EditionId) {
     post(editionId, 'swans-v-lions-preview', { sport: 'AFL', tags: ['Round 5'] }),
     post(editionId, 'how-cricket-odds-work', { sport: 'Cricket', postType: 'guide', eventStartsAt: null }),
   ];
-  return editionListing(posts, NOW).sports;
+  return editionListing(posts, NOW, editionId).sports;
 }
 
 for (const { id } of EDITIONS) {

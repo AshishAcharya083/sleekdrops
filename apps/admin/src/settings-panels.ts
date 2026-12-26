@@ -61,7 +61,7 @@ function shownValues(panel: SettingsPanel, settings: Settings): unknown[] {
       return [
         settings.scout_interval_hours ?? 24,
         settings.publish_mode,
-        settings.daily_auto_topic === true,
+        settings.auto_articles_per_day ?? 0,
         settings.explainer_rotation === true,
         settings.max_revision_rounds,
         settings.max_assembly_rewrite_rounds,

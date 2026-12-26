@@ -93,15 +93,22 @@ export interface ClaimedArticle {
  * `claimed_by` carries a token unique to the claim (worker.ts
  * `claimIdentity()`), so "claimed again by the same worker process" fails this
  * guard exactly as another worker's claim does.
+ *
+ * `stamped` names the columns that say when this write was made: the database
+ * fills them in from its own clock.
  */
 export async function updateClaimed(
   article: ClaimedArticle,
   fields: Record<string, unknown>,
+  stamped: readonly string[] = [],
 ): Promise<boolean> {
   const keys = Object.keys(fields);
-  const sets = keys.map((key, i) => `${key} = $${i + 4}`).join(', ');
+  const sets = [
+    ...keys.map((key, i) => `${key} = $${i + 4}`),
+    ...[...stamped, 'updated_at'].map((column) => `${column} = now()`),
+  ].join(', ');
   const applied = await q(
-    `UPDATE articles SET ${sets}, updated_at = now()
+    `UPDATE articles SET ${sets}
      WHERE id = $1 AND status = $2 AND claimed_by IS NOT DISTINCT FROM $3
      RETURNING id`,
     [article.id, article.status, article.claimed_by ?? null, ...keys.map((key) => fields[key])],

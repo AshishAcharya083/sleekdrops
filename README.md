@@ -18,8 +18,9 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
         └───────────────────────────┬─────────────────────────────────────┘
                                     │ REST (/api/*, ADMIN_TOKEN bearer)
 ┌─ apps/agent (Hera Cloud Test; ./up.sh locally) ─▼───────────────────────┐
-│ topic scout → [you approve topics] → research → outline → write         │
-│    → SEO review ⇄ edit (bounded loop) → assemble → image → publish      │
+│ topic scout → [you or the topic picker] → research → outline → write    │
+│    → SEO review ⇄ edit (bounded loop) → assemble → image                │
+│    → [you or the approver] → publish                                    │
 │                                                                          │
 │ LLM:    three engines, routed by model id —                              │
 │           gemini-*  → Google ADK → AI Studio key (or Vertex ADC)         │
@@ -41,7 +42,8 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
 ```
 
 - **Three LLM engines.** Every stage that runs a prompt — scout, researcher,
-  keyword strategist, angle editor, outliner, writer, SEO reviewer, editor — runs on your
+  keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, topic
+  picker, approver — runs on your
   Claude plan through the Claude Agent SDK at $0 marginal cost, Opus 5 by
   default, with an admin toggle to put them on OpenAI Codex or Gemini instead.
   Claude and Codex each sign in with a subscription or an API key, as chosen in
@@ -121,11 +123,12 @@ image bucket.
 
 Both sites rebuild from published rows on every merge. A publish from the one
 admin also rebuilds the affected live site immediately. PunterGang keeps the
-`peakodds` ID. To commission up to one website article per site every 24 hours,
-set **Daily website article** on, **Publish mode** auto, **Autonomous topic scout**
-daily and **Worker enabled** yes in each site's Settings. Only suggestions from
-successful scouts in the last 48 hours qualify. All editorial checks still run,
-and a failure consumes the day's slot. Daily articles skip social distribution.
+`peakodds` ID. To have a site write and publish on its own, set **Automated
+articles per day** to the number you want and **Publish mode** to auto in that
+site's Settings, with **Autonomous topic scout** on and **Worker enabled** yes. One
+agent picks each topic and another approves each finished article or holds it for
+you ([how it works](apps/agent/README.md#autonomy-what-runs-by-itself)). These
+articles skip social distribution.
 
 The website build reads the posts and affiliate links through Supabase's Data
 API with the project's **publishable key** (`SUPABASE_URL`,
