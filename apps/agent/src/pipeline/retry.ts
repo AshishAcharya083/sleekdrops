@@ -227,11 +227,11 @@ const VERDICT_CLEARED = 'error = NULL, failure_class = NULL, stage_attempts = 0,
 const restartsTheDraft = (stage: Stage): boolean => stageIndex(stage) <= stageIndex('write');
 
 /**
- * Both rewrite budgets, restarted for a new draft: the SEO review's edit
- * rounds, and the rounds assembly may send the article back for. Restarted
- * and kept together, since a new draft owes neither loop anything.
+ * What belongs to the draft being replaced, cleared for the new one: both
+ * rewrite budgets - the SEO review's edit rounds, and the rounds assembly may
+ * send the article back for - and the approver's decision.
  */
-const REVISIONS_RESTARTED = 'revision_round = 0, assembly_rewrite_round = 0';
+const REVISIONS_RESTARTED = 'revision_round = 0, assembly_rewrite_round = 0, approval = NULL';
 
 /**
  * Re-run `stage` against the article's stored upstream columns and continue

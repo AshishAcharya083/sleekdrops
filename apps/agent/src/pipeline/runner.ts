@@ -14,7 +14,7 @@
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS } from '../content/contract.js';
-import { withDiscoveredProducts } from '../content/evidence.js';
+import { NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
@@ -37,6 +37,7 @@ import {
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
+import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { runEditor } from '../agents/editor.js';
 import { runImageAgent } from '../agents/imageAgent.js';
@@ -45,8 +46,10 @@ import { runOutliner } from '../agents/outliner.js';
 import { runPublisher } from '../agents/publisher.js';
 import { runProductDiscovery, runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
+import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
+import { decideApproval, describeApproval, issuesToCarry } from './approval.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
   AssemblyRewritesExhaustedError,
@@ -59,7 +62,7 @@ import {
   withAssemblyIssues,
   withoutAssemblyIssues,
 } from './assemblyRewrite.js';
-import { assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
+import { assembledColumns, assembleWithCheckedGraphics, type CheckedAssembly } from './checkedAssembly.js';
 import type { CheckedGraphics } from './graphicRepair.js';
 import { maxRevisionRounds } from './revisionRounds.js';
 import { classifyFailure, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
@@ -72,7 +75,7 @@ import {
   updateClaimed,
 } from './lease.js';
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
-import type { PublishMode } from './publishMode.js';
+import { type PublishMode, publishModeOf } from './publishMode.js';
 import { StageTimeoutError } from './types.js';
 import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
@@ -89,6 +92,7 @@ export const STAGE_AGENT: Record<Exclude<Stage, 'done'>, string> = {
   edit: 'editor',
   assemble: 'assembler',
   image: 'image_agent',
+  approve: APPROVER_AGENT,
   publish: 'publisher',
 };
 
@@ -128,6 +132,8 @@ export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string
  */
 export const ENGINE_AGENTS = new Set([
   'topic_scout',
+  TOPIC_PICKER_AGENT,
+  APPROVER_AGENT,
   'researcher',
   'keyword_strategist',
   'angle_editor',
@@ -364,12 +370,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
           tracker,
         );
         if (products.length === 0) {
-          throw new Error(
-            `the dossier has no products and a discovery pass for "${plan.primaryKeyword}" found ` +
-              `none either, but the SERP read says this is a ${plan.intent} query - there would be ` +
-              `nothing on the page for a reader to click. Re-run research (a "${article.post_type}" ` +
-              `is not required to find products, so it did not) or add them to the topic brief by hand.`,
-          );
+          throw new NoProductsError(plan.primaryKeyword, plan.intent, article.post_type);
         }
         await updateArticle(article, {
           research: JSON.stringify(withDiscoveredProducts(article.research, products)),
@@ -422,6 +423,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'seo_review': {
       const review = carryPendingAssemblyIssues(await runSeoReviewer(ctx, article, model!, tracker), article);
+      const earlierIssues = issuesToCarry(article.seo_review);
+      if (earlierIssues.length > 0) review.earlierIssues = earlierIssues;
       const maxRounds = await maxRevisionRounds(ctx.platform.id);
       if (!review.pass && article.revision_round >= maxRounds) {
         review.forcedThrough = true;
@@ -485,18 +488,11 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         }
         summary = image.summary;
       }
-      const publishMode = await getSetting<PublishMode>(article.platform_id, 'publish_mode', 'approval');
-      const hold = publishMode === 'auto' ? failedReviewHold(article) : null;
-      if (hold) {
-        summary = `${summary}; ${hold.summary}`;
-        onCommitted = hold.onCommitted;
-      }
-      next =
-        publishMode === 'approval' || hold
-          ? { stage: 'publish', status: 'waiting_approval' }
-          : { stage: 'publish', status: 'queued' };
+      next = AFTER_IMAGE[await publishModeOf(article.platform_id)];
       break;
     }
+    case 'approve':
+      return approveStage(article, ctx, model!, tracker);
     case 'publish': {
       // Read before this pass stamps it: a republish, a retry and the
       // editorial feedback loop all come back here with it set.
@@ -539,35 +535,50 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
   return { next, summary, onCommitted };
 };
 
-/** The image session's line for an auto-publish article held because its review never passed. */
-export const FAILED_REVIEW_HOLD_MESSAGE =
-  'held for approval: its SEO review still failed when the revision rounds ran out';
+/**
+ * Where an article with its image settled goes. A site that publishes on its
+ * own has every article read by the approver first; a draft goes straight on,
+ * since the site does not show it.
+ */
+const AFTER_IMAGE: Record<PublishMode, StageOutcome['next']> = {
+  approval: { stage: 'publish', status: 'waiting_approval' },
+  auto: { stage: 'approve', status: 'queued' },
+  draft: { stage: 'publish', status: 'queued' },
+};
 
 /**
- * An article whose SEO review was forced through to assembly - it still failed
- * when the revision rounds ran out - is never published without an editor,
- * even where the platform publishes on its own: a failing review can carry
- * prices, specs or dates the dossier does not support. Null when it passed.
+ * Have the approver decide, and store what it decided with any words it took
+ * out. Approved, the article goes on to publish; held, it waits for a person at
+ * the gate every article on an approval site waits at.
  */
-function failedReviewHold(article: ArticleRow): Required<Omit<StageOutcome, 'next'>> | null {
-  const review = article.seo_review;
-  if (review?.forcedThrough !== true) return null;
-  const unsupported = review.claimAudit?.unsupported ?? null;
+async function approveStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+): Promise<StageOutcome> {
+  const { approval, edited } = await decideApproval(ctx, article, await offersForArticle(article.id), model, tracker);
+  await updateArticle(article, {
+    ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
+    approval: JSON.stringify(approval),
+  });
+  // Read again: an operator may have taken the site off auto while it was read.
+  const goesOut = approval.decision === 'approved' && (await publishModeOf(article.platform_id)) === 'auto';
   const reported = {
     article_id: article.id,
     platform_id: article.platform_id,
-    revision_rounds: article.revision_round,
-    unsupported_specifics: unsupported,
+    decision: approval.decision,
+    review_passed: article.seo_review?.pass === true,
+    edits: approval.edits.length,
+    reasons: approval.reasons.length,
     daily_auto: article.daily_auto === true,
   };
   return {
-    summary:
-      unsupported === null
-        ? FAILED_REVIEW_HOLD_MESSAGE
-        : `${FAILED_REVIEW_HOLD_MESSAGE} (${plural(unsupported, 'unsupported specific')})`,
+    next: { stage: 'publish', status: goesOut ? 'queued' : 'waiting_approval' },
+    summary: describeApproval(approval),
     onCommitted: (trackEvent) => {
-      log.info('article held for approval after a failed review', reported);
-      trackEvent({ name: AGENT_EVENTS.articleHeldAfterFailedReview, distinctId: article.id, properties: reported });
+      log.info('article approval decided', reported);
+      trackEvent({ name: AGENT_EVENTS.articleApprovalDecided, distinctId: article.id, properties: reported });
     },
   };
 }
@@ -596,16 +607,7 @@ async function assembleStage(article: ArticleRow, ctx: PromptContext, tracker: U
   const { assembled, article: repaired, rounds, graphics } = result;
   const passedAfterSendBack = pendingAssemblyIssues(article).length > 0;
   await updateArticle(article, {
-    draft_md: assembled.body,
-    frontmatter: JSON.stringify(assembled.frontmatter),
-    affiliate_links: JSON.stringify(assembled.affiliateLinks),
-    ...(assembled.oddsAsAt ? { odds_as_at: assembled.oddsAsAt } : {}),
-    // A repaired headline goes back into the brief it is built from, so a
-    // re-assembly starts from the compliant wording too.
-    ...(repaired.outline && JSON.stringify(repaired.outline) !== JSON.stringify(article.outline)
-      ? { outline: JSON.stringify(repaired.outline), title: repaired.outline.seoTitle }
-      : {}),
-    ...(repaired.hero_alt !== article.hero_alt ? { hero_alt: repaired.hero_alt } : {}),
+    ...assembledColumns(article, repaired, assembled),
     // What a send-back asked for has now passed the check it came from.
     ...(article.seo_review && passedAfterSendBack
       ? { seo_review: JSON.stringify(withoutAssemblyIssues(article.seo_review)) }

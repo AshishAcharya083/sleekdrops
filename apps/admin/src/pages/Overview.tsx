@@ -150,7 +150,7 @@ export function Overview({
         <Stat
           label={STAT_LABEL.topics}
           value={figure('topics', topicCount('suggested'))}
-          sub="awaiting your pick"
+          sub="waiting to be picked"
         />
         <Stat
           label={STAT_LABEL.articles}

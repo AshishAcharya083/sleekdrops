@@ -31,10 +31,11 @@ test('a retry marks the stages after it, until the run re-passes them', () => {
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ]);
   // The run has reached assemble, so write and seo_review have re-run.
-  assert.deepEqual(outOfDateStages('write', 'assemble'), ['assemble', 'image', 'publish']);
+  assert.deepEqual(outOfDateStages('write', 'assemble'), ['assemble', 'image', 'approve', 'publish']);
   // Finished: the whole run has been re-passed.
   assert.deepEqual(outOfDateStages('write', 'done'), []);
 });
@@ -44,6 +45,7 @@ test('the retried stage itself is not out of date once the run is past it', () =
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ]);
   assert.deepEqual(outOfDateStages('publish', 'publish'), []);

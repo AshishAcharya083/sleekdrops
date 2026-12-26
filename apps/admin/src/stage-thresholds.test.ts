@@ -135,7 +135,20 @@ test('a run whose worker stopped says how long it actually ran, not the budget',
 test('the stage order is the one the agent and the panel both hardcode', () => {
   assert.deepEqual(
     [...STAGE_ORDER],
-    ['research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'assemble', 'image', 'publish', 'done'],
+    [
+      'research',
+      'keyword',
+      'angle',
+      'outline',
+      'write',
+      'seo_review',
+      'edit',
+      'assemble',
+      'image',
+      'approve',
+      'publish',
+      'done',
+    ],
     'both sides of the contract walk this list - a reorder here silently mis-marks downstream stages',
   );
 });
@@ -147,6 +160,7 @@ test('a retry keeps everything before the stage and regenerates the rest', () =>
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ]);
   assert.deepEqual(stagesKeptBy('research'), [], 'the first stage keeps nothing');

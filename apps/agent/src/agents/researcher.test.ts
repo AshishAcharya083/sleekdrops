@@ -71,6 +71,8 @@ test('a guide with no products is rejected — that is an empty affiliate table'
 
 test('a plain article may legitimately have no products', () => {
   assert.equal(dossierCheck('article')({ ...complete, products: [] }), null);
+  // Nor does anything on a betting site, where a guide explains a market.
+  assert.equal(dossierCheck('guide', false, true)({ ...complete, products: [] }), null);
 });
 
 test('empty facts, a missing summary and a missing keyword are all named at once', () => {

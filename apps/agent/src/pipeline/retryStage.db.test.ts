@@ -252,6 +252,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ] satisfies Stage[]);
 
@@ -267,6 +268,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     'edit',
     'assemble',
     'image',
+    'approve',
     'publish',
   ]);
 
@@ -275,7 +277,7 @@ test('stages after the retried one are reported out of date, then drop out as th
     [id, JSON.stringify({ ...seoReview, score: 91 })],
   );
   const regenerated = await detail(id);
-  assert.deepEqual(regenerated.outOfDateStages, ['assemble', 'image', 'publish']);
+  assert.deepEqual(regenerated.outOfDateStages, ['assemble', 'image', 'approve', 'publish']);
   assert.equal(regenerated.article.draft_md, `${draft} Rewritten.`);
   assert.equal(regenerated.article.seo_review.score, 91);
   assert.equal(regenerated.article.stale_from_stage, 'write', 'the marker is never cleared by hand');
@@ -323,7 +325,7 @@ test('the run picked up after a retry regenerates the downstream output under th
   });
 
   assert.equal((await post(`/api/articles/${id}/retry-stage`, { stage: 'assemble' })).status, 200);
-  assert.deepEqual((await detail(id)).outOfDateStages, ['image', 'publish']);
+  assert.deepEqual((await detail(id)).outOfDateStages, ['image', 'approve', 'publish']);
 
   await runStage(await claimForWorker(id));
 

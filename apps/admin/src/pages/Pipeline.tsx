@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ACTIONS, EVENTS, SURFACES, captureError, track, type ErrorAction } from '../analytics';
 import type {
+  ArticleApproval,
   ArticleDetail,
   ArticleList,
   ArticleSummary,
@@ -56,6 +57,7 @@ import {
   ScrollTable,
   ToneBadge,
 } from '../components';
+import { dailyPlanNote } from '../daily-plan';
 import { failureBadge, failureNote } from '../failure';
 import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
@@ -77,7 +79,7 @@ const ARTICLE_ERROR_ACTIONS: Record<ArticleActionPath, ErrorAction> = {
 const LANES: Array<{ title: string; stages: string[] }> = [
   { title: 'Research & Brief', stages: ['research', 'keyword', 'angle', 'outline'] },
   { title: 'Write & Optimize', stages: [...WRITE_LANE_STAGES] },
-  { title: 'Assemble & Publish', stages: ['assemble', 'image', 'publish'] },
+  { title: 'Assemble & Publish', stages: ['assemble', 'image', 'approve', 'publish'] },
   { title: 'Done', stages: ['done'] },
 ];
 
@@ -97,6 +99,7 @@ export function Pipeline({
   // belongs to is the context column beside it.
   const [offersFor, setOffersFor] = useState<string | null>(null);
   const articles = data?.articles ?? [];
+  const planNote = data?.daily_plan ? dailyPlanNote(data.daily_plan, fmtTime) : null;
   const boardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -117,6 +120,11 @@ export function Pipeline({
   return (
     <>
       <ApiErrorBanner error={error} />
+      {planNote && (
+        <div className={planNote.tone === 'warn' ? 'warn-banner' : 'info-banner'} role="status">
+          {planNote.text}
+        </div>
+      )}
       <div className="board" ref={boardRef} tabIndex={-1} role="region" aria-label="Pipeline board">
         {LANES.map((lane, index) => {
           const items = articles.filter((a) => lane.stages.includes(a.stage));
@@ -173,7 +181,8 @@ function LaneCard({
   onOpen: () => void;
 }) {
   const sentBack = sentBackNote(article, maxRewriteRounds);
-  const reason = article.error ?? sentBack?.reason;
+  const heldFor = article.status === 'waiting_approval' ? article.approval_reason : null;
+  const reason = article.error ?? sentBack?.reason ?? heldFor;
   return (
     <button type="button" className="cardlet" data-article-id={article.id} onClick={onOpen}>
       {article.title}
@@ -583,6 +592,41 @@ function PlanList({ label, items }: { label: string; items: string[] }) {
   );
 }
 
+/** What the approver decided about the finished page, and every change it made to it. */
+function ApprovalSection({ approval }: { approval: ArticleApproval }) {
+  return (
+    <PanelSection
+      heading={
+        <>
+          Approval{' '}
+          <ToneBadge
+            value={
+              approval.decision === 'approved'
+                ? { tone: 'green', label: 'approved' }
+                : { tone: 'amber', label: 'held for you' }
+            }
+          />
+        </>
+      }
+    >
+      <div className="ap-card">
+        <p>{approval.summary}</p>
+        <PlanList label="To settle before it goes out" items={approval.reasons} />
+        {approval.edits.map((edit, i) => (
+          <p className="ap-issue" key={i}>
+            <ToneBadge
+              value={{ tone: 'neutral', label: `${edit.after === '' ? 'cut from' : 'shortened in'} the ${edit.field}` }}
+            />{' '}
+            {edit.before}
+            {edit.after !== '' && <span className="fix">Now: {edit.after}</span>}
+          </p>
+        ))}
+        <p className="note">Decided {fmtTime(approval.decidedAt)}</p>
+      </div>
+    </PanelSection>
+  );
+}
+
 /** The SEO reviewer's verdict on the current draft. */
 function SeoReviewSection({
   review,
@@ -837,6 +881,8 @@ function ArticlePanel({
       })
     : null;
   const primary = article ? primaryAction(article.status, article.stage) : null;
+  const awaitingApproval = article?.status === 'waiting_approval';
+  const approval = article?.approval && <ApprovalSection approval={article.approval} />;
   const primaryControl = controls && primary && controls[primary].button ? controls[primary] : null;
 
   return (
@@ -864,6 +910,10 @@ function ArticlePanel({
                   {REVIEW_STALE_BANNER}
                 </div>
               )}
+
+              {/* What the operator is being asked to settle comes before the
+                  controls that answer it; afterwards it belongs with the draft. */}
+              {awaitingApproval && approval}
 
               {article.status === 'timed_out' ? (
                 <div className="stop-card">
@@ -958,6 +1008,8 @@ function ArticlePanel({
                   </div>
                 </PanelSection>
               )}
+
+              {!awaitingApproval && approval}
 
               {article.seo_review && (
                 <SeoReviewSection review={article.seo_review} outOfDate={outOfDate.has('seo_review')} />
@@ -1432,7 +1484,11 @@ function StageTimeline({
   return (
     <PanelSection heading="Stages">
       <div className="stages">
-        {STAGE_ORDER.filter((stage) => stage !== 'done').map((stage) => {
+        {STAGE_ORDER.filter(
+          // Only a site that publishes on its own runs the approver, so its row
+          // shows once the article has reached it.
+          (stage) => stage !== 'done' && (stage !== 'approve' || stage === article.stage || byStage.has(stage)),
+        ).map((stage) => {
           const attempts = byStage.get(stage) ?? [];
           // A test run writes nothing, so it never speaks for the stage's
           // state - only for its spend.

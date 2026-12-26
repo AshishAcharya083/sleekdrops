@@ -21,6 +21,13 @@ test('a genuine failure reads as "this one is yours"', () => {
   assert.match(note?.title ?? '', /not retried/);
 });
 
+test('an article turned down for its content asks for another topic, not for a person', () => {
+  const note = failureNote({ status: 'failed', failure_class: 'content', stage_attempts: 1 });
+  assert.equal(note?.badge, 'try another topic');
+  assert.equal(note?.tone, 'gray', 'nothing is broken, so it does not wear the red of a card that needs someone');
+  assert.match(note?.title ?? '', /not enough evidence/);
+});
+
 test('the board pill carries the badge text, its colour and the hover explanation', () => {
   const article = { status: 'failed', failure_class: 'transient', stage_attempts: 2 };
   const note = failureNote(article);

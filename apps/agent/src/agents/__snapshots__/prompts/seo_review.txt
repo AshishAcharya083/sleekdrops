@@ -169,7 +169,9 @@ is not, and neither is a statement attributed to a source the dossier does not
 name, however plausible that source is.
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
-that carry no specific.
+that carry no specific. Skip a figure the draft itself calls an assumption or an
+example, and a sum it works out on the page from such a figure or from figures
+the dossier carries.
 
 Research dossier:
 {

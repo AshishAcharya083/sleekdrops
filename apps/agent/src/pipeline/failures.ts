@@ -6,24 +6,27 @@
 // hiding in there. A model that replies with malformed JSON twice, a socket
 // that resets, a provider that answers 429 - none of those say anything about
 // the article, and the card that died on one would very likely have passed on
-// the next run. A contract violation, an evidence shortfall or a validation
-// error says something true about the content: running it again spends a full
-// stage to reach the same verdict.
+// the next run. An evidence shortfall or a failed assembly check says something
+// true about the content: running it again spends a full stage to reach the
+// same verdict.
 //
-// So: `transient` is retried here with backoff, `genuine` goes straight to
-// failed. The default is `genuine` - transient is recognised only by an
-// explicit signature below, because mistaking a real content problem for a
-// hiccup burns three stage runs and still ends up failed, while mistaking a
-// hiccup for a content problem only costs what it costs today.
+// So: `transient` is retried here with backoff, and the other two go straight
+// to failed. `content` is a verdict on the article itself, named by its error
+// class; the daily scheduler answers it with another topic. `genuine` is
+// everything else, a missing credential among it, and needs a person. It is
+// also the default - transient is recognised only by an explicit signature
+// below, because mistaking a real problem for a hiccup burns three stage runs
+// and still ends up failed, while mistaking a hiccup for a real problem only
+// costs what it costs today.
 import { EvidenceGateError } from '../content/evidence.js';
 import type { UnusableJsonError } from '../llm/index.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 
-export type FailureClass = 'transient' | 'genuine';
+export type FailureClass = 'transient' | 'content' | 'genuine';
 
 export interface FailureVerdict {
   readonly failureClass: FailureClass;
-  /** The signature that matched, for the pipeline log. Null when genuine. */
+  /** The signature that matched, for the pipeline log. Null unless transient. */
   readonly signal: string | null;
 }
 
@@ -117,7 +120,8 @@ function describe(err: unknown): string {
 }
 
 /** Errors named for a verdict on the article, matched by name for the same reason as the gate below. */
-const GENUINE_ERROR_NAMES = new Set([
+const CONTENT_ERROR_NAMES = new Set([
+  'NoProductsError',
   'AssemblyValidationError',
   'ComplianceRepairExhaustedError',
   'AssemblyRewritesExhaustedError',
@@ -133,15 +137,15 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // guarantees to keep; `instanceof` alone would quietly stop matching if the
   // error ever crossed a second copy of the module.
   if (err instanceof EvidenceGateError || (err instanceof Error && err.name === 'EvidenceGateError')) {
-    return { failureClass: 'genuine', signal: null };
+    return { failureClass: 'content', signal: null };
   }
 
   // Assembly's verdict on the content, with or without a compliance repair or
   // the writer's rewrite rounds behind it: the same draft meets the same checks. Its message quotes the
   // article's own sentences, which may say anything - "the match was aborted",
   // "a rate limit on entries" - so it must never reach the signatures below.
-  if (err instanceof Error && GENUINE_ERROR_NAMES.has(err.name)) {
-    return { failureClass: 'genuine', signal: null };
+  if (err instanceof Error && CONTENT_ERROR_NAMES.has(err.name)) {
+    return { failureClass: 'content', signal: null };
   }
 
   // The model never produced usable JSON, however the complaint is worded.

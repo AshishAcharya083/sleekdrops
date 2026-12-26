@@ -151,7 +151,6 @@ const BANNED_WORDS: Array<{ word: string; instead: string }> = [
   { word: 'showcasing', instead: 'showing' },
   { word: 'streamline', instead: 'simplify, speed up' },
   { word: 'streamlined', instead: 'simpler, faster' },
-  { word: 'paramount', instead: 'the thing that matters most' },
   { word: 'culminate', instead: 'end in' },
   { word: 'culminates', instead: 'ends in' },
   { word: 'spearhead', instead: 'lead' },
@@ -190,6 +189,13 @@ const CONTEXTUAL_WORDS: Array<{ rule: string; re: RegExp; fix: string }> = [
     // Keep literal navigation: GPS, menus, maps.
     re: /\bnavigat(?:e|es|ing|ion)\b(?=\s+(?:the\s+)?(?:complexit|challeng|landscape|world|maze|nuance|trade-?off|market|decision|process|choice))/gi,
     fix: 'Say "handle", "work through", or name the actual step.',
+  },
+  {
+    rule: 'AI vocabulary: "paramount"',
+    // Lower case only: "Paramount+" is where Australians watch the UFC, and no
+    // edit can take a broadcaster's name out of a piece about its broadcast.
+    re: /\bparamount\b/g,
+    fix: 'Replace with: the thing that matters most.',
   },
   {
     rule: 'AI vocabulary: "comprehensive" (as a filler adjective)',

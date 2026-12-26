@@ -53,7 +53,7 @@ import type { ArticleRow, KeywordPlan, SeoReview } from '../pipeline/types.js';
 const MAX_SLOP_ISSUES = 12;
 
 /** Unsupported specifics filed individually before the rest are rolled up. */
-const MAX_CLAIM_ISSUES = 12;
+export const MAX_CLAIM_ISSUES = 12;
 
 /** Readability problems filed individually before the rest are rolled up. */
 const MAX_READABILITY_ISSUES = 8;
@@ -366,7 +366,9 @@ is not, and neither is a statement attributed to a source the dossier does not
 name, however plausible that source is.`}
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
-that carry no specific.
+that carry no specific. Skip a figure the draft itself calls an assumption or an
+example, and a sum it works out on the page from such a figure or from figures
+the dossier carries.
 
 Research dossier:
 ${JSON.stringify(article.research, null, 2)}

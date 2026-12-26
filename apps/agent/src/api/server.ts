@@ -92,9 +92,16 @@ import {
   explainerRotationOn,
   explainerRotationSchema,
 } from '../pipeline/explainerRotation.js';
-import { isPublishMode, PUBLISH_MODES } from '../pipeline/publishMode.js';
+import {
+  AUTO_ARTICLES_PER_DAY_SETTING,
+  autoArticlesPerDay,
+  autoArticlesPerDaySchema,
+  currentDailyPlan,
+  dailyPublishingOn,
+} from '../pipeline/dailyArticles.js';
+import { isPublishMode, PUBLISH_MODES, PUBLISH_MODE_SETTING, publishModeOf } from '../pipeline/publishMode.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
-import { dailyAutoTopicEnabledEvent, dailyPublishingOn } from '../pipeline/scheduler.js';
+import { dailyAutoTopicEnabledEvent } from '../pipeline/scheduler.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -300,12 +307,13 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
  * not sign in with the token.
  */
 async function settingsReply(platformId: string): Promise<Record<string, unknown>> {
-  const [rows, panel, engines, claudeUsage, revisionRounds, assemblyRewriteRounds, explainerRotation] =
+  const [rows, panel, engines, claudeUsage, articlesPerDay, revisionRounds, assemblyRewriteRounds, explainerRotation] =
     await Promise.all([
       platformSettings(platformId),
       llmSettingsForPanel(platformId),
       engineStatus(platformId),
       claudeUsageForPanel(platformId),
+      autoArticlesPerDay(platformId),
       maxRevisionRounds(platformId),
       maxAssemblyRewriteRounds(platformId),
       explainerRotationOn(platformId),
@@ -314,6 +322,7 @@ async function settingsReply(platformId: string): Promise<Record<string, unknown
     ...settingsPayload(rows),
     // The values the pipeline runs with, default included, for a platform
     // that has never saved its own.
+    [AUTO_ARTICLES_PER_DAY_SETTING]: articlesPerDay,
     [MAX_REVISION_ROUNDS_SETTING]: revisionRounds,
     [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: assemblyRewriteRounds,
     [EXPLAINER_ROTATION_SETTING]: explainerRotation,
@@ -771,7 +780,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         'settings',
         async () => {
           const [publishMode, workerEnabled] = await Promise.all([
-            getSetting(platformId, 'publish_mode', 'approval'),
+            publishModeOf(platformId),
             getSetting(platformId, 'worker_enabled', true),
           ]);
           return { publishMode, workerEnabled };
@@ -1053,6 +1062,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // claim has left, and how long its stage was allowed, are what decide
   // whether a running article is slow or stuck.
   app.get('/api/articles', async (c) => {
+    const platform = c.get('platform');
     const rows = await q(
       `SELECT a.id, a.topic_id, a.title, a.slug, a.category, a.post_type, a.stage, a.status,
               a.revision_round, a.error, a.failure_class, a.stage_attempts,
@@ -1061,15 +1071,17 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
               a.attempt, a.stale_from_stage, a.claimed_at, a.heartbeat_at, a.lease_expires_at,
               a.edition_id, a.event_starts_at, a.odds_as_at,
               a.assembly_rewrite_round, ${assemblySendBackReasonSql('a')} AS assembly_send_back_reason,
+              CASE WHEN a.approval ->> 'decision' = 'held' THEN a.approval ->> 'summary' END AS approval_reason,
               ${reviewStaleSql('a')} AS review_stale
        FROM articles a WHERE a.platform_id = $1 ORDER BY a.updated_at DESC LIMIT 200`,
-      [c.get('platform').id],
+      [platform.id],
     );
     return c.json({
       articles: rows,
       stageBudgets: stageBudgets(),
       budgets: budgets(),
-      [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: await maxAssemblyRewriteRounds(c.get('platform').id),
+      [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]: await maxAssemblyRewriteRounds(platform.id),
+      daily_plan: await currentDailyPlan(platform),
     });
   });
 
@@ -1442,7 +1454,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const rows = await q<{ id: string }>(
       `UPDATE articles SET stage = 'assemble', status = 'queued', error = NULL, updated_at = now()
        WHERE id = $1 AND status <> 'running'
-         AND stage IN ('assemble', 'image', 'publish', 'done')
+         AND stage IN ('assemble', 'image', 'approve', 'publish', 'done')
          AND draft_md IS NOT NULL AND outline IS NOT NULL AND frontmatter IS NOT NULL
        RETURNING id`,
       [id],
@@ -1906,8 +1918,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       llm = parsed.data;
     }
-    if ('daily_auto_topic' in body && typeof body.daily_auto_topic !== 'boolean') {
-      return c.json({ error: 'daily_auto_topic must be a boolean' }, 400);
+    if (AUTO_ARTICLES_PER_DAY_SETTING in body) {
+      const parsed = autoArticlesPerDaySchema.safeParse(body[AUTO_ARTICLES_PER_DAY_SETTING]);
+      if (!parsed.success) {
+        return c.json({ error: describeIssue(AUTO_ARTICLES_PER_DAY_SETTING, parsed.error.issues[0]) }, 400);
+      }
     }
     if (EXPLAINER_ROTATION_SETTING in body) {
       const parsed = explainerRotationSchema.safeParse(body[EXPLAINER_ROTATION_SETTING]);
@@ -1921,14 +1936,14 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
       }
     }
-    if ('publish_mode' in body && !isPublishMode(body.publish_mode)) {
+    if (PUBLISH_MODE_SETTING in body && !isPublishMode(body[PUBLISH_MODE_SETTING])) {
       return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
     }
     const allowed = [
-      'daily_auto_topic',
+      AUTO_ARTICLES_PER_DAY_SETTING,
       EXPLAINER_ROTATION_SETTING,
       'models',
-      'publish_mode',
+      PUBLISH_MODE_SETTING,
       MAX_REVISION_ROUNDS_SETTING,
       MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
       'worker_enabled',

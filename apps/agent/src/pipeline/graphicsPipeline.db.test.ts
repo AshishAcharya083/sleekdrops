@@ -39,7 +39,7 @@ import type { StubbedCall } from '../llm/modelStub.js';
 import type { ArticleRow, ContentBrief, EditorialAngle, KeywordPlan, ResearchDossier } from './types.js';
 
 const GEMINI = 'gemini-2.5-flash';
-const STAGE_MODELS = { outliner: GEMINI, writer: GEMINI, seo_reviewer: GEMINI, editor: GEMINI };
+const STAGE_MODELS = { outliner: GEMINI, writer: GEMINI, seo_reviewer: GEMINI, editor: GEMINI, approver: GEMINI };
 
 if (reachable) {
   await migrate();
@@ -457,6 +457,7 @@ test('a SleekDrops article is written with graphics, drops the one its research 
   await runNext('sleekdrops', () => {
     throw new Error('an operator-supplied hero needs no model');
   });
+  await runNext('sleekdrops', () => JSON.stringify({ issues: [], problems: [], edits: [], summary: 'Every fact is in the research.' }));
   await withEnv(SITE_ENV, () =>
     runNext('sleekdrops', () => {
       throw new Error('publishing needs no model');

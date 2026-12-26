@@ -313,6 +313,15 @@ export function barFor(postType: string, category?: string, launchWindow = false
   };
 }
 
+/**
+ * The post type whose bar a sports piece is held to. Only a preview has a bar
+ * of its own there: a guide on a betting site has no product, owner or price
+ * list to gather, so it is held to an article's sourcing.
+ */
+function sportBarType(postType: string): string {
+  return postType === 'preview' ? postType : 'article';
+}
+
 /** Which count each bar entry reads, and how it is named to an operator. */
 const STRATUM_OF: Record<keyof EvidenceBar, { stratum: string; label: string }> = {
   primaryFacts: { stratum: 'primary', label: 'facts from a primary source' },
@@ -792,7 +801,7 @@ export function checkEvidence(
   const preview = postType === 'preview';
   const sport = preview || !!sports;
   const launchWindow = !sport && inLaunchWindow(dossier.launch, now);
-  const bar = barFor(postType, category, launchWindow);
+  const bar = barFor(sport ? sportBarType(postType) : postType, category, launchWindow);
   const counts = countEvidence(dossier);
   if (preview) {
     const policy = sports ?? { blockedLinkDomains: [] };
@@ -864,6 +873,18 @@ function describe(
   ].join('\n');
 }
 
+/** Each count this piece has to reach, as "facts from a primary source (4)". */
+export function barNeeds(postType: string, category?: string, sport = false): string[] {
+  const bar = barFor(sport ? sportBarType(postType) : postType, category);
+  return (Object.entries(bar) as Array<[keyof EvidenceBar, number]>)
+    .filter(([, need]) => need > 0)
+    .map(([measure, need]) => {
+      const label = postType === 'preview' && measure === 'datedPriceObservations'
+        ? 'sourced decimal odds with an observation time' : STRATUM_OF[measure].label;
+      return `${label} (${need})`;
+    });
+}
+
 /**
  * The bar, in a sentence, for the prompt that has to clear it.
  *
@@ -874,14 +895,8 @@ function describe(
  * twice for the same reason.
  */
 export function describeBar(postType: string, category?: string, sport = false): string {
-  const bar = barFor(postType, category);
-  const needs = (Object.entries(bar) as Array<[keyof EvidenceBar, number]>)
-    .filter(([, need]) => need > 0)
-    .map(([measure, need]) => {
-      const label = postType === 'preview' && measure === 'datedPriceObservations'
-        ? 'sourced decimal odds with an observation time' : STRATUM_OF[measure].label;
-      return `${label} (${need})`;
-    });
+  const bar = barFor(sport ? sportBarType(postType) : postType, category);
+  const needs = barNeeds(postType, category, sport);
   if (sport || postType === 'preview') {
     return `The evidence check for this ${postType} requires at least ${needs.join(', ')}. Leave gaps explicit. Never invent evidence.`;
   }
@@ -934,4 +949,22 @@ export function assertEvidenceSufficient(
   dossier.sufficiency = checkEvidence(dossier, postType, category, new Date(), sports);
   if (!dossier.sufficiency.pass) throw new EvidenceGateError(dossier.sufficiency);
   return dossier;
+}
+
+/**
+ * The other way a dossier can be too thin: a buying query whose research found
+ * no product, and whose discovery pass found none either. The page would have
+ * nothing on it for a reader to click.
+ */
+export class NoProductsError extends Error {
+  override readonly name = 'NoProductsError';
+
+  constructor(primaryKeyword: string, intent: string, postType: string) {
+    super(
+      `the dossier has no products and a discovery pass for "${primaryKeyword}" found ` +
+        `none either, but the SERP read says this is a ${intent} query - there would be ` +
+        `nothing on the page for a reader to click. Re-run research (a "${postType}" ` +
+        `is not required to find products, so it did not) or add them to the topic brief by hand.`,
+    );
+  }
 }

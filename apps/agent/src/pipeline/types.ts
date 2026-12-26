@@ -18,6 +18,7 @@ export type Stage =
   | 'edit'
   | 'assemble'
   | 'image'
+  | 'approve'
   | 'publish'
   | 'done';
 
@@ -37,6 +38,7 @@ export const STAGE_ORDER: readonly Stage[] = [
   'edit',
   'assemble',
   'image',
+  'approve',
   'publish',
   'done',
 ];
@@ -121,7 +123,37 @@ export class StageTimeoutError extends Error {
   }
 }
 
+/** What the approver decided about an article: it goes out, or it waits for a person. */
+export const APPROVAL_DECISIONS = ['approved', 'held'] as const;
+
+export type ApprovalDecision = (typeof APPROVAL_DECISIONS)[number];
+
+/** The parts of a page the approver may take words out of. */
+export const APPROVAL_FIELDS = ['title', 'dek', 'body'] as const;
+
+export type ApprovalField = (typeof APPROVAL_FIELDS)[number];
+
+/** One change the approver made, as the page had it and as it reads now; `after` is empty for a cut. */
+export interface ApprovalEdit {
+  field: ApprovalField;
+  before: string;
+  after: string;
+}
+
+/** The approver's decision on one article, kept on the article for the person reading it later. */
+export interface ArticleApproval {
+  decision: ApprovalDecision;
+  /** Why, in a line: what the card of a held article says. */
+  summary: string;
+  /** The points a person has to settle; empty when it was approved, or held without a reading. */
+  reasons: string[];
+  edits: ApprovalEdit[];
+  /** ISO 8601. */
+  decidedAt: string;
+}
+
 export interface ArticleRow {
+  /** Commissioned by the scheduler, so it counts towards the site's articles a day. */
   daily_auto?: boolean;
   id: string;
   topic_id: string | null;
@@ -164,6 +196,8 @@ export interface ArticleRow {
   outline: ContentBrief | null;
   draft_md: string | null;
   seo_review: SeoReview | null;
+  /** The approver's decision; null until it has made one, and always null on a site a person approves for. */
+  approval: ArticleApproval | null;
   frontmatter: Record<string, unknown> | null;
   affiliate_links: AffiliateLinkRow[] | null;
   /**
@@ -720,7 +754,17 @@ export interface SeoReview {
     picks: Array<{ pick: string; cons: string[]; hedged: boolean }>;
     notes: string;
   };
-  /** Set by the runner when revision rounds ran out with the review still failing; such an article never publishes without an editor. */
+  /**
+   * High issues an earlier review of this article raised itself. A later
+   * review re-checks only what changed since, so one the editor left alone can
+   * go unmentioned in it; the approver settles these as well.
+   */
+  earlierIssues?: SeoReview['issues'];
+  /**
+   * Set by the runner when revision rounds ran out with the review still
+   * failing. Where a site publishes on its own, the approver settles what is
+   * still open or holds the article for a person.
+   */
   forcedThrough?: boolean;
 }
 

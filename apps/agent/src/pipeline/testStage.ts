@@ -6,7 +6,9 @@
 // pushed to the site would not be a test). What it does record is an agent_sessions
 // row marked `kind = 'test'`, because the tokens are spent either way and
 // spend that does not show up in /api/usage is spend nobody can govern.
+import { offersForArticle } from '../db/offers.js';
 import { q } from '../db/pool.js';
+import { insertFinishedSession } from '../db/sessions.js';
 import { withDeadline } from '../lib/deadline.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
@@ -19,6 +21,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { platformImageModel, UsageTracker } from '../llm/index.js';
+import { decideApproval } from './approval.js';
 import { assembleWithCheckedGraphics } from './checkedAssembly.js';
 import { parseStageParam, type StageParse } from './retry.js';
 import { ASSEMBLE_REPAIR_AGENT, modelFor, NO_LLM_AGENTS, STAGE_AGENT } from './runner.js';
@@ -109,6 +112,9 @@ const callAgent: StageCall = async function (
     }
     case 'image':
       return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
+    case 'approve':
+      // The decision and any edits, on a copy: nothing is stored and nothing moves on.
+      return (await decideApproval(ctx, article, await offersForArticle(article.id), model!, tracker)).approval;
     default:
       // publish and done are refused before this is reached.
       throw new Error(UNTESTABLE_STAGE_ERROR);
@@ -125,28 +131,18 @@ async function recordSession(
   error: string | null,
   tracker: UsageTracker,
 ): Promise<string> {
-  const [session] = await q<{ id: string }>(
-    `INSERT INTO agent_sessions
-       (article_id, platform_id, agent, model, status, summary, error, kind, attempt,
-        tokens_input, tokens_output, cost_usd, llm_calls, ended_at)
-     VALUES ($1, $12, $2, $3, $4, $5, $6, 'test', $7, $8, $9, $10, $11, now())
-     RETURNING id`,
-    [
-      article.id,
-      agent,
-      tracker.models.size > 0 ? [...tracker.models].join(',') : model,
-      status,
-      summary,
-      error,
-      article.attempt ?? 1,
-      tracker.tokensInput,
-      tracker.tokensOutput,
-      tracker.costUsd,
-      tracker.llmCalls,
-      article.platform_id,
-    ],
-  );
-  return session.id;
+  return insertFinishedSession({
+    platform_id: article.platform_id,
+    article_id: article.id,
+    agent,
+    model,
+    status,
+    summary,
+    error,
+    kind: 'test',
+    attempt: article.attempt ?? 1,
+    usage: tracker,
+  });
 }
 
 /**

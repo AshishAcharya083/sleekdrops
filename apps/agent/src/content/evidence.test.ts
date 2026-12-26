@@ -355,6 +355,31 @@ test('the prompt is told the same numbers the gate enforces', () => {
   assert.doesNotMatch(describeBar('article'), /failure modes/);
 });
 
+test("a guide on a betting site is held to an article's sourcing, and a shopping guide to its own", () => {
+  const guide = sufficientGuide();
+  const explainer: ResearchDossier = {
+    ...guide,
+    facts: guide.facts.filter((fact) => fact.tier !== 'owner'),
+    products: [],
+    failureModes: [],
+    whoShouldNotBuy: [],
+    ownerComplaints: [],
+    priceObservations: [],
+    testedClaims: [],
+  };
+  const sports = { blockedLinkDomains: [] };
+  assert.equal(checkEvidence(explainer, 'guide', 'Football', new Date(), sports).pass, true);
+  assert.equal(checkEvidence(explainer, 'guide', 'Home').pass, false);
+
+  // It is still held to something: three primary facts are not enough.
+  const thin = { ...explainer, facts: explainer.facts.slice(1) };
+  const verdict = checkEvidence(thin, 'guide', 'Football', new Date(), sports);
+  assert.match(verdict.message, /too thin for this guide - facts from a primary source 3\/4/);
+
+  // And its research is asked for that, not for owner reviews.
+  assert.doesNotMatch(describeBar('guide', 'Football', true), /owner|failure modes/);
+});
+
 // ── The fail path ───────────────────────────────────────────────────────────
 
 test('a thin dossier throws the gate error, carrying the verdict', () => {

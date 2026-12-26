@@ -180,16 +180,31 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.articleAssembledAfterSendBack]: ['article_id', 'platform_id', 'send_back_rounds', 'app_source'],
-  [AGENT_EVENTS.articleHeldAfterFailedReview]: [
+  [AGENT_EVENTS.articleApprovalDecided]: [
     'article_id',
     'platform_id',
-    'revision_rounds',
-    'unsupported_specifics',
+    'decision',
+    'review_passed',
+    'edits',
+    'reasons',
     'daily_auto',
     'app_source',
   ],
-  [AGENT_EVENTS.dailyAutoTopicEnabled]: ['platform_id', 'scout_interval_hours', 'worker_enabled', 'app_source'],
-  [AGENT_EVENTS.dailyArticleScheduled]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.dailyAutoTopicEnabled]: [
+    'platform_id',
+    'articles_per_day',
+    'scout_interval_hours',
+    'worker_enabled',
+    'app_source',
+  ],
+  [AGENT_EVENTS.dailyArticleScheduled]: [
+    'platform_id',
+    'article_id',
+    'edition_id',
+    'post_type',
+    'picked_by',
+    'app_source',
+  ],
   [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 

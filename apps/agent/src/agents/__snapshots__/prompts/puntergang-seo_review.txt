@@ -150,7 +150,9 @@ and observation time against the same priceObservation. Flag a mismatch or
 missing detail as unsupported. Never infer a price from a probability.
 
 Audit each distinct specific once. Skip generic prose, opinions and comparisons
-that carry no specific.
+that carry no specific. Skip a figure the draft itself calls an assumption or an
+example, and a sum it works out on the page from such a figure or from figures
+the dossier carries.
 
 Research dossier:
 {

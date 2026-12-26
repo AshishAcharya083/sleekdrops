@@ -478,11 +478,10 @@ export async function sweepUntilSufficient(
   return assertEvidenceSufficient(widened, article.post_type, article.category, sports);
 }
 
-// Only these formats use the sports dossier. A guide still has its own product contract.
-function sportsEvidence(ctx: PromptContext, article: ArticleRow): SportsEvidence | undefined {
-  return ctx.platform.monetisation === 'betting' && ['preview', 'article'].includes(article.post_type)
-    ? { blockedLinkDomains: ctx.platform.blockedLinkDomains }
-    : undefined;
+// Every piece on a betting site uses the sports dossier, a guide included: it
+// explains a market or a competition and has no product to recommend.
+function sportsEvidence(ctx: PromptContext): SportsEvidence | undefined {
+  return ctx.platform.monetisation === 'betting' ? { blockedLinkDomains: ctx.platform.blockedLinkDomains } : undefined;
 }
 
 export async function runResearcher(
@@ -499,7 +498,7 @@ export async function runResearcher(
   const currency = ctx.edition.currency;
   const market = editionMarket(ctx.edition);
   const local = localSources(market);
-  const sports = sportsEvidence(ctx, article);
+  const sports = sportsEvidence(ctx);
   const defaults = sports ? sportsSearchPlan(article.title) : undefined;
   const strata = defaults ?? strataFor(market);
   const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
@@ -829,7 +828,7 @@ export async function runTargetedResweep(
   tracker: UsageTracker,
   deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
-  const sports = sportsEvidence(ctx, article);
+  const sports = sportsEvidence(ctx);
   const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
   const planned = sports
     ? sportsSearchPlan(article.title).filter((entry) => shortfalls.some((gap) => gap.stratum === entry.key))
@@ -1059,7 +1058,7 @@ function approxPriceRule(edition: Edition, eventBound: boolean): string {
  * field is a reprompt here, and an empty one is the evidence gate's problem.
  */
 export function dossierCheck(postType: string, eventBound = false, sports = false): ShapeCheck<ResearchDossier> {
-  const needsProducts = postType === 'guide' || postType === 'roundup';
+  const needsProducts = !sports && (postType === 'guide' || postType === 'roundup');
   const STRATUM_ARRAYS = [
     'failureModes',
     'whoShouldNotBuy',

@@ -1,16 +1,26 @@
-// Scouting and commissioning are separate, per-site switches. Manual topic
-// selection remains the default, even for a site with auto publish enabled.
+// The clock: queues each site's topic search when it is due, and starts the
+// site's own articles on the plan in dailyArticles.ts. A site set to no
+// articles a day only gets the searches, and a person picks from them.
+import { runTopicPicker, TOPIC_PICKER_AGENT, type PickableTopic } from '../agents/topicPicker.js';
 import { getSetting, lockAdvisoryXact, q, withTransaction } from '../db/pool.js';
+import { type FinishedSession, insertFinishedSession } from '../db/sessions.js';
+import { withDeadline } from '../lib/deadline.js';
+import { errorText } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { startTicker } from '../lib/ticker.js';
-import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type DailyArticleProperties } from '../lib/productEvents.js';
-import { COMMISSION_LEAD_HOURS, commissionMayStartSql } from './eventWindow.js';
-import type { PublishMode } from './publishMode.js';
+import { AGENT_EVENTS, trackAgentEvent, type AgentEvent, type TopicPickedBy } from '../lib/productEvents.js';
+import { HOUR_MS, MINUTE_MS } from '../lib/timeUnits.js';
+import { isClaudeUsageHold } from '../llm/claudeUsage.js';
+import { UsageTracker } from '../llm/index.js';
 import type { Platform } from '../platform/types.js';
-import type { ArticleRow } from './types.js';
-import { activePlatforms } from './platforms.js';
+import { autoArticlesPerDay, dailyPlan, dailyPublishingOn, dailySettings, daySoFar } from './dailyArticles.js';
+import { anyTopicEligible, pickerBackground, rotationTurn, topicCandidates } from './dailyTopics.js';
 import { explainerRotationOn } from './explainerRotation.js';
+import { activePlatforms } from './platforms.js';
+import { requeueInPlace } from './retry.js';
+import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
+import type { ArticleRow } from './types.js';
 
 // Don't pile up suggestions nobody has triaged yet. Counted per platform, since
 // each platform's suggestions are triaged on their own; a platform's
@@ -18,6 +28,12 @@ import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './s
 const MAX_PENDING_SUGGESTIONS = 30;
 
 const TICK_INTERVAL_MS = 60_000;
+
+/** How soon a site that starts its own articles searches again once it has no topic left to pick. */
+const EMPTY_SCOUT_INTERVAL_HOURS = 6;
+
+/** How long the topic picker may think before the first topic in line is taken instead. */
+const PICK_TIMEOUT_MINUTES = 3;
 
 const defaultLog = createLogger('scheduler');
 
@@ -30,12 +46,6 @@ export interface SchedulerDeps {
 
 const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 
-/** Daily publishing: the scheduler commissions one article a day and it publishes without approval. */
-export async function dailyPublishingOn(platformId: string): Promise<boolean> {
-  return (await getSetting(platformId, 'daily_auto_topic', false)) === true &&
-    (await getSetting<PublishMode>(platformId, 'publish_mode', 'approval')) === 'auto';
-}
-
 /** The event a save that switched daily publishing on reports, from the settings it left behind. */
 export async function dailyAutoTopicEnabledEvent(platformId: string): Promise<AgentEvent> {
   return {
@@ -43,73 +53,148 @@ export async function dailyAutoTopicEnabledEvent(platformId: string): Promise<Ag
     distinctId: platformId,
     properties: {
       platform_id: platformId,
+      articles_per_day: await autoArticlesPerDay(platformId),
       scout_interval_hours: Number(await getSetting<number>(platformId, 'scout_interval_hours', 24)),
       worker_enabled: (await getSetting(platformId, 'worker_enabled', true)) === true,
     },
   };
 }
 
-// Only successful scouts can supply a topic, never an operator's draft. The
-// lock serialises ticks, while the row lock also respects a concurrent editor.
-// An insert failure rolls the approval back. Failed articles still use the
-// day's allowance so a provider outage cannot drain the backlog or budget.
-// With the explainer rotation on, a day after a preview prefers a non-preview
-// topic; either kind still stands in for the other when none of it waits.
+/** The topic an article is started from, and how it was chosen. */
+interface TopicChoice {
+  topic: PickableTopic;
+  pickedBy: TopicPickedBy;
+  /** The picker's run, when it was asked. */
+  session: Omit<FinishedSession, 'article_id'> | null;
+}
+
+/**
+ * Start this platform's next article when one is due: run a stopped one again,
+ * or pick a topic for a new one. Returns the article's id, or null when
+ * nothing was started.
+ */
 export async function scheduleArticle(platform: Platform, deps: SchedulerDeps = {}): Promise<string | null> {
-  const id = platform.id;
-  if (!(await dailyPublishingOn(id)) ||
-      !(await getSetting(id, 'worker_enabled', true)) ||
-      !(await getSetting(id, 'scout_interval_hours', 24) > 0)) return null;
-  const rotation = await explainerRotationOn(id);
-  const scheduled = await withTransaction(async (client) => {
-    await lockAdvisoryXact(client, 'daily-topic', id);
+  const settings = await dailySettings(platform.id);
+  if (settings.perDay <= 0) return null;
+  const day = await daySoFar(platform);
+  if (dailyPlan(settings, day).state !== 'due') return null;
+  if (day.retryId !== null) return tryAgain(platform, day.retryId, deps);
+  const choice = await chooseTopic(platform, deps);
+  return choice && commissionArticle(platform, choice, deps);
+}
+
+/** Run an article again from the stage it stopped at, for the reason that was not its content. */
+async function tryAgain(platform: Platform, articleId: string, deps: SchedulerDeps): Promise<string | null> {
+  const requeued = await requeueInPlace(articleId);
+  if (!requeued.ok) return null;
+  (deps.log ?? defaultLog).info('daily article tried again', {
+    platform_id: platform.id,
+    article_id: articleId,
+    stage: requeued.article.stage,
+    attempt: requeued.article.attempt,
+  });
+  return articleId;
+}
+
+/**
+ * The topic picker's choice. The first topic in line when there is only one,
+ * or when the picker cannot answer: a day's article is worth more than the
+ * best topic for it. Null when no topic waits, or while the Claude usage hold
+ * is on, since the article could not be researched either.
+ */
+async function chooseTopic(platform: Platform, deps: SchedulerDeps): Promise<TopicChoice | null> {
+  const topics = await topicCandidates(platform.id, await rotationTurn(platform.id, await explainerRotationOn(platform.id)));
+  const [first] = topics;
+  if (!first) return null;
+  if (topics.length === 1) return { topic: first, pickedBy: 'order', session: null };
+
+  const usage = new UsageTracker();
+  const startedAt = new Date();
+  let model: string | null = null;
+  const run = (outcome: Pick<FinishedSession, 'status' | 'summary' | 'error'>): TopicChoice['session'] => ({
+    platform_id: platform.id,
+    agent: TOPIC_PICKER_AGENT,
+    model,
+    kind: 'pipeline',
+    attempt: 1,
+    usage,
+    started_at: startedAt,
+    ...outcome,
+  });
+  try {
+    const pickerModel = await modelFor(TOPIC_PICKER_AGENT, platform.id);
+    model = pickerModel;
+    const background = await pickerBackground(platform.id);
+    const { topic, reason } = await withDeadline(
+      PICK_TIMEOUT_MINUTES * MINUTE_MS,
+      () => runTopicPicker(platform, { topics, ...background, now: startedAt }, pickerModel, usage),
+      () => new Error(`the topic picker did not answer within ${PICK_TIMEOUT_MINUTES} minutes`),
+    );
+    return {
+      topic,
+      pickedBy: 'agent',
+      session: run({ status: 'done', summary: `picked from ${topics.length} topics: ${reason}`, error: null }),
+    };
+  } catch (err) {
+    if (isClaudeUsageHold(err)) return null;
+    const error = errorText(err);
+    (deps.log ?? defaultLog).warn('topic picker failed, taking the first topic in line', {
+      platform_id: platform.id,
+      error,
+    });
+    return {
+      topic: first,
+      pickedBy: 'order',
+      session:
+        model === null
+          ? null
+          : run({ status: 'failed', summary: `took the first of ${topics.length} topics in line`, error }),
+    };
+  }
+}
+
+/**
+ * Start an article from the chosen topic, unless something changed while it
+ * was being chosen. The lock and the second look at the day keep two agents
+ * from starting one each; the topic's own status keeps a person's decision on
+ * it. Both writes are one statement, so a failed insert leaves the topic
+ * waiting.
+ */
+async function commissionArticle(platform: Platform, choice: TopicChoice, deps: SchedulerDeps): Promise<string | null> {
+  const settings = await dailySettings(platform.id);
+  const article = await withTransaction(async (client) => {
+    await lockAdvisoryXact(client, 'daily-topic', platform.id);
+    const day = await daySoFar(platform, client);
+    if (day.retryId !== null || dailyPlan(settings, day).state !== 'due') return null;
     const { rows } = await client.query<Pick<ArticleRow, 'id' | 'edition_id' | 'post_type'>>(
-      `WITH explainer_due AS (
-         SELECT $3::boolean AND COALESCE((
-           SELECT a.post_type = 'preview' FROM articles a
-           WHERE a.platform_id = $1 AND a.daily_auto
-           ORDER BY a.created_at DESC, a.id DESC LIMIT 1
-         ), false) AS due
-       ), candidate AS (
-         SELECT t.id FROM topics t
-         JOIN scout_runs s ON s.id = t.scout_run_id AND s.platform_id = t.platform_id
-                          AND s.edition_id = t.edition_id AND s.status = 'done'
-         WHERE t.platform_id = $1 AND t.status = 'suggested'
-           AND t.created_at > now() - interval '48 hours'
-           AND (t.post_type <> 'preview' OR t.event_starts_at IS NOT NULL)
-           AND ${commissionMayStartSql('t', '$2')}
-           AND NOT EXISTS (
-             SELECT 1 FROM articles a WHERE a.platform_id = $1 AND a.daily_auto
-               AND (a.created_at > now() - interval '24 hours'
-                    OR a.status IN ('queued','running','waiting_approval'))
-           )
-         ORDER BY CASE WHEN t.post_type <> 'preview' AND (SELECT due FROM explainer_due) THEN 0 ELSE 1 END,
-                  t.event_starts_at ASC NULLS LAST, t.created_at DESC, t.id
-         LIMIT 1 FOR UPDATE OF t SKIP LOCKED
-       ), picked AS (
+      `WITH picked AS (
          UPDATE topics t SET status = 'approved', updated_at = now()
-         FROM candidate c WHERE t.id = c.id AND t.status = 'suggested' RETURNING t.*
+          WHERE t.id = $1 AND t.platform_id = $2 AND t.status = 'suggested' RETURNING t.*
        )
        INSERT INTO articles (platform_id, edition_id, topic_id, title, category, post_type,
                              hero_image_url, hero_alt, event_starts_at, profile_version, daily_auto)
        SELECT t.platform_id, t.edition_id, t.id, t.title, t.category, t.post_type,
               t.hero_image_url, t.hero_alt, t.event_starts_at, p.profile_version, true
-       FROM picked t JOIN platforms p ON p.id = t.platform_id
+         FROM picked t JOIN platforms p ON p.id = t.platform_id
        RETURNING id, edition_id, post_type`,
-      [id, COMMISSION_LEAD_HOURS, rotation],
+      [choice.topic.id, platform.id],
     );
     return rows[0] ?? null;
   });
-  if (!scheduled) return null;
-  const properties: DailyArticleProperties = {
-    platform_id: id,
-    article_id: scheduled.id,
-    edition_id: scheduled.edition_id,
-    post_type: scheduled.post_type,
-  };
-  (deps.log ?? defaultLog).info('daily article scheduled', properties);
-  (deps.trackEvent ?? sendEvent)({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: id, properties });
-  return scheduled.id;
+  if (article) {
+    const properties = {
+      platform_id: platform.id,
+      article_id: article.id,
+      edition_id: article.edition_id,
+      post_type: article.post_type,
+      picked_by: choice.pickedBy,
+    };
+    (deps.log ?? defaultLog).info('daily article scheduled', properties);
+    (deps.trackEvent ?? sendEvent)({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: platform.id, properties });
+  }
+  // Recorded either way: the picker was paid for.
+  if (choice.session) await insertFinishedSession({ ...choice.session, article_id: article?.id ?? null });
+  return article?.id ?? null;
 }
 
 /**
@@ -125,8 +210,11 @@ export async function scheduleScout(
   if (!hours || hours <= 0) return [];
   if (await hasPendingScoutRuns(platform.id)) return [];
 
-  // An old, untriaged backlog must not permanently stop a daily site.
+  // An old, untriaged backlog must not permanently stop a daily site, and a
+  // daily site with nothing left to pick does not wait for its usual turn.
   const daily = await dailyPublishingOn(platform.id);
+  const dueAfterHours =
+    daily && !(await anyTopicEligible(platform.id)) ? Math.min(hours, EMPTY_SCOUT_INTERVAL_HOURS) : hours;
   const [pending] = await q<{ n: string }>(
     `SELECT count(*) n FROM topics WHERE platform_id = $1 AND status = 'suggested'
        AND (NOT $2::boolean OR created_at > now() - interval '24 hours')`,
@@ -139,9 +227,9 @@ export async function scheduleScout(
     'SELECT started_at FROM scout_runs WHERE platform_id = $1 ORDER BY started_at DESC LIMIT 1',
     [platform.id],
   );
-  if (last && now.getTime() - new Date(last.started_at).getTime() < hours * 3_600_000) return [];
+  if (last && now.getTime() - new Date(last.started_at).getTime() < dueAfterHours * HOUR_MS) return [];
 
-  (deps.log ?? defaultLog).info('scout due', { platform_id: platform.id, scout_interval_hours: hours });
+  (deps.log ?? defaultLog).info('scout due', { platform_id: platform.id, scout_interval_hours: dueAfterHours });
   const queued: string[] = [];
   for (const edition of platform.editions) {
     queued.push(await enqueueScoutRun(platform.id, edition.id));
@@ -150,8 +238,8 @@ export async function scheduleScout(
 }
 
 /**
- * One pass over every active platform: queue its scout when due and commission
- * its daily article. Never rejects - each failure is one error line.
+ * One pass over every active platform: queue its scout when due and start its
+ * next article. Never rejects - each failure is one error line.
  */
 export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   const log = deps.log ?? defaultLog;

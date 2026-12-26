@@ -196,7 +196,7 @@ test('wording the repair cannot clear fails assembly with the rounds and the sen
   const failed = await reload(article.id);
   assert.equal(failed.status, 'failed');
   assert.equal(failed.stage, 'assemble');
-  assert.equal(failed.failure_class, 'genuine');
+  assert.equal(failed.failure_class, 'content');
   assert.ok(failed.error?.startsWith(`${COMPLIANCE_REPAIR_ROUNDS} compliance repair rounds ran`), failed.error ?? '');
   assert.match(failed.error ?? '', /blocked domain[\s\S]*sportsbet\.com\.au/);
   assert.match(failed.error ?? '', /\n2 rewrite rounds with the writer did not fix it\.$/);
