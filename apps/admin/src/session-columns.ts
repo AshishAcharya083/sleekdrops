@@ -47,9 +47,9 @@ export interface SessionCellSource extends StageSession {
 export const sessionArticleText = (session: SessionCellSource): string =>
   session.article_title ?? (session.scout_run_id ? 'topic search' : '—');
 
-/** The error a session ended with, else its summary, else an ellipsis while it has neither. */
-export const sessionSummaryText = (session: SessionCellSource): string =>
-  session.error ?? session.summary ?? '…';
+/** The error a session ended with, then its summary on a line of its own, or an ellipsis while it has neither. */
+export const sessionSummaryText = ({ error, summary }: Pick<SessionCellSource, 'error' | 'summary'>): string =>
+  [error, summary].filter(Boolean).join('\n') || '…';
 
 /** An isolated test of one stage, which writes nothing to its article. */
 export const isTestRun = (session: Pick<StageSession, 'kind'>): boolean => session.kind === 'test';

@@ -501,6 +501,11 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   access.
 - After two failures in a row the service is left alone for five minutes, unless
   there is no SearXNG to ask instead.
+- Every run that uses the web says so in its session's summary: how many searches
+  each service answered, what kept web access from the ones SearXNG had to
+  answer, and how many of its pages could be read (`src/tools/webUse.ts`). It is
+  what tells a thin topic from a search that was down. A search Gemini or Codex
+  makes itself is not in that count.
 
 What the log says:
 

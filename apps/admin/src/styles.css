@@ -375,6 +375,7 @@ table.stale tbody tr:hover td { background: transparent; }
 
 /* The shared session table (SessionTable in components.tsx). */
 .session-table .article-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; }
+.session-table td.summary { white-space: pre-line; }
 @media (min-width: 901px) {
   .session-table td.summary { min-width: 220px; max-width: 340px; overflow-wrap: anywhere; }
 }

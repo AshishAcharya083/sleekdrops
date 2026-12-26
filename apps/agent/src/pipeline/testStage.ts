@@ -20,6 +20,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { platformImageModel, UsageTracker } from '../llm/index.js';
+import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
 import { decideApproval } from './approval.js';
 import { assembleWithCheckedGraphics } from './checkedAssembly.js';
 import { parseStageParam, type StageParse } from './retry.js';
@@ -197,10 +198,11 @@ export async function runTestStage(
 
   const budgetSeconds = stageBudgetSeconds(stage);
   const trace = newLlmCallTrace();
+  const webUse = newWebUse();
   try {
     const output = await withDeadline(
       budgetSeconds * 1000,
-      () => withLlmCallTrace(trace, () => call(article, stage, model, tracker, ctx)),
+      () => withWebUse(webUse, () => withLlmCallTrace(trace, () => call(article, stage, model, tracker, ctx))),
       () =>
         stageTimeoutError({
           agent,
@@ -216,7 +218,7 @@ export async function runTestStage(
       agent,
       model,
       'done',
-      `${stage} test run - nothing written to the article`,
+      summaryWithWebUse(`${stage} test run - nothing written to the article`, webUse),
       null,
       tracker,
       startedAt,
@@ -244,9 +246,10 @@ export async function runTestStage(
       agent,
       model,
       timedOut ? 'timed_out' : 'failed',
-      timedOut
-        ? `${stage} test timed out - nothing was written to the article`
-        : `${stage} test failed`,
+      summaryWithWebUse(
+        timedOut ? `${stage} test timed out - nothing was written to the article` : `${stage} test failed`,
+        webUse,
+      ),
       failure.message,
       tracker,
       startedAt,

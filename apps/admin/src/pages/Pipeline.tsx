@@ -63,6 +63,7 @@ import { dailyPlanNote } from '../daily-plan';
 import { failureBadge, failureNote, RUN_AGAIN_BY_ITSELF } from '../failure';
 import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
+import { sessionSummaryText } from '../session-columns';
 import { HeroImageField } from '../HeroImageField';
 import { usePlatform, usePoll } from '../hooks';
 import { Offers } from './Offers';
@@ -1645,7 +1646,7 @@ function AttemptHistory({
                             />
                           </td>
                           <td className="mono">{fmtCost(s.cost_usd)}</td>
-                          <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
+                          <td className="muted result">{sessionSummaryText(s)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1705,7 +1706,7 @@ function AttemptHistory({
                     <td>
                       <Badge value={s.status} />
                     </td>
-                    <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
+                    <td className="muted result">{sessionSummaryText(s)}</td>
                     <td className="mono">{fmtCost(s.cost_usd)}</td>
                     <td>
                       <Elapsed

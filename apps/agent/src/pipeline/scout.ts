@@ -16,6 +16,7 @@ import { isClaudeUsageHold, type UsageGateOptions } from '../llm/claudeUsage.js'
 import { claudeMayStart, claudeUsageApplies, engineOf, UsageTracker } from '../llm/index.js';
 import { runTopicScout } from '../agents/topicScout.js';
 import { resolvePromptContext } from '../agents/context.js';
+import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
 import { activePlatforms } from './platforms.js';
 import { agentModels, modelFor } from './runner.js';
 import { scrubSecrets } from './stageTimeout.js';
@@ -191,6 +192,7 @@ async function runScout(
   span: JobSpan,
 ): Promise<void> {
   const tracker = new UsageTracker();
+  const webUse = newWebUse();
   const heartbeat = setInterval(() => {
     void renewScoutHeartbeat(id).catch((err) =>
       console.error(`[scout] heartbeat failed for run ${id}:`, err),
@@ -206,12 +208,9 @@ async function runScout(
        VALUES ($1, $2, 'topic_scout', $3) RETURNING id`,
       [id, platformId, model],
     );
-    const topics = await runTopicScout(
-      await resolvePromptContext(platformId, editionId),
-      model,
-      tracker,
-      id,
-    );
+    const ctx = await resolvePromptContext(platformId, editionId);
+    const topics = await withWebUse(webUse, () => runTopicScout(ctx, model, tracker, id));
+    const titles = topics.map((t) => t.title).join(' | ').slice(0, 400);
     await q(
       `UPDATE scout_runs SET status = 'done', topics_found = $2, ended_at = now() WHERE id = $1`,
       [id, topics.length],
@@ -222,7 +221,7 @@ async function runScout(
        WHERE id = $1`,
       [
         session.id,
-        `found ${topics.length} new topic(s): ${topics.map((t) => t.title).join(' | ').slice(0, 400)}`,
+        summaryWithWebUse(`found ${topics.length} new topic(s)${titles && `: ${titles}`}`, webUse),
         tracker.tokensInput,
         tracker.tokensOutput,
         tracker.costUsd,
@@ -264,9 +263,17 @@ async function runScout(
     if (session) {
       await q(
         `UPDATE agent_sessions SET status = 'failed', error = $2, tokens_input = $3,
-           tokens_output = $4, cost_usd = $5, llm_calls = $6, ended_at = now()
+           tokens_output = $4, cost_usd = $5, llm_calls = $6, summary = $7, ended_at = now()
          WHERE id = $1`,
-        [session.id, message, tracker.tokensInput, tracker.tokensOutput, tracker.costUsd, tracker.llmCalls],
+        [
+          session.id,
+          message,
+          tracker.tokensInput,
+          tracker.tokensOutput,
+          tracker.costUsd,
+          tracker.llmCalls,
+          summaryWithWebUse('scout failed', webUse),
+        ],
       );
     } else {
       await q(
