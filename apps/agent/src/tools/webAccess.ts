@@ -17,6 +17,8 @@ const SHORTEST_PACE_WAIT_MS = SECOND_MS;
 const UNREADABLE_REASON_CHARS = 300;
 
 const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
+/** Plain http to any machine but this one, where the token would travel in the clear. */
+const CLEAR_TEXT_ADDRESS = /^http:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$))/i;
 const ACCESS_REFUSED_STATUSES = new Set([401, 421]);
 const INVALID_REQUEST_STATUS = 422;
 
@@ -125,6 +127,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
   async function post(operation: string, path: string, body: Record<string, unknown>, timeoutMs: number): Promise<Reply> {
     const startedAt = now();
     if (token && !SENDABLE_TOKEN.test(token)) throw noteFailure(unsendableToken(), startedAt);
+    if (token && CLEAR_TEXT_ADDRESS.test(url)) throw noteFailure(clearTextAddress(), startedAt);
     const { status, ok, text } = await send(path, body, timeoutMs).catch((err: Error) => {
       throw noteFailure(err, startedAt);
     });
@@ -239,6 +242,10 @@ function isTimeout(err: unknown): boolean {
 
 function unsendableToken(): Error {
   return new Error('WEB_ACCESS_TOKEN has a space, a line break or another character a header cannot carry');
+}
+
+function clearTextAddress(): Error {
+  return new Error('WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine');
 }
 
 function unreachable(err: unknown): Error {

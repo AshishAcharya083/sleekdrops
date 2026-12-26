@@ -322,6 +322,26 @@ test('a token no header can carry is never sent and never quoted', async () => {
   assert.doesNotMatch(JSON.stringify(lines), /first-half|second-half/);
 });
 
+test('a token never travels over plain http, except to this machine', async () => {
+  const { client, service, lines } = clientAnswering(found([]), { url: 'http://web-access.example' });
+
+  for (const query of ['one', 'two']) {
+    await assert.rejects(client.search(query, 'general', 6), {
+      message: 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine',
+    });
+  }
+
+  assert.equal(service.calls.length, 0);
+  assert.equal(client.ready(), false);
+  assert.ok(!JSON.stringify(lines).includes(URL_AND_TOKEN.token));
+
+  for (const url of ['http://localhost:8080', 'http://127.0.0.1:8080', 'http://[::1]:8080']) {
+    const local = clientAnswering(found([]), { url });
+    await local.client.search('one', 'general', 6);
+    assert.equal(local.service.calls[0].authorization, `Bearer ${URL_AND_TOKEN.token}`, url);
+  }
+});
+
 test('a service that never finishes its answer is given up on, 30 seconds for a search and 65 for a page', async () => {
   const stalls: typeof fetch = async () =>
     new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode('{"results": [')) }));
