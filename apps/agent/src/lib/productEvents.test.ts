@@ -269,6 +269,19 @@ const EVENT_PROPERTIES = {
     'daily_auto',
     'app_source',
   ],
+  [AGENT_EVENTS.researchFactsFound]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'stage',
+    'engine',
+    'recorded',
+    'refused',
+    'refused_unread_source',
+    'refused_limit_reached',
+    'app_source',
+  ],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
