@@ -16,6 +16,7 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { withDeadline } from '../lib/deadline.js';
 import { createLogger } from '../lib/log.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
+import { formatDuration } from '../llm/callTrace.js';
 
 /** How many redirects one read follows before it gives up. */
 export const MAX_REDIRECT_HOPS = 5;
@@ -171,7 +172,7 @@ async function resolveAll(hostname: string, resolve: NonNullable<PublicAddressDe
     return await withDeadline(
       RESOLVE_TIMEOUT_MS,
       () => resolve(hostname),
-      () => new Error(`resolving ${hostname} took longer than ${RESOLVE_TIMEOUT_MS / SECOND_MS}s`),
+      () => new Error(`resolving ${hostname} took longer than ${formatDuration(RESOLVE_TIMEOUT_MS / SECOND_MS)}`),
     );
   } catch {
     return [];
