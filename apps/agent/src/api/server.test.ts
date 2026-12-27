@@ -329,13 +329,11 @@ test('a request with no sign-in is still a 401 before the platform is looked at'
   assert.deepEqual(await res.json(), { error: SIGN_IN_REQUIRED_ERROR });
 });
 
-test('health and the platform list answer without X-Platform', async () => {
-  for (const path of ['/api/health', '/api/platforms']) {
-    const { res } = await call(path, { headers: BEARER });
-    // The database is unreachable here, so neither is a 200 - but neither is
-    // the 400 a scoped route gives.
-    assert.notEqual(res.status, 400, path);
-  }
+test('the platform list answers without X-Platform', async () => {
+  const { res } = await call('/api/platforms', { headers: BEARER });
+  // The database is unreachable here, so this is no 200 - but nor is it the
+  // 400 a scoped route gives.
+  assert.notEqual(res.status, 400);
 });
 
 /** A manual topic exactly as the drawer posts it. */

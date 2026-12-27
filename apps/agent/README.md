@@ -1078,10 +1078,13 @@ is no shared admin token. Every `/api` route except `GET /api/health` needs
 `SUPABASE_PUBLISHABLE_KEY` and lets the request through only for a Google
 sign-in with a confirmed email that is in the `admin_operators` table. An
 accepted token is remembered for 60 seconds; a refusal is never remembered.
-A missing, invalid or expired token answers 401, any other refusal 403, each
-logged once with the Supabase user id and the reason, never the email or the
-token. Without `SUPABASE_URL` or `SUPABASE_PUBLISHABLE_KEY` every route but
-health answers 503. `GET /api/me` answers `{ "operator": { "email" } }`.
+A missing, invalid or expired token answers 401, and a sign-in that is not
+let in (not Google, an unconfirmed email or one not on the list) answers 403.
+When Supabase or the allow-list cannot be reached the request answers 503, as
+does every route but health without `SUPABASE_URL` or
+`SUPABASE_PUBLISHABLE_KEY`. Each refusal is logged once with the Supabase user
+id and the reason, never the email or the token. `GET /api/me` answers
+`{ "operator": { "email" } }`. `GET /api/health` touches neither the database nor Supabase.
 
 To let someone in, add their Google email as a row of `admin_operators` in
 Supabase's Table Editor (case does not matter); delete the row to lock them
@@ -1090,9 +1093,9 @@ needs the Google provider turned on (Authentication → Sign In / Providers) and
 `<panel origin>/auth/callback` in Authentication → URL Configuration →
 Redirect URLs, for each address the panel is opened at
 (`http://localhost:8787/auth/callback` locally; the Vite dev server's page has
-no sign-in settings, so sign in on the page the agent serves). Anyone with a Google account can still finish the Google step and
-appear under Supabase's Auth users; the allow-list is what keeps them out of
-the admin.
+no sign-in settings, so sign in on the page the agent serves). Anyone with a
+Google account can still finish the Google step and appear under Supabase's
+Auth users; the allow-list is what keeps them out of the admin.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point

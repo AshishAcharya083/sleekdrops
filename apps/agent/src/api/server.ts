@@ -638,14 +638,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
   // Supabase user stays with Supabase.
   app.get(OPERATOR_PATH, (c) => c.json({ operator: { email: c.get('operator').email } }));
 
-  app.get('/api/health', async (c) => {
+  // The liveness check: no database or Supabase call, so a slow dependency
+  // cannot get every replica restarted.
+  app.get('/api/health', (c) => {
     if (telemetryCheckPending()) return c.json({ ok: false, error: 'telemetry check pending' }, 503);
-    try {
-      await q('SELECT 1');
-      return c.json({ ok: true });
-    } catch {
-      return c.json({ ok: false, error: 'database unreachable' }, 503);
-    }
+    return c.json({ ok: true });
   });
 
   // The panel's landing screen, polled every 4s. Each section settles on its

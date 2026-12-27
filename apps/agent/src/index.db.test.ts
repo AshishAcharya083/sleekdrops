@@ -641,7 +641,7 @@ test(
       }
       assert.deepEqual(ingest.keysSent(), [HOSTED_SERVER_KEY], 'every export carried the server key, never the ingest key');
       assert.doesNotMatch(ingest.received.map(({ body }) => body).join('\n'), new RegExp(HOSTED_INGEST_KEY));
-      assert.doesNotMatch(agent.output(), new RegExp(`hosted-admin-token-3c9a|${HOSTED_SERVER_KEY}|${HOSTED_INGEST_KEY}`));
+      assert.doesNotMatch(agent.output(), new RegExp(`${HOSTED_SERVER_KEY}|${HOSTED_INGEST_KEY}`));
     } finally {
       agent.killAll();
       await agent.exited;

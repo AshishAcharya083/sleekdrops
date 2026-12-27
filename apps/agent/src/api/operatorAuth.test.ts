@@ -216,9 +216,8 @@ test('GET /api/health answers without a token and never asks Supabase or the all
   for (const configured of [true, false]) {
     const { app, lookups, listChecks, lines } = harness({ configured });
     const res = await app.fetch(new Request('http://localhost/api/health'));
-    assert.notEqual(res.status, 401);
-    const body = (await res.json()) as { error?: string };
-    assert.notEqual(body.error, SIGN_IN_NOT_CONFIGURED_ERROR);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
     assert.deepEqual([lookups, listChecks, lines], [[], [], []]);
   }
 });
