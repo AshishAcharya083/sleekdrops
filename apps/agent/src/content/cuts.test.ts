@@ -660,6 +660,20 @@ test('the words of a graphic follow the rules of every other text', () => {
   assert.deepEqual(drawnAfter([[' No']], { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(asked)}` }).refused, [EDIT_REFUSED.negation]);
 });
 
+test('the unit of a drawn figure goes whole with what it measures, and is never reworded', () => {
+  const [bunnings, kmart] = TILES.data.tiles;
+  const tiles = { ...TILES, data: { tiles: [bunnings, { ...kmart, unit: 'minutes chilled' }] } };
+  const page = { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(tiles)}` };
+  assert.deepEqual(drawnAfter([['minutes chilled']], page), { graphics: [{ ...tiles, data: { tiles: [bunnings] } }], refused: [] });
+  assert.deepEqual(drawnAfter([[' chilled']], page), { graphics: [tiles], refused: [EDIT_REFUSED.unit] });
+
+  const bars = [{ label: 'Bunnings', value: 40 }, { label: 'Kmart', value: 25 }];
+  const chart = { ...TILES, type: 'bar-chart', alt: 'Bunnings 40, Kmart 25.', data: { unit: 'thousand dollars', bars } };
+  const charted = { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(chart)}` };
+  assert.deepEqual(drawnAfter([['thousand dollars']], charted), { graphics: [], refused: [] }, 'a chart goes with the unit of its bars');
+  assert.deepEqual(drawnAfter([['thousand ']], charted), { graphics: [chart], refused: [EDIT_REFUSED.unit] });
+});
+
 test('a name that stands only in an address is new to the page', () => {
   assert.equal(refusal('**Kmart:**', '**Bunnings:**'), EDIT_REFUSED.name, 'a link to /go/bunnings-holder');
   const cited = { ...TILES, sources: [{ label: 'Prices', url: 'https://www.anaconda.com.au/holders' }] };

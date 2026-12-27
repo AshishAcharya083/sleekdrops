@@ -9,7 +9,8 @@
 //
 // Words a graphic prints are held to the same rules but for MIN_WORDS_KEPT,
 // which counts the running text alone. What a graphic draws from them stays: an
-// edit can take out a point, a row or the graphic, never change a figure in it.
+// edit can take out a point, a row or the graphic, never change a figure in it,
+// nor the unit printed beside one.
 //
 // Fewer words can still say something else, so an accepted edit is not yet a
 // page that can go out: the result is read again (pipeline/approval.ts).
@@ -64,6 +65,7 @@ export const EDIT_REFUSED = {
   emptyHeading: 'it leaves a heading with nothing under it',
   emptyTable: 'it leaves a table with no rows',
   emptyTakeaways: 'it leaves too little of the key takeaways',
+  unit: 'it changes the unit of a drawn figure: cut the unit whole to take out what it measures',
   tooMuch: 'with it, more than 15% of the article would be gone',
 } as const;
 
@@ -441,11 +443,11 @@ function editGraphics(
   const alone = labels[1] === 1;
   const became = new Map<string, string>();
   let reason: string | null = null;
-  const text = rewriteGraphicTexts(body, (printed) => {
+  const text = rewriteGraphicTexts(body, (printed, kind) => {
     if (alone ? printed !== edit.before : !printed.includes(edit.before)) return undefined;
     const result = editText(printed, edit);
-    if ('reason' in result) {
-      reason = result.reason;
+    if ('reason' in result || (kind === 'unit' && result.text !== '')) {
+      reason = 'reason' in result ? result.reason : EDIT_REFUSED.unit;
       return undefined;
     }
     became.set(printed, result.text);

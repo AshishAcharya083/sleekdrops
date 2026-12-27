@@ -745,6 +745,7 @@ test('a text that is cut takes along only what cannot do without it', () => {
   assert.deepEqual(withoutTexts(tiles, 'Home and away'), { ...tiles, data: { tiles: [wins, noteless] } });
   assert.deepEqual(withoutTexts(tiles, 'Points a game'), { ...tiles, data: { tiles: [wins] } }, 'a tile goes with its label');
   assert.deepEqual(withoutTexts(tiles, 'Wins', 'Home and away'), { ...tiles, data: { tiles: [noteless] } });
+  assert.deepEqual(withoutTexts(tiles, 'pts'), { ...tiles, data: { tiles: [wins] } }, 'a unit goes with the figure it measures');
 
   const steps = PUNTERGANG_BLOCKS.steps;
   const three = { ...steps, data: { steps: [...steps.data.steps, { label: 'Clubs file their lists', when: '3 February' }] } };
@@ -775,6 +776,9 @@ test('a graphic goes with a text it is nothing without', () => {
   assert.equal(withoutTexts(takeaways, takeaways.data.points[0]), null, 'one point is no list');
   assert.equal(withoutTexts(specs, '12 h'), null, 'its only row');
   assert.equal(withoutTexts(specs, 'Splash'), null, 'one product is no comparison');
+  assert.equal(withoutTexts(bars, 'runs'), null, 'the unit of every bar');
+  const oneTile = { ...PUNTERGANG_BLOCKS['stat-tiles'], data: { tiles: [{ label: 'Points a game', value: 82, unit: 'pts' }] } };
+  assert.equal(withoutTexts(oneTile, 'pts'), null, 'the unit of its only tile');
   const unmarked = { ...worm, data: { ...worm.data, markers: [] } };
   assert.equal(withoutTexts(unmarked, 'Team B'), null, 'a chart of two sides says something else with one');
   const sum = PUNTERGANG_BLOCKS['worked-example'];

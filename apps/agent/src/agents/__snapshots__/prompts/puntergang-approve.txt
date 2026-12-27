@@ -114,11 +114,12 @@ cuts words or says the same thing shorter without the part that is wrong.
   words need an edit of their own. But what is quoted whole and has no full stop
   is edited there alone: to reach the alt as well, quote it there with the word
   or the mark beside it.
-- The bare numbers in a graphic, its "date", its "assumptions" and its "sources"
-  cannot be changed. When one is wrong, cut the label beside it, quoted whole,
-  even when other text has the same words: the tile, row, step or price goes with
-  it. Words that point to what is gone, or count it ("Five prices"), then have to
-  go as well.
+- The bare numbers in a graphic, their "unit", its "date", its "assumptions" and
+  its "sources" cannot be changed. When one is wrong, cut the label beside it,
+  quoted whole, even when other text has the same words: the tile, row, step or
+  price goes with it. A unit cut whole takes its tile, or the whole chart. Words
+  that point to what is gone, or count it ("Five prices"), then have to go as
+  well.
 - A graphic goes when its title is cut whole, and also when its alt is: say a
   wrong alt shorter instead. The key takeaways never go and keep at least
   2 points, and a graphic that is all there is under a heading stays.
