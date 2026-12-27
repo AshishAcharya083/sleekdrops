@@ -117,9 +117,9 @@ image bucket.
 | Web and image search for the agent                | Hera Cloud's **Test** environment, private SearXNG            | a deploy of the `searxng` service in Hera        |
 | Old admin addresses                               | sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirecting to the admin portal | **Admin portal redirect**, from the `ADMIN_PORTAL_URL` variable |
 | Website (develop)                                 | develop.sleekdrops.pages.dev                                  | every push to `develop`     |
-| Website (production)                              | sleekdrops.com                                                | push to `main` or `content-updated` dispatch     |
+| Website (production)                              | sleekdrops.com                                                | a release promoted to `main` (`promote-release.yml`), a push to `main` or `content-updated` dispatch |
 | PunterGang (develop)                                | develop.puntergang.pages.dev                    | every push to `develop`       |
-| PunterGang (production)                             | puntergang.com                                           | push to `main` or `peakodds-content-updated` dispatch |
+| PunterGang (production)                             | puntergang.com                                           | a release promoted to `main` (`promote-release.yml`), a push to `main` or `peakodds-content-updated` dispatch |
 
 Both sites rebuild from published rows on every merge. A publish from the one
 admin also rebuilds the affected live site immediately. PunterGang keeps the

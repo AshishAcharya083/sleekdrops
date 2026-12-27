@@ -22,6 +22,8 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
   The assembly events and `article_approval_decided` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
   The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
   So do the topic scout's: one site's `scout_run_completed` and `topic_approved` join as one funnel.
+  The image stage's `article_image_stage_started` and `hero_image_found` count under the article's id, so they join as one funnel per article.
+- **When it happened.** An event's `timestamp` is when it was sent, except `article_image_stage_started`, which carries the moment the image agent started, so it always comes before the `hero_image_found` sent beside it.
 
 ## `app_source`
 
@@ -159,4 +161,33 @@ It differs from the admin panel's `Topic Approved`, which stays as it is: that o
 | `scout_run_id` | The scout run that found the topic; `null` for a topic a person wrote. |
 | `approved_by` | `person` from the admin routes, `autopilot` from the daily scheduler. |
 | `from` | `suggested` for a scout's suggestion, `draft` for a person's draft topic. |
+| `app_source` | `agent`. |
+
+### `article_image_stage_started`
+
+Fires once for each image-stage run in which the image agent looked for a hero photo ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `imageStage`), whatever that run came to: a photo found on the web, a generated picture, or none.
+It is sent once the stage's move on has been committed, with the moment the agent started as its `timestamp`.
+Nothing is sent when the stage skips the search: the operator supplied the image, the article already has a hero, the site draws its own artwork, or storage is not configured.
+Nor is anything sent for a run whose result is dropped (its lease was lost or the article moved on), or one that met the Claude usage hold and went back to the queue; the run that later finishes the stage sends it.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | The platform it is written for. |
+| `app_source` | `agent`. |
+
+### `hero_image_found`
+
+Fires when the image stage has stored a photo found on the web as the article's hero (`hero_image_source` `found`), sent right after `article_image_stage_started` once the stage's move on has been committed.
+It is never sent for a generated picture, for an article left without a hero, for a stage that failed or for a run that went back to the queue for the Claude usage hold.
+With `article_image_stage_started` it makes a per-article funnel: of the image stages that searched, how many ended with a real web photo.
+No address, search query, title, alt text or the model's reason is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | The platform it is written for. |
+| `searches` | How many image searches ran, over every round. |
+| `photos_considered` | How many photos were good enough to show the model, over every round. |
+| `duration_ms` | How long from the image agent's start to the hero being stored. |
 | `app_source` | `agent`. |

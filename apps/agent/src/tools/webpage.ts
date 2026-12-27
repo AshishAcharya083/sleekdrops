@@ -9,14 +9,21 @@
 // needs.
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
+import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
 import { type WebAccess, webAccess } from './webAccess.js';
 import { notePage } from './webUse.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_HTML_BYTES = 2_000_000;
-const MAX_TEXT_CHARS = 12_000;
-const TRUNCATED_NOTE = `\n\n[truncated at ${MAX_TEXT_CHARS} characters]`;
+/** How much of a page is returned to be shown as it is. */
+export const PAGE_TEXT_CHARS = 12_000;
+/** Practically all of it, for a caller that picks its parts: few pages hold more text. */
+const WHOLE_PAGE_CHARS = 60_000;
+/** How much of a note on a page is quoted. */
+const NOTE_CHARS = 300;
+/** A heading's opening tag, with the breaks and tags before its first word. */
+const HEADING_OPENS = /<h([1-6])(?=[\s>])[^<>]*>(?:\s|<(?!\/h)[^<>]*>)*/gi;
 
 const log = createLogger('webpage');
 
@@ -28,6 +35,12 @@ export interface PageRead {
   published?: string;
   /** When this text was read, ISO 8601: the moment a price on it was seen. */
   readAt: string;
+}
+
+/** A page for a caller that picks its parts (lib/passages.ts). */
+export interface WholePage extends PageRead {
+  /** What to say of the page whichever parts are picked: that it was cut, or may be incomplete. */
+  notes?: string[];
 }
 
 export interface PageReadDeps {
@@ -78,6 +91,8 @@ export function htmlToText(html: string): { title: string; text: string } {
     // Whole elements whose contents are never prose.
     .replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    // A heading keeps its rank, which tells what stands under it from what stands under the next.
+    .replace(HEADING_OPENS, (_tag, level: string) => `\n${'#'.repeat(Number(level))} `)
     // Block boundaries become line breaks so headings don't fuse into the body.
     .replace(/<\/(p|div|section|article|h[1-6]|li|tr|br)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -101,9 +116,24 @@ function decodeTitle(raw: string): string {
  * claim checked out.
  */
 export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promise<PageRead> {
+  const { notes, ...page } = await fetchPage(url, PAGE_TEXT_CHARS, deps);
+  return { ...page, text: [page.text, ...inBrackets(notes)].join('\n\n') };
+}
+
+/** The same for a caller that picks its parts: practically the whole page, with its notes apart from its text. */
+export async function fetchWholePage(url: string, deps: PageReadDeps = {}): Promise<WholePage> {
+  return fetchPage(url, WHOLE_PAGE_CHARS, deps);
+}
+
+/** A page's notes as they are shown behind its text. */
+export function inBrackets(notes: WholePage['notes'] = []): string[] {
+  return notes.map((note) => `[${excerpt(note, NOTE_CHARS)}]`);
+}
+
+async function fetchPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
   let hasText = false;
   try {
-    const page = await readPublicPage(url, deps);
+    const page = await readPublicPage(url, maxChars, deps);
     hasText = page.text.trim() !== '';
     return page;
   } finally {
@@ -111,7 +141,7 @@ export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promi
   }
 }
 
-async function readPublicPage(url: string, deps: PageReadDeps): Promise<PageRead> {
+async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -123,8 +153,8 @@ async function readPublicPage(url: string, deps: PageReadDeps): Promise<PageRead
   }
 
   const client = deps.webAccess ?? webAccess;
-  const fromService = client.ready() ? await readThroughWebAccess(client, parsed) : null;
-  const page = fromService ?? (await readDirectly(parsed, deps.fetch ?? fetch));
+  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars) : null;
+  const page = fromService ?? (await readDirectly(parsed, maxChars, deps.fetch ?? fetch));
   return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
 
@@ -137,21 +167,22 @@ export function productReader({ webAccess: client = webAccess }: PageReadDeps = 
 }
 
 /** A page as one of the two readers returns it: without a time of its own it was read just now. */
-type ReadText = Omit<PageRead, 'readAt'> & Partial<Pick<PageRead, 'readAt'>>;
+type ReadText = Omit<WholePage, 'readAt'> & Partial<Pick<WholePage, 'readAt'>>;
 
-async function readThroughWebAccess(client: WebAccess, url: URL): Promise<ReadText | null> {
-  const answer = await client.readPage(url.toString(), MAX_TEXT_CHARS).catch((err: unknown) => {
+const cutAt = (maxChars: number) => `truncated at ${maxChars} characters`;
+
+async function readThroughWebAccess(client: WebAccess, url: URL, maxChars: number): Promise<ReadText | null> {
+  const answer = await client.readPage(url.toString(), maxChars).catch((err: unknown) => {
     log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
     return null;
   });
   if (!answer) return null;
   if ('unreadable' in answer) throw new Error(answer.unreadable);
   const { content, truncated, warnings, ...page } = answer.page;
-  const notes = warnings.map((warning) => `\n\n[${warning}]`).join('');
-  return { ...page, text: content + notes + (truncated ? TRUNCATED_NOTE : '') };
+  return { ...page, text: content, notes: truncated ? [...warnings, cutAt(maxChars)] : warnings };
 }
 
-async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadText> {
+async function readDirectly(parsed: URL, maxChars: number, request: typeof fetch): Promise<ReadText> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -177,7 +208,8 @@ async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadTex
     return {
       url: res.url || parsed.toString(),
       title,
-      text: text.length > MAX_TEXT_CHARS ? text.slice(0, MAX_TEXT_CHARS) + TRUNCATED_NOTE : text,
+      text: text.slice(0, maxChars),
+      notes: text.length > maxChars ? [cutAt(maxChars)] : [],
     };
   } finally {
     clearTimeout(timer);
