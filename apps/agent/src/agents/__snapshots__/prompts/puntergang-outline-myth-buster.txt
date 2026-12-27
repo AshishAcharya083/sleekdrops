@@ -107,7 +107,7 @@ article argues, and every stage after it is held to this record.
 Thesis: Backing the favourite every time loses because every price carries the margin.
 Reader served: Someone who backs the favourite in most games and wonders why the season ends behind.
 The take - what a reader would not get from the top results: A favourite winning more often than not still pays less than its fair price.
-Structural shape: myth-buster - A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
+Structural shape: myth-buster - A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, the questions punters ask, then a closing bet-or-pass call.
 Why this shape: The belief is answered first, then shown with the maths.
 Do NOT fall back to the house skeleton. The shape above is the silhouette
 this piece takes; a reader who reads two PunterGang articles must not feel the
@@ -134,7 +134,7 @@ PunterGang articles sharing a silhouette. Where the editorial angle above names
 a shape, this block is that decision resolved into a structure: follow this
 one.
 
-A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
+A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, the questions punters ask, then a closing bet-or-pass call.
 
 OPENING - do not use any other opening formula:
 Open with the short answer: the headline question or belief answered outright in
@@ -166,7 +166,7 @@ piece in this shape's naming, not copied from the labels below:
       The real questions punters ask about this belief, from the plan's People Also Ask list where it has them. Each one a real question ending in "?", answered in the passage word range.
 
   - [close] Bet or pass (required)
-      The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. Only a topic with no betting market at all leaves this section out and makes no call.
+      The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. A topic with no betting market at all says so here in one sentence and makes no call.
 
 This piece carries 1 extractable answer in total,
 of 40-60 words each - a self-contained answer to a question a reader

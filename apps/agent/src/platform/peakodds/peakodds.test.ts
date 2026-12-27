@@ -257,7 +257,7 @@ test('guides and explainers take PunterGang shapes, every guide shape opening wi
   }
 });
 
-test('the myth-busting explainer answers first, works the maths, and carries no picks, verdict or footer', () => {
+test('the myth-busting explainer answers first, works the maths, closes on a bet-or-pass call, and carries no picks table or footer', () => {
   const shape = shapeById('myth-buster');
   assert.ok(shape, 'myth-buster is in the catalogue');
   assert.deepEqual(shape.postTypes, ['article', 'guide']);
@@ -287,7 +287,7 @@ test('every PunterGang article and guide shape closes on a hedged bet-or-pass ca
     assert.deepEqual([last?.kind, last?.slot, last?.required], ['bet-call', 'close', true], shape.id);
     assert.match(last?.purpose ?? '', /hedged lean .* or an explicit pass, with the reason/, shape.id);
     assert.match(last?.purpose ?? '', /Never a certainty, a stake size or a multi\./, shape.id);
-    assert.match(last?.purpose ?? '', /no betting market at all leaves this section out/, shape.id);
+    assert.match(last?.purpose ?? '', /no betting market at all says so here in one sentence and makes no call/, shape.id);
   }
 });
 

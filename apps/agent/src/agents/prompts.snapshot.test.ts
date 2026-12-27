@@ -821,7 +821,7 @@ test('puntergang edit', async () => {
               },
               {
                 severity: 'high',
-                issue: 'Citation marker - the draft carries 3 citation marker(s): [1] [2].',
+                issue: 'Citation marker - the draft carries 3 citation marker(s): [1] x2, [2].',
                 fix: 'Delete every bracketed number.',
               },
             ],

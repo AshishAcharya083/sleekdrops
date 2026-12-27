@@ -107,7 +107,7 @@ article argues, and every stage after it is held to this record.
 Thesis: A January striker signing rarely moves a team total in its first month.
 Reader served: Someone who bets team goal totals through the winter fixtures.
 The take - what a reader would not get from the top results: New signings take weeks to change scoring rates.
-Structural shape: punter-guide - A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
+Structural shape: punter-guide - A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, what could change the reading, and a closing bet-or-pass call.
 Why this shape: The numbers table carries the argument.
 Do NOT fall back to the house skeleton. The shape above is the silhouette
 this piece takes; a reader who reads two PunterGang articles must not feel the
@@ -134,7 +134,7 @@ PunterGang articles sharing a silhouette. Where the editorial angle above names
 a shape, this block is that decision resolved into a structure: follow this
 one.
 
-A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
+A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, what could change the reading, and a closing bet-or-pass call.
 
 OPENING - do not use any other opening formula:
 Open with the "Key takeaways" box, the key-takeaways graphic of
@@ -171,7 +171,7 @@ piece in this shape's naming, not copied from the labels below:
       Only for real long-tail questions the sections above leave open. Real questions ending in "?", answered in the passage word range.
 
   - [close] Bet or pass (required)
-      The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. Only a topic with no betting market at all leaves this section out and makes no call.
+      The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. A topic with no betting market at all says so here in one sentence and makes no call.
 
 This piece carries 2 extractable answers in total,
 of 35-55 words each - a self-contained answer to a question a reader

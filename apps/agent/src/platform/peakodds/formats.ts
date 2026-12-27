@@ -39,15 +39,8 @@ export const PEAKODDS_POST_TYPE_WORDING: Readonly<Record<string, string>> = {
     'a plain-English betting guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, how that reading could be wrong, and a closing bet-or-pass call. Scannable over long: no word minimum.',
 };
 
-/** The post types that close on a bet-or-pass call. A preview has its own picks and verdict. */
-export const BET_CALL_POST_TYPES = ['article', 'guide'] as const;
-
 const BET_CALL_PURPOSE =
-  'The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. Only a topic with no betting market at all leaves this section out and makes no call.';
-
-/** What the writer, the editor and the reviewer are told about that call. */
-export const BET_CALL_RULE = `Bet or pass - this piece is betting analysis, not a news report, and it closes
-on a "Bet or pass" section. ${BET_CALL_PURPOSE}`;
+  'The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. A topic with no betting market at all says so here in one sentence and makes no call.';
 
 /** The closing section every PunterGang article and guide shape ends on. */
 const BET_CALL_SECTION: ShapeSection = {
@@ -58,6 +51,16 @@ const BET_CALL_SECTION: ShapeSection = {
   purpose: BET_CALL_PURPOSE,
   carriesAnswer: false,
 };
+
+/**
+ * The call PunterGang's articles and guides close on, and what the writer, the
+ * editor and the reviewer are told about it. A preview has its own picks and verdict.
+ */
+export const PEAKODDS_BET_CALL = {
+  postTypes: ['article', 'guide'],
+  rule: `${BET_CALL_SECTION.label} - this piece is betting analysis, not a news report, and it closes
+on a "${BET_CALL_SECTION.label}" section. ${BET_CALL_PURPOSE}`,
+} as const;
 
 const PICKS_TABLE_PURPOSE = `A markdown table with exactly these columns, in this order: ${PICKS_TABLE_COLUMNS.join(' | ')}.
 One row per pick. "Indicative odds (decimal)" is a bare decimal price such as 1.85 - never fractional, never American, never a currency symbol.
@@ -258,7 +261,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
   {
     id: 'punter-explainer',
     description:
-      'How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, and where it catches punters out.',
+      'How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, where it catches punters out, and a closing bet-or-pass call.',
     name: 'Betting explainer',
     openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
     passageBudget: { passages: 2, words: { min: 30, max: 50 } },
@@ -316,7 +319,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
   {
     id: 'punter-guide',
     description:
-      'A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.',
+      'A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, what could change the reading, and a closing bet-or-pass call.',
     name: 'Sport guide',
     openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
     passageBudget: { passages: 2, words: { min: 35, max: 55 } },
@@ -384,7 +387,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
   {
     id: 'punter-questions',
     description:
-      'The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question.',
+      'The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question, then a bet-or-pass call.',
     name: 'Punter questions',
     openingStyle: `${TAKEAWAYS_OPENING}\n${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
     passageBudget: { passages: 3, words: { min: 30, max: 50 } },
@@ -424,7 +427,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
 export const PUNTERGANG_MYTH_BUSTER_SHAPE: ArticleShape = {
   id: 'myth-buster',
   description:
-    'A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.',
+    'A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, the questions punters ask, then a closing bet-or-pass call.',
   name: 'Myth-busting explainer',
   openingStyle: `Open with the short answer: the headline question or belief answered outright in
 the first sentence, then the one reason it holds. No scene-setting, no history of

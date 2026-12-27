@@ -11,7 +11,8 @@ import { getPostTypes, shapeById } from '../content/catalogue.js';
 import { BETTING_TERM_LIMITS, BETTING_TERMS } from '../content/bettingTerms.js';
 import { citationStyleFor } from '../content/citations.js';
 import { READABILITY_LIMITS } from '../content/readability.js';
-import { BET_CALL_POST_TYPES, BET_CALL_RULE, PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
+import { PEAKODDS_BET_CALL, PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { getEdition, loadPlatform } from '../platform/registry.js';
 import type { AgentId, Edition, MonetisationMode, Platform, PlatformSeed } from '../platform/types.js';
 import type { EditorialAngle, KeywordPlan, TopicRow } from '../pipeline/types.js';
@@ -409,13 +410,21 @@ const BETTING_TERM_RULE = `- Title and dek each carry a natural betting term, on
   topic takes its betting search: "Boxing Day Test betting: what the series
   score means for the markets", never "series score" alone.`;
 
+/** The closing call a platform's pieces of some post types end on. */
+interface BetCall {
+  readonly postTypes: readonly string[];
+  readonly rule: string;
+}
+
+const BET_CALLS: ReadonlyMap<string, BetCall> = new Map([[PEAKODDS_PLATFORM_ID, PEAKODDS_BET_CALL]]);
+
 /**
- * The call a betting article or guide closes on, for the writer, the editor and
- * the reviewer alike. Empty for every other piece.
+ * The call a piece closes on, for the writer, the editor and the reviewer
+ * alike. Empty where the platform asks no call of this post type.
  */
 export function betCallRule({ platform }: PromptContext, postType: string): string {
-  if (platform.monetisation !== 'betting') return '';
-  return BET_CALL_POST_TYPES.some((type) => type === postType) ? BET_CALL_RULE : '';
+  const betCall = BET_CALLS.get(platform.id);
+  return betCall?.postTypes.includes(postType) ? betCall.rule : '';
 }
 
 function seoRules(sports: boolean): string {

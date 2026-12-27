@@ -143,10 +143,10 @@ SHAPE. The structural silhouette the piece takes. Pick the one that fits this
 thesis; do not default to the shape the last piece on this
 sport took. Every article on this site currently opens the same way, and that
 sameness is the defect this stage exists to fix.
-  - punter-explainer: How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, and where it catches punters out.
-  - punter-guide: A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
-  - punter-questions: The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question.
-  - myth-buster: A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, then the questions punters ask.
+  - punter-explainer: How one bet type, market or rule works: key takeaways, what it means, how the price works with the chance it implies, a worked example in numbered steps, where it catches punters out, and a closing bet-or-pass call.
+  - punter-guide: A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, what could change the reading, and a closing bet-or-pass call.
+  - punter-questions: The questions punters ask about a topic, in the order they ask them: key takeaways, then each question answered outright with a list or table under it, closing on the headline question, then a bet-or-pass call.
+  - myth-buster: A belief or question punters get wrong, answered with maths: the short answer first, the arithmetic worked step by step on a real, dated price, what it means for the reader, the questions punters ask, then a closing bet-or-pass call.
 
 BYLINE. The piece publishes as PunterGang Editorial Team in its one house voice, so
 the byline is always "puntergang".

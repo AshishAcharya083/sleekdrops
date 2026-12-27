@@ -648,7 +648,7 @@ test('the review sends back a PunterGang draft that carries citation markers', a
   const cited = SCANNABLE_GUIDE.replace(shortParagraph(1), `${shortParagraph(1)}[1]`).replace(shortParagraph(2), `${shortParagraph(2)}[2][1]`);
   const review = await reviewDraft(peakoddsSeed, 'punter-guide', cited);
   assert.deepEqual(issuesOf(review, ISSUE_PREFIX.citation), [
-    `${ISSUE_PREFIX.citation}the draft carries 3 citation marker(s): [1] [2].`,
+    `${ISSUE_PREFIX.citation}the draft carries 3 citation marker(s): [1] x2, [2].`,
   ]);
   assert.equal(review.pass, false);
 });

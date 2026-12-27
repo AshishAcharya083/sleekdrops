@@ -69,8 +69,9 @@ const TOP_COMPETITORS = 3;
 const PASS_SCORE = 80;
 
 /**
- * Where the position dimension lands once the position check has failed. Well
- * below the pass bar, so the panel reads the same way the gate does.
+ * Where the position dimension lands once the position check has failed, and
+ * the most a betting piece with no closing call is told it can score there.
+ * Well below the pass bar, so the panel reads the same way the gate does.
  */
 const POSITION_FAILED_CAP = 40;
 
@@ -538,7 +539,7 @@ Score these dimensions 0-100 each:
    each pick? A selection must acknowledge how it could lose.${betCall ? `
    This piece must close on a bet-or-pass call: a hedged lean on one market
    or an explicit pass, with the reason. A draft that ends on stats or
-   narrative with no call scores no more than 50 here, unless the topic has no
+   narrative with no call scores no more than ${POSITION_FAILED_CAP} here, unless the topic has no
    betting market at all.` : ''}` : `does the piece argue something, and does it pay for it? A stance
    costs the writer a reader: it says which option loses, who should not buy,
    what to skip. "Both have merits", a cons list of one soft caveat, or a
@@ -628,6 +629,13 @@ function writtenIssue(raw: unknown): SeoReview['issues'][number] {
     issue: words(issue) || JSON.stringify(raw),
     fix: words(fix),
   };
+}
+
+/** Each distinct marker once, with how often it appears where that is more than once: "[1] x2, [2]". */
+function markerTally(markers: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const marker of markers) counts.set(marker, (counts.get(marker) ?? 0) + 1);
+  return [...counts].map(([marker, count]) => (count > 1 ? `${marker} x${count}` : marker)).join(', ');
 }
 
 /**
@@ -746,7 +754,7 @@ export function finalizeReview(
   if (markers.length > 0) {
     issues.push({
       severity: 'high',
-      issue: `${ISSUE_PREFIX.citation}the draft carries ${markers.length} citation marker(s): ${[...new Set(markers)].join(' ')}.`,
+      issue: `${ISSUE_PREFIX.citation}the draft carries ${markers.length} citation marker(s): ${markerTally(markers)}.`,
       fix: 'Delete every bracketed number. Where the sentence states a price, odds or a start time, say where and when it was seen in plain words instead.',
     });
   }

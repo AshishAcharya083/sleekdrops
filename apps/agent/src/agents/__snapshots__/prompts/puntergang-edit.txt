@@ -133,7 +133,7 @@ the silhouette of the first under the second:
 Preserve only /go/ links attached by editors. Never add a link, call to action or extra table column.
 
 Bet or pass - this piece is betting analysis, not a news report, and it closes
-on a "Bet or pass" section. The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. Only a topic with no betting market at all leaves this section out and makes no call.
+on a "Bet or pass" section. The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. A topic with no betting market at all says so here in one sentence and makes no call.
 
 SEO requirements:
 - One clear primary keyword per piece, used naturally in: title (front-loaded),
@@ -226,7 +226,7 @@ article argues, and every stage after it is held to this record.
 Thesis: A January striker signing rarely moves a team total in its first month.
 Reader served: Someone who bets team goal totals through the winter fixtures.
 The take - what a reader would not get from the top results: New signings take weeks to change scoring rates.
-Structural shape: punter-guide - A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, and what could change the reading.
+Structural shape: punter-guide - A guide to a competition, team, window or market: key takeaways, the state of play, the numbers that matter in a table, one short section per team or angle, what it means for the markets, what could change the reading, and a closing bet-or-pass call.
 Why this shape: The numbers table carries the argument.
 Do NOT fall back to the house skeleton. The shape above is the silhouette
 this piece takes; a reader who reads two PunterGang articles must not feel the
@@ -252,7 +252,7 @@ Issues to resolve (from the SEO review, most severe first):
   Fix: Break the run so no more than 4 paragraphs follow each other.
 - [high] Betting term - the SEO title carries no betting term.
   Fix: Work one of the betting terms into the SEO title where it reads naturally.
-- [high] Citation marker - the draft carries 3 citation marker(s): [1] [2].
+- [high] Citation marker - the draft carries 3 citation marker(s): [1] x2, [2].
   Fix: Delete every bracketed number.
 
 
