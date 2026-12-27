@@ -78,14 +78,18 @@ test('a product on a refused retailer or a site off the allow-list is refused', 
   }
 });
 
-test("a price not read in AUD, on the retailer's own page, today, is refused", () => {
+test("a price not read in AUD, on the product's own page, today, is refused", () => {
   const cases: Array<[string, (d: GoLiveCandidate) => void]> = [
     ['in US dollars', (d) => void (d.read.currency = 'USD')],
     ['read on another retailer', (d) => void (d.read.pageUrl = 'https://www.kogan.com/au/buy/fixture-vacuum')],
+    ['read on another of its pages', (d) => void (d.read.pageUrl = 'https://www.jbhifi.com.au/products/fixture-vacuum-2')],
     ['read yesterday in Sydney', (d) => void (d.read.readAt = new Date('2026-12-26T12:59:00Z'))],
     ['of nothing', (d) => void (d.read.priceCents = 0)],
   ];
   for (const [name, change] of cases) assert.deepEqual(dealGoLiveProblems(candidate(change), CTX), ['price'], name);
+  // The same page under another form of its address is its own page.
+  const sameAddress = candidate((d) => void (d.read.pageUrl = `${PAGE}/?colour=red`));
+  assert.deepEqual(dealGoLiveProblems(sameAddress, CTX), []);
   // Just after midnight in Sydney is today there, though it is still yesterday in UTC.
   const justAfterMidnight = candidate((d) => void (d.read.readAt = new Date('2026-12-26T13:00:00Z')));
   assert.deepEqual(dealGoLiveProblems(justAfterMidnight, CTX), []);

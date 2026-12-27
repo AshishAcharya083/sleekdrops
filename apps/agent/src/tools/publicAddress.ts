@@ -53,6 +53,8 @@ export interface PublicAddressDeps {
   resolve?: (hostname: string) => Promise<readonly ResolvedAddress[]>;
   /** Sends one request, without following a redirect. When absent, a request connected to the address that was checked. */
   fetch?: typeof fetch;
+  /** Asked before each redirect is followed, with where it leads and its status; throws to stop the read there. */
+  beforeRedirect?: (to: URL, status: number) => Promise<void>;
 }
 
 const log = createLogger('publicAddress');
@@ -237,6 +239,7 @@ export async function fetchPublic(url: URL, init: RequestInit, deps: PublicAddre
     if (!next || (next.protocol !== 'http:' && next.protocol !== 'https:')) {
       throw refuse(next?.hostname || current.hostname, 'redirect to a refused address');
     }
+    await deps.beforeRedirect?.(next, response.status);
     current = next;
   }
 }

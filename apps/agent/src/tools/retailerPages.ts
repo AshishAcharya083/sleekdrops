@@ -2,7 +2,11 @@
 // the page reader and its public-address guard, only where the retailer's
 // robots.txt lets SleekDropsBot read, and no more than once every
 // RETAILER_READ_INTERVAL_SECONDS per retailer across every agent copy (a
-// robots.txt read counts as one).
+// robots.txt read and a redirect each count as one). A redirect is followed
+// only to the same product page, and only where robots.txt allows it: a page
+// that sends the reader to another product is gone, so no deal is ever priced
+// from a page other than its own.
+import { isSameProductPage } from '../content/dealChecks.js';
 import { claimRetailerRead } from '../db/deals.js';
 import { HttpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
@@ -29,12 +33,16 @@ const REFUSING_STATUSES = new Set([401, 403, 451]);
 export const PAGE_REFUSALS = ['robots', 'address', 'status'] as const;
 export type PageRefusal = (typeof PAGE_REFUSALS)[number];
 
+export function isPageRefusal(value: unknown): value is PageRefusal {
+  return PAGE_REFUSALS.some((refusal) => refusal === value);
+}
+
 /** What one read of a retailer's page came to. */
 export type RetailerPageRead =
   | { kind: 'read'; page: OfferPage }
   /** The retailer will not have it read: its robots.txt, an address outside the public internet, or a 401, 403 or 451. */
   | { kind: 'refused'; why: PageRefusal }
-  /** The page is not there any more: a 404 or a 410. */
+  /** The page is not there any more: a 404 or a 410, or a redirect (its status) to another page. */
   | { kind: 'gone'; status: number }
   /** It could not be read this time, for a reason that may pass. */
   | { kind: 'failed'; error: unknown };
@@ -71,6 +79,24 @@ export class RobotsUnreachableError extends Error {
   }
 }
 
+/** Stops a read whose page redirects to another page. */
+class PageMovedError extends Error {
+  override readonly name = 'PageMovedError';
+
+  constructor(readonly status: number) {
+    super(`the page redirected (HTTP ${status}) to another page`);
+  }
+}
+
+/** Stops a read of an address the retailer's robots.txt disallows. */
+class RobotsDisallowedError extends Error {
+  override readonly name = 'RobotsDisallowedError';
+
+  constructor(readonly host: string) {
+    super(`the robots.txt of ${host} disallows the page`);
+  }
+}
+
 const log = createLogger('retailer-pages');
 
 export function createRetailerPageReader(deps: RetailerPageDeps = {}): RetailerPageReader {
@@ -101,21 +127,32 @@ export function createRetailerPageReader(deps: RetailerPageDeps = {}): RetailerP
     return robots;
   }
 
+  /** Throws unless the retailer's robots.txt lets the agent read `url`; then takes the paced read of it. */
+  async function readableAt(retailerId: string, url: URL): Promise<void> {
+    const robots = await robotsFor(retailerId, url);
+    if (robots.kind === 'unreachable') throw new RobotsUnreachableError(url.hostname, robots.why);
+    if (!robotsAllows(robots, `${url.pathname}${url.search}`)) throw new RobotsDisallowedError(url.hostname);
+    await paced(retailerId);
+  }
+
   return {
     async read(retailer, address) {
       try {
-        const url = new URL(address);
-        const robots = await robotsFor(retailer.id, url);
-        if (robots.kind === 'unreachable') {
-          return { kind: 'failed', error: new RobotsUnreachableError(url.hostname, robots.why) };
-        }
-        if (!robotsAllows(robots, `${url.pathname}${url.search}`)) {
-          log.info('retailer page refused by robots.txt', { retailer_id: retailer.id, host: url.hostname });
+        await readableAt(retailer.id, new URL(address));
+        const beforeRedirect = async (to: URL, status: number): Promise<void> => {
+          if (!isSameProductPage(to.toString(), address)) throw new PageMovedError(status);
+          await readableAt(retailer.id, to);
+        };
+        return { kind: 'read', page: await fetchOfferPage(address, { ...deps, beforeRedirect }) };
+      } catch (err) {
+        if (err instanceof RobotsDisallowedError) {
+          log.info('retailer page refused by robots.txt', { retailer_id: retailer.id, host: err.host });
           return { kind: 'refused', why: 'robots' };
         }
-        await paced(retailer.id);
-        return { kind: 'read', page: await fetchOfferPage(address, deps) };
-      } catch (err) {
+        if (err instanceof PageMovedError) {
+          log.info('retailer page redirects to another page', { retailer_id: retailer.id, status: err.status });
+          return { kind: 'gone', status: err.status };
+        }
         if (err instanceof NotPublicAddressError) return { kind: 'refused', why: 'address' };
         if (err instanceof HttpStatusError && GONE_STATUSES.has(err.status)) return { kind: 'gone', status: err.status };
         if (err instanceof HttpStatusError && REFUSING_STATUSES.has(err.status)) return { kind: 'refused', why: 'status' };

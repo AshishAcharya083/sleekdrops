@@ -108,3 +108,38 @@ test('a missing page is gone, a refusing status or a private address is refused,
   const internal = reader({}, { resolve: resolving({ 'www.kogan.com': ['192.168.1.20'] }) });
   assert.deepEqual(await internal.pages.read(KOGAN, PAGE), { kind: 'refused', why: 'address' });
 });
+
+/** A reader whose site redirects `PAGE` to `to` with `status`, recording every address fetched. */
+function redirecting(to: string, status = 301, robots?: () => RobotsFile) {
+  const fetched: string[] = [];
+  const { pages, log } = reader(robots ? { robots } : {}, {
+    fetch: (async (input: string) => {
+      fetched.push(input);
+      return input === PAGE
+        ? new Response(null, { status, headers: { location: to } })
+        : new Response(PRODUCT_HTML, { headers: { 'content-type': 'text/html' } });
+    }) as typeof fetch,
+  });
+  return { pages, log, fetched };
+}
+
+test('a redirect to the same product page is followed, as its own paced read', async () => {
+  const { pages, log, fetched } = redirecting(`${PAGE}/?colour=red`);
+  const read = await pages.read(KOGAN, PAGE);
+  assert.equal(read.kind === 'read' && read.page.url, `${PAGE}/?colour=red`);
+  assert.deepEqual(fetched, [PAGE, `${PAGE}/?colour=red`]);
+  assert.equal(log.claims, 3);
+});
+
+test('a page that redirects to another product is gone, and the other page is never read', async () => {
+  const { pages, fetched } = redirecting('https://www.kogan.com/au/buy/fixture-vacuum-2', 302);
+  assert.deepEqual(await pages.read(KOGAN, PAGE), { kind: 'gone', status: 302 });
+  assert.deepEqual(fetched, [PAGE]);
+});
+
+test("a redirect to an address the retailer's robots.txt disallows is refused without being read", async () => {
+  const robots = (): RobotsFile => ({ kind: 'rules', text: 'User-agent: *\nDisallow: /*?' });
+  const { pages, fetched } = redirecting(`${PAGE}?ref=deals`, 301, robots);
+  assert.deepEqual(await pages.read(KOGAN, PAGE), { kind: 'refused', why: 'robots' });
+  assert.deepEqual(fetched, [PAGE]);
+});

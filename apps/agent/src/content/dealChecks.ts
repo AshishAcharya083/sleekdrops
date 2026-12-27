@@ -4,6 +4,7 @@
 // the scout and the price checker both decide through dealGoLiveProblems, and
 // a shown was-price comes only from backedWasPrice: our own checks, never the
 // retailer's word (the ACCC's reference-price rule).
+import { hostLabel, isOnDomain } from '../lib/hostLabel.js';
 import { DAY_MS } from '../lib/timeUnits.js';
 import type { DealRetailer, DealSources } from '../platform/dealSources.js';
 import type { ProductOffer } from '../tools/productOffer.js';
@@ -67,16 +68,17 @@ export function normaliseProductUrl(address: string): string | null {
   return `https://${url.hostname.toLowerCase()}${path}`;
 }
 
-const onDomain = (host: string, domain: string): boolean => host === domain || host.endsWith(`.${domain}`);
-
-const hostOf = (address: string): string | null =>
-  URL.canParse(address) ? new URL(address).hostname.toLowerCase().replace(/\.$/, '') : null;
-
 /** The allowed retailer whose site `address` is on, or null when it is on none. */
 export function retailerOf(address: string, sources: Pick<DealSources, 'retailers'>): DealRetailer | null {
-  const host = hostOf(address);
-  if (host === null) return null;
-  return sources.retailers.find((retailer) => retailer.domains.some((domain) => onDomain(host, domain))) ?? null;
+  if (!URL.canParse(address)) return null;
+  const host = hostLabel(new URL(address));
+  return sources.retailers.find((retailer) => retailer.domains.some((domain) => isOnDomain(host, domain))) ?? null;
+}
+
+/** Whether a read of `readAddress` was a read of the product page `productUrl` itself, not of a page it redirected to. */
+export function isSameProductPage(readAddress: string, productUrl: string): boolean {
+  const read = normaliseProductUrl(readAddress);
+  return read !== null && read === normaliseProductUrl(productUrl);
 }
 
 /** Whether `address` is one of an allowed retailer's product pages: the scout reads no other page. */
@@ -87,8 +89,8 @@ export function isRetailerProductPage(address: string, sources: Pick<DealSources
 
 /** What keeps a product page's retailer from offering deals: Amazon, or a site off the allow-list. */
 export function retailerProblems(productUrl: string, sources: Pick<DealSources, 'retailers' | 'refused'>): DealCheck[] {
-  const host = hostOf(productUrl) ?? '';
-  const refused = sources.refused.some((retailer) => retailer.domains.some((domain) => onDomain(host, domain)));
+  const host = URL.canParse(productUrl) ? hostLabel(new URL(productUrl)) : '';
+  const refused = sources.refused.some((retailer) => retailer.domains.some((domain) => isOnDomain(host, domain)));
   const problems: DealCheck[] = [];
   if (AMAZON_HOST.test(host)) problems.push('amazon');
   if (refused || retailerOf(productUrl, sources) === null) problems.push('retailer');
@@ -97,7 +99,7 @@ export function retailerProblems(productUrl: string, sources: Pick<DealSources, 
 
 /** One read of a product page's price. */
 export interface PriceRead {
-  /** The address that was read, after any redirect. */
+  /** The address that was read, after any redirect: the price counts only when it is the deal's own page. */
   pageUrl: string;
   /** Cents of `currency`. */
   priceCents: number;
@@ -140,7 +142,7 @@ export interface DealCheckContext {
 /**
  * Every check the deal fails, in DEAL_CHECKS order; empty when it may go live,
  * or stay live. The product is not Amazon's and its retailer is on the
- * allow-list; its price was read in AUD on that retailer's own page today; its
+ * allow-list; its price was read in AUD on its own product page today; its
  * category is one of the site's; it is in stock and its stated sale end has not
  * passed. A new deal also has a description of its own and is no repeat: no
  * live deal, nor one from the last REPEAT_WINDOW_DAYS, on the same page at the
@@ -148,11 +150,10 @@ export interface DealCheckContext {
  */
 export function dealGoLiveProblems(candidate: GoLiveCandidate, ctx: DealCheckContext): DealCheck[] {
   const { read, newDeal } = candidate;
-  const retailer = retailerOf(candidate.productUrl, ctx.sources);
   const failed = new Set<DealCheck>(retailerProblems(candidate.productUrl, ctx.sources));
-  const readOnRetailer = retailer !== null && retailerOf(read.pageUrl, ctx.sources)?.id === retailer.id;
+  const readOnItsPage = isSameProductPage(read.pageUrl, candidate.productUrl);
   const readToday = todayIn(ctx.timeZone, read.readAt) === todayIn(ctx.timeZone, ctx.now);
-  if (read.currency !== DEAL_CURRENCY || !readOnRetailer || !readToday || read.priceCents <= 0) failed.add('price');
+  if (read.currency !== DEAL_CURRENCY || !readOnItsPage || !readToday || read.priceCents <= 0) failed.add('price');
   if (!ctx.sources.categorySlugs.includes(candidate.categorySlug)) failed.add('category');
   if (!read.inStock) failed.add('in_stock');
   if (read.saleEndsAt !== null && read.saleEndsAt.getTime() <= ctx.now.getTime()) failed.add('sale_end');
