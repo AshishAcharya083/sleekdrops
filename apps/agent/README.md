@@ -496,6 +496,12 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   answer in which no result is usable is a failed search, and after web access
   SearXNG is asked. The service did answer, so this does not count towards
   leaving it alone.
+- A research sweep opens the first two results of each search and puts up to
+  6,000 characters of each page in the prompt: the parts that mention what the
+  search asked for, under their headings (`src/lib/passages.ts`), because a page
+  begins with its menus and what it measured stands further down. A page that
+  mentions none of it gives its beginning. `read_page` gives a model the first
+  12,000 characters, or with `find` the parts that mention what it is looking for.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.

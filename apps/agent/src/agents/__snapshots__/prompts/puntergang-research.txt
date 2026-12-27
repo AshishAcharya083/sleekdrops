@@ -144,7 +144,7 @@ before you file it):
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ## INDEPENDENT SPORTS REPORTING EVIDENCE - independent sports analysis or original reporting with dated statistics, named sources and a stated sample
 
@@ -152,7 +152,7 @@ before you file it):
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ## PUBLISHED ODDS EVIDENCE - decimal odds for this event from a news or odds-comparison page with its URL and the time read including zone. If markets are closed, retry research when prices are published or commission an article without picks
 
@@ -160,13 +160,13 @@ before you file it):
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ### Search: "January transfer window and Premier League team totals market odds sports news"
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ## COMPETING COVERAGE EVIDENCE - read the pages currently ranking and say what they cover and where they are thin
 
@@ -174,13 +174,13 @@ before you file it):
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ### Search: "January transfer window and Premier League team totals explainer"
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 Return JSON:
 {"summary": string (what the piece should say, 3-5 sentences),
@@ -296,13 +296,13 @@ Search evidence for the thin strata:
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ### Search: "January transfer window and Premier League team totals team news match report"
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ## INDEPENDENT SPORTS REPORTING EVIDENCE - independent sports analysis or original reporting with dated statistics, named sources and a stated sample
 
@@ -310,13 +310,13 @@ Search evidence for the thin strata:
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 ### Search: "January transfer window and Premier League team totals independent reporting form data"
 - Window dates
   URL: https://www.premierleague.com/news/transfer-window-dates
   The Premier League January transfer window runs from 1 January to 2 February 2027.
-  Page text (read at 2026-07-13T02:00:00.000Z): The Premier League January transfer window runs from 1 January to 2 February 2027.
+  Page text (read at 2026-07-13T02:00:00.000Z, … where parts are left out): The Premier League January transfer window runs from 1 January to 2 February 2027.
 
 Return JSON with only these keys:
 {"facts": [{"fact": string, "sourceUrl": string, "tier": "primary"|"expert"|"owner"|"aggregator"|"unknown", "date": string|null, "publisher": string|null}]}

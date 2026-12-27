@@ -656,7 +656,7 @@ test('a page read beside a snippet reaches the evidence listing', () => {
       '- Read',
       '  URL: https://a.example',
       '  snippet a',
-      '  Page text (read at 2026-12-25T21:14:03Z): The full page says 30 hours.',
+      '  Page text (read at 2026-12-25T21:14:03Z, … where parts are left out): The full page says 30 hours.',
       '- Snippet only',
       '  URL: https://b.example',
       '  snippet b',

@@ -1,6 +1,7 @@
 // The dossier contract. Products are the affiliate table — a guide that
 // reaches the assembler without them publishes with nothing to click, which
 // is the one failure mode that costs revenue rather than quality.
+import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -111,6 +112,7 @@ test('every stratum gets queries, even the ones the planner skipped', () => {
     ['primary', 'expert', 'owner', 'price', 'competing'],
   );
   assert.deepEqual(planned[0].queries, ['dyson v15 specifications']);
+  assert.deepEqual(planned[1].queries, ['Best cordless stick vacuums independent review tested measured']);
   assert.match(planned[2].queries[0], /productreview\.com\.au/);
   assert.match(planned[3].queries[0], /price australia/);
   assert.ok(planned.every((s) => s.queries.length > 0));
@@ -407,7 +409,7 @@ test('the re-sweep asks the strata that were thin, and no others', () => {
   assert.equal(planned[0].queries.length, 2);
   // Derived from the stratum, not from the plan that just came up short -
   // re-running the first plan's phrasing buys another set of the same results.
-  assert.match(planned[0].queries.join(' '), /gsmarena|notebookcheck/i);
+  assert.deepEqual(planned[0].queries, ['iPhone 18 Pro independent test results measured', 'iPhone 18 Pro expert review analysis findings']);
 });
 
 test('a re-sweep may only add to the strata that were short', () => {
@@ -517,7 +519,7 @@ function serp(query: string, urls: string[]): SerpRead {
   return { query, results: urls.map((url) => ({ title: url, url, content: `snippet of ${url}` })) };
 }
 
-test('a sweep reads the top two pages of every search and files an excerpt beside each snippet', async () => {
+test('a sweep reads the top two pages of every search and files the text beside each snippet, on one line', async () => {
   const read: string[] = [];
   const searches = await researchSweep(['specs', 'owners'], {
     search: async (queries) => [
@@ -527,20 +529,42 @@ test('a sweep reads the top two pages of every search and files an excerpt besid
     readPage: async (url) => {
       read.push(url);
       if (url === 'https://broken.example') throw new Error('HTTP 403 fetching broken.example');
-      return { text: `Full   text\n\nof ${url}. ${'x'.repeat(3000)}`, readAt: READ_AT };
+      return { text: `Full   text\n\nof ${url}.`, readAt: READ_AT };
     },
   });
 
   // The shared page is read once, and only the top two of each search are read.
   assert.deepEqual(read.sort(), ['https://broken.example', 'https://maker.example/spec', 'https://shared.example/review']);
   const pageText = (query: number, hit: number) => searches[query].results[hit].page?.text;
-  assert.match(pageText(0, 0) ?? '', /^Full text of https:\/\/maker\.example\/spec\. x+…$/);
-  assert.equal(pageText(0, 0)?.length, 1_500);
+  assert.equal(pageText(0, 0), 'Full text of https://maker.example/spec.');
   assert.equal(pageText(0, 1), pageText(1, 0));
   assert.equal(pageText(0, 2), undefined);
   // A page that failed to load keeps its snippet only.
   assert.deepEqual(searches[1].results[1], { title: 'https://broken.example', url: 'https://broken.example', content: 'snippet of https://broken.example' });
   assert.equal(pageText(1, 2), undefined);
+});
+
+/** Lines of a page that stand between what matters on it, `about` characters of them. */
+const shelves = (shop: string, about: number) =>
+  Array.from({ length: Math.ceil(about / 50) }, (_, i) => `Shelf ${i} of the ${shop} shop, open for everybody.`.padEnd(49)).join('\n');
+
+test('of a long page a sweep files what it says about each search that found it, wherever that stands', async () => {
+  const runs = Array.from({ length: 150 }, (_, i) => `In run ${i} we measured 3,276 Wh of usable capacity.`).join('\n');
+  const page = `# Acme 3000\n${shelves('garden', 5_000)}\n${runs}\n${shelves('music', 30_000)}\n## Owners\nOne owner in five reports a failed fan.\n${shelves('sports', 30_000)}`;
+  const sweep = await researchSweep(['usable capacity measured', 'owner reports failed fan', 'nitrogen'], {
+    search: async (queries) => queries.map((query) => serp(query, ['https://lab.example/power-station'])),
+    fetch: async () => new Response(page, { headers: { 'Content-Type': 'text/plain' } }),
+  });
+
+  const [capacity, owners, nothing] = sweep.map((search) => search.results[0].page?.text ?? '');
+  const CUT = ' [truncated at 60000 characters]';
+  assert.match(capacity, /^… .*In run \d+ we measured 3,276 Wh of usable capacity\..* … \[truncated/);
+  assert.ok(capacity.length > 5_500 && capacity.length <= 6_000 + CUT.length, String(capacity.length));
+  assert.match(owners, /^… .*## Owners One owner in five reports a failed fan\./);
+  assert.doesNotMatch(owners, /measured/);
+  assert.match(nothing, /^# Acme 3000 Shelf 0 of the garden shop.*… \[truncated/);
+  assert.equal(nothing.length, 6_000 + CUT.length);
+  for (const filed of [capacity, owners, nothing]) assert.ok(filed.endsWith(CUT) && !filed.includes('\n'), filed.slice(-80));
 });
 
 test('a page read in a sweep says when it was read, and the later of its day and the search\'s stands', async () => {
@@ -584,7 +608,16 @@ test('a sweep says once how many of its pages could not be read, and why', async
   assert.deepEqual([message, unread_pages, pages, error], ['pages could not be read', 2, 3, 'the site refused https://refused.example']);
 });
 
-test('an excerpt spends none of its characters on link addresses', async () => {
+test('a page without a word on it leaves the snippet to stand alone', async () => {
+  const [search] = await researchSweep(['specs'], {
+    search: async ([query]) => [serp(query, ['https://maker.example/spec'])],
+    readPage: async () => ({ text: '[](https://maker.example/)\n\n', readAt: READ_AT }),
+  });
+
+  assert.equal(search.results[0].page, undefined);
+});
+
+test('page text in a sweep spends none of its characters on link addresses', async () => {
   const [search] = await researchSweep(['specs'], {
     search: async ([query]) => [serp(query, ['https://maker.example/spec'])],
     readPage: async () => ({
