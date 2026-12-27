@@ -8,7 +8,6 @@
 // One agent copy at a time scouts a platform, under a lease. The scout never
 // asks for a rebuild: the deal rebuild tick (dealRebuild.ts) picks up what it
 // wrote.
-import { createHash } from 'node:crypto';
 import {
   DEAL_SCOUT_AGENT,
   type DealCandidate,
@@ -46,6 +45,7 @@ import {
 import { lockAdvisoryXact, withTransaction } from '../db/pool.js';
 import { insertFinishedSession } from '../db/sessions.js';
 import { withDeadline } from '../lib/deadline.js';
+import { contentDigest } from '../lib/digest.js';
 import { errorLogFields, errorText } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
@@ -410,13 +410,16 @@ class ScoutRun {
   }
 }
 
+/** How much of its digest a deal's slug ends with. */
+const DEAL_SLUG_DIGEST_CHARS = 8;
+
 /**
  * A deal's slug: its title, then a short digest of its page, price and the
  * site's day it went live, so a deal of the same page and price on a later
  * day - no repeat once the earlier one is old enough - has a slug of its own.
  */
 export function dealSlug(title: string, productUrl: string, priceCents: number, day: string): string {
-  const digest = createHash('sha256').update(`${productUrl} ${priceCents} ${day}`).digest('hex').slice(0, 8);
+  const digest = contentDigest([productUrl, priceCents, day], DEAL_SLUG_DIGEST_CHARS);
   const words = slugify(title).slice(0, 60).replace(/-+$/, '');
   return words ? `${words}-${digest}` : digest;
 }
