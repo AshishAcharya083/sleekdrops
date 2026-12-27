@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { dailyDeals } from '../data/deals.ts';
 import {
   assessmentProvenance,
   BADGE_KINDS,
@@ -261,12 +260,11 @@ test('a disabled kind is never live, however well evidenced and fresh', () => {
   }
 });
 
-test('every deal badge is a registry badge that could print as entered', () => {
-  // Deals are code-as-data, so this is where a malformed or switched-off badge
-  // is caught before deploy rather than silently dropped from the card.
-  for (const deal of dailyDeals) {
-    if (deal.badge !== undefined) assert.deepEqual(badgeProblems(deal.badge), [], `deal "${deal.slug}"`);
-  }
+test('the lowest-price and below-average deal badges stay switched off', () => {
+  // A deal shows its price proof as a checked price and a backed was-price
+  // (src/data/deals.ts); these claims need a price history the site does not publish.
+  assert.equal(BADGE_REGISTRY['lowest-price'].enabled, false);
+  assert.equal(BADGE_REGISTRY['below-average'].enabled, false);
 });
 
 // --- Listing cap -------------------------------------------------------------

@@ -1,6 +1,7 @@
 ---
 import { EVENTS } from '@lib/analytics';
 import { cardClickProps, type ListId } from '@lib/listing';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
 import type { Deal } from '@data/deals';
 
 /**
@@ -8,6 +9,9 @@ import type { Deal } from '@data/deals';
  * grid on the homepage and the deals index. Links to the deal detail
  * page, not the external retailer (so we can show the disclosure + terms
  * before the click-out).
+ *
+ * The card carries its deal's expiry and stale-after times, so a page built
+ * before either hides the card in the browser (scripts/deal-expiry.ts).
  *
  * `listId` and `position` are required rather than optional: the click-through
  * rate of a card is only meaningful against the list it was rendered in and the
@@ -26,6 +30,10 @@ const { deal, listId, position } = Astro.props;
 <a
   class="deal-mini"
   href={`/deals/${deal.slug}`}
+  data-deal-card
+  data-deal-slug={deal.slug}
+  data-deal-expires-at={deal.expiresAt}
+  data-deal-stale-after={deal.staleAfter}
   data-track={EVENTS.dealCardClick}
   data-track-props={JSON.stringify(
     cardClickProps({ listId, slug: deal.slug, brand: deal.brand, placement: 'deal-card', position }),
@@ -33,17 +41,12 @@ const { deal, listId, position } = Astro.props;
 >
   <div class="deal-mini-head">
     <div class="logo" aria-hidden="true">{deal.brandMark}</div>
-    <div class="brand-row">
-      <span class="brand-name">{deal.brand}</span>
-      <span class="disc">{deal.discountLabel}</span>
-    </div>
+    <span class="brand-name">{deal.brand}</span>
   </div>
   <div class="title">{deal.title}</div>
-  <div class="prices">
-    <span class="now">{deal.priceNow}</span>
-    <span class="was">{deal.priceWas}</span>
+  <div class="price-block">
+    <DealPriceProof deal={deal} size="compact" />
   </div>
-  <span class="ends">{deal.ends}</span>
 </a>
 
 <style>
@@ -59,6 +62,7 @@ const { deal, listId, position } = Astro.props;
     color: inherit;
     transition: all var(--dur-base) var(--ease-out);
   }
+  .deal-mini[hidden] { display: none; }
   .deal-mini:hover {
     border-color: var(--hairline-strong);
     box-shadow: var(--shadow-md);
@@ -82,17 +86,11 @@ const { deal, listId, position } = Astro.props;
     font-size: 18px;
     flex-shrink: 0;
   }
-  .brand-row { display: flex; flex-direction: column; }
   .brand-name {
     font-size: 11px;
     color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.14em;
-    font-weight: 700;
-  }
-  .disc {
-    font-size: 13px;
-    color: var(--accent);
     font-weight: 700;
   }
   .title {
@@ -102,25 +100,5 @@ const { deal, listId, position } = Astro.props;
     color: var(--ink);
     letter-spacing: -0.01em;
   }
-  .prices {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin-top: auto;
-  }
-  .now {
-    font-family: var(--font-display);
-    font-size: 24px;
-    letter-spacing: -0.02em;
-    color: var(--ink);
-  }
-  .was {
-    font-size: 12px;
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  .ends {
-    font-size: 11px;
-    color: var(--muted);
-  }
+  .price-block { margin-top: auto; }
 </style>

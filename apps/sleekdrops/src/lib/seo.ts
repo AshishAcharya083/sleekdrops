@@ -648,10 +648,10 @@ export function buildOfferSchema(
     description: item.description,
     url: absoluteUrl(pathname),
     availability:
-      new Date(item.expiresAt).getTime() >= Date.now()
+      item.expiresAt === undefined || new Date(item.expiresAt).getTime() >= Date.now()
         ? 'https://schema.org/InStock'
         : 'https://schema.org/SoldOut',
-    validThrough: item.expiresAt,
+    ...(item.expiresAt === undefined ? {} : { validThrough: item.expiresAt }),
   };
 }
 

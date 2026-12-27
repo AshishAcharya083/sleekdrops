@@ -12,6 +12,7 @@ import { getActiveDeals, todaysDrop } from '@data/deals';
 import { SITE_DESCRIPTION } from '@data/site';
 import { buildHomeSchema, buildMeta } from '@lib/seo';
 import { formatMedium } from '@lib/format';
+import { buildNow } from '@lib/build-clock';
 import { resolveHeroSecondaryCta } from '@lib/hero-cta';
 import { EVENTS } from '@lib/analytics';
 import { listViewProps } from '@lib/listing';
@@ -26,7 +27,7 @@ const deals = activeDeals.slice(0, 3);
 const heroPost = todaysDrop ? undefined : (featured ?? posts[0]);
 const highlightedSlug = heroPost?.slug ?? featured?.slug;
 const latest = posts.filter((p) => p.slug !== highlightedSlug).slice(0, 6);
-const today = formatMedium(new Date());
+const today = formatMedium(buildNow());
 
 /* The primary hero CTA's label is the reference A/B experiment: it renders
    statically as the copy below and is swapped in place by chrome.ts if the
@@ -67,11 +68,13 @@ const meta = buildMeta({
               data={{ track: EVENTS.heroCtaClick, 'track-props': JSON.stringify({ cta: heroCtaLabel, href: '/blog' }) }}
             ><span data-experiment-copy={heroCtaFeature}>{heroCtaLabel}</span></Button>
             {secondaryCta.kind !== 'none' && (
-            <Button
-              href={secondaryCta.href}
-              variant="outline"
-              data={{ track: EVENTS.heroCtaClick, 'track-props': JSON.stringify({ cta: secondaryCta.label, href: secondaryCta.href }) }}
-            >{secondaryCta.label}</Button>
+            <span data-deal-follows={secondaryCta.kind === 'anchor' ? todaysDrop?.slug : undefined}>
+              <Button
+                href={secondaryCta.href}
+                variant="outline"
+                data={{ track: EVENTS.heroCtaClick, 'track-props': JSON.stringify({ cta: secondaryCta.label, href: secondaryCta.href }) }}
+              >{secondaryCta.label}</Button>
+            </span>
             )}
           </div>
         </div>
@@ -114,7 +117,7 @@ const meta = buildMeta({
   {/* Omitted entirely with no live deals - a heading over an empty row reads as
       a broken page, and the hero's no-drop panel already carries the message. */}
   {deals.length > 0 && (
-  <section class="block">
+  <section class="block" data-deal-list>
     <div class="container">
       <header class="section-head">
         <div>
