@@ -282,6 +282,7 @@ const EVENT_PROPERTIES = {
     'refused_limit_reached',
     'app_source',
   ],
+  [AGENT_EVENTS.dealRebuildDispatched]: ['platform_id', 'reason', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */

@@ -306,7 +306,7 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
 }
 
 /** Advisory locks taken through lockAdvisoryXact; a new lock adds its name here. */
-export type AdvisoryLockName = 'migrations' | 'daily-topic';
+export type AdvisoryLockName = 'migrations' | 'daily-topic' | 'deal-rebuild';
 
 /**
  * Wait for the advisory lock `name` (scoped to `key`) inside the transaction
