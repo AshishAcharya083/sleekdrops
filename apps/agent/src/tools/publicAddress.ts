@@ -280,8 +280,14 @@ export function requestAt(url: URL, { address, family }: ResolvedAddress, init: 
         // An abort ends the body with the signal's reason, as fetch does, so a timeout still reads as one.
         signal?.addEventListener('abort', () => res.destroy(signal.reason), { once: true });
         const status = res.statusCode ?? 0;
-        const body = BODILESS_STATUSES.has(status) ? null : Readable.toWeb(decoded(res));
-        resolve(new Response(body, { status, statusText: res.statusMessage, headers: headersOf(res) }));
+        // Node accepts statuses, reasons and headers a Response refuses, such as HTTP 999: a throw here would be uncaught.
+        try {
+          const body = BODILESS_STATUSES.has(status) ? null : Readable.toWeb(decoded(res));
+          resolve(new Response(body, { status, statusText: res.statusMessage, headers: headersOf(res) }));
+        } catch (err) {
+          res.destroy();
+          reject(new Error(`${url.hostname} answered with a response that cannot be read (HTTP ${status})`, { cause: err }));
+        }
       },
     );
     req.on('error', (err) => reject(signal?.aborted ? signal.reason : err));

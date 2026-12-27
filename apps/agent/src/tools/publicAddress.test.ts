@@ -4,8 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createRawServer, type AddressInfo } from 'node:net';
 import { captureConsole } from '../lib/captureConsole.js';
+import { SECOND_MS } from '../lib/timeUnits.js';
 import {
   checkPublicAddress,
   fetchPublic,
@@ -223,4 +224,24 @@ test('a request goes to the address it was given, under the name of the page it 
     server.close();
   }
   assert.deepEqual(seen, [`shop.example:${port}`]);
+});
+
+// The timeout turns the old hang, a read that never settled, into a failure.
+test('a reply a Response cannot hold, such as HTTP 700 or 999, fails the read instead of the process', { timeout: 5 * SECOND_MS }, async () => {
+  for (const statusLine of ['HTTP/1.1 700 Odd', 'HTTP/1.1 999 Odd']) {
+    const server = createRawServer((socket) => {
+      socket.on('error', () => {});
+      socket.end(`${statusLine}\r\nContent-Length: 13\r\n\r\nInternal data`);
+    });
+    await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+    server.unref();
+    const { port } = server.address() as AddressInfo;
+    try {
+      await assert.rejects(requestAt(new URL(`http://shop.example:${port}/`), { address: '127.0.0.1', family: 4 }), {
+        message: `shop.example answered with a response that cannot be read (HTTP ${statusLine.split(' ')[1]})`,
+      });
+    } finally {
+      server.close();
+    }
+  }
 });
