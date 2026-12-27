@@ -163,10 +163,20 @@ interface Refusal {
 
 const reasonsOf = (refusals: readonly Refusal[]): string[] => refusals.map(({ reason }) => reason);
 
+/** How a reason names a cut, and a change, before the words it was asked for. */
+export const CUT_NAMED_MESSAGE = 'The cut of';
+export const CHANGE_NAMED_MESSAGE = 'The change of';
+/** What follows an edit's name when it was refused, before why. */
+export const EDIT_REFUSED_MESSAGE = 'was refused:';
+/** What stands before the problems when the edits of one reading broke the assembled page. */
+export const EDITS_BREAK_PAGE_MESSAGE = 'The edits break the page together, so none of them was made:';
+
 /** An edit in a reason: whoever reads it, a person or the next reading, has not seen what was asked for. */
 function named({ before, after }: ApprovalEdit): string {
   const quoted = (words: string): string => `"${excerpt(words, REASON_CHARS)}"`;
-  return after.trim() === '' ? `The cut of ${quoted(before)}` : `The change of ${quoted(before)} to ${quoted(after)}`;
+  return after.trim() === ''
+    ? `${CUT_NAMED_MESSAGE} ${quoted(before)}`
+    : `${CHANGE_NAMED_MESSAGE} ${quoted(before)} to ${quoted(after)}`;
 }
 
 function notCleared({ checks }: ClosingReply, lines: readonly Refusal[]): Refusal[] {
@@ -278,7 +288,7 @@ export async function decideApproval(
 
     const proposed = reply.edits.map(({ field, original, replacement }) => ({ field, before: original, after: replacement }));
     const cut = applyCuts(page, mayEdit ? proposed : [], fullBody);
-    const refusals = cut.refused.map((edit) => `${named(edit)} was refused: ${edit.reason}.`);
+    const refusals = cut.refused.map((edit) => `${named(edit)} ${EDIT_REFUSED_MESSAGE} ${edit.reason}.`);
     let changed = false;
     if (cut.applied.length > 0) {
       const candidate = withEdits(current, cut.page);
@@ -293,7 +303,7 @@ export async function decideApproval(
       } catch (err) {
         if (!(err instanceof AssemblyValidationError)) throw err;
         const broken = err.problems.map(({ message }) => message).join('; ');
-        refusals.push(`The edits break the page together, so none of them was made: ${broken}.`);
+        refusals.push(`${EDITS_BREAK_PAGE_MESSAGE} ${broken}.`);
       }
     }
 

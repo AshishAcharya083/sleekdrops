@@ -9,13 +9,21 @@ import { AssemblyValidationError, runAssembler } from '../agents/assembler.js';
 import type { ApproverInput, ApproverReply, ClosingInput, ClosingReply } from '../agents/approver.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
+import { EDIT_REFUSED } from '../content/cuts.js';
 import { graphicBlockMarkdown, graphicBlocks } from '../content/graphics.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { decideApproval, describeApproval } from './approval.js';
+import {
+  CHANGE_NAMED_MESSAGE,
+  CUT_NAMED_MESSAGE,
+  decideApproval,
+  describeApproval,
+  EDIT_REFUSED_MESSAGE,
+  EDITS_BREAK_PAGE_MESSAGE,
+} from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import type { ArticleRow, ContentBrief, ProductOffer, ResearchDossier, SeoReview, TopicRow } from './types.js';
 
@@ -895,7 +903,7 @@ test('the closing check holds the page unless it clears every line it was given'
   assert.equal(inTheChart.edits.length, 1, 'the cut it could make is made');
 
   const leans = await closed(clears({ number: 2, why: 'The next sentence says "that rise".' }));
-  assert.deepEqual(leans.reasons, [`The cut of "${cutPrize.original}" - The next sentence says "that rise".`]);
+  assert.deepEqual(leans.reasons, [`${CUT_NAMED_MESSAGE} "${cutPrize.original}" - The next sentence says "that rise".`]);
 
   for (const [name, closing] of Object.entries({
     'a line it left out': all(cleared(1)),
@@ -972,13 +980,14 @@ test('a last cut that is refused holds the page, even when another one changed t
   const refused = await lastReading([place, day]);
   assert.equal(refused.decision, 'held');
   assert.deepEqual(refused.edits.map(({ before }) => before), [place.original]);
-  assert.match(refused.reasons.join('\n'), /^The change of "on 7 January" to "[^"]+" was refused: it adds a figure/);
-  assert.match(refused.summary, /^1 point left after the last reading\. The change of /);
+  const swapped = `${CHANGE_NAMED_MESSAGE} "${day.original}" to "${day.replacement}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.figure}.`;
+  assert.ok(refused.reasons.includes(swapped), refused.reasons.join('\n'));
+  assert.equal(refused.summary, `1 point left after the last reading. ${swapped}`);
   // With the day taken out instead of swapped, nothing is left to hold it for.
   assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
-test('so does one in a graphic, where another took out part of its words', async () => {
+test('a last graphic edit that is refused holds the page, even when another one changed the graphic', async () => {
   const callout = {
     type: 'callout',
     title: 'The first event',
@@ -993,7 +1002,8 @@ test('so does one in a graphic, where another took out part of its words', async
   const { approval } = await decideThen(await pageWith(graphicBlockMarkdown(callout), [DEK_ISSUE]), [reply(), reply(), last], clears());
   assert.equal(approval.decision, 'held');
   assert.deepEqual(approval.edits.map(({ before }) => before), [wind.original]);
-  assert.match(approval.reasons.join('\n'), /^The cut of "favours long hitters in the wind"[^"]* was refused: no title, alt or printed text /m);
+  const notThere = `${CUT_NAMED_MESSAGE} "${hitters.original}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.notInGraphic}.`;
+  assert.ok(approval.reasons.includes(notThere), approval.reasons.join('\n'));
 });
 
 test('edits that keep breaking the assembled page hold it, with what broke', async () => {
@@ -1011,7 +1021,7 @@ test('edits that keep breaking the assembled page hold it, with what broke', asy
       );
     },
   });
-  const why = 'The edits break the page together, so none of them was made: the title is too long.';
+  const why = `${EDITS_BREAK_PAGE_MESSAGE} the title is too long.`;
   assert.deepEqual(notes, [[], [why], [why]]);
   assert.equal(approval.decision, 'held');
   assert.deepEqual(approval.reasons, [`Not in the research: "${PRIZE}" - Not in the research.`, why]);
@@ -1022,7 +1032,9 @@ test('a cut that leaves words the site may not print is not made, and nothing is
   const row = await pageWith('It is a sure but small thing that he wins.');
   const edits = [{ field: 'body' as const, original: 'a sure but small thing', replacement: 'a sure thing' }];
   const { approval, edited } = await decide(row, reply({ edits }));
-  assert.match(approval.reasons.join(), /^The edits break the page together, so none of them was made: .*sure thing/i);
+  const [broke] = approval.reasons;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
+  assert.match(broke, /sure thing/i);
   assert.deepEqual([approval.decision, edited], ['held', null]);
 });
 
@@ -1057,9 +1069,11 @@ test('a price cut from a graphic has to go from its text version too, and the ap
     clears(),
   );
   assert.equal(readings[1].page.body, readings[0].page.body, 'the first cuts were not kept');
+  const [broke] = readings[1].notes;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
   assert.match(
-    readings[1].notes.join(),
-    /^The edits break the page together, so none of them was made: graphic 1 \(line \d+\): alt quotes 9\.5, .*; graphic 1 \(line \d+\): alt quotes 11\.5, /,
+    broke.slice(EDITS_BREAK_PAGE_MESSAGE.length),
+    /^ graphic 1 \(line \d+\): alt quotes 9\.5, .*; graphic 1 \(line \d+\): alt quotes 11\.5, /,
   );
   assert.equal(approval.decision, 'approved');
   assert.deepEqual(approval.edits, all.map(({ field, original }) => ({ field, before: original, after: '' })));
