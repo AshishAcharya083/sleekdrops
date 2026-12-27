@@ -6,10 +6,17 @@
 // that cannot be read leaves its deal as it is, so the deal lapses once its
 // last good check is DEAL_STALE_AFTER_HOURS old.
 //
+// A page with no offer data proves its price in its text. While the price it
+// was known at still stands there, that is its price; once it does not, the
+// scout's model quotes the price the page shows now, and the quote has to
+// stand in the text word for word, as when the deal went live.
+//
 // Due pages are claimed one at a time under a lease, so agent copies share the
 // list. The checker never asks for a rebuild: the deal rebuild tick
 // (dealRebuild.ts) picks up what it wrote.
+import { DEAL_DRAFT_TIMEOUT_MINUTES, DEAL_SCOUT_AGENT, type DealDraft, draftDeal } from '../agents/dealScout.js';
 import {
+  type AcceptedPrice,
   acceptedPrice,
   backedWasPrice,
   type ClaimedPrice,
@@ -35,15 +42,21 @@ import {
   unwatchProductPage,
   watchLiveDealPages,
 } from '../db/deals.js';
-import { errorLogFields } from '../lib/errorText.js';
+import { insertFinishedSession } from '../db/sessions.js';
+import { withDeadline } from '../lib/deadline.js';
+import { errorLogFields, errorText } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
 import { MINUTE_MS } from '../lib/timeUnits.js';
-import { type DealSources, dealSourcesFor } from '../platform/dealSources.js';
+import { handBackForUsageHold, isClaudeUsageHold } from '../llm/claudeUsage.js';
+import { UsageTracker } from '../llm/index.js';
+import { type DealRetailer, type DealSources, dealSourcesFor } from '../platform/dealSources.js';
 import { listPlatforms } from '../platform/registry.js';
 import { offersDeals, type Platform } from '../platform/types.js';
 import { type RetailerPageReader, retailerPages } from '../tools/retailerPages.js';
+import type { OfferPage } from '../tools/webpage.js';
 import { DEAL_WATCH_LEASE_SECONDS } from './lease.js';
+import { modelFor } from './runner.js';
 import { claimIdentity } from './worker.js';
 
 /** How often the checker's tick looks for due pages. */
@@ -84,6 +97,9 @@ export interface DealPriceCheckDeps {
   /** Every platform; the tick visits those that offer deals. */
   platforms?: () => Promise<Platform[]>;
   pages?: RetailerPageReader;
+  /** Reads the price off a page with no offer data once the price it was known at is gone from its text. */
+  draft?: typeof draftDeal;
+  model?: (platformId: string) => Promise<string>;
   claimedBy?: () => string;
 }
 
@@ -122,10 +138,20 @@ export async function checkDealPrices(platform: Platform, deps: DealPriceCheckDe
       due: { liveDealHours: LIVE_DEAL_CHECK_HOURS, watchedHours: WATCHED_PAGE_CHECK_HOURS, retryMinutes: RETRY_CHECK_MINUTES },
     });
     if (!item) break;
+    let released = false;
+    const release = async (): Promise<void> => {
+      released = true;
+      await releaseWatchItem(platform.id, item.id, claimedBy);
+    };
     try {
       await checkWatchedPage(platform, item, { sources, timeZone: home.timeZone }, deps);
+    } catch (err) {
+      if (!isClaudeUsageHold(err)) throw err;
+      // Only this page needed the model; the pages whose price needs none go on being checked.
+      const fields = { platform_id: platform.id, page_url: item.page_url, claimed_by: claimedBy };
+      await handBackForUsageHold(err, { release, log: deps.log ?? defaultLog, fields });
     } finally {
-      await releaseWatchItem(platform.id, item.id, claimedBy);
+      if (!released) await release();
     }
     checked += 1;
   }
@@ -134,7 +160,7 @@ export async function checkDealPrices(platform: Platform, deps: DealPriceCheckDe
 
 /** Read one watched page again, record its price and settle the live deal on it, if any. */
 export async function checkWatchedPage(
-  platform: Pick<Platform, 'id'>,
+  platform: Pick<Platform, 'id' | 'name'>,
   item: Pick<ClaimedWatchItem, 'page_url'>,
   ctx: { sources: DealSources; timeZone: string },
   deps: DealPriceCheckDeps = {},
@@ -173,18 +199,21 @@ export async function checkWatchedPage(
   }
 
   const { page } = read;
-  const accepted = acceptedPrice(page, await knownPrice(platform.id, pageUrl, deal));
-  if (accepted === null) {
+  const proven =
+    pricedAsKnown(page, await knownPrice(platform.id, pageUrl, deal)) ??
+    (await pricedByModel(platform, retailer, page, ctx, deps));
+  if (proven === 'not_read') return 'not_read';
+  if (proven === null) {
     log.info('watched page shows no price', { ...fields, has_live_deal: deal !== null });
     // A page never priced cannot back a was-price; a deal's page is tried again until the deal lapses.
     return deal ? 'not_read' : stopWatching(null);
   }
+  const { accepted } = proven;
   const priceRead: PriceRead = {
     pageUrl: page.url,
     priceCents: accepted.priceCents,
     currency: accepted.currency,
-    // A price stated in the page's text, without an offer, says nothing of stock; the page selling it is taken as in stock.
-    inStock: accepted.offer?.inStock ?? true,
+    inStock: proven.inStock,
     saleEndsAt: saleEndOf(accepted.offer?.priceValidUntil ?? null, ctx.timeZone),
     readAt: new Date(page.readAt),
   };
@@ -223,6 +252,86 @@ export async function checkWatchedPage(
     log.info('deal price dropped', { ...fields, deal_id: deal.id, from_cents: deal.price_now_cents, to_cents: priceRead.priceCents });
   }
   return 'deal_kept';
+}
+
+/** A price a page read today proves, and whether the page sells it now. */
+interface ProvenPrice {
+  accepted: AcceptedPrice;
+  inStock: boolean;
+}
+
+/** The page's offer data, else the price it was known at standing word for word in its text; null when neither. */
+function pricedAsKnown(page: OfferPage, known: ClaimedPrice | null): ProvenPrice | null {
+  const accepted = acceptedPrice(page, known);
+  // A price stated in the page's text, without an offer, says nothing of stock; the page selling it is taken as in stock.
+  return accepted && { accepted, inStock: accepted.offer?.inStock ?? true };
+}
+
+/**
+ * The price the model quotes from a page with no offer data, where the quote
+ * stands word for word in the page's text; null when the page shows none.
+ * 'not_read' when the model gave no answer in time, so the page is tried again
+ * later. A Claude usage hold is thrown for the caller to hand the page back.
+ */
+async function pricedByModel(
+  platform: Pick<Platform, 'id' | 'name'>,
+  retailer: DealRetailer,
+  page: OfferPage,
+  ctx: { sources: DealSources },
+  deps: DealPriceCheckDeps,
+): Promise<ProvenPrice | 'not_read' | null> {
+  const quote = await modelQuote(platform, retailer, page, ctx.sources.categorySlugs, deps);
+  if (quote === 'not_read') return 'not_read';
+  if (!quote.is_product || quote.price_text === null) return null;
+  const accepted = acceptedPrice(page, { quoted: quote.price_text });
+  // As for a price the page was known at, a page that does not say it is sold out is taken as selling it.
+  return accepted && { accepted, inStock: quote.in_stock !== false };
+}
+
+/** The scout's draft of the page, for the price and stock it reads there; its model calls are recorded as one session. */
+async function modelQuote(
+  platform: Pick<Platform, 'id' | 'name'>,
+  retailer: DealRetailer,
+  page: OfferPage,
+  categorySlugs: readonly string[],
+  deps: DealPriceCheckDeps,
+): Promise<DealDraft | 'not_read'> {
+  const log = deps.log ?? defaultLog;
+  const now = deps.now ?? (() => new Date());
+  const startedAt = now().getTime();
+  const model = await (deps.model ?? ((platformId) => modelFor(DEAL_SCOUT_AGENT, platformId)))(platform.id);
+  const tracker = new UsageTracker();
+  let error: unknown = null;
+  try {
+    return await withDeadline(
+      DEAL_DRAFT_TIMEOUT_MINUTES * MINUTE_MS,
+      () => (deps.draft ?? draftDeal)(platform, retailer, page, categorySlugs, model, tracker),
+      () => new Error(`the model did not read the page's price within ${DEAL_DRAFT_TIMEOUT_MINUTES} minutes`),
+    );
+  } catch (err) {
+    error = err;
+    if (isClaudeUsageHold(err)) throw err;
+    log.warn('watched page price not read by the model', { platform_id: platform.id, page_url: page.url, ...errorLogFields(err) });
+    return 'not_read';
+  } finally {
+    if (tracker.llmCalls > 0) {
+      await insertFinishedSession({
+        platform_id: platform.id,
+        article_id: null,
+        agent: DEAL_SCOUT_AGENT,
+        model,
+        status: error === null ? 'done' : 'failed',
+        summary: 'read the price of a watched product page again',
+        error: error === null ? null : errorText(error),
+        kind: 'pipeline',
+        attempt: 1,
+        usage: tracker,
+        elapsed_ms: now().getTime() - startedAt,
+      }).catch((err: unknown) =>
+        log.warn('deal price check session not recorded', { platform_id: platform.id, ...errorLogFields(err) }),
+      );
+    }
+  }
 }
 
 /** The price the page is expected to show in its text: its live deal's, else its latest check's. */

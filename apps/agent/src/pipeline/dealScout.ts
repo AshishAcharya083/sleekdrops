@@ -9,6 +9,7 @@
 // asks for a rebuild: the deal rebuild tick (dealRebuild.ts) picks up what it
 // wrote.
 import {
+  DEAL_DRAFT_TIMEOUT_MINUTES,
   DEAL_SCOUT_AGENT,
   type DealCandidate,
   type DealDraft,
@@ -74,9 +75,6 @@ export const DEAL_SCOUT_LAST_HOUR = 21;
 
 /** The most product pages one run reads: each costs a model call. */
 const MAX_PAGES_PER_RUN = 12;
-
-/** How long the model may take to draft one deal; the clock moves on to the next page after it. */
-const DRAFT_TIMEOUT_MINUTES = 3;
 
 const defaultLog = createLogger('deal-scout');
 
@@ -269,10 +267,10 @@ class ScoutRun {
     const draft = this.deps.draft ?? draftDeal;
     try {
       return await withDeadline(
-        DRAFT_TIMEOUT_MINUTES * MINUTE_MS,
+        DEAL_DRAFT_TIMEOUT_MINUTES * MINUTE_MS,
         () =>
           draft(this.platform, candidate.retailer, page, this.sources.categorySlugs, this.model, this.tracker),
-        () => new Error(`the deal scout did not draft the deal within ${DRAFT_TIMEOUT_MINUTES} minutes`),
+        () => new Error(`the deal scout did not draft the deal within ${DEAL_DRAFT_TIMEOUT_MINUTES} minutes`),
       );
     } catch (err) {
       if (isClaudeUsageHold(err)) throw err;

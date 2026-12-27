@@ -26,6 +26,8 @@ export const DEAL_DESCRIPTION_MAX_CHARS = 220;
 const BRAND_MAX_CHARS = 40;
 /** How much of a product page the model reads. */
 const DRAFT_PAGE_CHARS = 6_000;
+/** How long the model may take to draft one deal before the work moves on without it. */
+export const DEAL_DRAFT_TIMEOUT_MINUTES = 3;
 /** How many results each search keeps. */
 const RESULTS_PER_SEARCH = 8;
 

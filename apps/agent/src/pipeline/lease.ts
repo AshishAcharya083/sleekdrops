@@ -34,9 +34,10 @@ export const STAGE_LEASE_SECONDS = 300;
 /**
  * How long a claim on a watched product page's due price check stays valid.
  * One check is a robots.txt read and one page read, each bounded by its own
- * timeout, behind at most a few turns of the retailer's read pace.
+ * timeout and its turns of the retailer's read pace, and at most one model
+ * reading of the page's price, bounded by DEAL_DRAFT_TIMEOUT_MINUTES.
  */
-export const DEAL_WATCH_LEASE_SECONDS = 300;
+export const DEAL_WATCH_LEASE_SECONDS = 600;
 
 /** How long a platform's deal scout run holds its claim between two renewals. */
 export const DEAL_SCOUT_LEASE_SECONDS = 300;
