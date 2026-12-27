@@ -43,8 +43,9 @@ interface Passage extends Place {
  * given whole. Null when no passage has such a word.
  *
  * When there are too many, a passage counts for the words of the query it has,
- * and a little for its figures. A word counts for less each time a passage with
- * it is taken: what is given then speaks to the whole query.
+ * once more if none has more of them, and a little for its figures. A word
+ * counts for less each time a passage with it is taken: what is given then
+ * speaks to the whole query.
  */
 export function passagesFor(query: string, text: string, maxChars: number): string | null {
   const lines = text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -60,9 +61,10 @@ export function passagesFor(query: string, text: string, maxChars: number): stri
     return words.length > 0 ? [{ passage, words, figures }] : [];
   });
 
+  const most = Math.max(...left.map(({ words }) => words.length));
   const taken = new Map<string, number>();
   const worth = ({ words, figures }: (typeof left)[number]) =>
-    words.reduce((sum, word) => sum + 1 / (1 + (taken.get(word) ?? 0)), figures);
+    words.reduce((sum, word) => sum + 1 / (1 + (taken.get(word) ?? 0)), figures + (words.length === most ? 1 : 0));
   const kept = new Map<string, Passage>();
   let shown: string | null = null;
   while (left.length > 0) {
@@ -106,12 +108,15 @@ function passagesOf(lines: readonly string[]): Passage[] {
   lines.forEach((line, i) => {
     if (TABLE_RULE.test(line)) return;
     const isRow = line.startsWith('|');
-    const headsATable = isRow && TABLE_RULE.test(lines[i + 1] ?? '');
+    const next = lines[i + 1] ?? '';
+    // A row of empty cells looks like the rule under a head, but for the dashes.
+    const headsATable = isRow && TABLE_RULE.test(next) && next.includes('-');
     const rank = /^(#{1,6})\s/.exec(line)?.[1].length;
     const level = rank ?? (isRow && !headsATable ? Infinity : TABLE_HEAD_LEVEL);
     over = over.filter((heading) => heading.level < level);
     const from = passage.to;
-    for (const part of isRow && line.length <= ROW_CHARS ? [`\n${line}`] : partsOf(line)) {
+    const inOnePiece = (isRow && line.length <= ROW_CHARS) || (rank && line.length < PASSAGE_CHARS);
+    for (const part of inOnePiece ? [`\n${line}`] : partsOf(line)) {
       if (passage.text && passage.text.length + part.length > PASSAGE_CHARS) {
         passages.push(passage);
         passage = { text: '', from: passage.to, to: passage.to, under: over, has: [] };
@@ -149,13 +154,14 @@ function wordsIn(text: string): string[] {
   );
 }
 
-/** A number on its own or before its unit, not the one in "XM6". */
-const NUMBER = /(?<![a-z\d.,])(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?/gi;
+/** A number on its own or before its unit, not one of those in "WH-1000XM6". */
+const NUMBER = /(?<![a-z\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\d|[a-z]+\d)/gi;
 
-/** Tells a word with any ending: "pricing" and "priciest" are both forms of "price". A number has none. */
+/** Tells a word with any ending: "pricing" and "priciest" are both forms of "price". A number has none, and "AC1800" is not a form of "AC180". */
 function formsOf(word: string): (other: string) => boolean {
   const stem = word.replace(ENDING, '');
-  return (other) => other === word || (stem.length >= STEM_CHARS && !/^\d/.test(stem) && other.startsWith(stem));
+  return (other) =>
+    other === word || (stem.length >= STEM_CHARS && !/^\d/.test(stem) && other.startsWith(stem) && !/^\d/.test(other.slice(stem.length)));
 }
 
 const ENDING = new RegExp(`(?<=.{${STEM_CHARS}})(?:ing|ed|er|e|y)$`);

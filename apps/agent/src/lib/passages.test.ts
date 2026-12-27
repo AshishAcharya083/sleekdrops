@@ -80,10 +80,19 @@ test('a row of figures counts for no more than a sentence that has some and says
 });
 
 test('a part that answers comes before ones that share a word and are full of figures', () => {
-  const deals = lines((name) => `The ${name} battery pack: 20 W for $49, 45 W for $79, 65 W for $99, 100 W for $149 and 140 W for $199.`);
-  const answer = 'After a year of daily use the battery had lost a tenth of its capacity.';
+  const deals = lines((name) => `The ${name} battery pack with a year of support: 20 W for $49, 45 W for $79, 65 W for $99, 100 W for $149 and 140 W for $199.`);
+  const answers = [
+    'After a year of daily use the battery had lost a tenth of its capacity.',
+    'The capacity of the battery is far below what the box says, all year long.',
+    'A cold battery gives half its capacity at that time of the year.',
+  ];
+  const page = [...deals, ...answers.flatMap((answer) => [...STORY, answer])];
 
-  assert.ok(about('battery capacity after a year', [...deals, ...STORY, answer], 700).includes(answer));
+  // Nothing on the page says "fade".
+  for (const query of ['battery capacity', 'battery capacity fade', 'battery capacity after a year']) {
+    const given = about(query, page, 1_200);
+    for (const answer of answers) assert.ok(given.includes(answer), `${query}: ${given}`);
+  }
 });
 
 test('figures that have nothing to do with the question are left out', () => {
@@ -125,10 +134,20 @@ test('a number is found however it is written, and only as itself', () => {
     ['4.8 W', 'It draws 4.8W on standby.'],
     ['677Wh', 'It holds 677 Wh.'],
     ['1000', 'Sizes in Wh: 750,1000,1250.'],
+    ['WH-1000XM6', 'It is the WH-1000XM6.'],
+    ['AC180', 'It is the AC180P.'],
   ]) {
     assert.ok(about(query, [...STORY, said, ...STORY], 700).includes(said), query);
   }
-  for (const [query, said] of [['1999', 'Now $19,995.'], ['4.8 W', 'It draws 4 W, or 8 W.'], ['XM6', 'It is 6 years old.'], ['WH1000', 'Now $1,000.']]) {
+  for (const [query, said] of [
+    ['1999', 'Now $19,995.'],
+    ['4.8 W', 'It draws 4 W, or 8 W.'],
+    ['XM6', 'It is 6 years old.'],
+    ['WH1000', 'Now $1,000.'],
+    ['WH-1000XM6', 'Now $1,000, or 100 a month.'],
+    ['1000 W', 'It is the WH-1000XM6.'],
+    ['AC180', 'It is the AC1800.'],
+  ]) {
     assert.equal(passagesFor(query, [...STORY, said].join('\n'), 700), null, query);
   }
 });
@@ -189,6 +208,14 @@ test('on a page with a title for each product the second one is a heading like a
   assert.match(about('noise', page, 700), /^…\n# Zenith 2\n[^#]*Noise 45 dB/);
 });
 
+test('a heading stays in one piece', () => {
+  const page = [...STORY.slice(0, 20), `The battery ${'of the others is not as good '.repeat(9)}as this one is`, '### 1. Acme 3000', ...STORY.slice(20), 'The battery lasted 31 hours.', ...STORY];
+
+  const given = about('battery', page, 900);
+
+  assert.match(given, /as this one is\n### 1\. Acme 3000\n…\n[^#…]*The battery lasted 31 hours\./);
+});
+
 test('what stands under a heading is about what the heading says', () => {
   const page = [...STORY.slice(0, 20), '## Noise', ...lines((name) => `${name} heard nothing from the next room.`).slice(0, 12), '## Price', ...STORY.slice(20)];
 
@@ -221,6 +248,16 @@ test('rows from the middle of a table stand under its head, and what follows the
   assert.match(given, / \|\n…\n[^|]*Acme was founded in a garage\.$/);
 });
 
+test('an empty row makes no head of the row above it', () => {
+  const HEAD = '| Power station | Measured capacity |';
+  const rows = lines((name) => `| ${name} 2000 | about the same |`);
+  const page = [HEAD, '| --- | --- |', ...rows.slice(0, 10), '| | |', ...rows.slice(10, 20), '| Zenith-2 | about the same |', ...rows.slice(20), '| Acme 3000 | 2,610 Wh |', ...STORY];
+
+  const given = about('Acme', page, 600);
+
+  assert.ok(given.startsWith(`${HEAD}\n…\n| `) && given.includes('| Acme 3000 | 2,610 Wh |'), given);
+});
+
 test('of two tables in a row each has its own head only', () => {
   const head = (season: string) => `| Tested in ${season}, ${'in our own lab, '.repeat(15)}| Capacity |`;
   const table = (season: string, name: string) => [head(season), '|---|---|', ...lines((row) => `| ${row} of ${season} | none |`), `| ${name} | 42 Wh |`];
@@ -240,10 +277,12 @@ test('a row stays in one piece, however much stands in it', () => {
   assert.ok(about('Zenith', page, 1_200).includes(`${HEAD}\n…\n${row('Zenith 2', '1,480')}`));
 });
 
-test('a page laid out in a table is cut like any other', () => {
-  const given = about('battery', `| ${STORY.join(' ')} ${TESTED} ${STORY.join(' ')} |`, 700);
+test('a page laid out in a table or in a heading is cut like any other', () => {
+  for (const [open, close] of [['| ', ' |'], ['## ', '']]) {
+    const given = about('battery', `${open}${STORY.join(' ')} ${TESTED} ${STORY.join(' ')}${close}`, 700);
 
-  assert.ok(given.includes(TESTED), given);
+    assert.ok(given.includes(TESTED), given);
+  }
 });
 
 test('a table without a head, or with one as long as a page, gives its rows alone', () => {
