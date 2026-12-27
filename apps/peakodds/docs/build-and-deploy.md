@@ -87,7 +87,8 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
   Images may also be `blob:` URLs, for the preview of a screenshot or file a reader attaches to feedback.
 - `sitemap-index.xml` lists every page but `/` and the 404 page, each with its `lastmod`, and `robots.txt` points crawlers to it.
 - Every page that both editions have names both copies in hreflang links, with the Global copy as `x-default`, so crawlers that `/` sends to Global still find the AU edition.
-- A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` disallows crawling and names no sitemap.
+- A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` allows crawling and names no sitemap.
+  Crawling is left open on purpose: a page `robots.txt` blocks cannot be fetched, so its `noindex` is never seen and a copy already indexed stays listed.
   The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
 - `404.html` is served, with a 404 status, for any address the build has no page for.
 

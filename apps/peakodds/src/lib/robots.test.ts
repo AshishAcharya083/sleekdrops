@@ -8,8 +8,8 @@ test('a production build lets crawlers in and names its sitemap', () => {
   assert.equal(robotsTxt(true, SITE), 'User-agent: *\nAllow: /\n\nSitemap: https://peakodds.example/sitemap-index.xml\n');
 });
 
-test('a preview build disallows crawling and names no sitemap', () => {
-  assert.equal(robotsTxt(false, SITE), 'User-agent: *\nDisallow: /\n');
+test('a preview build lets crawlers in to see its noindex, and names no sitemap', () => {
+  assert.equal(robotsTxt(false, SITE), 'User-agent: *\nAllow: /\n');
 });
 
 test('a production build with no site origin fails rather than name a sitemap nowhere', () => {

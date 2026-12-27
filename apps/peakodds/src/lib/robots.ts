@@ -1,12 +1,14 @@
 // What this build tells crawlers: the robots.txt it publishes and the robots
-// meta tag on each page. A preview build (lib/site-env.ts) shuts crawlers out
-// of every page and names no sitemap.
+// meta tag on each page. A preview build (lib/site-env.ts) names no sitemap and
+// noindexes every page, but still lets crawlers in: a page robots.txt blocks
+// cannot be fetched, so its noindex is never seen and a copy already indexed
+// would stay listed.
 
 const SITEMAP_PATH = '/sitemap-index.xml';
 
-/** The robots.txt body. A production build opens every page and names the sitemap on `site`. */
+/** The robots.txt body. Every build opens every page; only a production build names the sitemap on `site`. */
 export function robotsTxt(indexable: boolean, site: URL | undefined): string {
-  if (!indexable) return ['User-agent: *', 'Disallow: /', ''].join('\n');
+  if (!indexable) return ['User-agent: *', 'Allow: /', ''].join('\n');
   if (!site) throw new Error('PEAKODDS_SITE_URL is not set, so robots.txt cannot name the sitemap.');
   return ['User-agent: *', 'Allow: /', '', `Sitemap: ${new URL(SITEMAP_PATH, site).href}`, ''].join('\n');
 }
