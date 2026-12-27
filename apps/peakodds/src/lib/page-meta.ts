@@ -67,14 +67,14 @@ export function calculatorMeta(edition: Pick<Edition, 'name'>, page: Pick<Calcul
 const BETTING_TERMS = ['bet', 'betting', 'tips', 'odds', 'preview', 'punt', 'market'] as const;
 const BETTING_TERM = new RegExp(`\\b(?:${BETTING_TERMS.join('|')})s?\\b`, 'i');
 
-/** What a search for each format looks for, the term a post's title gains first. */
+/** What a search for each format looks for, most wanted first. */
 const FORMAT_SEARCH_TERMS: Readonly<Record<PeakOddsPostType, readonly [string, ...string[]]>> = {
   preview: ['betting tips', 'betting preview', 'odds'],
   article: ['betting preview', 'betting', 'odds'],
   guide: ['betting guide', 'betting tips', 'odds'],
 };
 
-/** Where a search result stops showing a title; longer ones lead with the term so it stays in view. */
+/** Where a search result stops showing a title. */
 const SEARCH_TITLE_MAX_CHARS = 60;
 /** Where a search result stops showing a description. */
 const SEARCH_DESCRIPTION_MAX_CHARS = 160;
@@ -83,20 +83,21 @@ type SearchPost = Pick<PeakOddsPost, 'title' | 'description' | 'sport' | 'postTy
 
 /**
  * A post's search title and description. Its own title and dek (or pageMeta's
- * description when it has none), each given its sport and format's betting
- * term once when it names no betting term. The term follows the title when the
- * whole title still fits a search result and the title is no question, else
- * leads it; it always leads the dek, which is cut at a word to fit. The page's
- * visible heading stays as written.
+ * description when it has none), each given a betting term once when it names
+ * none. The title takes the first of its sport and format's terms that still
+ * fits a search result, after the title unless the title is a question, else
+ * before it; with nothing fitting, the first term leads so a cut result still
+ * shows it. The dek always leads with the first term and is cut at a word to
+ * fit. The page's visible heading stays as written.
  */
 export function postMeta(edition: Pick<Edition, 'name'>, post: SearchPost): PageMeta {
-  const term = postSearchTerm(post);
+  const terms = postSearchTerms(post);
   const titleFor = (heading: string): string => pageMeta(edition, { heading, summary: heading }).title;
-  const heading = hasBettingTerm(post.title) ? post.title : withTrailingTerm(post.title, term, titleFor);
+  const heading = hasBettingTerm(post.title) ? post.title : withSearchTerm(post.title, terms, titleFor);
   const description = post.description || pageMeta(edition, { heading, summary: heading }).description;
   return {
     title: titleFor(heading),
-    description: hasBettingTerm(description) ? description : withLeadingTerm(description, term),
+    description: hasBettingTerm(description) ? description : withLeadingTerm(description, terms[0]),
   };
 }
 
@@ -109,10 +110,17 @@ function hasBettingTerm(text: string): boolean {
   return BETTING_TERM.test(text);
 }
 
-/** 'cricket betting preview', or 'betting preview' when the title already names the sport. */
-function postSearchTerm(post: SearchPost): string {
-  const [term] = FORMAT_SEARCH_TERMS[post.postType];
-  return wordsOf(post.title).includes(wordsOf(post.sport)) ? term : `${sportInSentence(post.sport)} ${term}`;
+/**
+ * The terms a post's title may gain, most wanted first: its format's terms with
+ * its sport ('cricket betting preview'), then without it, or only without it
+ * when the title already names the sport.
+ */
+function postSearchTerms(post: SearchPost): readonly [string, ...string[]] {
+  const terms = FORMAT_SEARCH_TERMS[post.postType];
+  if (wordsOf(post.title).includes(wordsOf(post.sport))) return terms;
+  const sport = sportInSentence(post.sport);
+  const [first, ...rest] = terms;
+  return [`${sport} ${first}`, ...rest.map((term) => `${sport} ${term}`), ...terms];
 }
 
 /** ' rugby union ' for 'Rugby Union', so a sport is found only as whole words. */
@@ -120,11 +128,12 @@ function wordsOf(text: string): string {
   return ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `;
 }
 
-function withTrailingTerm(title: string, term: string, titleFor: (heading: string) => string): string {
+function withSearchTerm(title: string, terms: readonly [string, ...string[]], titleFor: (heading: string) => string): string {
   const separator = title.includes(':') ? ' - ' : ': ';
-  const trailing = `${title}${separator}${term}`;
-  const endsAsSentence = /[?!.]$/.test(title);
-  return !endsAsSentence && titleFor(trailing).length <= SEARCH_TITLE_MAX_CHARS ? trailing : `${leadIn(term)}: ${title}`;
+  const isQuestion = /[?!.]$/.test(title);
+  const trailing = isQuestion ? [] : terms.map((term) => `${title}${separator}${term}`);
+  const [firstLeading, ...leading] = terms.map((term) => `${leadIn(term)}${separator}${title}`);
+  return [...trailing, firstLeading, ...leading].find((heading) => titleFor(heading).length <= SEARCH_TITLE_MAX_CHARS) ?? firstLeading;
 }
 
 function withLeadingTerm(description: string, term: string): string {

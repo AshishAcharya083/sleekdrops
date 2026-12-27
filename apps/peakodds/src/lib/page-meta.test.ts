@@ -69,11 +69,29 @@ test("a short title without a betting term gains its sport and format's term aft
   assert.equal(postMeta({ name: 'Global' }, { title: 'How Golf majors work', description: 'x odds', sport: 'Golf', postType: 'guide' }).title, 'How Golf majors work: betting guide | PunterGang Global');
 });
 
-test('a title too long for the term after it, or that ends as a question, leads with the term so a search result shows it', () => {
-  const title = 'Trans-Tasman Trophy series score after the Boxing Day Test';
-  const meta = postMeta({ name: 'Australia' }, { title, description: 'Level at one-all.', sport: 'Cricket', postType: 'article' });
-  assert.equal(meta.title, `Cricket betting preview: ${title} | PunterGang Australia`);
+test('a title too long for its first term takes the first shorter term that keeps the search title within 60 characters', () => {
+  const boxingDay = postMeta({ name: 'Global' }, { title: 'Boxing Day Test: day one', description: 'x odds', sport: 'Cricket', postType: 'preview' }).title;
+  assert.equal(boxingDay, 'Boxing Day Test: day one - cricket odds | PunterGang Global');
+  const adelaide = postMeta({ name: 'Global' }, { title: 'Series score after Adelaide', description: 'x odds', sport: 'Cricket', postType: 'article' }).title;
+  assert.equal(adelaide, 'Series score after Adelaide: betting | PunterGang Global');
+  for (const title of [boxingDay, adelaide]) assert.ok(title.length <= 60, `${title.length}: ${title}`);
+});
+
+test('a question leads with the first term that fits, and a title no term fits leads with its first term so a cut result shows it', () => {
   assert.equal(postMeta({ name: 'Global' }, { title: 'Who wins?', description: 'x odds', sport: 'Tennis', postType: 'preview' }).title, 'Tennis betting tips: Who wins? | PunterGang Global');
+  assert.equal(
+    postMeta({ name: 'Global' }, { title: 'Who wins the Bledisloe Cup?', description: 'x odds', sport: 'Rugby Union', postType: 'preview' }).title,
+    'Odds: Who wins the Bledisloe Cup? | PunterGang Global',
+  );
+  const title = 'Trans-Tasman Trophy series score after the Boxing Day Test';
+  assert.equal(
+    postMeta({ name: 'Australia' }, { title, description: 'Level at one-all.', sport: 'Cricket', postType: 'article' }).title,
+    `Cricket betting preview: ${title} | PunterGang Australia`,
+  );
+  assert.equal(
+    postMeta({ name: 'Global' }, { title: 'Rugby Union: who wins the Bledisloe?', description: 'x odds', sport: 'Rugby Union', postType: 'article' }).title,
+    'Betting preview - Rugby Union: who wins the Bledisloe? | PunterGang Global',
+  );
 });
 
 test('a dek without a betting term leads with the term once, and a post with no dek is described by its search title', () => {
