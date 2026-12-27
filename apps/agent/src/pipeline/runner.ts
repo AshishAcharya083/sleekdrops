@@ -62,7 +62,7 @@ import { runWriter } from '../agents/writer.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
-import { approvalEditCounts, decideApproval, describeApproval, logRefusedEdits } from './approval.js';
+import { approvalEditCounts, decideApproval, describeApproval } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
@@ -811,7 +811,6 @@ async function approveStage(
     next: { stage: 'publish', status: goesOut ? 'queued' : 'waiting_approval' },
     summary: describeApproval(approval),
     onCommitted: (trackEvent) => {
-      logRefusedEdits(log, article, decision.refusedEdits);
       log.info('article approval decided', reported);
       trackEvent({ name: AGENT_EVENTS.articleApprovalDecided, distinctId: article.id, properties: reported });
     },

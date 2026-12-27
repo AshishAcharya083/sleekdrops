@@ -70,7 +70,8 @@ It is sent once the move to the publish stage has been committed, beside one `ar
 An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
 When the site is off `auto` by the time the approver has decided, because it was taken off meanwhile or the article was run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
 Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles were approved on the approver's word alone.
-Before it, the same `onCommitted` writes one `approval edits refused` warn line for each reading in which an edit was not made (`operation` `approval_edits`, `outcome` `refused`, `article_id`, `platform_id`, `reading`, `edits_refused`, `graphic_edits_refused` and `broke_page`, whether the reading's edits broke the assembled page together).
+The approver itself writes one `approval edits refused` warn line for each reading in which an edit was not made (`operation` `approval_edits`, `outcome` `refused`, `article_id`, `platform_id`, `reading`, `edits_refused`, `graphic_edits_refused` and `broke_page`, whether the reading's edits broke the assembled page together).
+It writes it as soon as that reading's edits are settled, so the line is there even when the stage fails or its result is dropped and no event goes out.
 Neither the line nor the event ever carries the words an edit quoted, why it was refused or the assembly check's message.
 
 | Property | Value |

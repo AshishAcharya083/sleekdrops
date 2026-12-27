@@ -26,7 +26,6 @@ import {
   describeApproval,
   EDIT_REFUSED_MESSAGE,
   EDITS_BREAK_PAGE_MESSAGE,
-  logRefusedEdits,
 } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import type { ArticleRow, ContentBrief, ProductOffer, ResearchDossier, SeoReview, TopicRow } from './types.js';
@@ -149,7 +148,9 @@ async function decideThen(
 ) {
   const readings: ApproverInput[] = [];
   const closings: ClosingInput[] = [];
+  const { log, lines } = recordingLogger();
   const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
     read: async (_ctx, input) => {
       readings.push(input);
       const answer = answers[Math.min(readings.length, answers.length) - 1];
@@ -161,7 +162,7 @@ async function decideThen(
       return closing(input);
     },
   });
-  return { ...result, readings, closings };
+  return { ...result, readings, closings, lines };
 }
 
 /** The same, where the page is settled without a closing check. */
@@ -1354,13 +1355,6 @@ const breakingAssembly = async (): Promise<never> => {
   throw new AssemblyValidationError([{ message: brokenTitle, rule: 'contract', field: 'title', repairable: false, hits: [] }], '');
 };
 
-/** The warn lines a decision's refused edits are reported with, as an operator reads them. */
-function refusedLines(row: ArticleRow, result: { refusedEdits: Parameters<typeof logRefusedEdits>[2] }) {
-  const { log, lines } = recordingLogger();
-  logRefusedEdits(log, row, result.refusedEdits);
-  return lines;
-}
-
 test('each reading with a refused edit is one warn line of counts, and the decision counts them over every reading', async () => {
   const row = await pageWith(graphicBlockMarkdown(windCallout));
   const result = await decideThen(
@@ -1375,7 +1369,7 @@ test('each reading with a refused edit is one warn line of counts, and the decis
   ]);
   assert.deepEqual(approvalEditCounts(result), { graphic_edits: 1, edits_refused: 2, graphic_edits_refused: 1 });
 
-  const lines = refusedLines(row, result);
+  const { lines } = result;
   assert.deepEqual(lines, [
     {
       level: 'warn',
@@ -1414,7 +1408,9 @@ test('each reading with a refused edit is one warn line of counts, and the decis
 
 test('edits that break the assembled page together are each counted as refused, with the reading that asked for them', async () => {
   const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
   const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
     read: async () => reply({ issues: [], edits: [cutPrize, cutWind] }),
     close: async (_ctx, input) => clears()(input),
     assemble: breakingAssembly,
@@ -1426,7 +1422,6 @@ test('edits that break the assembled page together are each counted as refused, 
   );
   assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 6, graphic_edits_refused: 3 });
 
-  const lines = refusedLines(row, result);
   assert.deepEqual(
     lines.map(({ level, fields }) => [level, fields.reading, fields.edits_refused, fields.graphic_edits_refused, fields.broke_page]),
     [
@@ -1441,6 +1436,29 @@ test('edits that break the assembled page together are each counted as refused, 
   }
 });
 
+test('a refused edit is reported even when a later reading fails the stage', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
+  const answers = [reply({ edits: [cutWind, swapDay] }), new ClaudeUsageHoldError(new Date(), null)];
+  let readings = 0;
+  await assert.rejects(
+    decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+      log,
+      read: async () => {
+        const answer = answers[readings++];
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+      close: async (_ctx, input) => clears()(input),
+    }),
+    { name: 'ClaudeUsageHoldError' },
+  );
+  assert.deepEqual(
+    lines.map(({ level, message, fields }) => [level, message, fields.reading, fields.edits_refused]),
+    [['warn', 'approval edits refused', 1, 1]],
+  );
+});
+
 test('a decision with nothing refused reports no line and counts nothing refused', async () => {
   const row = await article();
   const result = await decideThen(
@@ -1450,6 +1468,6 @@ test('a decision with nothing refused reports no line and counts nothing refused
   );
   assert.equal(result.approval.decision, 'approved');
   assert.deepEqual(result.refusedEdits, []);
-  assert.deepEqual(refusedLines(row, result), []);
+  assert.deepEqual(result.lines, []);
   assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 0, graphic_edits_refused: 0 });
 });

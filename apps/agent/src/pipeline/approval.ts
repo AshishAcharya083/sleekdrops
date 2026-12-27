@@ -30,7 +30,7 @@ import { applyCuts, type EditableText } from '../content/cuts.js';
 import { offerEvidence } from '../content/offers.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { excerpt } from '../lib/excerpt.js';
-import type { Logger } from '../lib/log.js';
+import { createLogger, type Logger } from '../lib/log.js';
 import type { AGENT_EVENTS, AgentEventProperties } from '../lib/productEvents.js';
 import { plural } from '../lib/plural.js';
 import { UnusableJsonError, type UsageTracker } from '../llm/index.js';
@@ -91,6 +91,7 @@ export interface ApprovalDeps {
   close?: typeof runClosingCheck;
   assemble?: typeof assembleAfterCuts;
   now?: () => Date;
+  log?: Logger;
 }
 
 const COPIED_PASSAGE_ISSUES = Object.values(COPIED_PASSAGE_RULES).map((rule) => `${ISSUE_PREFIX.scan}${rule}`);
@@ -233,7 +234,13 @@ export async function decideApproval(
   tracker: UsageTracker,
   deps: ApprovalDeps = {},
 ): Promise<ApprovalResult> {
-  const { read = runApprover, close = runClosingCheck, assemble = assembleAfterCuts, now = () => new Date() } = deps;
+  const {
+    read = runApprover,
+    close = runClosingCheck,
+    assemble = assembleAfterCuts,
+    now = () => new Date(),
+    log = createLogger('pipeline'),
+  } = deps;
   let edited: ApprovalResult['edited'] = null;
   // An earlier run's edits are in the page this one reads.
   const editsBefore = article.approval?.edits ?? [];
@@ -328,7 +335,9 @@ export async function decideApproval(
     }
     const notMade = [...cut.refused, ...(brokePage ? cut.applied : [])];
     if (notMade.length > 0) {
-      refusedEdits.push({ reading, refused: notMade.length, graphic: notMade.filter(isGraphicEdit).length, brokePage });
+      const notMadeHere = { reading, refused: notMade.length, graphic: notMade.filter(isGraphicEdit).length, brokePage };
+      refusedEdits.push(notMadeHere);
+      logRefusedEdits(log, article, notMadeHere);
     }
 
     if (reading === MAX_READINGS) {
@@ -371,23 +380,25 @@ export function approvalEditCounts({ approval, refusedEdits }: Pick<ApprovalResu
 }
 
 /**
- * One warn line for each reading whose edits were not all made, written once
- * the decision has been stored. Counts and ids only: the words an edit quoted
- * and why it was refused can carry the draft's text.
+ * Written as soon as a reading's edits are known not to be made, so a refusal
+ * is on record even when the stage later fails. Counts and ids only: the words
+ * an edit quoted and why it was refused can carry the draft's text.
  */
-export function logRefusedEdits(log: Logger, article: Pick<ArticleRow, 'id' | 'platform_id'>, readings: readonly RefusedEdits[]): void {
-  for (const { reading, refused, graphic, brokePage } of readings) {
-    log.warn('approval edits refused', {
-      operation: 'approval_edits',
-      outcome: 'refused',
-      article_id: article.id,
-      platform_id: article.platform_id,
-      reading,
-      edits_refused: refused,
-      graphic_edits_refused: graphic,
-      broke_page: brokePage,
-    });
-  }
+function logRefusedEdits(
+  log: Logger,
+  article: Pick<ArticleRow, 'id' | 'platform_id'>,
+  { reading, refused, graphic, brokePage }: RefusedEdits,
+): void {
+  log.warn('approval edits refused', {
+    operation: 'approval_edits',
+    outcome: 'refused',
+    article_id: article.id,
+    platform_id: article.platform_id,
+    reading,
+    edits_refused: refused,
+    graphic_edits_refused: graphic,
+    broke_page: brokePage,
+  });
 }
 
 /** The approve session's line in the panel. */
