@@ -104,6 +104,17 @@ test("an ended deal page swaps its buy button for the ended notice and hides wha
   assert.equal(otherFollower.hidden, false);
 });
 
+test('a card with no end date is hidden only once it goes stale', () => {
+  const noEnd = (slug: string, staleAfter: string) =>
+    new FakeElement({ 'data-deal-card': '', 'data-deal-slug': slug, 'data-deal-stale-after': staleAfter });
+  const fresh = noEnd('fresh', '2026-12-28T01:00:00Z');
+  const stale = noEnd('stale', '2026-12-27T07:00:00Z');
+  markEndedDeals(asRoot(new FakeElement({}, [fresh, stale])), new Date('2026-12-27T08:00:00Z'));
+
+  assert.equal(fresh.hidden, false);
+  assert.equal(stale.hidden, true);
+});
+
 test('a deal whose times cannot be read is treated as ended', () => {
   const unreadable = card('unreadable', 'soon', LATER);
   markEndedDeals(asRoot(new FakeElement({}, [unreadable])), new Date('2026-12-27T07:00:00Z'));

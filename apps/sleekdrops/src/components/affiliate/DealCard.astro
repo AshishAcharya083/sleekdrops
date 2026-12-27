@@ -54,7 +54,7 @@ const { deal, listId, position } = Astro.props;
     {deal.priceWasHeldLabel && <span>{deal.priceWasHeldLabel}</span>}
     <span>{deal.priceCheckedLabel}</span>
   </div>
-  <span class="ends">{deal.ends}</span>
+  {deal.ends && <span class="ends">{deal.ends}</span>}
 </a>
 
 <style>

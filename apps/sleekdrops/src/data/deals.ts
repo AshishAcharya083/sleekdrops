@@ -44,10 +44,10 @@ interface DealBase {
   priceCheckedLabel: string;
   /** The page the last price check read. */
   checkedUrl: string;
-  /** "Ends 31 Dec, 11:59 pm AEDT". */
-  ends: string;
-  /** ISO instant for JSON-LD `validThrough` and the browser's expiry check. */
-  expiresAt: string;
+  /** "Ends 31 Dec, 11:59 pm AEDT"; undefined when the deal has no end date. */
+  ends?: string;
+  /** ISO instant for the browser's expiry check; undefined when the deal has no end date. */
+  expiresAt?: string;
   /** ISO instant 24 hours after the last price check, after which the deal is stale. */
   staleAfter: string;
   /** The deal's /go/ link. */
@@ -82,12 +82,12 @@ const dealRowSchema = z.object({
   category_slug: z.custom<CategorySlug>(isCategorySlug, { message: 'is not a SleekDrops category' }),
   go_slug: z.string().min(1),
   price_now_cents: z.number().int().positive(),
-  price_was_cents: z.number().int().positive().nullable(),
-  price_was_from: z.coerce.date().nullable(),
-  price_was_to: z.coerce.date().nullable(),
+  was_price_cents: z.number().int().positive().nullable(),
+  was_price_from: z.coerce.date().nullable(),
+  was_price_to: z.coerce.date().nullable(),
   price_checked_at: z.coerce.date(),
   checked_url: z.string().url(),
-  expires_at: z.coerce.date(),
+  expires_at: z.coerce.date().nullable(),
   featured: z.boolean(),
   created_at: z.coerce.date(),
 });
@@ -111,7 +111,7 @@ function discountLabel(nowCents: number, wasCents: number): string {
 }
 
 function wasPriceOf(row: DealRow): BackedWasPrice | NoWasPrice {
-  const { price_was_cents: wasCents, price_was_from: from, price_was_to: to } = row;
+  const { was_price_cents: wasCents, was_price_from: from, was_price_to: to } = row;
   if (wasCents === null || from === null || to === null || wasCents <= row.price_now_cents) return {};
   return {
     priceWas: price(wasCents),
@@ -120,6 +120,11 @@ function wasPriceOf(row: DealRow): BackedWasPrice | NoWasPrice {
     priceWasTo: to,
     priceWasHeldLabel: `${row.retailer}'s price from ${formatSydneyDay(from)} to ${formatSydneyDay(to)}`,
   };
+}
+
+function endOf(expiresAt: Date | null): Pick<DealBase, 'ends' | 'expiresAt'> {
+  if (expiresAt === null) return {};
+  return { ends: `Ends ${formatSydneyTime(expiresAt)}`, expiresAt: expiresAt.toISOString() };
 }
 
 function dealOf(row: DealRow): Deal {
@@ -135,8 +140,7 @@ function dealOf(row: DealRow): Deal {
     priceCheckedAt: row.price_checked_at,
     priceCheckedLabel: `Price checked ${formatSydneyTime(row.price_checked_at)} at ${row.retailer}`,
     checkedUrl: row.checked_url,
-    ends: `Ends ${formatSydneyTime(row.expires_at)}`,
-    expiresAt: row.expires_at.toISOString(),
+    ...endOf(row.expires_at),
     staleAfter: dealStaleAfter(row.price_checked_at).toISOString(),
     href: `/go/${row.go_slug}`,
     category: row.category_slug,

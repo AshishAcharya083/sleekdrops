@@ -18,9 +18,9 @@ function row(slug: string, fields: Record<string, unknown> = {}) {
     category_slug: 'home',
     go_slug: `${slug}-jb`,
     price_now_cents: 89_900,
-    price_was_cents: null,
-    price_was_from: null,
-    price_was_to: null,
+    was_price_cents: null,
+    was_price_from: null,
+    was_price_to: null,
     price_checked_at: '2026-12-27T01:30:00+00:00',
     checked_url: 'https://www.jbhifi.com.au/products/dyson-v15-detect',
     expires_at: '2026-12-31T12:59:00+00:00',
@@ -31,9 +31,9 @@ function row(slug: string, fields: Record<string, unknown> = {}) {
 }
 
 const BACKED = {
-  price_was_cents: 119_900,
-  price_was_from: '2026-11-01T02:00:00+00:00',
-  price_was_to: '2026-12-20T21:00:00+00:00',
+  was_price_cents: 119_900,
+  was_price_from: '2026-11-01T02:00:00+00:00',
+  was_price_to: '2026-12-20T21:00:00+00:00',
 };
 
 const slugs = (cache: unknown) => dealsFromCache(cache, NOW).map((deal) => deal.slug);
@@ -52,6 +52,14 @@ test('an expired deal is left out', () => {
   assert.deepEqual(slugs({ deals: [row('expired', { expires_at: '2026-12-27T06:00:00+00:00' }), row('open')] }), ['open']);
 });
 
+test('a deal with no end date lists with no end, until it goes stale', () => {
+  const [deal] = dealsFromCache({ deals: [row('no-end', { expires_at: null })] }, NOW);
+  assert.equal(deal?.ends, undefined);
+  assert.equal(deal?.expiresAt, undefined);
+  assert.equal(deal?.staleAfter, '2026-12-28T01:30:00.000Z');
+  assert.deepEqual(slugs({ deals: [row('no-end-stale', { expires_at: null, price_checked_at: '2026-12-26T06:00:00+00:00' })] }), []);
+});
+
 test('a deal last checked 24 hours or more before the build is left out as stale', () => {
   const cache = {
     deals: [
@@ -63,7 +71,7 @@ test('a deal last checked 24 hours or more before the build is left out as stale
 });
 
 test('a deal that is not live is left out even if the read let it through', () => {
-  assert.deepEqual(slugs({ deals: [row('down', { status: 'taken-down' }), row('ended', { status: 'ended' })] }), []);
+  assert.deepEqual(slugs({ deals: [row('down', { status: 'taken_down' }), row('ended', { status: 'ended' })] }), []);
 });
 
 test('a backed was-price shows with the discount worked out from it and the dates it held', () => {
@@ -74,9 +82,9 @@ test('a backed was-price shows with the discount worked out from it and the date
 });
 
 test('a discount under one per cent is given in dollars, never rounded up', () => {
-  const [small] = dealsFromCache({ deals: [row('small', { ...BACKED, price_now_cents: 99_550, price_was_cents: 100_000 })] }, NOW);
+  const [small] = dealsFromCache({ deals: [row('small', { ...BACKED, price_now_cents: 99_550, was_price_cents: 100_000 })] }, NOW);
   assert.equal(small?.discountLabel, 'A$4.50 off');
-  const [floored] = dealsFromCache({ deals: [row('floored', { ...BACKED, price_now_cents: 80_100, price_was_cents: 100_000 })] }, NOW);
+  const [floored] = dealsFromCache({ deals: [row('floored', { ...BACKED, price_now_cents: 80_100, was_price_cents: 100_000 })] }, NOW);
   assert.equal(floored?.discountLabel, '19% off');
 });
 

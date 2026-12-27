@@ -58,7 +58,7 @@ const d = todaysDrop;
     </p>
   </div>
   <div class="drop-cta">
-    <span class="ends">{d.ends}</span>
+    {d.ends && <span class="ends">{d.ends}</span>}
     <Button
       href={`/deals/${d.slug}`}
       variant="accent"

@@ -1,6 +1,6 @@
 // Hides deals that have ended since the page was built. A deal is any element
-// with data-deal-expires-at and data-deal-stale-after (ISO 8601 instants, from
-// src/data/deals.ts) and data-deal-slug. Once either time has passed it carries
+// with data-deal-stale-after and data-deal-slug, and data-deal-expires-at unless
+// it has no end date (ISO 8601 instants, from src/data/deals.ts). Once either time has passed it carries
 // data-deal-ended, and then:
 //   - a card ([data-deal-card]) is hidden;
 //   - its buy controls ([data-deal-buy]) are hidden and its ended notices
@@ -14,10 +14,11 @@ import { hasDealEnded } from '../lib/deal-expiry.ts';
 
 export function markEndedDeals(root: ParentNode, now: Date): void {
   const endedSlugs = new Set<string>();
-  for (const deal of root.querySelectorAll<HTMLElement>('[data-deal-expires-at]')) {
+  for (const deal of root.querySelectorAll<HTMLElement>('[data-deal-stale-after]')) {
+    const { dealExpiresAt, dealStaleAfter } = deal.dataset;
     const ends = {
-      expiresAt: new Date(deal.dataset.dealExpiresAt ?? ''),
-      staleAfter: new Date(deal.dataset.dealStaleAfter ?? ''),
+      expiresAt: dealExpiresAt === undefined ? null : new Date(dealExpiresAt),
+      staleAfter: new Date(dealStaleAfter ?? ''),
     };
     if (!hasDealEnded(ends, now)) continue;
     deal.setAttribute('data-deal-ended', '');

@@ -6,7 +6,7 @@ import { DEAL_STALE_AFTER_HOURS, dealStaleAfter, hasDealEnded, isDealLive } from
 
 const NOW = new Date('2026-12-27T06:00:00Z');
 
-function deal(fields: Partial<{ status: string; expiresAt: Date; priceCheckedAt: Date }> = {}) {
+function deal(fields: Partial<{ status: string; expiresAt: Date | null; priceCheckedAt: Date }> = {}) {
   return {
     status: 'live',
     expiresAt: new Date('2026-12-31T13:00:00Z'),
@@ -35,8 +35,13 @@ test('a deal is not live from the moment it expires', () => {
   assert.equal(isDealLive(deal({ expiresAt: new Date('2026-12-27T06:00:01Z') }), NOW), true);
 });
 
+test('a deal with no end date never expires, but still goes stale', () => {
+  assert.equal(isDealLive(deal({ expiresAt: null }), NOW), true);
+  assert.equal(isDealLive(deal({ expiresAt: null, priceCheckedAt: new Date('2026-12-26T06:00:00Z') }), NOW), false);
+});
+
 test('a deal taken down or ended is not live however fresh its check', () => {
-  assert.equal(isDealLive(deal({ status: 'taken-down' }), NOW), false);
+  assert.equal(isDealLive(deal({ status: 'taken_down' }), NOW), false);
   assert.equal(isDealLive(deal({ status: 'ended' }), NOW), false);
 });
 

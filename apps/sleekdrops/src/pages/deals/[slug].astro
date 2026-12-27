@@ -79,7 +79,7 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
         >
           View deal at {deal.retailer}
         </Button>
-        <p class="ends">{deal.ends}</p>
+        {deal.ends && <p class="ends">{deal.ends}</p>}
       </div>
       <p class="ended-notice" data-deal-ended-notice hidden>
         This deal has ended. <a href="/deals">See today's deals</a>

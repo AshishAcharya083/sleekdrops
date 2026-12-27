@@ -141,8 +141,8 @@ const posts = await selectAll('posts', 'slug,frontmatter_json,body_md', 'slug.as
 const links = await selectAll('affiliate_links', 'slug,default_url,regions_json,note', 'slug.asc', affiliateLinksFilter());
 const deals = await selectAll(
   'deals',
-  'slug,status,title,description,brand,brand_mark,retailer,category_slug,go_slug,price_now_cents,price_was_cents,' +
-    'price_was_from,price_was_to,price_checked_at,checked_url,expires_at,featured,created_at',
+  'slug,status,title,description,brand,brand_mark,retailer,category_slug,go_slug,price_now_cents,was_price_cents,' +
+    'was_price_from,was_price_to,price_checked_at,checked_url,expires_at,featured,created_at',
   'created_at.desc,slug.asc',
   dealsFilter(),
   { emptyWhenNotCreated: true },
