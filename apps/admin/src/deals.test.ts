@@ -33,17 +33,30 @@ test('the tab asks for as many deals as the agent lists at once', () => {
   assert.equal(DEALS_LIST_LIMIT, 200);
 });
 
-test('a live deal the site shows reads as live, and one it hides reads as hidden as stale', () => {
-  assert.equal(dealStatusBadge({ status: 'live', is_live: true }).label, 'Live');
-  assert.equal(dealStatusBadge({ status: 'live', is_live: true }).tone, 'green');
-  assert.equal(dealStatusBadge({ status: 'live', is_live: false }).label, 'Hidden as stale');
-  assert.equal(dealStatusBadge({ status: 'live', is_live: false }).tone, 'amber');
+const NOW = new Date('2026-12-27T09:00:00.000Z');
+const OPEN_ENDED = { expires_at: null };
+
+test('a live deal the site shows reads as live, and one it hides unchecked reads as hidden as stale', () => {
+  assert.equal(dealStatusBadge({ status: 'live', is_live: true, ...OPEN_ENDED }, NOW).label, 'Live');
+  assert.equal(dealStatusBadge({ status: 'live', is_live: true, ...OPEN_ENDED }, NOW).tone, 'green');
+  assert.equal(dealStatusBadge({ status: 'live', is_live: false, ...OPEN_ENDED }, NOW).label, 'Hidden as stale');
+  assert.equal(dealStatusBadge({ status: 'live', is_live: false, ...OPEN_ENDED }, NOW).tone, 'amber');
+  assert.equal(
+    dealStatusBadge({ status: 'live', is_live: false, expires_at: '2026-12-28T00:00:00.000Z' }, NOW).label,
+    'Hidden as stale',
+  );
+});
+
+test('a live deal the site hides because its end has passed reads as past its end', () => {
+  const ended = { status: 'live', is_live: false, expires_at: '2026-12-27T08:59:59.000Z' } as const;
+  assert.equal(dealStatusBadge(ended, NOW).label, 'Past its end');
+  assert.equal(dealStatusBadge(ended, NOW).tone, 'amber');
 });
 
 test('an ended or taken-down deal reads as such whatever its liveness says', () => {
-  assert.equal(dealStatusBadge({ status: 'ended', is_live: false }).label, 'Ended');
-  assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false }).label, 'Taken down');
-  assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false }).tone, 'red');
+  assert.equal(dealStatusBadge({ status: 'ended', is_live: false, ...OPEN_ENDED }, NOW).label, 'Ended');
+  assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false, ...OPEN_ENDED }, NOW).label, 'Taken down');
+  assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false, ...OPEN_ENDED }, NOW).tone, 'red');
 });
 
 test('only a deal the site shows links to its live page; any other shows its slug as text', () => {

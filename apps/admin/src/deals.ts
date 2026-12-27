@@ -35,13 +35,23 @@ const HIDDEN_AS_STALE: ToneBadgeValue = {
   tone: 'amber',
   glyph: '◷',
   label: 'Hidden as stale',
-  title: 'Not price-checked in the last 24 hours, or past its end, so the site leaves it out',
+  title: 'Not price-checked in the last 24 hours, so the site leaves it out',
 };
 
-/** The pill a deal wears: its stored status, except a live deal the site is not showing. */
-export function dealStatusBadge(deal: Pick<Deal, 'status' | 'is_live'>): ToneBadgeValue {
-  if (deal.status === 'live' && !deal.is_live) return HIDDEN_AS_STALE;
-  return STATUS_BADGES[deal.status];
+const PAST_ITS_END: ToneBadgeValue = {
+  tone: 'amber',
+  glyph: '◷',
+  label: 'Past its end',
+  title: 'Its end date has passed, so the site leaves it out',
+};
+
+const isPastItsEnd = (deal: Pick<Deal, 'expires_at'>, now: Date): boolean =>
+  deal.expires_at !== null && Date.parse(deal.expires_at) <= now.getTime();
+
+/** The pill a deal wears: its stored status, except a live deal the site is not showing, and why. */
+export function dealStatusBadge(deal: Pick<Deal, 'status' | 'is_live' | 'expires_at'>, now: Date): ToneBadgeValue {
+  if (deal.status !== 'live' || deal.is_live) return STATUS_BADGES[deal.status];
+  return isPastItsEnd(deal, now) ? PAST_ITS_END : HIDDEN_AS_STALE;
 }
 
 /** The deal's page on the live site while the site shows it, or null, so the slug renders as text. */

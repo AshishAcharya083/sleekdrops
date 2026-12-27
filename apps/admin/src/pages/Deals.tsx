@@ -243,7 +243,7 @@ function DealRow({
       </td>
       <td data-label="Status">
         <span className="deal-status">
-          <ToneBadge value={dealStatusBadge(deal)} />
+          <ToneBadge value={dealStatusBadge(deal, new Date())} />
           {reason && <span className="muted deal-reason">{reason}</span>}
         </span>
       </td>

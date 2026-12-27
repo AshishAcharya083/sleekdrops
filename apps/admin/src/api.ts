@@ -611,6 +611,8 @@ export interface Deal {
   was_price_from: string | null;
   was_price_to: string | null;
   price_checked_at: string;
+  /** When the deal ends, as an ISO instant; null when it runs until taken down or ended. */
+  expires_at: string | null;
   status: DealStatus;
   /** Who or what took the deal down; null unless it is taken down. */
   taken_down_reason: string | null;
