@@ -6,13 +6,15 @@
 // AsyncLocalStorage like the call trace, so nothing outside `withModelStub`
 // can ever be answered by it.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ChatImage } from './index.js';
 
 /** One request an agent made of a model, as the stub sees it. */
 export interface StubbedCall {
-  kind: 'chat' | 'vision' | 'image';
+  kind: 'chat' | 'image';
   model: string;
   system?: string;
   prompt: string;
+  images?: readonly ChatImage[];
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;

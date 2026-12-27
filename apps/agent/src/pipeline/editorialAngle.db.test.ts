@@ -96,7 +96,6 @@ test('every article stage has an agent, and every prompt stage an engine', () =>
   assert.equal(STAGE_AGENT.angle, 'angle_editor');
   for (const [stage, agent] of Object.entries(STAGE_AGENT)) {
     if (NO_LLM_AGENTS.has(agent)) continue;
-    if (agent === 'image_agent') continue; // pinned to Gemini, by capability
     assert.ok(ENGINE_AGENTS.has(agent), `${stage} runs ${agent}, which no engine claims`);
   }
 });

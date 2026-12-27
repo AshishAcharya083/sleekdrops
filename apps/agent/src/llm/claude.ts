@@ -21,7 +21,7 @@
 // repo — so a CLAUDE.md or a ~/.claude/settings.json on the host can never
 // change what a published article says.
 import { tmpdir } from 'node:os';
-import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
 import {
@@ -32,7 +32,7 @@ import {
   type RateLimitInfo,
 } from './claudeUsage.js';
 import { VERIFY_TOOLS, verificationServer } from './searchTools.js';
-import type { AuthMode, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
+import type { AuthMode, ChatImage, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
 
 /**
  * Turn budget when search is on. Generous enough for a handful of searches and
@@ -152,6 +152,34 @@ export function queryOptions(
   };
 }
 
+/**
+ * What a run is asked. The SDK takes a picture only as message content, so a
+ * prompt with pictures goes in as a stream of one message.
+ */
+export function claudePrompt(text: string, images: readonly ChatImage[] = []): string | AsyncIterable<SDKUserMessage> {
+  return images.length === 0 ? text : messageWithImages(text, images);
+}
+
+async function* messageWithImages(text: string, images: readonly ChatImage[]): AsyncGenerator<SDKUserMessage> {
+  yield {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.flatMap(({ label, jpeg }) => [
+          { type: 'text' as const, text: label },
+          {
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: jpeg.toString('base64') },
+          },
+        ]),
+        { type: 'text', text },
+      ],
+    },
+  };
+}
+
 /** What a caller hears from a run while it goes. */
 export interface ClaudeRunHooks {
   /**
@@ -268,7 +296,7 @@ export async function claudeChat(
 
   const abort = new AbortController();
   const run = query({
-    prompt,
+    prompt: claudePrompt(prompt, opts.images),
     options: { ...queryOptions(opts, model, env), abortController: abort },
   });
 

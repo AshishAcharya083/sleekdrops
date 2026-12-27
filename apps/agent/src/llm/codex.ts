@@ -33,6 +33,7 @@ import { join } from 'node:path';
 import {
   Codex,
   type CodexOptions,
+  type Input,
   type RunResult,
   type ThreadOptions,
   type TurnOptions,
@@ -206,6 +207,8 @@ export interface CodexRunDir {
   home: string;
   /** The working directory: empty, outside any repository. */
   work: string;
+  /** Write pictures where the CLI can attach them from. Returns their paths, in order. */
+  savePictures(jpegs: readonly Buffer[]): Promise<string[]>;
   /** auth.json as the CLI left it, or null when there is none. */
   readLogin(): Promise<string | null>;
   /** Delete everything the run wrote, the login included. */
@@ -226,6 +229,7 @@ export async function prepareCodexRun(credential: CodexCredential): Promise<Code
   const root = await mkdtemp(join(tmpdir(), RUN_DIR_PREFIX));
   const home = join(root, 'home');
   const work = join(root, 'work');
+  const pictures = join(root, 'pictures');
   const loginPath = join(home, 'auth.json');
   try {
     await mkdir(home, { mode: 0o700 });
@@ -240,6 +244,12 @@ export async function prepareCodexRun(credential: CodexCredential): Promise<Code
   return {
     home,
     work,
+    savePictures: async (jpegs) => {
+      await mkdir(pictures, { mode: 0o700, recursive: true });
+      const paths = jpegs.map((_, i) => join(pictures, `${i + 1}.jpg`));
+      await Promise.all(paths.map((path, i) => writeFile(path, jpegs[i], { mode: 0o600 })));
+      return paths;
+    },
     readLogin: async () => {
       try {
         return await readFile(loginPath, 'utf8');
@@ -341,8 +351,25 @@ export interface CodexLoginStore {
 /** The slice of the Codex SDK one run uses, so a test can stand in for the CLI. */
 export interface CodexClient {
   startThread(options: ThreadOptions): {
-    run(input: string, turnOptions?: TurnOptions): Promise<Pick<RunResult, 'finalResponse' | 'usage'>>;
+    run(input: Input, turnOptions?: TurnOptions): Promise<Pick<RunResult, 'finalResponse' | 'usage'>>;
   };
+}
+
+/**
+ * What a run is asked. The CLI attaches pictures as files, apart from the text,
+ * so the text names them in the order they are attached.
+ */
+async function codexInput(
+  prompt: string,
+  images: ChatOptions['images'] = [],
+  run: Pick<CodexRunDir, 'savePictures'>,
+): Promise<Input> {
+  if (images.length === 0) return prompt;
+  const paths = await run.savePictures(images.map(({ jpeg }) => jpeg));
+  return [
+    { type: 'text', text: `The attached pictures are, in order: ${images.map(({ label }) => label).join(', ')}.\n\n${prompt}` },
+    ...paths.map((path) => ({ type: 'local_image' as const, path })),
+  ];
 }
 
 export interface CodexDeps {
@@ -410,13 +437,14 @@ async function runCodex(
   try {
     const codex = createCodex(codexClientOptions(credential, run, opts.system));
     const thread = codex.startThread(codexThreadOptions(opts, model, run));
+    const input = await codexInput(prompt, opts.images, run);
     const abort = new AbortController();
     let expired: Error | undefined;
     let turn: Pick<RunResult, 'finalResponse' | 'usage'>;
     try {
       turn = await withDeadline(
         TIMEOUT_MS,
-        () => thread.run(prompt, { signal: abort.signal }),
+        () => thread.run(input, { signal: abort.signal }),
         () => {
           // The abort kills the CLI child process.
           abort.abort();
