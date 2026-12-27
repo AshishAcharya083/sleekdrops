@@ -981,6 +981,24 @@ test('a last cut that is refused holds the page, even when another one changed t
   assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
+test('so does one in a graphic, where another took out part of its words', async () => {
+  const callout = {
+    type: 'callout',
+    title: 'The first event',
+    alt: 'Who the first event suits.',
+    sources: [{ label: 'PGA Tour', url: SCHEDULE_URL }],
+    assumptions: [],
+    data: { tone: 'note', text: 'Hawaii favours long hitters in the wind.' },
+  };
+  const wind = { field: 'graphic' as const, original: ' in the wind', replacement: '' };
+  const hitters = { ...wind, original: 'favours long hitters in the wind' };
+  const last = reply({ problems: [{ quote: hitters.original, why: 'The research does not say so.' }], edits: [wind, hitters] });
+  const { approval } = await decideThen(await pageWith(graphicBlockMarkdown(callout), [DEK_ISSUE]), [reply(), reply(), last], clears());
+  assert.equal(approval.decision, 'held');
+  assert.deepEqual(approval.edits.map(({ before }) => before), [wind.original]);
+  assert.match(approval.reasons.join('\n'), /^The cut of "favours long hitters in the wind"[^"]* was refused: no title, alt or printed text /m);
+});
+
 test('edits that keep breaking the assembled page hold it, with what broke', async () => {
   const row = await article();
   const notes: string[][] = [];
@@ -1014,32 +1032,40 @@ test('a cut that leaves words the site may not print is not made, and nothing is
 test('a price cut from a graphic has to go from its text version too, and the approver is told when it did not', async () => {
   const seenAt = '2026-12-24T19:30:00+11:00';
   const url = 'https://odds.example.com/golf/winner';
-  const [first, second] = [{ label: 'Player A', decimalOdds: 4.5 }, { label: 'Player B', decimalOdds: 9.5 }];
+  const [first, second, third] = [
+    { label: 'Player A', decimalOdds: 4.5 },
+    { label: 'Player B', decimalOdds: 9.5 },
+    { label: 'Player C', decimalOdds: 11.5 },
+  ];
   const odds = {
     type: 'implied-chance-bar',
-    title: 'The two shortest prices',
-    alt: 'Player A 4.50, Player B 9.50.',
+    title: 'The shortest prices',
+    alt: 'Player A 4.50, Player B 9.50, Player C 11.50.',
     sources: [{ label: 'Odds Example', url }],
     assumptions: [],
-    data: { seenAt, timeZone: 'Australia/Sydney', selections: [first, second] },
+    data: { seenAt, timeZone: 'Australia/Sydney', selections: [first, second, third] },
   };
-  const priceObservations = [first, second].map(({ label, decimalOdds }) => (
+  const priceObservations = [first, second, third].map(({ label, decimalOdds }) => (
     { product: label, value: decimalOdds, currency: 'unknown', retailer: 'Odds Example', dateChecked: '2026-12-24', sourceUrl: url, observedAt: seenAt }
   ));
   const row = { ...(await pageWith(graphicBlockMarkdown(odds), [claim('Player B 9.50', 'price')])), research: { ...research, priceObservations } };
-  const label = { field: 'graphic' as const, original: 'Player B', replacement: '' };
-  const textVersion = { ...label, original: ', Player B 9.50' };
-  const open = verdict({ verdict: 'open', why: 'That price is for another event.' });
+  const cut = (original: string) => ({ field: 'graphic' as const, original, replacement: '' });
+  const labels = [cut('Player B'), cut('Player C')];
+  const all = [...labels, cut(', Player B 9.50, Player C 11.50')];
+  const open = verdict({ verdict: 'open', why: 'Those prices are for another event.' });
 
   const { approval, edited, readings } = await decideThen(
     row,
-    [reply({ issues: [open], edits: [label] }), reply({ issues: [open], edits: [label, textVersion] }), reply({ issues: [verdict()] })],
+    [reply({ issues: [open], edits: labels }), reply({ issues: [open], edits: all }), reply({ issues: [verdict()] })],
     clears(),
   );
-  assert.equal(readings[1].page.body, readings[0].page.body, 'the first cut was not kept');
-  assert.match(readings[1].notes.join(), /^The edits break the page together, so none of them was made: graphic 1 \(line \d+\): alt quotes 9\.5, /);
+  assert.equal(readings[1].page.body, readings[0].page.body, 'the first cuts were not kept');
+  assert.match(
+    readings[1].notes.join(),
+    /^The edits break the page together, so none of them was made: graphic 1 \(line \d+\): alt quotes 9\.5, .*; graphic 1 \(line \d+\): alt quotes 11\.5, /,
+  );
   assert.equal(approval.decision, 'approved');
-  assert.deepEqual(approval.edits, [label, textVersion].map(({ field, original }) => ({ field, before: original, after: '' })));
+  assert.deepEqual(approval.edits, all.map(({ field, original }) => ({ field, before: original, after: '' })));
   const [block] = graphicBlocks(edited?.article.draft_md ?? '');
   assert.deepEqual(JSON.parse(block.json ?? ''), { ...odds, alt: 'Player A 4.50.', data: { ...odds.data, selections: [first] } });
 });

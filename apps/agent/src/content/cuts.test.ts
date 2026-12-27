@@ -232,6 +232,7 @@ test('a paragraph cut to nothing leaves no hole behind', () => {
 test('the title and the dek can be reworded but not emptied', () => {
   assert.equal(edited(': What $50 Buys', '', 'title'), 'Best Stubby Holders');
   assert.equal(edited('Two holders under $50, and the one', 'The holder', 'dek'), 'The holder that keeps a can cold longest.');
+  assert.equal(edited(PAGE.dek, ' Two holders under $50. ', 'dek'), 'Two holders under $50.');
   assert.equal(refusal(PAGE.dek, '', 'dek'), EDIT_REFUSED.emptyHeadline);
   assert.equal(refusal('cold ', '', 'title', { ...PAGE, title: 'A cold can is a cold drink' }), EDIT_REFUSED.repeated);
   assert.equal(refusal(':', '', 'title'), EDIT_REFUSED.notFound, 'a stop alone is no words');
@@ -512,6 +513,13 @@ test('an edit to the body leaves the graphics alone, and one to a graphic the bo
   assert.equal(refusal('It costs $24.95.', '', 'graphic', DRAWN), EDIT_REFUSED.notInGraphic);
   const { page } = applyCuts(DRAWN, [edit('Both cost under $50.', '', 'graphic')]);
   assert.ok(page.body.includes(BODY));
+
+  // Words that went from a graphic can still have to go from the running text.
+  const [bunnings, kmart] = TILES.data.tiles;
+  const tiles = { ...TILES, data: { tiles: [bunnings, { ...kmart, label: 'Aldi' }] } };
+  const named = { ...PAGE, body: `${BODY}\n\nThe Aldi one leaks.\n\n${graphicBlockMarkdown(tiles)}` };
+  const { applied } = applyCuts(named, [edit('Aldi', '', 'graphic'), edit('Aldi')]);
+  assert.deepEqual(applied.map(({ field }) => field), ['graphic', 'body']);
 });
 
 test('a claim is cut from what a graphic shows and from its text version', () => {
@@ -546,12 +554,7 @@ test('a label that is quoted whole is cut alone, with what it labels', () => {
     graphics: [TAKEAWAYS, { ...TILES, alt, data: { tiles: [bunnings] } }],
     refused: [],
   });
-  // Listed twice, the second is for the text version when the words stand there too, and asks for nothing when they do not.
-  assert.deepEqual(drawnAfter([['Kmart'], ['Kmart']]).graphics[1], {
-    ...TILES,
-    alt: 'Bunnings 40 minutes, 25 minutes, and not one was tested in the sun.',
-    data: { tiles: [bunnings] },
-  });
+  assert.deepEqual(drawnAfter([['Kmart'], ['Kmart']]), { graphics: [TAKEAWAYS, { ...TILES, data: { tiles: [bunnings] } }], refused: [] });
   assert.deepEqual(drawnAfter([[', Kmart 25 minutes'], [', Kmart 25 minutes']]), { graphics: [TAKEAWAYS, { ...TILES, alt }], refused: [] });
 
   // Which of two is meant cannot be told, also not once one of them is gone or has come to read like the other.
@@ -561,6 +564,52 @@ test('a label that is quoted whole is cut alone, with what it labels', () => {
   const alike = { ...TILES, data: { tiles: [bunnings, { ...kmart, label: 'Bunnings (small)' }] } };
   const page = { ...DRAWN, body: `${BODY}\n\n${graphicBlockMarkdown(alike)}` };
   assert.deepEqual(drawnAfter([[' (small)'], ['Bunnings']], page).refused, [EDIT_REFUSED.sameLabels]);
+});
+
+test('the stop of an abbreviation makes no sentence of a label', () => {
+  const [bunnings, kmart] = TILES.data.tiles;
+  for (const label of ['Kmart Ltd.', 'Open to 7 p.m.']) {
+    const tiles = { ...TILES, alt: `Bunnings 40 minutes, ${label} 25 minutes.`, data: { tiles: [bunnings, { ...kmart, label }] } };
+    const page = { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(tiles)}` };
+    assert.deepEqual(drawnAfter([[label]], page), { graphics: [{ ...tiles, data: { tiles: [bunnings] } }], refused: [] }, label);
+    const twice = { ...page, body: `${page.body}\n\n${graphicBlockMarkdown(tiles)}` };
+    assert.deepEqual(drawnAfter([[label]], twice), { graphics: [tiles, tiles], refused: [EDIT_REFUSED.sameLabels] }, label);
+  }
+});
+
+test('what stood in a row goes with the row, and only a sentence it said is looked for elsewhere', () => {
+  const [first, recall, last] = [
+    { label: 'The first model is published', when: '2004' },
+    { label: 'Its author recalls it', when: '2007', detail: 'He blamed the scorers.' },
+    { label: 'Another one follows', when: '2012' },
+  ];
+  const steps = { ...TILES, type: 'steps', title: 'How the models came', alt: 'Three models. He blamed the scorers.', data: { steps: [first, recall, last] } };
+  const points = ['The first model was recalled in 2007 over its bias.', 'Another followed in 2012.'];
+  const said = { ...TAKEAWAYS, alt: points.join(' '), data: { points } };
+  const page = { ...PAGE, body: `${graphicBlockMarkdown(said)}\n\n${BODY}\n\n${graphicBlockMarkdown(steps)}` };
+
+  const without = { ...steps, data: { steps: [first, last] } };
+  assert.deepEqual(drawnAfter([[recall.label], ['2007']], page), { graphics: [said, without], refused: [] });
+  assert.deepEqual(drawnAfter([[recall.label], ['He blamed the scorers.']], page), {
+    graphics: [said, { ...without, alt: 'Three models.' }],
+    refused: [],
+  });
+  assert.deepEqual(drawnAfter([[steps.title], ['2012']], page), { graphics: [said], refused: [] });
+  // Only the row said it: there is nothing left to do.
+  const quiet = { ...page, body: page.body.replace(' He blamed the scorers."', '"') };
+  assert.deepEqual(drawnAfter([[recall.label], ['He blamed the scorers.'], [' the scorers']], quiet), {
+    graphics: [said, { ...without, alt: 'Three models.' }],
+    refused: [],
+  });
+});
+
+test('words an earlier edit left part of are not gone with it', () => {
+  const all = 'the only published warranty, 12 months';
+  for (const earlier of [['the only published warranty', 'a published warranty'], [', 12 months']] as const) {
+    assert.deepEqual(drawnAfter([earlier, [all]]).refused, [EDIT_REFUSED.notInGraphic]);
+    assert.deepEqual(drawnAfter([earlier, [all, 'a warranty']]).refused, [EDIT_REFUSED.notInGraphic]);
+  }
+  assert.deepEqual(drawnAfter([[', 12 months'], ['12 months']]).refused, []);
 });
 
 test('a graphic is quoted as the page shows it, where a quotation mark has a stroke before it', () => {
@@ -600,6 +649,22 @@ test('the words of a graphic follow the rules of every other text', () => {
   assert.equal(why('Bunnings keeps a can cold', 'Kmart keeps it cold'), EDIT_REFUSED.name);
   assert.equal(why('its "ice" sleeve on', 'its "ice sleeve on'), EDIT_REFUSED.markup);
   assert.equal(why('and not one was tested', 'and one was tested'), EDIT_REFUSED.negation);
+
+  // A cell that is all "No" leaves no words without one: it goes with its row.
+  const [first, second] = [{ label: 'Fits a bottle', values: ['No', 'Yes'] }, { label: 'Floats', values: ['Yes', 'Yes'] }];
+  const table = { ...TILES, type: 'comparison', data: { columns: ['Bunnings', 'Kmart'], rows: [first, second] } };
+  const page = { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(table)}` };
+  assert.deepEqual(drawnAfter([['No']], page), { graphics: [{ ...table, data: { ...table.data, rows: [second] } }], refused: [] });
+  // One that answers what stays beside it does not.
+  const asked = { ...table, data: { ...table.data, rows: [{ ...first, label: 'Fits a bottle? No' }] } };
+  assert.deepEqual(drawnAfter([[' No']], { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(asked)}` }).refused, [EDIT_REFUSED.negation]);
+});
+
+test('a name that stands only in an address is new to the page', () => {
+  assert.equal(refusal('**Kmart:**', '**Bunnings:**'), EDIT_REFUSED.name, 'a link to /go/bunnings-holder');
+  const cited = { ...TILES, sources: [{ label: 'Prices', url: 'https://www.anaconda.com.au/holders' }] };
+  const page = { ...PAGE, body: `${BODY}\n\n${graphicBlockMarkdown(cited)}` };
+  assert.equal(refusal('Bunnings', 'Anaconda', 'graphic', page), EDIT_REFUSED.name);
 });
 
 test('the edits of every round together share one allowance', () => {

@@ -756,6 +756,10 @@ test('a text that is cut takes along only what cannot do without it', () => {
   const [battery] = specs.data.rows;
   const twoRows = { ...specs, data: { ...specs.data, rows: [battery, { label: 'Weight', values: ['640 g', '900 g'] }] } };
   assert.deepEqual(withoutTexts(twoRows, '900 g'), specs, 'a row has a value for every product or goes');
+  const rows = twoRows.data.rows.map(({ label, values: [splash, wave] }) => ({ label, values: [splash, 'Unknown', wave] }));
+  const [splash, wave] = specs.data.products;
+  const threeProducts = { ...twoRows, data: { products: [splash, 'Drift', wave], rows } };
+  assert.deepEqual(withoutTexts(threeProducts, 'Drift'), twoRows, 'a product takes its value out of every row');
 
   assert.deepEqual(withoutTexts(worm, 'Wicket'), { ...worm, data: { ...worm.data, markers: [] } });
   const [dot, second, wicket] = pitchMap.data.marks;

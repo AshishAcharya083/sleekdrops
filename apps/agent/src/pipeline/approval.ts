@@ -292,7 +292,8 @@ export async function decideApproval(
         changedSince = true;
       } catch (err) {
         if (!(err instanceof AssemblyValidationError)) throw err;
-        refusals.push(`The edits break the page together, so none of them was made: ${err.problems[0].message}.`);
+        const broken = err.problems.map(({ message }) => message).join('; ');
+        refusals.push(`The edits break the page together, so none of them was made: ${broken}.`);
       }
     }
 

@@ -107,10 +107,11 @@ The model answers and code decides what the answer comes to
   Fewer words can still say something else ("has" for "lacks"), which no rule here
   sees: that is what the next reading and the closing check are for.
 - The words of a graphic are edited by the same rules, in its title, its alt and
-  its data. A text cut whole goes, and so does what cannot do without it: the
-  tile, row or step it belongs to, or else the graphic. No figure a graphic draws
-  is ever changed, the key takeaways never go altogether, and every graphic has
-  to pass the checks of the assembly again.
+  its data, but the 15% counts the running text alone. A text cut whole goes, and
+  so does what cannot do without it: the tile, row or step it belongs to, a
+  product's value in every row, or else the graphic. No figure a graphic draws is
+  ever changed, the key takeaways never go altogether, and every graphic has to
+  pass the checks of the assembly again.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.

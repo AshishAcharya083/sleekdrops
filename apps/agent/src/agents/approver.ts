@@ -14,6 +14,7 @@ import { shapeOf } from '../llm/replyShape.js';
 import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
+import { GRAPHIC_FENCE } from '../content/graphics.js';
 import type { OfferEvidence } from '../content/offers.js';
 import type { MonetisationMode } from '../platform/types.js';
 import { type PromptContext, siteContext, SOURCE_DISCIPLINE_BY_MODE } from './context.js';
@@ -162,17 +163,22 @@ cuts words or says the same thing shorter without the part that is wrong.
 - Keep every heading, every link with its words as they are, and enough of each
   sentence to read well. A heading, and the page's own title and dek, can be
   reworded, never emptied.
-- A block that starts with \`\`\`graphic is what the site draws a graphic from. Its
+- A block that starts with \`\`\`${GRAPHIC_FENCE} is what the site draws a graphic from. Its
   words are edited with the field "graphic" and the rules above. Copy "original"
   from between two quotation marks of its title, alt or data: all that stands
   there, or a part. The alt says again what the data shows, so a claim in one is
   nearly always in the other. The same words are edited in both at once, other
-  words need an edit of their own.
-- The bare numbers in a graphic, its "date" and its "sources" cannot be changed.
-  When one is wrong, cut the label beside it, quoted whole, even when other text
-  has the same words: the tile, row, step or price goes with it. The graphic's
-  own title quoted whole takes out the graphic. Words that point to what is gone,
-  or count it ("Five prices"), then have to go as well.
+  words need an edit of their own. But what is quoted whole and has no full stop
+  is edited there alone: to reach the alt as well, quote it there with the word
+  or the mark beside it.
+- The bare numbers in a graphic, its "date", its "assumptions" and its "sources"
+  cannot be changed. When one is wrong, cut the label beside it, quoted whole,
+  even when other text has the same words: the tile, row, step or price goes with
+  it. Words that point to what is gone, or count it ("Five prices"), then have to
+  go as well.
+- A graphic goes when its title is cut whole, and also when its alt is: say a
+  wrong alt shorter instead. The key takeaways never go and keep at least two
+  points, and a graphic that is all there is under a heading stays.
 Edit only what you called open or listed as a problem. The tags, the image
 description, the sources and the facts printed beside the body cannot be edited:
 list what is wrong there. When cutting would leave the page without its point,

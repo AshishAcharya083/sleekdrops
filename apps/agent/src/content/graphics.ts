@@ -1214,24 +1214,32 @@ function withChanges(value: unknown, changes: GraphicChanges, path: readonly str
   return Array.isArray(value) ? kept.map(([, item]) => item) : Object.fromEntries(kept);
 }
 
-/** The smallest part with this text in it that the graphic can do without: the text alone, or the entry it is in. */
-function lostWith(graphic: Graphic, path: string): string {
+/** A product of a comparison and its value in every row, which go together; none for any other text. */
+function productWith(graphic: Graphic, path: string): string[][] {
+  const product = /^data\.products\.(\d+)$/.exec(path)?.[1];
+  if (graphic.type !== 'spec-comparison' || product === undefined) return [];
+  return [[path, ...graphic.data.rows.map((_, row) => `data.rows.${row}.values.${product}`)]];
+}
+
+/** The paths of the least the graphic can lose with this text: the text alone, or what it belongs to. */
+function lostWith(graphic: Graphic, path: string): string[] {
   const keys = path.split('.');
-  const parts = keys.map((_, i) => keys.slice(0, keys.length - i));
-  const part = parts.find(
-    (each) =>
-      !READ_TOGETHER.has(each.at(-2) ?? '') &&
-      parseGraphic(withChanges(graphic, new Map([[each.join('.'), null]]))).ok,
-  );
+  const parts = keys
+    .map((_, i) => keys.slice(0, keys.length - i))
+    .filter((part) => !READ_TOGETHER.has(part.at(-2) ?? ''))
+    .map((part) => [part.join('.')]);
+  const canGo = (paths: readonly string[]): boolean =>
+    parseGraphic(withChanges(graphic, new Map(paths.map((each) => [each, null])))).ok;
   // With no such part it is the text itself, and no graphic is left once that is gone.
-  return part?.join('.') ?? path;
+  return [...productWith(graphic, path), ...parts].find(canGo) ?? [path];
 }
 
 /**
  * The body with `change` applied to every text its graphics print. It returns
  * the text to put there, '' to take it out, or undefined to leave it. What
- * cannot do without a text goes with it: the tile, row or step it belongs to
- * or, when the catalogue has no such graphic without it, the whole graphic.
+ * cannot do without a text goes with it: the tile, row or step it belongs to,
+ * a product's value in every row or, when the catalogue has no such graphic
+ * without it, the whole graphic.
  */
 export function rewriteGraphicTexts(body: string, change: (printed: string) => string | undefined): string {
   return rewriteGraphicBlocks(body, (block) => {
@@ -1241,7 +1249,7 @@ export function rewriteGraphicTexts(body: string, change: (printed: string) => s
     for (const { path, text: printed } of printedText(graphic)) {
       const words = change(printed);
       if (words === undefined) continue;
-      changes.set(words === '' ? lostWith(graphic, path) : path, words || null);
+      for (const changed of words === '' ? lostWith(graphic, path) : [path]) changes.set(changed, words || null);
     }
     if (changes.size === 0) return undefined;
     const parsed = parseGraphic(withChanges(graphic, changes));

@@ -7,9 +7,9 @@
 // word. Nor may words lose the "not" they had and stay, or a cut leave others
 // under it. MIN_WORDS_KEPT bounds how much of the article may go.
 //
-// Words a graphic prints are held to the same rules, and what it draws from
-// them stays: an edit can take out a point, a row or the graphic, never change
-// a figure in it.
+// Words a graphic prints are held to the same rules but for MIN_WORDS_KEPT,
+// which counts the running text alone. What a graphic draws from them stays: an
+// edit can take out a point, a row or the graphic, never change a figure in it.
 //
 // Fewer words can still say something else, so an accepted edit is not yet a
 // page that can go out: the result is read again (pipeline/approval.ts).
@@ -42,9 +42,9 @@ export interface RefusedEdit extends ApprovalEdit {
 
 export const EDIT_REFUSED = {
   notFound: 'those words are not there, character for character, on one line of running text',
-  notInGraphic: 'no graphic has those words, character for character, between two quotation marks',
+  notInGraphic: 'no title, alt or printed text in the data of a graphic has those words, character for character',
   sameLabels:
-    'the graphics have more than one label that reads exactly that: cut another one of the same row or step, or the title to take out the graphic',
+    'the graphics have more than one label that reads exactly that: cut a value of the same table row, or the title to take out the graphic',
   repeated: 'those words are there more than once: quote more of the line',
   nothing: 'it changes nothing',
   inside: 'it starts or ends inside a word or a figure, which would leave another one',
@@ -95,6 +95,8 @@ const WORD = /[\p{L}\p{N}]+/gu;
 const ADDRESS =
   /\]\([^)]*\)|<[/!\p{L}][^>]*>?|[^\s()[\]]*(?:\/\/|@)[^\s()[\]]*|[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?:[^\s()[\]]*[^\s()[\].,;:!?'"])?/giu;
 const LINK = /\[[^\]]*\]\([^)]*\)/g;
+/** Where a link of the page leads, or a source of its graphics. */
+const LINK_TARGET = /\]\([^)]*\)|https?:[^\s"<>]+/g;
 const MARKER = /\[\d{1,3}\]/g;
 const TRAILING_MARKERS = /^(?:\s*\[\d+\])+/;
 /**
@@ -233,9 +235,14 @@ function turnsRound(line: string, next: string, { after }: ApprovalEdit): boolea
   );
 }
 
-/** Whether the new words have a name the original lacks. A capital is no name when the page uses the word without one. */
+/**
+ * Whether the new words have a name the original lacks. A capital is no name
+ * when the page uses the word without one. An address does not: a page that
+ * links to bunnings.com.au still has Bunnings for a name.
+ */
 function addsName({ before, after }: ApprovalEdit, page: string): boolean {
-  const known = new Set([...OPENERS, ...(before.toLowerCase().match(WORD) ?? []), ...(page.match(WORD) ?? [])]);
+  const used = page.replace(LINK_TARGET, ' ').match(WORD) ?? [];
+  const known = new Set([...OPENERS, ...(before.toLowerCase().match(WORD) ?? []), ...used]);
   return [...after.matchAll(NAME)].some(([name]) => !known.has(name.toLowerCase()));
 }
 
@@ -411,38 +418,51 @@ function editHeadline(headline: string, edit: ApprovalEdit): { text: string } | 
   return 'text' in result && result.text === '' ? { reason: EDIT_REFUSED.emptyHeadline } : result;
 }
 
+/** Whether a text of a graphic is no sentence but a name, a day or a value. The stop of "Jr." or "7 p.m." ends none. */
+const isLabel = (text: string): boolean => !CLAUSE_STOP.test(text) || LOOSE_STOP.test(text);
+
 /**
  * What the edit makes of every graphic text that has its words: a graphic says a
  * thing in its data and again in its alt. A label is a word of other texts as
  * well, so one that is quoted whole is meant alone. `read` is the graphic texts
  * the edits were asked for on: when a label was there twice, the one an earlier
- * edit left may be the other one.
+ * edit left may be the other one. `gone` is the texts that went whole, with what
+ * could not do without them.
  */
-function editGraphics(body: string, edit: ApprovalEdit, read: readonly string[]): { text: string } | { reason: string } {
+function editGraphics(
+  body: string,
+  edit: ApprovalEdit,
+  read: readonly string[],
+): { text: string; gone: string[] } | { reason: string } {
   const texts = graphicTexts(body);
   if (!texts.some((text) => text.includes(edit.before))) return { reason: EDIT_REFUSED.notInGraphic };
-  const isLabel = (text: string): boolean => text === edit.before && !/[.!?]$/.test(text);
-  if ([read, texts].some((all) => all.filter(isLabel).length > 1)) return { reason: EDIT_REFUSED.sameLabels };
-  const label = texts.some(isLabel);
+  const labels = [read, texts].map((all) => all.filter((text) => text === edit.before && isLabel(text)).length);
+  if (labels.some((count) => count > 1)) return { reason: EDIT_REFUSED.sameLabels };
+  const alone = labels[1] === 1;
+  const became = new Map<string, string>();
   let reason: string | null = null;
   const text = rewriteGraphicTexts(body, (printed) => {
-    if (label ? !isLabel(printed) : !printed.includes(edit.before)) return undefined;
+    if (alone ? printed !== edit.before : !printed.includes(edit.before)) return undefined;
     const result = editText(printed, edit);
-    if ('text' in result) return result.text;
-    reason = result.reason;
-    return undefined;
+    if ('reason' in result) {
+      reason = result.reason;
+      return undefined;
+    }
+    became.set(printed, result.text);
+    return result.text;
   });
   if (reason !== null) return { reason };
   const takeaways = (markdown: string): number => graphicBlocks(markdown).filter(isTakeawaysBlock).length;
   if (takeaways(text) < takeaways(body)) return { reason: EDIT_REFUSED.emptyTakeaways };
   if (emptySections(text) > emptySections(body)) return { reason: EDIT_REFUSED.emptyHeading };
-  return { text };
+  const left = graphicTexts(text);
+  return { text, gone: texts.filter((each) => !left.includes(became.get(each) ?? each)) };
 }
 
 /** The edit in the words a reader has: the page shows a graphic as JSON, where a quotation mark is \". */
 function asPrinted(edit: ApprovalEdit): ApprovalEdit {
   if (edit.field !== 'graphic') return edit;
-  const [before, after] = [edit.before, edit.after].map((words) => words.replace(/\\(["\\/])/g, '$1'));
+  const [before, after] = [edit.before, edit.after].map((words) => words.replaceAll('\\"', '"'));
   return { ...edit, before, after };
 }
 
@@ -461,6 +481,8 @@ export function applyCuts(
   const applied: ApprovalEdit[] = [];
   const refused: RefusedEdit[] = [];
   const read = graphicTexts(page.body);
+  /** The graphic texts the edits above took out whole. */
+  const gone: string[] = [];
   for (const edit of edits.map(asPrinted)) {
     const { field } = edit;
     const refuse = (reason: string): void => void refused.push({ ...edit, reason });
@@ -474,22 +496,25 @@ export function applyCuts(
     const texts = field === 'graphic' ? graphicTexts(current.body) : [current[field]];
     const stands = (words: string): boolean => texts.some((text) => text.includes(words));
     const cutWords = edit.before.replace(SENTENCE_END, '');
-    const made =
-      field === 'graphic'
-        ? // The words went with an edit above, or with the row it cut.
-          !stands(edit.before) && read.some((text) => text.includes(edit.before))
-        : applied.some((other) => {
-            if (other.field !== field) return false;
-            if (other.before === edit.before && other.after === edit.after) return true;
-            return edit.after.trim() === '' && other.before.includes(cutWords) && !stands(cutWords);
-          });
-    if (made) continue;
-    const wording = wordingRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
+    const isCut = edit.after.trim() === '';
+    const made = applied.some((other) => {
+      if (other.field !== field) return false;
+      if (other.before === edit.before && other.after === edit.after) return true;
+      return isCut && other.before.includes(cutWords) && !stands(cutWords);
+    });
+    // What a row of a graphic said went with the row. A label is meant alone: a sentence with its words is not.
+    const wentAlong =
+      field === 'graphic' &&
+      gone.some((text) => (text === edit.before && isLabel(text)) || (text.includes(edit.before) && !stands(edit.before)));
+    if (made || wentAlong) continue;
+    // Of a graphic text that goes whole no words are left to lose their "not".
+    const goesWhole = field === 'graphic' && isCut && texts.includes(edit.before);
+    const wording = goesWhole ? null : wordingRefusal(edit, `${current.title}\n${current.dek}\n${current.body}`);
     if (wording) {
       refuse(wording);
       continue;
     }
-    const result =
+    const result: { text: string; gone?: string[] } | { reason: string } =
       field === 'graphic'
         ? editGraphics(current.body, edit, read)
         : field === 'body'
@@ -499,6 +524,7 @@ export function applyCuts(
       refuse(result.reason);
       continue;
     }
+    gone.push(...(result.gone ?? []));
     current = { ...current, [field === 'graphic' ? 'body' : field]: result.text };
     applied.push(edit);
   }
