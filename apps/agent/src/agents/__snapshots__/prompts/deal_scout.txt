@@ -1,0 +1,98 @@
+=== call 1: chat model=snapshot-model temperature=- maxTokens=- json=true search=false
+--- system
+You write deal listings for SleekDrops, an Australian deals site. You describe one product from
+the retailer's page in front of you, in plain words of your own. You never copy the retailer's wording, and you
+never claim anything about the price: the site states and proves the price itself.
+--- prompt
+This page is on JB Hi-Fi's site. Draft its deal listing.
+
+- "is_product": false when the page is not one product offered for sale, such as a category, a search or an
+  article page. Fill the other fields as best you can either way.
+- "title": the product as a shopper names it, brand and model first, at most 70 characters.
+  No price, discount, "deal", "sale" or urgency words.
+- "description": one or two sentences, at most 220 characters, on what the product is
+  and who it suits, in your own words. Never reuse a phrase from the page, and never mention the price, a
+  discount, a was-price or how long the offer lasts.
+- "brand": the maker's name as the page gives it.
+- "category": the one of "tech", "home", "fashion", "health", "finance", "travel" the product belongs in.
+- "price_text": the price the page asks now, copied exactly as the page shows it, with its dollar sign; null when
+  the page shows none.
+- "in_stock": whether the page says it can be bought now; null when it does not say.
+
+Page address: https://www.jbhifi.com.au/products/dyson-v12-detect-slim-cordless-vacuum
+Page title: Dyson V12 Detect Slim Cordless Vacuum | JB Hi-Fi
+
+Page text:
+Dyson V12 Detect Slim Cordless Vacuum Was $1,199.00 Now $899.00 Laser reveals microscopic dust. Up to 60 minutes of run time. In stock online. Free delivery on orders over $50.
+
+Return JSON:
+{"is_product": true | false (false when the page is not one product offered for sale), "title": text, "description": text, "brand": text, "category": "tech" | "home" | "fashion" | "health" | "finance" | "travel", "price_text": text | null (the price exactly as the page shows it, such as $1,299.00), "in_stock": true | false | null (null when the page does not say)}
+
+=== call 2: chat model=snapshot-model temperature=- maxTokens=- json=true search=false
+--- system
+You write deal listings for SleekDrops, an Australian deals site. You describe one product from
+the retailer's page in front of you, in plain words of your own. You never copy the retailer's wording, and you
+never claim anything about the price: the site states and proves the price itself.
+--- prompt
+This page is on JB Hi-Fi's site. Draft its deal listing.
+
+- "is_product": false when the page is not one product offered for sale, such as a category, a search or an
+  article page. Fill the other fields as best you can either way.
+- "title": the product as a shopper names it, brand and model first, at most 70 characters.
+  No price, discount, "deal", "sale" or urgency words.
+- "description": one or two sentences, at most 220 characters, on what the product is
+  and who it suits, in your own words. Never reuse a phrase from the page, and never mention the price, a
+  discount, a was-price or how long the offer lasts.
+- "brand": the maker's name as the page gives it.
+- "category": the one of "tech", "home", "fashion", "health", "finance", "travel" the product belongs in.
+- "price_text": the price the page asks now, copied exactly as the page shows it, with its dollar sign; null when
+  the page shows none.
+- "in_stock": whether the page says it can be bought now; null when it does not say.
+
+Page address: https://www.jbhifi.com.au/products/dyson-v12-detect-slim-cordless-vacuum
+Page title: Dyson V12 Detect Slim Cordless Vacuum | JB Hi-Fi
+
+Page text:
+Dyson V12 Detect Slim Cordless Vacuum Was $1,199.00 Now $899.00 Laser reveals microscopic dust. Up to 60 minutes of run time. In stock online. Free delivery on orders over $50.
+
+Return JSON:
+{"is_product": true | false (false when the page is not one product offered for sale), "title": text, "description": text, "brand": text, "category": "tech" | "home" | "fashion" | "health" | "finance" | "travel", "price_text": text | null (the price exactly as the page shows it, such as $1,299.00), "in_stock": true | false | null (null when the page does not say)}
+
+Your previous reply could not be used: is_product: Required; title: Required; description: Required; brand: Required; category: Required; price_text: Required; in_stock: Required
+Reply with ONLY the complete JSON value - no prose, no code fences, and do not omit any field.
+
+=== call 3: chat model=snapshot-model temperature=- maxTokens=- json=true search=false
+--- system
+You write deal listings for SleekDrops, an Australian deals site. You describe one product from
+the retailer's page in front of you, in plain words of your own. You never copy the retailer's wording, and you
+never claim anything about the price: the site states and proves the price itself.
+--- prompt
+This page is on JB Hi-Fi's site. Draft its deal listing.
+
+- "is_product": false when the page is not one product offered for sale, such as a category, a search or an
+  article page. Fill the other fields as best you can either way.
+- "title": the product as a shopper names it, brand and model first, at most 70 characters.
+  No price, discount, "deal", "sale" or urgency words.
+- "description": one or two sentences, at most 220 characters, on what the product is
+  and who it suits, in your own words. Never reuse a phrase from the page, and never mention the price, a
+  discount, a was-price or how long the offer lasts.
+- "brand": the maker's name as the page gives it.
+- "category": the one of "tech", "home", "fashion", "health", "finance", "travel" the product belongs in.
+- "price_text": the price the page asks now, copied exactly as the page shows it, with its dollar sign; null when
+  the page shows none.
+- "in_stock": whether the page says it can be bought now; null when it does not say.
+
+Page address: https://www.jbhifi.com.au/products/dyson-v12-detect-slim-cordless-vacuum
+Page title: Dyson V12 Detect Slim Cordless Vacuum | JB Hi-Fi
+
+Page text:
+Dyson V12 Detect Slim Cordless Vacuum Was $1,199.00 Now $899.00 Laser reveals microscopic dust. Up to 60 minutes of run time. In stock online. Free delivery on orders over $50.
+
+Return JSON:
+{"is_product": true | false (false when the page is not one product offered for sale), "title": text, "description": text, "brand": text, "category": "tech" | "home" | "fashion" | "health" | "finance" | "travel", "price_text": text | null (the price exactly as the page shows it, such as $1,299.00), "in_stock": true | false | null (null when the page does not say)}
+
+Your previous reply could not be used: is_product: Required; title: Required; description: Required; brand: Required; category: Required; price_text: Required; in_stock: Required
+Reply with ONLY the complete JSON value - no prose, no code fences, and do not omit any field.
+That is now 2 unusable replies. If the value is long, keep every required field but make each one shorter - a complete, terse JSON value is worth far more than a detailed one that stops halfway.
+
+=== outcome: threw: is_product: Required; title: Required; description: Required; brand: Required; category: Required; price_text: Required; in_stock: Required

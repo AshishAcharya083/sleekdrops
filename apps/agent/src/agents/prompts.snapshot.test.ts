@@ -47,6 +47,8 @@ const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runComplianceFixer } = await import('./complianceFixer.js');
 const { runGraphicFixer } = await import('./graphicFixer.js');
+const { draftDeal } = await import('./dealScout.js');
+const { SLEEKDROPS_DEAL_SOURCES } = await import('../platform/sleekdrops/deals.js');
 const { articleGraphicMenu, graphicBlockReports } = await import('../content/graphics.js');
 const { complianceReport } = await import('../content/compliance.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
@@ -934,6 +936,24 @@ test('puntergang graphics repair', async () => {
     (report) => ({ block: report.index + 1, json: report.block.json, problems: report.problems }),
   );
   await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
+});
+
+// The deal scout's draft of one JB Hi-Fi product page, read with its offer data.
+test('deal scout', async () => {
+  const [jbHiFi] = SLEEKDROPS_DEAL_SOURCES.retailers;
+  const page = {
+    url: 'https://www.jbhifi.com.au/products/dyson-v12-detect-slim-cordless-vacuum',
+    title: 'Dyson V12 Detect Slim Cordless Vacuum | JB Hi-Fi',
+    text: [
+      'Dyson V12 Detect Slim Cordless Vacuum',
+      'Was $1,199.00 Now $899.00',
+      'Laser reveals microscopic dust. Up to 60 minutes of run time.',
+      'In stock online. Free delivery on orders over $50.',
+    ].join('\n'),
+  };
+  await capture('deal_scout', () =>
+    draftDeal(ctx.platform, jbHiFi, page, SLEEKDROPS_DEAL_SOURCES.categorySlugs, MODEL, tracker()),
+  );
 });
 
 test('search tool instructions', () => pin('search_tools', `${VERIFICATION_INSTRUCTIONS}\n`));

@@ -22,7 +22,9 @@ import {
   daySoFar,
 } from './dailyArticles.js';
 import { anyTopicEligible, pickerBackground, rotationTurn, topicCandidates } from './dailyTopics.js';
+import { DEAL_PRICE_CHECK_INTERVAL_MINUTES, dealPriceCheckTick } from './dealPriceChecks.js';
 import { DEAL_REBUILD_INTERVAL_MINUTES, dealRebuildTick } from './dealRebuild.js';
+import { DEAL_SCOUT_INTERVAL_MINUTES, dealScoutTick } from './dealScout.js';
 import { explainerRotationOn } from './explainerRotation.js';
 import { activePlatforms } from './platforms.js';
 import { requeueInPlace } from './retry.js';
@@ -281,12 +283,21 @@ export function startScheduler(): () => void {
   const stopScheduler = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
   const dealRebuildIntervalMs = DEAL_REBUILD_INTERVAL_MINUTES * MINUTE_MS;
   const stopDealRebuild = startTicker('deal-rebuild', dealRebuildIntervalMs, () => dealRebuildTick());
+  // The scout and the price checker only write deals; the deal rebuild tick picks their writes up.
+  const dealScoutIntervalMs = DEAL_SCOUT_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealScout = startTicker('deal-scout', dealScoutIntervalMs, () => dealScoutTick());
+  const dealPriceCheckIntervalMs = DEAL_PRICE_CHECK_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealPriceChecks = startTicker('deal-price-checks', dealPriceCheckIntervalMs, () => dealPriceCheckTick());
   defaultLog.info('scheduler started', {
     interval_ms: TICK_INTERVAL_MS,
     deal_rebuild_interval_ms: dealRebuildIntervalMs,
+    deal_scout_interval_ms: dealScoutIntervalMs,
+    deal_price_check_interval_ms: dealPriceCheckIntervalMs,
   });
   return () => {
     stopScheduler();
     stopDealRebuild();
+    stopDealScout();
+    stopDealPriceChecks();
   };
 }

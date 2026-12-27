@@ -50,6 +50,7 @@ import {
 import { runAngleEditor } from '../agents/angleEditor.js';
 import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
+import { DEAL_SCOUT_AGENT } from '../agents/dealScout.js';
 import { runEditor } from '../agents/editor.js';
 import { drawsOwnArtwork, runImageAgent } from '../agents/imageAgent.js';
 import { runKeywordStrategist } from '../agents/keywordStrategist.js';
@@ -170,6 +171,7 @@ export const ENGINE_AGENTS = new Set([
   'seo_reviewer',
   'editor',
   'image_agent',
+  DEAL_SCOUT_AGENT,
 ]);
 
 /**

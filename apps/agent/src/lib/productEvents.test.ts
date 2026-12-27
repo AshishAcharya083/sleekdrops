@@ -283,6 +283,9 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.dealRebuildDispatched]: ['platform_id', 'reason', 'app_source'],
+  [AGENT_EVENTS.dealPublished]: ['platform_id', 'deal_id', 'retailer_id', 'category_slug', 'has_was_price', 'app_source'],
+  [AGENT_EVENTS.dealRefused]: ['platform_id', 'retailer_id', 'check', 'failed_checks', 'app_source'],
+  [AGENT_EVENTS.dealTakenDown]: ['platform_id', 'deal_id', 'reason', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */

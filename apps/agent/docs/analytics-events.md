@@ -301,3 +301,49 @@ No deal title, price or address is ever a property.
 | `platform_id` | The site rebuilt, also its `distinct_id`. |
 | `reason` | Why, checked in this order: `added` (a live deal the last build did not show), `removed` (a deal it showed that has ended, lapsed or been taken down), `repriced` (a deal shown with another price, was-price or expiry) or `check_refresh` (a live deal re-checked more than 12 hours after the check time the build shows). |
 | `app_source` | `agent`. |
+
+### `deal_published`
+
+Fires when the deal scout has published a deal on its own ([`src/pipeline/dealScout.ts`](../src/pipeline/dealScout.ts), `scoutDeals`): the candidate passed every check in `dealGoLiveProblems` and the deal and its `/go/` link were written in one transaction.
+It is sent after that transaction commits, beside one `deal published` info line with the same ids.
+The scout looks every 15 minutes, and starts a run at most once an hour, during the site's day (07:00 to 21:59 in its home edition's zone) while automatic deals are on, until the day's new live deals reach the daily target.
+It counts under the platform's id, so it joins `deal_refused` and `deal_taken_down` as one funnel per site.
+No deal title, price or address is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site, also its `distinct_id`. |
+| `deal_id` | The deal's id. |
+| `retailer_id` | The allowed retailer, as the site's deal sources name it (`jb-hi-fi`, `bing-lee`, `officeworks`, `kogan`, `myer` or `david-jones` on SleekDrops). |
+| `category_slug` | The site category the deal is filed under. |
+| `has_was_price` | Whether the deal shows a was-price our own checks back. |
+| `app_source` | `agent`. |
+
+### `deal_refused`
+
+Fires when the deal scout read a candidate product page and drafted its deal, but the deal failed a check, so it was not published ([`src/pipeline/dealScout.ts`](../src/pipeline/dealScout.ts)).
+It is sent beside one `deal refused` info line with the same ids and every failed check.
+A page that could not be read, or that the model said is no product page, sends nothing.
+It counts under the platform's id.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site, also its `distinct_id`. |
+| `retailer_id` | The allowed retailer whose page it was. |
+| `check` | The first check it failed, in this order: `amazon`, `retailer`, `price` (no AUD price read today on the retailer's own page, from its offer data or verbatim in its text), `category`, `in_stock`, `sale_end`, `original_copy` (the description repeats the page's words) or `repeat` (a live deal, or one from the last 14 days, on the same page at the same price or lower). |
+| `failed_checks` | Every check it failed, in that order. |
+| `app_source` | `agent`. |
+
+### `deal_taken_down`
+
+Fires when the deal price checker took a live deal down on its own after reading its page again ([`src/pipeline/dealPriceChecks.ts`](../src/pipeline/dealPriceChecks.ts), `checkWatchedPage`).
+It is sent once the deal is stored as taken down, beside one `deal taken down after its check` info line with the same ids and reason.
+A deal an operator takes down in the admin panel sends nothing here, and neither does a deal whose page could not be read: it stays up until its last good check is 24 hours old, and the site then hides it.
+It counts under the platform's id.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site, also its `distinct_id`. |
+| `deal_id` | The deal's id. |
+| `reason` | `price_rose`, `out_of_stock`, `sale_ended`, `page_gone`, `page_refused` (the retailer's robots.txt, a refused address or a 401, 403 or 451), `retailer_not_allowed` or `category_not_allowed`. |
+| `app_source` | `agent`. |

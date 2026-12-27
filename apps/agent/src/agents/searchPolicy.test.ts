@@ -31,6 +31,7 @@ const MAY_RECORD_FACTS: Readonly<Record<string, string>> = {
 const DOES_NOT_SEARCH: Readonly<Record<string, string>> = {
   'imageAgent.ts': 'chooses a photo among the image search results it was shown',
   'topicPicker.ts': 'picks among topics the scout already checked, and writes nothing a reader sees',
+  'dealScout.ts': 'describes the one product page it was handed, and its price is proven from that page, never from search',
 };
 
 const CALLS_A_MODEL = /\bchat(?:Json)?(?:<[^(]*>)?\(/;
