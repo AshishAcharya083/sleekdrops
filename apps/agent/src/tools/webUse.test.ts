@@ -101,6 +101,14 @@ test('a search nobody answered says what kept web access from it, with SearXNG d
   assert.equal(await summaryOf(sweep, () => paceReached('40 minutes'), null), 'research failed; searches: 2 failed (web access at its pace limit)');
 });
 
+test('web access that is asked although it was set aside, for want of another service, is not called set aside', async () => {
+  const oneByOne = async (deps: ReturnType<typeof services>) => {
+    for (const query of ['fryer', 'oven', 'kettle']) await assert.rejects(webSearch(query, 5, deps));
+  };
+
+  assert.equal(await summaryOf(oneByOne, unreachable, null), 'research failed; searches: 3 failed (web access failing)');
+});
+
 test('a search given up on before any service was heard from has no reason to give', () => {
   const use = newWebUse();
   withWebUse(use, () => noteSearch(null));

@@ -285,7 +285,6 @@ async function askOnce<T>(
   deps: WebSearchDeps,
 ): Promise<Answered<T> | { retryInMs: number }> {
   const client = deps.webAccess ?? webAccess;
-  if (!client.ready()) noteWebAccessTrouble(client.configured ? 'set aside' : 'not set up');
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
   if (client.ready() || (client.configured && !hasFallback)) {
     let trouble: WebAccessTrouble = 'failing';
@@ -310,6 +309,8 @@ async function askOnce<T>(
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
     noteWebAccessTrouble(trouble);
+  } else {
+    noteWebAccessTrouble(client.configured ? 'set aside' : 'not set up');
   }
   return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
 }

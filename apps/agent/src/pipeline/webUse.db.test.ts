@@ -6,15 +6,13 @@ import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { withEnv } from '../lib/testEnv.js';
 
 const scratch = scratchDatabase('agent_web_use');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
+if (reachable) await scratch.create();
 
-const { pool, q, setSetting } = await import('../db/pool.js');
+// The pool takes its address as it loads, and everything imported below connects through it.
+const { pool, q, setSetting } = await withEnv({ DATABASE_URL: scratch.url }, () => import('../db/pool.js'));
 const { migrate } = await import('../db/migrate.js');
 const { insertArticle } = await import('../db/testFixtures.js');
 const { withModelStub } = await import('../llm/modelStub.js');
