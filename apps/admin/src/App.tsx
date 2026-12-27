@@ -29,18 +29,18 @@ import {
 } from './api';
 import { describeApiError, toApiError, type ApiError } from './api-error';
 import { operatorSession, type OperatorIdentity } from './auth';
-import { readMetaCallback, type MetaCallback } from './channels';
+import { readMetaCallback, readOAuthCallback, type MetaCallback, type OAuthCallback } from './channels';
 import { ApiErrorBanner, EmptyState } from './components';
 import { PlatformContext } from './hooks';
 import { OperatorGate } from './OperatorGate';
 import {
   authRefusalForStatus,
   operatorScreen,
-  readSignInCallback,
   SESSION_ENDED_MESSAGE,
+  SIGN_IN_CALLBACK_PATH,
+  SIGN_IN_NO_CODE_MESSAGE,
   signInFailureText,
   type OperatorCheck,
-  type SignInCallback,
 } from './sign-in';
 import { siteAccent } from './site-accent';
 import { Overview } from './pages/Overview';
@@ -69,7 +69,9 @@ export const INITIAL_TAB: Tab = 'Overview';
 
 export function App() {
   // Both sign-in redirects are read once, before the address bar is cleared.
-  const [signInCallback] = useState<SignInCallback | null>(() => readSignInCallback(window.location));
+  const [signInCallback] = useState<OAuthCallback | null>(() =>
+    readOAuthCallback(window.location, SIGN_IN_CALLBACK_PATH, SIGN_IN_NO_CODE_MESSAGE),
+  );
   const [metaCallback, setMetaCallback] = useState<MetaCallback | null>(() => readMetaCallback(window.location));
   const configured = operatorSession.configured();
   const [session, setSession] = useState<OperatorIdentity | null | undefined>(configured ? undefined : null);

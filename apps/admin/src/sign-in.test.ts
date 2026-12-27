@@ -4,9 +4,7 @@ import assert from 'node:assert/strict';
 import {
   authRefusalForStatus,
   operatorScreen,
-  readSignInCallback,
   SIGN_IN_CALLBACK_PATH,
-  SIGN_IN_NO_CODE_MESSAGE,
   signInFailureText,
   type OperatorAuthState,
 } from './sign-in.ts';
@@ -15,47 +13,6 @@ const EMAIL = 'operator@example.test';
 
 test('Supabase sends the operator back to one fixed path on the panel', () => {
   assert.equal(SIGN_IN_CALLBACK_PATH, '/auth/callback');
-});
-
-test('the callback carries the code to exchange', () => {
-  assert.deepEqual(readSignInCallback({ pathname: SIGN_IN_CALLBACK_PATH, search: '?code=abc-123' }), {
-    kind: 'code',
-    code: 'abc-123',
-  });
-});
-
-test('any other page is not the callback, even with a code in its query', () => {
-  assert.equal(readSignInCallback({ pathname: '/', search: '?code=abc' }), null);
-  assert.equal(readSignInCallback({ pathname: '/channels/meta-callback', search: '?code=abc&state=xyz' }), null);
-  assert.equal(readSignInCallback({ pathname: `${SIGN_IN_CALLBACK_PATH}/extra`, search: '?code=abc' }), null);
-});
-
-test('a closed or refused Google dialog reads as cancelled, not as a failure', () => {
-  assert.deepEqual(
-    readSignInCallback({ pathname: SIGN_IN_CALLBACK_PATH, search: '?error=access_denied&error_description=denied' }),
-    { kind: 'cancelled' },
-  );
-});
-
-test('an error Supabase sends back is shown in its own words', () => {
-  assert.deepEqual(
-    readSignInCallback({
-      pathname: SIGN_IN_CALLBACK_PATH,
-      search: '?error=server_error&error_description=Unable+to+exchange+external+code',
-    }),
-    { kind: 'failed', message: 'Unable to exchange external code' },
-  );
-  assert.deepEqual(readSignInCallback({ pathname: SIGN_IN_CALLBACK_PATH, search: '?error=server_error' }), {
-    kind: 'failed',
-    message: 'server_error',
-  });
-});
-
-test('a callback with neither a code nor an error fails instead of signing anyone in', () => {
-  assert.deepEqual(readSignInCallback({ pathname: SIGN_IN_CALLBACK_PATH, search: '' }), {
-    kind: 'failed',
-    message: SIGN_IN_NO_CODE_MESSAGE,
-  });
 });
 
 const state = (patch: Partial<OperatorAuthState>): OperatorAuthState => ({

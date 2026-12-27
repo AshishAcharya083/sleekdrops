@@ -1,38 +1,18 @@
 /**
  * The operator's Google sign-in, as rules and wording: where Supabase sends the
- * operator back to, what that redirect carried, which screen each sign-in state
- * shows and what the agent's refusals mean.
+ * operator back to, which screen each sign-in state shows and what the agent's
+ * refusals mean. channels.ts (readOAuthCallback) reads the redirect itself.
  *
- * Pure and dependency-free, the same way channels.ts is, so every rule here is
- * pinned by sign-in.test.ts. auth.ts owns the Supabase client and the session;
- * App.tsx wires the two together.
+ * Pure, the same way channels.ts is, so every rule here is pinned by
+ * sign-in.test.ts. auth.ts owns the Supabase client and the session; App.tsx
+ * wires the two together.
  */
 
 /** Where Supabase sends the operator back to after Google, on the panel's own origin. */
 export const SIGN_IN_CALLBACK_PATH = '/auth/callback';
 
-/** What Supabase sent the operator back with. */
-export type SignInCallback =
-  | { kind: 'code'; code: string }
-  | { kind: 'cancelled' }
-  | { kind: 'failed'; message: string };
-
-/** Google's (and so Supabase's) answer when the operator closed the dialog or said no. */
-const CANCELLED_ERROR = 'access_denied';
-
+/** Shown when Google sends the operator back to SIGN_IN_CALLBACK_PATH with no code. */
 export const SIGN_IN_NO_CODE_MESSAGE = 'Google sent you back without a sign-in code. Try again.';
-
-/** The sign-in this page load came back from, or null when this page is not its callback. */
-export function readSignInCallback(location: Pick<Location, 'pathname' | 'search'>): SignInCallback | null {
-  if (location.pathname !== SIGN_IN_CALLBACK_PATH) return null;
-  const params = new URLSearchParams(location.search);
-  const error = params.get('error');
-  if (error === CANCELLED_ERROR) return { kind: 'cancelled' };
-  if (error) return { kind: 'failed', message: params.get('error_description') || error };
-  const code = params.get('code');
-  if (code) return { kind: 'code', code };
-  return { kind: 'failed', message: SIGN_IN_NO_CODE_MESSAGE };
-}
 
 /** What the agent made of the operator's sign-in, from GET /api/me and every later reply. */
 export type OperatorCheck =
