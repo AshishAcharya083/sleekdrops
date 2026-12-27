@@ -1,0 +1,26 @@
+name: Promote a release to main
+description: >-
+  Move main forward to a released vX.Y.Z tag's commit, which must be on
+  develop: nothing when main already contains it, a fast-forward when main is
+  an ancestor of it, else a merge commit. Never force-pushes. Runs in a
+  checkout with full history and tags, whose token may push to main.
+
+inputs:
+  tag:
+    description: The release tag to promote, like v0.61.0.
+    required: true
+
+outputs:
+  moved:
+    description: "'true' when main was pushed to the release, 'false' when it already contained it."
+    value: ${{ steps.promote.outputs.moved }}
+
+runs:
+  using: composite
+  steps:
+    - name: Promote the release
+      id: promote
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: node "$GITHUB_ACTION_PATH/promote.mjs"

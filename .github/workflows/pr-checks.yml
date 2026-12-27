@@ -49,6 +49,9 @@ jobs:
       - name: Test PunterGang domain setup
         run: node --test .github/actions/pages-domains/provision.test.mjs
 
+      - name: Test the release promotion and release naming
+        run: node --test .github/actions/promote-release/promote.test.mjs .github/actions/release-values/release.test.mjs
+
       - name: Type-check website
         run: pnpm --filter @hulaki/sleekdrops check
 

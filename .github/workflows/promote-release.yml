@@ -1,0 +1,85 @@
+name: Promote a release to main
+
+# The one way a released version reaches main ([ci.release-promotion]). Hera's
+# "Publish a release" step publishes a GitHub Release for a release's tag when
+# the release is marked Released, after its final checks; this run moves main
+# to that tag's commit (.github/actions/promote-release) and then starts every
+# workflow that deploys a Pages site from main. A push made with the workflow
+# token starts no push-triggered workflow, so a production deploy left out of
+# the dispatch step below would never run for a release.
+#
+# main must let GitHub Actions (github-actions[bot]) push to it; a protected
+# main fails the run with a message naming the setting.
+on:
+  # A published release that is not a pre-release.
+  release:
+    types: [released]
+  # A backstop for a release whose run failed or never started.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to promote, like v0.61.0.
+        required: true
+        type: string
+
+# One group per release, so a release is never promoted twice at once while
+# the releases of a burst each keep their own run: GitHub keeps only one
+# pending run per group and cancels the others. Runs for different releases
+# that race to push main retry inside the promotion.
+concurrency:
+  group: promote-main-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  promote:
+    name: Promote ${{ github.event.release.tag_name || inputs.tag }} to main
+    # A release runs this file as it is at the release's tag; a manual run
+    # only from develop, so an unreviewed branch can never push main.
+    if: github.event_name == 'release' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      - name: Check out the full history and tags
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Promote the release
+        id: promote
+        uses: ./.github/actions/promote-release
+        with:
+          tag: ${{ env.RELEASE_TAG }}
+
+      # Every workflow that deploys a Pages site with --branch=main. Each takes
+      # the tag so it reports exactly this release, or a newer one main has
+      # received since (.github/actions/release-values).
+      - name: Start the production deploys
+        if: steps.promote.outputs.moved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISPATCH_TIMEOUT_SECONDS: 60
+          ERROR_BODY_CHARS: 300
+        run: |
+          failed=0
+          for workflow in deploy-production.yml deploy-peakodds.yml; do
+            if reply=$(timeout "$DISPATCH_TIMEOUT_SECONDS" gh workflow run "$workflow" --ref main -f "release_version=$RELEASE_TAG" 2>&1); then
+              echo "Started $workflow on main for $RELEASE_TAG."
+            else
+              status=$?
+              reply=${reply//$'\n'/ }
+              reply=${reply:0:$ERROR_BODY_CHARS}
+              if [ "$status" = 124 ]; then reply="no answer within ${DISPATCH_TIMEOUT_SECONDS}s"; fi
+              echo "::error::GitHub Actions did not start $workflow on main for $RELEASE_TAG (workflow dispatch, exit $status${reply:+: $reply}). main already holds the release; run $workflow by hand on main with release_version $RELEASE_TAG."
+              failed=1
+            fi
+          done
+          exit "$failed"
