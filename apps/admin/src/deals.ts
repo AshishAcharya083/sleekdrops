@@ -44,13 +44,25 @@ export function dealStatusBadge(deal: Pick<Deal, 'status' | 'is_live'>): ToneBad
   return STATUS_BADGES[deal.status];
 }
 
-/**
- * Who took a deal down. The agent names an operator's take-down 'operator';
- * every other reason is one of its own checks.
- */
+// Mirrors apps/agent/src/db/deals.ts (DEAL_TAKE_DOWN_REASONS); both sides'
+// tests pin the same literal list, so a reason the agent adds fails here until
+// it has a label.
+/** Why a deal was taken down. */
+export const DEAL_TAKE_DOWN_REASONS = ['operator'] as const;
+export type DealTakeDownReason = (typeof DEAL_TAKE_DOWN_REASONS)[number];
+
+export const TAKE_DOWN_REASON_LABELS: Readonly<Record<DealTakeDownReason, string>> = {
+  operator: 'By an operator',
+};
+
+const isDealTakeDownReason = (value: string): value is DealTakeDownReason =>
+  (DEAL_TAKE_DOWN_REASONS as readonly string[]).includes(value);
+
+/** Who took a deal down and why; a reason this panel has no label for yet is shown as stored rather than hidden. */
 export function takeDownReasonText(deal: Pick<Deal, 'status' | 'taken_down_reason'>): string | null {
   if (deal.status !== 'taken_down' || deal.taken_down_reason === null) return null;
-  return deal.taken_down_reason === 'operator' ? 'By an operator' : 'By the agent';
+  const reason = deal.taken_down_reason;
+  return isDealTakeDownReason(reason) ? TAKE_DOWN_REASON_LABELS[reason] : `By the agent (${reason})`;
 }
 
 /** Only a deal still live can be taken down; the agent leaves an ended or taken-down one as it is. */

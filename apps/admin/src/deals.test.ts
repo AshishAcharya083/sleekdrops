@@ -6,6 +6,7 @@ import {
   dailyTargetError,
   dealPrice,
   DEAL_STATUSES,
+  DEAL_TAKE_DOWN_REASONS,
   DEALS_LIST_LIMIT,
   dealsSettingsBody,
   dealsSettingsForm,
@@ -44,9 +45,17 @@ test('an ended or taken-down deal reads as such whatever its liveness says', () 
   assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false }).tone, 'red');
 });
 
-test('a taken-down deal says who took it down, and no other deal names a reason', () => {
+test('the take-down reasons are the ones the agent stores', () => {
+  // The same literal list is pinned in apps/agent/src/api/deals.db.test.ts.
+  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, ['operator']);
+});
+
+test('a taken-down deal says who took it down and why, and no other deal names a reason', () => {
   assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: 'operator' }), 'By an operator');
-  assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: 'price_changed' }), 'By the agent');
+  assert.equal(
+    takeDownReasonText({ status: 'taken_down', taken_down_reason: 'price_changed' }),
+    'By the agent (price_changed)',
+  );
   assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: null }), null);
   assert.equal(takeDownReasonText({ status: 'ended', taken_down_reason: 'operator' }), null);
 });
