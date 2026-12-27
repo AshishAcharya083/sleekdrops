@@ -2,6 +2,7 @@
 import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import { createWebAccess } from '../tools/webAccess.js';
 import { fakeWebAccess, found, type WebAccessCall, type WebAccessReply } from '../tools/webAccessFake.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
@@ -14,7 +15,7 @@ type Transport = Parameters<ReturnType<typeof verificationServer>['instance']['c
 /** The tools of one run, with web access answering as given. */
 function serverWhere(answer: (call: WebAccessCall) => WebAccessReply): ReturnType<typeof verificationServer> {
   const { fetch } = fakeWebAccess(answer);
-  return verificationServer({ webAccess: createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch, now }), now });
+  return verificationServer({ webAccess: createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch, now }), now, resolve: resolvesPublicly });
 }
 
 /** The text one tool call answers with, sent the way the Claude engine sends it. */

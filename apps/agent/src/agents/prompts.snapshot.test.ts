@@ -59,6 +59,7 @@ import type { AssemblyProblem } from './assembler.js';
 import type { SweepDeps } from './researcher.js';
 import type { TopicPickerInput } from './topicPicker.js';
 import type { PublishedPostRow } from '../tools/contentStore.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import type {
   ApprovalEdit,
   ArticleRow,
@@ -598,6 +599,7 @@ test('image', async () => {
         { url: `https://cdn.example/${encodeURIComponent(query)}.jpg`, page: 'https://www.example.com/page', description: `${query} | Example` },
       ],
       fetch: async () => new Response(new Uint8Array(await photo((shade += 40)))),
+      resolve: resolvesPublicly,
     }),
   );
 });

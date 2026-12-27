@@ -13,6 +13,7 @@ import { withModelStub, type StubbedCall } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
 import { sleekdropsSeed } from '../platform/sleekdrops/index.js';
 import { imageFingerprint } from '../tools/heroImages.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import type { PublishedPostRow } from '../tools/contentStore.js';
 import type { ImageHit } from '../tools/webSearch.js';
 import type { ArticleRow } from '../pipeline/types.js';
@@ -79,6 +80,7 @@ function fakeWorld(over: ImageAgentDeps = {}): World {
         return options?.sites ? [] : HITS;
       },
       fetch: async (input) => new Response(new Uint8Array(await picture(String(input) === HITS[0].url ? 10 : 200))),
+      resolve: resolvesPublicly,
       generateImage: async () => GENERATED,
       uploadImage: async (name, data, mimeType) => {
         uploaded.push({ name, data, mimeType });

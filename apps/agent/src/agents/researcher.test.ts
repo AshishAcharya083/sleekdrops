@@ -15,6 +15,7 @@ import {
   runResearcher,
   sweepUntilSufficient,
 } from './researcher.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import type { SerpRead } from '../tools/webSearch.js';
 import { EvidenceGateError } from '../content/evidence.js';
 import { captureConsole } from '../lib/captureConsole.js';
@@ -554,6 +555,7 @@ test('of a long page a sweep files what it says about each search that found it,
   const sweep = await researchSweep(['usable capacity measured', 'owner reports failed fan', 'nitrogen'], {
     search: async (queries) => queries.map((query) => serp(query, ['https://lab.example/power-station'])),
     fetch: async () => new Response(page, { headers: { 'Content-Type': 'text/plain' } }),
+    resolve: resolvesPublicly,
   });
 
   const [capacity, owners, nothing] = sweep.map((search) => search.results[0].page?.text ?? '');

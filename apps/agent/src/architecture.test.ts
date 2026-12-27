@@ -1515,6 +1515,65 @@ test('the web access address and token are caught however another module reaches
   );
 });
 
+// [agent.public-addresses] ----------------------------------------------------
+
+const PUBLIC_ADDRESS_MODULE = 'tools/publicAddress.ts';
+/** The guard, and a test fake that reads the port its own server listens on. */
+const NETWORK_IMPORTERS = new Set([PUBLIC_ADDRESS_MODULE, 'lib/telemetryIngestFake.ts']);
+const GUARDED_READERS = ['tools/webpage.ts', 'tools/webPhotos.ts'];
+
+/** An import of node:net or node:dns, however it is written. */
+const NETWORK_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"`](?:node:)?(?:net|dns)(?:\/promises)?['"`]/g;
+const GUARD_IMPORT = /\bfrom\s*['"][^'"]*\/publicAddress\.js['"]/;
+
+function publicAddressProblems({ path, source }: RepoFile): string[] {
+  const imports = NETWORK_IMPORTERS.has(path)
+    ? []
+    : [...source.matchAll(NETWORK_IMPORT)].map(
+        (match) =>
+          `[agent.public-addresses] ${path} imports ${match[0].replace(/^.*?['"`]/, '').replace(/['"`]$/, '')}` +
+          ` - decide which addresses may be fetched only in ${PUBLIC_ADDRESS_MODULE}`,
+      );
+  const unguarded =
+    GUARDED_READERS.includes(path) && !GUARD_IMPORT.test(source)
+      ? [`[agent.public-addresses] ${path} fetches addresses from the web without the guard in ${PUBLIC_ADDRESS_MODULE}`]
+      : [];
+  return [...imports, ...unguarded];
+}
+
+test('only the public address guard resolves names or reads IP addresses, and the page and photo readers use it', async () => {
+  const sources = await productionSources();
+  for (const module of [PUBLIC_ADDRESS_MODULE, ...GUARDED_READERS]) {
+    assert.ok(sources.some(({ path }) => path === module), `[agent.public-addresses] found no ${module} to check`);
+  }
+  assert.deepEqual(sources.flatMap(publicAddressProblems), []);
+});
+
+test('a network import outside the guard, and a reader without the guard, are caught', () => {
+  const caught = [
+    { path: 'tools/webPhotos.ts', source: "import { isIP } from 'node:net';\nimport { fetchPublic } from './publicAddress.js';" },
+    { path: 'agents/researcher.ts', source: "const { lookup } = await import('node:dns/promises');" },
+    { path: 'llm/searchTools.ts', source: "import dns from 'dns';\nconst net = require(\"net\");" },
+    { path: 'tools/webpage.ts', source: "import { BOT_USER_AGENT } from '../lib/botUserAgent.js';" },
+  ].flatMap(publicAddressProblems);
+  const guard = `decide which addresses may be fetched only in ${PUBLIC_ADDRESS_MODULE}`;
+  assert.deepEqual(caught, [
+    `[agent.public-addresses] tools/webPhotos.ts imports node:net - ${guard}`,
+    `[agent.public-addresses] agents/researcher.ts imports node:dns/promises - ${guard}`,
+    `[agent.public-addresses] llm/searchTools.ts imports dns - ${guard}`,
+    `[agent.public-addresses] llm/searchTools.ts imports net - ${guard}`,
+    `[agent.public-addresses] tools/webpage.ts fetches addresses from the web without the guard in ${PUBLIC_ADDRESS_MODULE}`,
+  ]);
+  assert.deepEqual(
+    [
+      { path: PUBLIC_ADDRESS_MODULE, source: "import { BlockList, isIP } from 'node:net';\nimport { lookup } from 'node:dns/promises';" },
+      { path: 'lib/telemetryIngestFake.ts', source: "import type { AddressInfo } from 'node:net';" },
+      { path: 'tools/webpage.ts', source: "import { fetchPublic } from './publicAddress.js';\n// node:net is not imported" },
+    ].flatMap(publicAddressProblems),
+    [],
+  );
+});
+
 // [repo.post-graphics] --------------------------------------------------------
 
 const GRAPHICS_MODULE = 'apps/agent/src/content/graphics.ts';

@@ -4,6 +4,7 @@ import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captureConsole } from '../lib/captureConsole.js';
+import { resolvesPublicly } from './publicAddressFake.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessReply } from './webAccessFake.js';
 import { imageSearch, recentWebSearchMany, webSearch, webSearchMany } from './webSearch.js';
@@ -139,7 +140,7 @@ test('a page counts as read only when it gave some text', async () => {
   const fetch: typeof globalThis.fetch = async (input) => pages[new URL(String(input)).pathname]();
   const summary = await summaryOf(async ({ webAccess }) => {
     for (const path of Object.keys(pages)) {
-      await fetchPageText(`https://lab.example${path}`, { webAccess, fetch }).catch(() => undefined);
+      await fetchPageText(`https://lab.example${path}`, { webAccess, fetch, resolve: resolvesPublicly }).catch(() => undefined);
     }
   });
 

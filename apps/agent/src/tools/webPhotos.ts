@@ -3,7 +3,6 @@
 // photo libraries. The pictures that are never used are left out, and the rest
 // downloaded and cut to the frame the site shows them in. Which of them suits
 // the article is the image agent's call.
-import { isIP } from 'node:net';
 import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { KIB_BYTES } from '../lib/byteUnits.js';
@@ -15,6 +14,7 @@ import { plural } from '../lib/plural.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { unreachableError } from '../lib/unreachableError.js';
 import { imageFingerprint, MAX_HERO_IMAGE_BYTES, sniffImageMime } from './heroImages.js';
+import { checkPublicAddress, fetchPublic, hasPublicHost, NotPublicAddressError, type PublicAddressDeps } from './publicAddress.js';
 import { productReader } from './webpage.js';
 import { imageSearch, type ImageHit, type ImageSearchOptions, type ImageSite, webSearch } from './webSearch.js';
 
@@ -59,11 +59,10 @@ export interface PhotoSweep {
   failures: PhotoSweepFailure[];
 }
 
-export interface WebPhotoDeps {
+export interface WebPhotoDeps extends PublicAddressDeps {
   searchImages?: typeof imageSearch;
   searchPages?: typeof webSearch;
   productReader?: typeof productReader;
-  fetch?: typeof fetch;
 }
 
 const HERO_ASPECT = 16 / 9;
@@ -177,7 +176,7 @@ function usable(hit: ImageHit, of: PhotoSubject): ImageHit[] {
   if (isNeverUsed(hit.url) || isNeverUsed(hit.page)) return [];
   const image = new URL(hit.url);
   // A page can give any address as its picture's, even one inside the agent's own network.
-  if (isIP(image.hostname)) return [];
+  if (!hasPublicHost(image)) return [];
   const library = PHOTO_LIBRARIES.find(({ site }) => isOn(image, site));
   // Not every engine keeps to the sites it is asked for.
   if (!library) return of === 'scene' ? [] : [hit];
@@ -252,8 +251,9 @@ function isNamedAfter({ description }: ImageHit, product: string): boolean {
 async function picturesOnProductPages(
   query: string,
   attempt: Attempt,
-  { searchPages = webSearch, productReader: reader = productReader }: WebPhotoDeps,
+  deps: WebPhotoDeps,
 ): Promise<ImageHit[]> {
+  const { searchPages = webSearch, productReader: reader = productReader } = deps;
   if (!reader()) return [];
   const results = await attempt('web_search', `the web search for "${query}"`, () => searchPages(query));
   const pages = results
@@ -267,6 +267,7 @@ async function picturesOnProductPages(
     if (!readProduct || pictures.length >= ENOUGH_PRODUCT_PICTURES) break;
     pictures.push(
       ...(await attempt('page_read', `reading ${page}`, async () => {
+        await checkPublicAddress(new URL(page), deps);
         const product = await readProduct(page);
         if (!product || !(product.sold || isMakers(page, query))) return [];
         return product.images.slice(0, PICTURES_PER_PAGE).map((url) => ({ url, description: product.name, page }));
@@ -296,11 +297,15 @@ async function picturesFor({ query, of }: PhotoSearch, attempt: Attempt, deps: W
 }
 
 /** What an address answers with, read only until it is more than a hero may have. */
-async function read(url: string, request: typeof fetch): Promise<{ status: number; data: Buffer | null }> {
-  const res = await request(url, {
-    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    headers: { 'User-Agent': BOT_USER_AGENT, Accept: 'image/jpeg,image/png,image/webp' },
-  });
+async function read(url: string, deps: PublicAddressDeps): Promise<{ status: number; data: Buffer | null }> {
+  const { response: res } = await fetchPublic(
+    new URL(url),
+    {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      headers: { 'User-Agent': BOT_USER_AGENT, Accept: 'image/jpeg,image/png,image/webp' },
+    },
+    deps,
+  );
   if (!res.ok || !res.body) return { status: res.status, data: null };
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -313,9 +318,10 @@ async function read(url: string, request: typeof fetch): Promise<{ status: numbe
 }
 
 /** The image at an address. The model reads why one failed as well, so an error names the site but never quotes it. */
-async function download(url: string, request: typeof fetch): Promise<Buffer> {
+async function download(url: string, deps: PublicAddressDeps): Promise<Buffer> {
   const site = hostLabel(new URL(url));
-  const { status, data } = await read(url, request).catch((err: unknown) => {
+  const { status, data } = await read(url, deps).catch((err: unknown) => {
+    if (err instanceof NotPublicAddressError) throw err;
     if (!isTimeout(err)) throw unreachableError(site, err);
     throw new Error(`${site} photo download did not finish within ${DOWNLOAD_TIMEOUT_MS / SECOND_MS}s`, { cause: err });
   });
@@ -326,8 +332,8 @@ async function download(url: string, request: typeof fetch): Promise<Buffer> {
 }
 
 /** The photo cut to the hero frame, or null when it is too small to fill one or too much of it would be cut off. */
-async function heroPhoto(hit: ImageHit, request: typeof fetch): Promise<WebPhoto | null> {
-  const { data: jpeg, width, kept } = await toJpeg(await download(hit.url, request), HERO_FRAME);
+async function heroPhoto(hit: ImageHit, deps: PublicAddressDeps): Promise<WebPhoto | null> {
+  const { data: jpeg, width, kept } = await toJpeg(await download(hit.url, deps), HERO_FRAME);
   return width < MIN_HERO_WIDTH || kept < MIN_KEPT ? null : { ...hit, jpeg, fingerprint: imageFingerprint(jpeg) };
 }
 
@@ -358,7 +364,7 @@ export async function findWebPhotos(
   let photos: WebPhoto[] = [];
   const unusable: unknown[] = [];
   for (let i = 0; i < Math.min(candidates.length, MAX_DOWNLOADS) && photos.length < MAX_PHOTOS; i += DOWNLOADS_AT_ONCE) {
-    const batch = candidates.slice(i, i + DOWNLOADS_AT_ONCE).map((hit) => heroPhoto(hit, deps.fetch ?? fetch));
+    const batch = candidates.slice(i, i + DOWNLOADS_AT_ONCE).map((hit) => heroPhoto(hit, deps));
     for (const download of await Promise.allSettled(batch)) {
       if (download.status === 'rejected') unusable.push(download.reason);
       else if (download.value && !isTaken(download.value.fingerprint)) photos.push(download.value);

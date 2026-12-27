@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
+import { NOT_PUBLIC_ADDRESS_ERROR } from './publicAddress.js';
+import { resolvesPublicly, resolving } from './publicAddressFake.js';
 import { findWebPhotos, type PhotoSearch, type WebPhotoDeps } from './webPhotos.js';
 import type { ImageHit, imageSearch, ImageSearchOptions } from './webSearch.js';
 
@@ -20,7 +22,7 @@ async function picture(width: number, height: number, shade: number): Promise<Bu
   return sharp({ create: { width, height, channels: 3, background: { r: shade, g: 90, b: 160 } } }).jpeg().toBuffer();
 }
 
-type Served = Buffer | { status: number };
+type Served = Buffer | ResponseInit;
 
 /** A product page of the fake web: a shop's pictures, a review's, `null` when it is about no product, or how reading it fails. */
 type ProductPage = string[] | { review: string[] } | null | Error;
@@ -58,6 +60,7 @@ function fakeWeb(
   const deps: WebPhotoDeps = {
     searchImages,
     fetch: fakeFetch,
+    resolve: resolvesPublicly,
     searchPages: async () => Object.keys(productPages).map((url) => ({ url, title: '', content: '' })),
     productReader: () =>
       Object.keys(productPages).length === 0 || pagesRead.length >= readable
@@ -333,14 +336,49 @@ test('a picture an agency sells, or that a network holds a copy of, is never dow
   assert.deepEqual(urlsOf(photos), [kept.url]);
 });
 
-test('a picture that a page gives a bare IP address for is never asked for', async () => {
+test('a picture that a page gives an internal address for is never asked for', async () => {
   const shop = picturesAt('shop.example', 1);
-  const inside = ['http://169.254.169.254/latest/cooler.jpg', 'http://127.0.0.1:8080/cooler.jpg', 'http://0x7f.1/cooler.jpg'];
+  const inside = [
+    'http://0x7f.1/cooler.jpg',
+    'http://[::ffff:a9fe:a9fe]/latest/cooler.jpg',
+    'http://searxng:8080/cooler.jpg',
+  ];
   const { deps, downloads } = fakeWeb({}, {}, { 'https://shop.example/acme-cooler': [...inside, ...shop] });
 
   await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
 
   assert.deepEqual(downloads, shop);
+});
+
+test('a product page or a picture whose host resolves inside the network is skipped', async () => {
+  const shop = picturesAt('shop.example', 1);
+  const { deps, pagesRead, downloads } = fakeWeb({}, {}, {
+    'https://intranet.acme.example/cooler': picturesAt('shop.example', 2),
+    'https://shop.example/acme-cooler': ['https://cdn.inside.example/cooler.jpg', ...shop],
+  });
+  const resolve = resolving({ 'intranet.acme.example': ['10.0.0.8'], 'cdn.inside.example': ['93.184.215.14', '169.254.169.254'] });
+
+  const sweep = await findWebPhotos([PRODUCT], NOT_TAKEN, { ...deps, resolve });
+
+  assert.deepEqual(pagesRead, ['https://shop.example/acme-cooler']);
+  assert.deepEqual(downloads, shop);
+  assert.deepEqual(urlsOf(sweep.photos), shop);
+  assert.deepEqual(sweep.failures.map(({ step }) => step), ['page_read', 'photo_download']);
+  for (const { error } of sweep.failures) assert.match(error, new RegExp(NOT_PUBLIC_ADDRESS_ERROR));
+});
+
+test('a photo that redirects into the network is never asked for there', async () => {
+  const moved = hit('https://cdn.acme.example/moved.jpg');
+  const { deps, downloads } = fakeWeb(
+    { [PRODUCT.query]: [moved] },
+    { [moved.url]: { status: 302, headers: { Location: 'http://169.254.169.254/latest/meta-data/cooler.jpg' } } },
+  );
+
+  const sweep = await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
+
+  assert.deepEqual(downloads, [moved.url]);
+  assert.deepEqual(sweep.photos, []);
+  assert.match(sweep.failures[0].error, new RegExp(`169.254.169.254 ${NOT_PUBLIC_ADDRESS_ERROR} \\(redirect to a refused address\\)`));
 });
 
 test("a scene is only ever a library's own photo, asked for at the width of a hero", async () => {
