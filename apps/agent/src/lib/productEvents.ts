@@ -32,6 +32,10 @@ export const AGENT_EVENTS = {
   topicApproved: 'topic_approved',
   articleImageStageStarted: 'article_image_stage_started',
   heroImageFound: 'hero_image_found',
+  researchStarted: 'research_started',
+  researchEvidenceAccepted: 'research_evidence_accepted',
+  puntergangArticleWritten: 'puntergang_article_written',
+  puntergangArticlePublished: 'puntergang_article_published',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -88,8 +92,8 @@ export interface AgentEventProperties {
     scout_interval_hours: number;
     worker_enabled: boolean;
   };
-  [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties & { picked_by: TopicPickedBy };
-  [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
+  [AGENT_EVENTS.dailyArticleScheduled]: ArticleEventProperties & { picked_by: TopicPickedBy };
+  [AGENT_EVENTS.dailyArticlePublished]: ArticleEventProperties;
   [AGENT_EVENTS.scoutRunCompleted]: {
     scout_run_id: string;
     platform_id: string;
@@ -129,6 +133,25 @@ export interface AgentEventProperties {
     /** From the image agent's start to the stored hero. */
     duration_ms: number;
   };
+  [AGENT_EVENTS.researchStarted]: ArticleEventProperties;
+  [AGENT_EVENTS.researchEvidenceAccepted]: ArticleEventProperties & {
+    /** Facts in the saved dossier. */
+    facts: number;
+    /** Products in the saved dossier. */
+    products: number;
+    /** Whether the first sweep fell short and a targeted second sweep cleared the evidence gate. */
+    second_sweep: boolean;
+    /** From the research stage's start to its dossier being saved. */
+    duration_ms: number;
+  };
+  [AGENT_EVENTS.puntergangArticleWritten]: ArticleEventProperties & {
+    /** Words in the draft's prose. */
+    words: number;
+  };
+  [AGENT_EVENTS.puntergangArticlePublished]: ArticleEventProperties & {
+    /** Whether the site started the article on its own. */
+    daily_auto: boolean;
+  };
 }
 
 /** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
@@ -158,8 +181,8 @@ export function isTopicPickedBy(value: unknown): value is TopicPickedBy {
   return TOPIC_PICKED_BY.some((by) => by === value);
 }
 
-/** The ids of one daily article, as its scheduled and published events carry them. */
-export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
+/** The ids of one article, as the events about it carry them. */
+export type ArticleEventProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
   article_id: string;
 };
 

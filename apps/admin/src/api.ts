@@ -350,7 +350,7 @@ export interface ArticleApproval {
   /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
   reasons: string[];
   /** `after` is empty where the words were cut. */
-  edits: Array<{ field: 'title' | 'dek' | 'body'; before: string; after: string }>;
+  edits: Array<{ field: 'title' | 'dek' | 'body' | 'graphic'; before: string; after: string }>;
   decidedAt: string;
 }
 

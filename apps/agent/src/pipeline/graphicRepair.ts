@@ -23,6 +23,7 @@ import {
   graphicBlockMarkdown,
   graphicBlockReports,
   graphicBlocks,
+  graphicProblems,
   GRAPHICS_PER_ARTICLE,
   isTakeawaysBlock,
   rewriteGraphicBlocks,
@@ -67,6 +68,17 @@ const NO_EVIDENCE: GraphicEvidence = {
   competitorNotes: '',
 };
 
+/** What the article's graphics are checked against. */
+function checkFor(ctx: PromptContext, { platform, sport, ownScores }: GraphicMenu, article: ArticleRow, now?: Date): GraphicCheckContext {
+  return { platform, sport, evidence: article.research ?? NO_EVIDENCE, compliance: ctx, ownScores, now };
+}
+
+/** What stops the graphics in the article's draft being published; empty when every one passes. */
+export function graphicFaults(ctx: PromptContext, article: ArticleRow): string[] {
+  const menu = articleGraphicMenu(ctx.platform.id, article.category);
+  return menu ? graphicProblems(article.draft_md ?? '', checkFor(ctx, menu, article)) : [];
+}
+
 /**
  * The article's draft with its graphics checked, repaired once and the rest
  * dropped. Writes nothing: the caller decides whether the body is stored.
@@ -88,14 +100,7 @@ export async function checkGraphicsWithRepair(
     return settle(graphicBlocks(draft).map((block, index) => ({ index, block, problems })), draft);
   }
 
-  const check: GraphicCheckContext = {
-    platform: menu.platform,
-    sport: menu.sport,
-    evidence: article.research ?? NO_EVIDENCE,
-    compliance: ctx,
-    ownScores: menu.ownScores,
-    now: deps.now,
-  };
+  const check = checkFor(ctx, menu, article, deps.now);
   const first = graphicBlockReports(draft, check);
   const failing = first.filter((report) => report.problems.length > 0);
   if (failing.length === 0) return settle(first, draft);
