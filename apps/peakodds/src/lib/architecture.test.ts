@@ -911,7 +911,7 @@ test('a masthead or post-card class outside its component is caught however it i
 
 const POSTS_MODULE = 'src/lib/posts.ts';
 const SOURCE_LIST = 'src/components/article/SourceList.astro';
-// markdown.ts builds the citation links and the row ids; its sibling test pins them.
+// markdown.ts holds the marker grammar that takes citations out; its sibling test pins it.
 const CITATION_FILES = new Set(['src/lib/markdown.ts', 'src/lib/markdown.test.ts']);
 // frontmatter.sources, frontmatter?.sources or frontmatter_json?.['sources'].
 const FRONTMATTER_SOURCES = /\bfrontmatter\w*\s*(?:\??\.\s*sources\b|(?:\?\.)?\[\s*(['"`])sources\1)/;
@@ -923,7 +923,8 @@ const CITATION_PATTERN = /\\\[\(?\\d/;
 /**
  * The [peakodds.post-sources] breaches in `source`, a file at `file`: frontmatter
  * sources read outside posts.ts, a sources list drawn by a page or component
- * other than SourceList, or a citation regex or #source- link outside markdown.ts.
+ * other than SourceList, or a citation regex or #source- link outside markdown.ts,
+ * which takes every marker out.
  */
 function postSourcesBreaches(file: string, source: string): string[] {
   const path = relative(APP_ROOT, file).split(sep).join('/');
@@ -939,13 +940,13 @@ function postSourcesBreaches(file: string, source: string): string[] {
         ? [`[peakodds.post-sources] ${at} lists sources - render them with ${SOURCE_LIST}`]
         : []),
       ...(!ownsCitations && (SOURCE_ANCHOR.test(line) || CITATION_PATTERN.test(line))
-        ? [`[peakodds.post-sources] ${at} builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts`]
+        ? [`[peakodds.post-sources] ${at} builds a citation marker or #source- link - citation markers are taken out by renderMarkdown in src/lib/markdown.ts`]
         : []),
     ];
   });
 }
 
-test('post sources are parsed in posts.ts, listed by SourceList and linked only by markdown.ts', async () => {
+test('post sources are parsed in posts.ts, listed by SourceList and their markers handled only by markdown.ts', async () => {
   const files = (await sourceFiles(APP_ROOT)).filter((file) => file !== THIS_FILE);
   const paths = files.map((file) => relative(APP_ROOT, file).split(sep).join('/'));
   assert.ok([POSTS_MODULE, SOURCE_LIST, ...CITATION_FILES].every((owner) => paths.includes(owner)), 'the owning files are walked');
@@ -966,21 +967,21 @@ test('a page-local sources parser, list or citation link is caught however it is
         '<a href="#source-1">[1]</a>',
         "const html = body.replace(/\\[(\\d+)\\]/g, (_, n) => `<sup>${n}</sup>`);",
         '<SourceList sources={post.sources} edition={edition} />',
-        '<PostBody markdown={post.body} sourceCount={post.sources.length} />',
+        '<PostBody markdown={post.body} slug={post.slug} edition={edition} />',
       ].join('\n'),
     ),
     [
       '[peakodds.post-sources] src/pages/[edition]/[slug].astro:1 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
       '[peakodds.post-sources] src/pages/[edition]/[slug].astro:2 reads frontmatter sources - read PeakOddsPost.sources from src/lib/posts.ts',
       '[peakodds.post-sources] src/pages/[edition]/[slug].astro:3 lists sources - render them with src/components/article/SourceList.astro',
-      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:4 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
-      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:5 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
-      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:6 builds a citation marker or #source- link - leave citations to renderMarkdown and sourceAnchorId in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:4 builds a citation marker or #source- link - citation markers are taken out by renderMarkdown in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:5 builds a citation marker or #source- link - citation markers are taken out by renderMarkdown in src/lib/markdown.ts',
+      '[peakodds.post-sources] src/pages/[edition]/[slug].astro:6 builds a citation marker or #source- link - citation markers are taken out by renderMarkdown in src/lib/markdown.ts',
     ],
   );
   assert.deepEqual(postSourcesBreaches(join(APP_ROOT, POSTS_MODULE), 'sources: parseSources(slug, frontmatter.sources),'), []);
   assert.deepEqual(postSourcesBreaches(join(APP_ROOT, SOURCE_LIST), '{sources.map((source, index) => ('), []);
-  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, 'src/lib/markdown.ts'), 'return `source-${index}`;'), []);
+  assert.deepEqual(postSourcesBreaches(join(APP_ROOT, 'src/lib/markdown.ts'), 'const CITATION_MARKER = /\\[(\\d{1,3})\\]/g;'), []);
 });
 
 // The Advertise page and the footer pill read the contact address only from

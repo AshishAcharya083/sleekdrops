@@ -4,13 +4,11 @@
 // '+'. The tone is always written above the title; the mark only repeats it.
 import { citedTextHtml } from '@lib/markdown';
 import type { CalloutTone, GraphicOf } from '@lib/graphic-spec';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'callout'>;
-  postSources?: readonly PostSource[];
 }
 
 const TONES: Readonly<Record<CalloutTone, { readonly word: string; readonly mark: string }>> = {
@@ -19,7 +17,7 @@ const TONES: Readonly<Record<CalloutTone, { readonly word: string; readonly mark
   tip: { word: 'Tip', mark: '+' },
 };
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const { tone, text } = graphic.data;
 ---
 
@@ -31,11 +29,10 @@ const { tone, text } = graphic.data;
     alt={graphic.alt}
     sources={graphic.sources}
     assumptions={graphic.assumptions}
-    postSources={postSources}
   >
     <span slot="mark" class="mark" aria-hidden="true">{TONES[tone].mark}</span>
     <p class="text">
-      <Cited html={citedTextHtml(text, postSources.length)} />
+      <Cited html={citedTextHtml(text)} />
     </p>
   </GraphicFrame>
 </div>

@@ -9,17 +9,15 @@ import type { Edition } from '@data/editions';
 import { citedTextHtml } from '@lib/markdown';
 import { IMPLIED_CHANCE_LABEL, type GraphicOf } from '@lib/graphic-spec';
 import { impliedChanceView } from '@lib/graphic-view';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'implied-chance-bar'>;
   edition: Edition;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, edition, postSources = [] } = Astro.props;
+const { graphic, edition } = Astro.props;
 const view = impliedChanceView(graphic.data);
 ---
 
@@ -29,7 +27,6 @@ const view = impliedChanceView(graphic.data);
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
   notes={['Chances worked out by PunterGang from the odds.']}
 >
   <ul class="rows">
@@ -37,7 +34,7 @@ const view = impliedChanceView(graphic.data);
       view.rows.map((row) => (
         <li class="row">
           <OddsChip look="row" odds={row.odds}>
-            <Cited html={citedTextHtml(row.label, postSources.length)} />
+            <Cited html={citedTextHtml(row.label)} />
           </OddsChip>
         </li>
       ))

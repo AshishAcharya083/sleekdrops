@@ -94,21 +94,25 @@ test('text with nothing to link is returned untouched, not rebuilt', () => {
   assert.equal(splitCitations('No markers here at all.', 4), null);
 });
 
-// [repo.mirrored-code]: apps/peakodds/src/lib/markdown.test.ts pins the
-// PeakOdds copy of splitCitations to these same examples, so a change to
-// either copy fails until both agree. A number is a citation link to that
-// source, a string is text, and null means the text is left untouched.
-const CITATION_EXAMPLES: readonly [string, number, readonly (string | number)[] | null][] = [
-  ['Both agree.[1] And the third.[3] End.', 3, ['Both agree.', 1, ' And the third.', 3, ' End.']],
-  ['[1][2]', 2, [1, 2]],
-  ['Owners disagree.[4]', 1, null],
-  ['[0] is not a source, [12] is.', 12, ['[0] is not a source, ', 12, ' is.']],
-  ['A year [2026] is never a marker.', 999, null],
-  ['No markers here at all.', 4, null],
+// [repo.mirrored-code]: apps/peakodds/src/lib/markdown.test.ts runs these
+// same examples through the PeakOdds copy of the marker grammar, which takes
+// every marker out with the space before it. Here a marker for one of the
+// post's sources becomes a link. Keep both tables identical: a change to
+// either copy's grammar fails until both agree. In the linked column a number
+// is a citation link to that source, a string is text, and null means
+// untouched.
+const CITATION_EXAMPLES: readonly { value: string; sourceCount: number; linked: readonly (string | number)[] | null; stripped: string }[] = [
+  { value: 'Both agree.[1] And the third.[3] End.', sourceCount: 3, linked: ['Both agree.', 1, ' And the third.', 3, ' End.'], stripped: 'Both agree. And the third. End.' },
+  { value: '[1][2]', sourceCount: 2, linked: [1, 2], stripped: '' },
+  { value: 'Owners disagree.[4]', sourceCount: 1, linked: null, stripped: 'Owners disagree.' },
+  { value: '[0] is not a source, [12] is.', sourceCount: 12, linked: ['[0] is not a source, ', 12, ' is.'], stripped: ' is not a source, is.' },
+  { value: 'Runs per over rose [2].', sourceCount: 2, linked: ['Runs per over rose ', 2, '.'], stripped: 'Runs per over rose.' },
+  { value: 'A year [2026] is never a marker.', sourceCount: 999, linked: null, stripped: 'A year [2026] is never a marker.' },
+  { value: 'No markers here at all.', sourceCount: 4, linked: null, stripped: 'No markers here at all.' },
 ];
 
-test('splitCitations matches the PeakOdds copy on the shared examples', () => {
-  for (const [value, sourceCount, expected] of CITATION_EXAMPLES) {
+test('splitCitations links markers on the examples shared with the PeakOdds copy', () => {
+  for (const { value, sourceCount, linked } of CITATION_EXAMPLES) {
     const split = splitCitations(value, sourceCount);
     const shape = split?.map((node) => {
       if (node.type === 'text') return node.value;
@@ -120,7 +124,7 @@ test('splitCitations matches the PeakOdds copy on the shared examples', () => {
       assert.deepEqual(link?.children, [{ type: 'text', value: `[${number}]` }]);
       return number;
     });
-    assert.deepEqual(shape ?? null, expected, value);
+    assert.deepEqual(shape ?? null, linked, value);
   }
   assert.equal(sourceAnchorId(3), 'source-3');
 });

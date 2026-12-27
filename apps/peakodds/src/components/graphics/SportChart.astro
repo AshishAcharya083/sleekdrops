@@ -13,16 +13,13 @@ import type { SportChartView } from '@lib/chart-shapes';
 import type { GraphicBlock } from '@lib/graphic-spec';
 import { sportFill } from '@lib/listing';
 import { citedTextHtml } from '@lib/markdown';
-import type { PostSource } from '@lib/posts';
 
 interface Props {
   graphic: GraphicBlock;
   view: SportChartView;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, view, postSources = [] } = Astro.props;
-const cited = (text: string): string => citedTextHtml(text, postSources.length);
+const { graphic, view } = Astro.props;
 ---
 
 <GraphicFrame
@@ -31,11 +28,10 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
   dataDisclosure
 >
   <div class="sport-chart" style={`--sg-fill: ${sportFill(view.sport)}`}>
-    <p class="result"><Cited html={cited(view.result)} /></p>
+    <p class="result"><Cited html={citedTextHtml(view.result)} /></p>
     <div class="plot">
       {view.plots.map((plot) => <ChartSvg scene={plot.scene} fit={plot.fit} label={view.summary} />)}
     </div>
@@ -44,7 +40,7 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
         view.legend.map((entry) => (
           <li>
             <ChartSvg scene={entry.swatch} fit="swatch" />
-            <Cited html={cited(entry.label)} />
+            <Cited html={citedTextHtml(entry.label)} />
           </li>
         ))
       }
@@ -56,13 +52,13 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
         <div class="table-wrap">
           <table class="table">
             <caption class="visually-hidden">
-              <Cited html={cited(table.caption)} />
+              <Cited html={citedTextHtml(table.caption)} />
             </caption>
             <thead>
               <tr>
                 {table.head.map((heading) => (
                   <th scope="col">
-                    <Cited html={cited(heading)} />
+                    <Cited html={citedTextHtml(heading)} />
                   </th>
                 ))}
               </tr>
@@ -71,11 +67,11 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
               {table.rows.map((row) => (
                 <tr>
                   <th scope="row">
-                    <Cited html={cited(row.head)} />
+                    <Cited html={citedTextHtml(row.head)} />
                   </th>
                   {row.cells.map((cell) => (
                     <td>
-                      <Cited html={cited(cell)} />
+                      <Cited html={citedTextHtml(cell)} />
                     </td>
                   ))}
                 </tr>
@@ -85,11 +81,11 @@ const cited = (text: string): string => citedTextHtml(text, postSources.length);
               <tfoot>
                 <tr>
                   <th scope="row">
-                    <Cited html={cited(table.foot.head)} />
+                    <Cited html={citedTextHtml(table.foot.head)} />
                   </th>
                   {table.foot.cells.map((cell) => (
                     <td>
-                      <Cited html={cited(cell)} />
+                      <Cited html={citedTextHtml(cell)} />
                     </td>
                   ))}
                 </tr>

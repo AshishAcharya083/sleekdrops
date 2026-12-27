@@ -7,20 +7,17 @@ import Eyebrow from '@components/listing/Eyebrow.astro';
 import { citedTextHtml } from '@lib/markdown';
 import { isIllustrative, ILLUSTRATIVE_LABEL, type GraphicOf } from '@lib/graphic-spec';
 import { comparisonView } from '@lib/graphic-view';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'comparison'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const [left, right] = graphic.data.columns;
 const rows = comparisonView(graphic.data);
 const illustrative = isIllustrative(graphic);
-const sourceCount = postSources.length;
 ---
 
 <GraphicFrame
@@ -29,7 +26,6 @@ const sourceCount = postSources.length;
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
 >
   {/* The rows are laid out with grid, which drops table semantics in some browsers; the roles keep them. */}
   <table class="table" role="table">
@@ -39,12 +35,12 @@ const sourceCount = postSources.length;
         <th role="columnheader" scope="col" class="visually-hidden">Measure</th>
         <th role="columnheader" scope="col" class="side-head">
           <span class="side" data-side="left">
-            <Cited html={citedTextHtml(left, sourceCount)} />
+            <Cited html={citedTextHtml(left)} />
           </span>
         </th>
         <th role="columnheader" scope="col" class="side-head">
           <span class="side" data-side="right">
-            <Cited html={citedTextHtml(right, sourceCount)} />
+            <Cited html={citedTextHtml(right)} />
           </span>
         </th>
       </tr>
@@ -55,13 +51,13 @@ const sourceCount = postSources.length;
           <tr class="row" role="row" data-bars={row.widths ? '' : undefined}>
             <th role="rowheader" scope="row" class="measure">
               <Eyebrow parts={[]}>
-                <Cited html={citedTextHtml(row.label, sourceCount)} />
+                <Cited html={citedTextHtml(row.label)} />
               </Eyebrow>
             </th>
             <td role="cell" class="cell">
               <span class="pair" data-side="left">
                 <span class="value">
-                  <Cited html={citedTextHtml(row.values[0], sourceCount)} />
+                  <Cited html={citedTextHtml(row.values[0])} />
                 </span>
                 {row.widths && (
                   <span class="track" aria-hidden="true">
@@ -78,7 +74,7 @@ const sourceCount = postSources.length;
                   </span>
                 )}
                 <span class="value">
-                  <Cited html={citedTextHtml(row.values[1], sourceCount)} />
+                  <Cited html={citedTextHtml(row.values[1])} />
                 </span>
               </span>
             </td>

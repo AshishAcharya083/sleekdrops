@@ -1,26 +1,23 @@
 ---
 // A guide's or article's body, rendered by lib/markdown.ts in the reading
-// type: ink text, caps display h2, bold h3, grape links and citation markers,
-// and a calm paper card for quotes. The compliance footer the agent appends
-// is ordinary body text here, word for word and at full contrast. Each
+// type: ink text, caps display h2, bold h3, grape links and a calm paper card
+// for quotes. The compliance footer the agent appends is ordinary body text
+// here, word for word and at full contrast. Each
 // graphic block is drawn by components/graphics/ where it sits, in its own
 // .graphic slot, which the prose rules below leave alone.
 import Graphic from '@components/graphics/Graphic.astro';
 import type { Edition } from '@data/editions';
 import { renderBody } from '@lib/markdown';
-import type { PostSource } from '@lib/posts';
 
 interface Props {
   markdown: string;
-  /** The post's sources in citation order; markers past them stay plain text. */
-  sources: readonly PostSource[];
   /** Names the post in the build warning for a graphic block left out. */
   slug: string;
   edition: Edition;
 }
 
-const { markdown, sources, slug, edition } = Astro.props;
-const segments = await renderBody(markdown, { sourceCount: sources.length, slug });
+const { markdown, slug, edition } = Astro.props;
+const segments = await renderBody(markdown, { slug });
 ---
 
 <div class="post-body">
@@ -30,7 +27,7 @@ const segments = await renderBody(markdown, { sourceCount: sources.length, slug 
         <Fragment set:html={segment.html} />
       ) : (
         <div class="graphic">
-          <Graphic graphic={segment.graphic} edition={edition} postSources={sources} />
+          <Graphic graphic={segment.graphic} edition={edition} />
         </div>
       ),
     )
@@ -168,39 +165,6 @@ const segments = await renderBody(markdown, { sourceCount: sources.length, slug 
 
   .post-body > :global(table tr:last-child td) {
     border-bottom: 0;
-  }
-
-  /* A citation marker: [n] raised in grape mono, with a hit area of about
-     24px around its glyphs. Static, like the row it links to. */
-  .post-body :global(sup.citation:not(.graphic *)) {
-    font-size: inherit;
-    line-height: 0;
-    vertical-align: baseline;
-  }
-
-  .post-body :global(sup.citation:not(.graphic *) a) {
-    position: relative;
-    display: inline-block;
-    top: -0.45em;
-    margin-left: 2px;
-    padding: 0 2px;
-    color: var(--color-grape);
-    font: 700 var(--text-label) / 1 var(--font-mono);
-    letter-spacing: 0.02em;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-
-  .post-body :global(sup.citation:not(.graphic *) a::after) {
-    content: '';
-    position: absolute;
-    inset: -6px -3px;
-  }
-
-  .post-body :global(sup.citation:not(.graphic *) a:hover) {
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 2px;
   }
 
   @media (max-width: 640px) {

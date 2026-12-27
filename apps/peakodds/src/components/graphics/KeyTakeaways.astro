@@ -3,16 +3,14 @@
 // points, each beside a yolk number disc.
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'key-takeaways'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 ---
 
 <GraphicFrame
@@ -21,13 +19,12 @@ const { graphic, postSources = [] } = Astro.props;
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
 >
   <ol class="points">
     {
       graphic.data.points.map((point) => (
         <li class="point">
-          <Cited html={citedTextHtml(point, postSources.length)} />
+          <Cited html={citedTextHtml(point)} />
         </li>
       ))
     }
