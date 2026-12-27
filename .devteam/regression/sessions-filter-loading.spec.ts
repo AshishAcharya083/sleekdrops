@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OPERATOR_REPLY, signInOperator } from './signed-in';
 
 // The Sessions tab holds the Agent select disabled while the loading skeleton
 // shows: before the first reply, and again after every filter change until
@@ -13,10 +14,11 @@ const session = (id: string, agent: string, status: string) => ({
 const sessions = [session('s1', 'researcher', 'done'), session('s2', 'writer', 'failed')];
 
 async function mockAgent(page: Page, release: Promise<void>): Promise<void> {
-  await page.addInitScript(() => localStorage.setItem('sleekdrops_admin_token', 'test-token'));
+  await signInOperator(page);
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/api/me') return json(OPERATOR_REPLY);
     if (url.pathname === '/api/platforms') {
       return json({ platforms: [{ id: 'sleekdrops', name: 'SleekDrops', monetisation: 'amazon', distribution_enabled: false,
         site_url: 'https://sleekdrops.example',

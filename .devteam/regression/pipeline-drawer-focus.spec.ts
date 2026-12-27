@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OPERATOR_REPLY, signInOperator } from './signed-in';
 
 // The article drawer keeps keyboard focus while its actions run: the button
 // that was pressed turns disabled, and Tab must still land inside the drawer,
@@ -45,10 +46,11 @@ const offers = {
 };
 
 async function mockAgent(page: Page): Promise<void> {
-  await page.addInitScript(() => localStorage.setItem('sleekdrops_admin_token', 'test-token'));
+  await signInOperator(page);
   await page.route('**/api/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    if (pathname === '/api/me') return json(OPERATOR_REPLY);
     if (pathname === '/api/platforms') {
       return json({ platforms: [{ id: 'sleekdrops', name: 'SleekDrops', monetisation: 'amazon', distribution_enabled: false,
         site_url: 'https://sleekdrops.example',
