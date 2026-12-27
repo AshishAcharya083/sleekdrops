@@ -7,7 +7,7 @@
 import type { Deal, DealsSettings, DealTakeDownReply } from './api';
 import type { NoticeTone, ToneBadgeValue } from './components';
 import { formatOfferPrice } from './offers.ts';
-import { editionToday, fmtCalendarDay, fmtEventTime, type EditionInfo } from './platform.ts';
+import { editionToday, fmtCalendarDay, fmtEventTime, siteDealUrl, type EditionInfo, type PlatformInfo } from './platform.ts';
 
 // Mirrors apps/agent/src/db/deals.ts (DEAL_STATUSES); both sides' tests pin the
 // same literal list (apps/agent/src/api/deals.db.test.ts and deals.test.ts).
@@ -42,6 +42,11 @@ const HIDDEN_AS_STALE: ToneBadgeValue = {
 export function dealStatusBadge(deal: Pick<Deal, 'status' | 'is_live'>): ToneBadgeValue {
   if (deal.status === 'live' && !deal.is_live) return HIDDEN_AS_STALE;
   return STATUS_BADGES[deal.status];
+}
+
+/** The deal's page on the live site while the site shows it, or null, so the slug renders as text. */
+export function liveDealPageUrl(platform: Pick<PlatformInfo, 'site_url'>, deal: Pick<Deal, 'slug' | 'is_live'>): string | null {
+  return deal.is_live ? siteDealUrl(platform, deal.slug) : null;
 }
 
 // Mirrors apps/agent/src/db/deals.ts (DEAL_TAKE_DOWN_REASONS); both sides'

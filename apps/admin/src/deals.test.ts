@@ -13,6 +13,7 @@ import {
   dealStatusBadge,
   isDealsSettingsDirty,
   lastCheckedText,
+  liveDealPageUrl,
   MAX_DEALS_DAILY_TARGET,
   MIN_DEALS_DAILY_TARGET,
   takeDownNotice,
@@ -43,6 +44,14 @@ test('an ended or taken-down deal reads as such whatever its liveness says', () 
   assert.equal(dealStatusBadge({ status: 'ended', is_live: false }).label, 'Ended');
   assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false }).label, 'Taken down');
   assert.equal(dealStatusBadge({ status: 'taken_down', is_live: false }).tone, 'red');
+});
+
+test('only a deal the site shows links to its live page; any other shows its slug as text', () => {
+  const site = { site_url: 'https://sleekdrops.example' };
+  const slug = 'sony-wh-1000xm5-jb-hi-fi';
+  assert.equal(liveDealPageUrl(site, { slug, is_live: true }), `https://sleekdrops.example/deals/${slug}`);
+  assert.equal(liveDealPageUrl(site, { slug, is_live: false }), null);
+  assert.equal(liveDealPageUrl({ site_url: null }, { slug, is_live: true }), null);
 });
 
 test('the take-down reasons are the ones the agent stores', () => {

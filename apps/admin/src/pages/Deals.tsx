@@ -5,7 +5,6 @@ import {
   DEALS_LIST_PATH,
   DEALS_SETTINGS_PATH,
   dealTakeDownPath,
-  siteDealUrl,
   type Deal,
   type DealList,
   type DealsSettings,
@@ -38,6 +37,7 @@ import {
   dealStatusBadge,
   isDealsSettingsDirty,
   lastCheckedText,
+  liveDealPageUrl,
   MAX_DEALS_DAILY_TARGET,
   MIN_DEALS_DAILY_TARGET,
   takeDownNotice,
@@ -204,7 +204,7 @@ function DealRow({
   edition: EditionInfo | null;
   onTakeDown: () => void;
 }) {
-  const dealUrl = siteDealUrl(platform, deal.slug);
+  const dealUrl = liveDealPageUrl(platform, deal);
   const reason = takeDownReasonText(deal);
   return (
     <tr>
