@@ -24,7 +24,8 @@ const { recordingLogger } = await import('../lib/recordingLogger.js');
 const { HOUR_MS } = await import('../lib/timeUnits.js');
 const { dayStartsAt, todayIn } = await import('../content/contract.js');
 const { ClaudeUsageHoldError, USAGE_HOLD_MESSAGE } = await import('../llm/claudeUsage.js');
-const { brandMark, dealScoutTick, dealSlug, scoutDeals } = await import('./dealScout.js');
+const { fakeOffer: offer, fakeRead, fakeRetailerPages } = await import('../tools/retailerPagesFake.js');
+const { brandMark, DEAL_SCOUT_EVERY_MINUTES, dealScoutTick, dealSlug, scoutDeals } = await import('./dealScout.js');
 
 import type { DealDraft } from '../agents/dealScout.js';
 import type { AgentEvent } from '../lib/productEvents.js';
@@ -65,15 +66,6 @@ after(async () => {
 
 const page = (name: string): string => `https://www.jbhifi.com.au/products/${name}`;
 
-const offer = (fields: Partial<ProductOffer> = {}): ProductOffer => ({
-  priceCents: 19_900,
-  currency: 'AUD',
-  inStock: true,
-  priceValidUntil: null,
-  statedWasCents: null,
-  ...fields,
-});
-
 const draftOf = (fields: Partial<DealDraft> = {}): DealDraft => ({
   is_product: true,
   title: 'Fixture Brand Cordless Vacuum',
@@ -94,11 +86,17 @@ interface FakePage {
 
 /** Deps over fakes: search finds `pages` in order, each read and drafted as given, at 11:00 in Sydney. */
 function harness(pages: Record<string, FakePage>, extra: Partial<DealScoutDeps> = {}) {
-  const reads: string[] = [];
   const events: AgentEvent[] = [];
   const { log, lines } = recordingLogger();
   const hits: SearchHit[] = Object.keys(pages).map((name) => ({ url: page(name), title: name, content: '' }));
   const fakeFor = (url: string): FakePage => pages[url.slice(url.lastIndexOf('/') + 1)] ?? {};
+  const retailerPages = fakeRetailerPages((url): RetailerPageRead => {
+    const fake = fakeFor(url);
+    if (fake.read === 'gone') return { kind: 'gone', status: 404 };
+    if (fake.read === 'refused') return { kind: 'refused', why: 'robots' };
+    if (fake.read === 'failed') return { kind: 'failed', error: new Error('socket hang up') };
+    return fakeRead(url, { text: fake.text ?? 'Fixture product page.', offers: fake.offers ?? [offer()], readAt: ELEVEN_AM.toISOString() });
+  });
   const deps: DealScoutDeps = {
     now: () => ELEVEN_AM,
     log,
@@ -106,25 +104,7 @@ function harness(pages: Record<string, FakePage>, extra: Partial<DealScoutDeps> 
     platforms: async () => [platform],
     // Every product is found by the first search; the others find it again.
     search: async (query) => (query.startsWith('site:jbhifi.com.au') ? hits : []),
-    pages: {
-      async read(_retailer, url) {
-        reads.push(url);
-        const fake = fakeFor(url);
-        if (fake.read === 'gone') return { kind: 'gone', status: 404 };
-        if (fake.read === 'refused') return { kind: 'refused', why: 'robots' };
-        if (fake.read === 'failed') return { kind: 'failed', error: new Error('socket hang up') };
-        return {
-          kind: 'read',
-          page: {
-            url,
-            title: 'Fixture',
-            text: fake.text ?? 'Fixture product page.',
-            readAt: ELEVEN_AM.toISOString(),
-            offers: fake.offers ?? [offer()],
-          },
-        };
-      },
-    },
+    pages: retailerPages,
     draft: async (_platform, _retailer, read) => {
       const fake = fakeFor(read.url).draft;
       if (fake instanceof Error) throw fake;
@@ -135,7 +115,7 @@ function harness(pages: Record<string, FakePage>, extra: Partial<DealScoutDeps> 
     claimedBy: () => 'copy-test',
     ...extra,
   };
-  return { deps, reads, events, lines };
+  return { deps, reads: retailerPages.reads, events, lines };
 }
 
 const liveDeals = () => deals.listLiveDeals(SITE);
@@ -160,8 +140,8 @@ test('the scout publishes the candidates that pass every check, with their /go/ 
   assert.equal(kettle.retailer, 'JB Hi-Fi');
   assert.equal(kettle.brand_mark, 'KC');
   assert.equal(kettle.was_price_cents, null);
-  // No sale end stated: live for seven days.
-  assert.equal(kettle.expires_at?.getTime(), ELEVEN_AM.getTime() + 7 * 24 * HOUR_MS);
+  // No sale end stated: live for seven days from now on the database clock.
+  assert.ok(Math.abs(kettle.expires_at!.getTime() - (Date.now() + 7 * 24 * HOUR_MS)) < 60_000);
   const vacuum = published.find((deal) => deal.product_url === page('first-vacuum'))!;
   assert.equal(vacuum.expires_at?.toISOString(), '2099-01-04T13:00:00.000Z');
 
@@ -264,6 +244,30 @@ test('a page not read, not a product or not drafted is passed by', { skip }, asy
   assert.ok(lines.some((line) => line.message === 'deal draft failed'));
 });
 
+test('a page the scout passed by is not read again for a day, so the run reads the candidates after it', { skip }, async () => {
+  await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 5 });
+  const refused = Object.fromEntries(
+    Array.from({ length: 12 }, (_, n): [string, FakePage] => [`sold-out-${n + 1}`, { offers: [offer({ inStock: false })] }]),
+  );
+  const first = harness({ ...refused, 'thirteenth-kettle': {} });
+  assert.equal(await scoutDeals(platform, first.deps), 'ran');
+  assert.equal(first.reads.length, 12);
+  assert.ok(!first.reads.includes(page('thirteenth-kettle')), 'a run reads at most twelve pages');
+  assert.deepEqual(await liveDeals(), []);
+
+  await q(`UPDATE deal_scout_leases SET last_started_at = now() - interval '2 hours' WHERE platform_id = $1`, [SITE]);
+  const next = harness({ ...refused, 'thirteenth-kettle': {} });
+  assert.equal(await scoutDeals(platform, next.deps), 'ran');
+  assert.deepEqual(next.reads, [page('thirteenth-kettle')]);
+  assert.deepEqual((await liveDeals()).map((deal) => deal.product_url), [page('thirteenth-kettle')]);
+
+  await q(`UPDATE deal_watch_items SET last_scouted_at = now() - interval '25 hours' WHERE page_url = $1`, [page('sold-out-1')]);
+  await q(`UPDATE deal_scout_leases SET last_started_at = now() - interval '2 hours' WHERE platform_id = $1`, [SITE]);
+  const nextDay = harness({ ...refused, 'thirteenth-kettle': {} });
+  assert.equal(await scoutDeals(platform, nextDay.deps), 'ran');
+  assert.deepEqual(nextDay.reads, [page('sold-out-1')], 'a day later the page is looked at again');
+});
+
 test('the scout does not run while deals are off, at night, once the target is met, or while another copy scouts', { skip }, async () => {
   const { deps, reads } = harness({ 'any-product': {} });
 
@@ -296,6 +300,8 @@ test('the scout waits out the Claude usage hold, and hands back a run the hold s
   assert.ok(stopped.lines.some((line) => line.message === USAGE_HOLD_MESSAGE));
   assert.deepEqual(await q(`SELECT claimed_by FROM deal_scout_leases WHERE platform_id = $1`, [SITE]), [{ claimed_by: null }]);
   assert.deepEqual(await liveDeals(), []);
+  const next = { leaseSeconds: 300, everyMinutes: DEAL_SCOUT_EVERY_MINUTES };
+  assert.equal(await deals.claimDealScout(SITE, 'next-copy', next), true, 'the stopped run is not counted');
 });
 
 test('the tick scouts every deals platform and never rejects', { skip }, async () => {

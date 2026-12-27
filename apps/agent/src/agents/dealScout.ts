@@ -63,19 +63,25 @@ export function dealSearchQueries(sources: Pick<DealSources, 'retailers' | 'sear
 }
 
 /**
- * The allowed retailers' product pages a search found, each once, in the order
- * found. Any other result - another site, a category or search page - is
- * left out unread.
+ * The allowed retailers' product pages a search found, each once, taking each
+ * retailer's next page in turn, so a run that reads only the first few reads
+ * across every retailer. Any other result - another site, a category or
+ * search page - is left out unread.
  */
 export function dealCandidatesIn(hits: readonly SearchHit[], sources: DealSources): DealCandidate[] {
-  const found = new Map<string, DealCandidate>();
+  const seen = new Set<string>();
+  const byRetailer = new Map<string, DealCandidate[]>();
   for (const hit of hits) {
     const productUrl = normaliseProductUrl(hit.url);
-    if (productUrl === null || found.has(productUrl) || !isRetailerProductPage(productUrl, sources)) continue;
+    if (productUrl === null || seen.has(productUrl) || !isRetailerProductPage(productUrl, sources)) continue;
     const retailer = retailerOf(productUrl, sources);
-    if (retailer) found.set(productUrl, { productUrl, retailer });
+    if (!retailer) continue;
+    seen.add(productUrl);
+    byRetailer.set(retailer.id, [...(byRetailer.get(retailer.id) ?? []), { productUrl, retailer }]);
   }
-  return [...found.values()];
+  const queues = [...byRetailer.values()];
+  const longest = Math.max(0, ...queues.map((queue) => queue.length));
+  return Array.from({ length: longest }, (_, turn) => queues.flatMap((queue) => queue[turn] ?? [])).flat();
 }
 
 /** What the scout's searches found, and how many of them failed. */

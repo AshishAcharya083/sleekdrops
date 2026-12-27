@@ -22,12 +22,12 @@ const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
 const { DAY_MS } = await import('../lib/timeUnits.js');
 const { ClaudeUsageHoldError, USAGE_HOLD_MESSAGE } = await import('../llm/claudeUsage.js');
+const { fakeOffer: offer, fakeRead, fakeRetailerPages } = await import('../tools/retailerPagesFake.js');
 const { checkDealPrices, checkWatchedPage, takeDownReasonFor } = await import('./dealPriceChecks.js');
 
 import type { DealDraft } from '../agents/dealScout.js';
 import type { AgentEvent } from '../lib/productEvents.js';
-import type { ProductOffer } from '../tools/productOffer.js';
-import type { RetailerPageRead, RetailerPageReader } from '../tools/retailerPages.js';
+import type { RetailerPageRead } from '../tools/retailerPages.js';
 import type { DealPriceCheckDeps } from './dealPriceChecks.js';
 
 const SITE = SLEEKDROPS_PLATFORM_ID;
@@ -52,20 +52,6 @@ after(async () => {
   if (reachable) await scratch.drop();
 });
 
-const offer = (fields: Partial<ProductOffer> = {}): ProductOffer => ({
-  priceCents: 49_900,
-  currency: 'AUD',
-  inStock: true,
-  priceValidUntil: null,
-  statedWasCents: null,
-  ...fields,
-});
-
-/** A read of `url` showing `offers` and `text`, now. */
-function readOf(url: string, offers: ProductOffer[], text = 'Fixture product page.'): RetailerPageRead {
-  return { kind: 'read', page: { url, title: 'Fixture', text, readAt: new Date().toISOString(), offers } };
-}
-
 /** The model's reading of a page: the price it quotes and what it says of stock. */
 const quoting = (price_text: string | null, in_stock: boolean | null = null): DealDraft => ({
   is_product: true,
@@ -83,16 +69,10 @@ const quoting = (price_text: string | null, in_stock: boolean | null = null): De
  * model was asked about and the events sent.
  */
 function harness(read: (url: string) => RetailerPageRead, quote: (url: string) => Promise<DealDraft> = async () => quoting(null)) {
-  const reads: string[] = [];
   const quoted: string[] = [];
   const events: AgentEvent[] = [];
   const { log, lines } = recordingLogger();
-  const pages: RetailerPageReader = {
-    async read(_retailer, url) {
-      reads.push(url);
-      return read(url);
-    },
-  };
+  const pages = fakeRetailerPages(read);
   const deps: DealPriceCheckDeps = {
     pages,
     log,
@@ -104,7 +84,7 @@ function harness(read: (url: string) => RetailerPageRead, quote: (url: string) =
       return quote(page.url);
     },
   };
-  return { deps, reads, quoted, events, lines };
+  return { deps, reads: pages.reads, quoted, events, lines };
 }
 
 /** A live deal of 499.00 on a JB Hi-Fi page, with that page watched. */
@@ -118,7 +98,7 @@ const watched = async (): Promise<string[]> => (await deals.listWatchItems(SITE)
 
 test('a live deal whose page shows the same price stays up, checked now, and the check is kept', { skip }, async () => {
   const deal = await watchedDeal({ price_checked_at: new Date(Date.now() - 10 * 3_600_000) });
-  const { deps, events } = harness((url) => readOf(url, [offer()]));
+  const { deps, events } = harness((url) => fakeRead(url));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_kept');
   const after = await deals.getDeal(SITE, deal.id);
   assert.equal(after?.status, 'live');
@@ -136,7 +116,7 @@ test('a live deal whose price dropped shows the new price, with the was-price ou
        FROM generate_series(1, 15) AS n`,
     [SITE, deal.product_url],
   );
-  const { deps } = harness((url) => readOf(url, [offer({ priceCents: 44_900, statedWasCents: 59_900 })]));
+  const { deps } = harness((url) => fakeRead(url, { offers: [offer({ priceCents: 44_900, statedWasCents: 59_900 })] }));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_kept');
   const after = await deals.getDeal(SITE, deal.id);
   assert.equal(after?.price_now_cents, 44_900);
@@ -156,7 +136,7 @@ test('a live deal is taken down, with the reason and one event, when its price r
   ];
   for (const [name, shown, reason] of cases) {
     const deal = await watchedDeal();
-    const { deps, events } = harness((url) => readOf(url, [shown]));
+    const { deps, events } = harness((url) => fakeRead(url, { offers: [shown] }));
     assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_taken_down', name);
     const after = await deals.getDeal(SITE, deal.id);
     assert.deepEqual([after?.status, after?.taken_down_reason], ['taken_down', reason], name);
@@ -187,16 +167,19 @@ test('a deal whose page is gone or refused is taken down and its page is no long
   }
 });
 
-test("a deal whose page now sells in another currency, or off the retailer's site, comes down as gone", { skip }, async () => {
+test("a deal whose page now sells in another currency, or is read as another page, comes down as gone", { skip }, async () => {
   const deal = await watchedDeal();
-  const { deps } = harness((url) => readOf(url, [offer({ currency: 'NZD' })]));
+  const { deps } = harness((url) => fakeRead(url, { offers: [offer({ currency: 'NZD' })] }));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_taken_down');
   assert.equal((await deals.getDeal(SITE, deal.id))?.taken_down_reason, 'page_gone');
 
-  const moved = await watchedDeal();
-  const elsewhere = harness(() => readOf('https://www.example-outlet.com.au/fixture', [offer()]));
-  assert.equal(await checkWatchedPage(PLATFORM, { page_url: moved.product_url }, CTX, elsewhere.deps), 'deal_taken_down');
-  assert.equal((await deals.getDeal(SITE, moved.id))?.taken_down_reason, 'page_gone');
+  for (const readAt of ['https://www.example-outlet.com.au/fixture', 'https://www.jbhifi.com.au/products/successor-model']) {
+    const moved = await watchedDeal();
+    const elsewhere = harness(() => fakeRead(readAt, { offers: [offer({ priceCents: 39_900 })] }));
+    assert.equal(await checkWatchedPage(PLATFORM, { page_url: moved.product_url }, CTX, elsewhere.deps), 'deal_taken_down', readAt);
+    const after = await deals.getDeal(SITE, moved.id);
+    assert.deepEqual([after?.taken_down_reason, after?.price_now_cents], ['page_gone', 49_900], readAt);
+  }
 });
 
 test('a deal off the retailer allow-list comes down unread, and one in a category the site lost comes down too', { skip }, async () => {
@@ -204,7 +187,7 @@ test('a deal off the retailer allow-list comes down unread, and one in a categor
   const harveyNorman = 'https://www.harveynorman.com.au/fixture-vacuum.html';
   await q(`UPDATE deals SET product_url = $2 WHERE id = $1`, [offList.id, harveyNorman]);
   await deals.watchProductPage(SITE, { page_url: harveyNorman, retailer: 'Harvey Norman' });
-  const { deps, reads } = harness((url) => readOf(url, [offer()]));
+  const { deps, reads } = harness((url) => fakeRead(url));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: harveyNorman }, CTX, deps), 'deal_taken_down');
   assert.equal((await deals.getDeal(SITE, offList.id))?.taken_down_reason, 'retailer_not_allowed');
   assert.deepEqual(reads, []);
@@ -218,7 +201,7 @@ test('a deal off the retailer allow-list comes down unread, and one in a categor
 
 test('a read that failed, or a page that no longer proves a price, leaves the deal as it was', { skip }, async () => {
   const deal = await watchedDeal({ price_checked_at: new Date(Date.now() - 10 * 3_600_000) });
-  const onRequest = readOf(deal.product_url, [], 'Fixture product page. Price on request.');
+  const onRequest = fakeRead(deal.product_url, { offers: [], text: 'Fixture product page. Price on request.' });
   const cases: Array<[string, RetailerPageRead, (url: string) => Promise<DealDraft>]> = [
     ['read failed', { kind: 'failed', error: new Error('socket hang up') }, async () => quoting(null)],
     ['no price shown', onRequest, async () => quoting(null)],
@@ -240,7 +223,7 @@ test('a read that failed, or a page that no longer proves a price, leaves the de
 test("a text-priced deal whose old price is now the page's was-price shows the price the model quotes", { skip }, async () => {
   const deal = await watchedDeal();
   const { deps, quoted } = harness(
-    (url) => readOf(url, [], 'Fixture vacuum. $449.00 Was $499.00. In stock.'),
+    (url) => fakeRead(url, { offers: [], text: 'Fixture vacuum. $449.00 Was $499.00. In stock.' }),
     async () => quoting('$449.00', true),
   );
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_kept');
@@ -253,7 +236,7 @@ test("a text-priced deal whose old price is now the page's was-price shows the p
   await deals.watchProductPage(SITE, { page_url: page, retailer: 'Kogan' });
   await deals.recordPriceCheck(SITE, { page_url: page, price_cents: 79_900, currency: 'AUD', in_stock: true, stated_was_cents: null });
   const watchedOnly = harness(
-    (url) => readOf(url, [], 'Fixture TV. $699.00 Was $799.00.'),
+    (url) => fakeRead(url, { offers: [], text: 'Fixture TV. $699.00 Was $799.00.' }),
     async () => quoting('$699.00', true),
   );
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: page }, CTX, watchedOnly.deps), 'checked');
@@ -262,19 +245,19 @@ test("a text-priced deal whose old price is now the page's was-price shows the p
 
 test("a deal comes down as sold out when neither its offer nor the model says it is in stock", { skip }, async () => {
   const deal = await watchedDeal();
-  const { deps } = harness((url) => readOf(url, [], 'Fixture vacuum. Now $499.00.'), async () => quoting('$499.00', null));
+  const { deps } = harness((url) => fakeRead(url, { offers: [], text: 'Fixture vacuum. Now $499.00.' }), async () => quoting('$499.00', null));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_taken_down');
   assert.equal((await deals.getDeal(SITE, deal.id))?.taken_down_reason, 'out_of_stock');
 
   const silentOffer = await watchedDeal();
-  const asked = harness((url) => readOf(url, [offer({ inStock: null })]), async () => quoting(null, true));
+  const asked = harness((url) => fakeRead(url, { offers: [offer({ inStock: null })] }), async () => quoting(null, true));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: silentOffer.product_url }, CTX, asked.deps), 'deal_kept');
   assert.deepEqual(asked.quoted, [silentOffer.product_url], 'the model reads stock an offer does not state');
 });
 
 test("a deal priced from the page's text comes down when the price the model quotes there rose, and shows a lower one", { skip }, async () => {
   const rose = await watchedDeal();
-  const higher = harness((url) => readOf(url, [], 'Fixture vacuum. Now $529.00, free delivery.'), async () => quoting('$529.00', true));
+  const higher = harness((url) => fakeRead(url, { offers: [], text: 'Fixture vacuum. Now $529.00, free delivery.' }), async () => quoting('$529.00', true));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: rose.product_url }, CTX, higher.deps), 'deal_taken_down');
   assert.deepEqual(higher.quoted, [rose.product_url]);
   assert.equal((await deals.getDeal(SITE, rose.id))?.taken_down_reason, 'price_rose');
@@ -282,13 +265,13 @@ test("a deal priced from the page's text comes down when the price the model quo
   assert.equal((await deals.priceChecksFor(SITE, rose.product_url, 1))[0]?.price_cents, 52_900);
 
   const dropped = await watchedDeal();
-  const lower = harness((url) => readOf(url, [], 'Fixture vacuum. Now $449.00, free delivery.'), async () => quoting('$449.00', true));
+  const lower = harness((url) => fakeRead(url, { offers: [], text: 'Fixture vacuum. Now $449.00, free delivery.' }), async () => quoting('$449.00', true));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: dropped.product_url }, CTX, lower.deps), 'deal_kept');
   const after = await deals.getDeal(SITE, dropped.id);
   assert.deepEqual([after?.status, after?.price_now_cents], ['live', 44_900]);
 
   const soldOut = await watchedDeal();
-  const gone = harness((url) => readOf(url, [], 'Fixture vacuum. $449.00. Sold out.'), async () => quoting('$449.00', false));
+  const gone = harness((url) => fakeRead(url, { offers: [], text: 'Fixture vacuum. $449.00. Sold out.' }), async () => quoting('$449.00', false));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: soldOut.product_url }, CTX, gone.deps), 'deal_taken_down');
   assert.equal((await deals.getDeal(SITE, soldOut.id))?.taken_down_reason, 'out_of_stock');
 });
@@ -300,7 +283,7 @@ test('a sale end the page now states becomes the deal\'s end and its /go/ link\'
      VALUES ($1, $2, $3, 'fixture', NULL, now(), now())`,
     [SITE, deal.go_slug, deal.product_url],
   );
-  const { deps } = harness((url) => readOf(url, [offer({ priceValidUntil: '2099-01-31' })]));
+  const { deps } = harness((url) => fakeRead(url, { offers: [offer({ priceValidUntil: '2099-01-31' })] }));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_kept');
   // The end of 31 January in Sydney.
   assert.equal((await deals.getDeal(SITE, deal.id))?.expires_at?.toISOString(), '2099-01-31T13:00:00.000Z');
@@ -311,7 +294,7 @@ test('a sale end the page now states becomes the deal\'s end and its /go/ link\'
   // The day the link stops resolving.
   assert.equal(link.expires_at, '2099-02-01');
 
-  const { deps: undated } = harness((url) => readOf(url, [offer()]));
+  const { deps: undated } = harness((url) => fakeRead(url));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, undated), 'deal_kept');
   assert.equal((await deals.getDeal(SITE, deal.id))?.expires_at?.toISOString(), '2099-01-31T13:00:00.000Z');
 });
@@ -319,13 +302,13 @@ test('a sale end the page now states becomes the deal\'s end and its /go/ link\'
 test('a watched page without a deal gets its price recorded, and one that never showed a price is dropped', { skip }, async () => {
   const page = 'https://www.kogan.com/au/buy/fixture-tv-55';
   await deals.watchProductPage(SITE, { page_url: page, retailer: 'Kogan' });
-  const priced = harness((url) => readOf(url, [offer({ priceCents: 79_900 })]));
+  const priced = harness((url) => fakeRead(url, { offers: [offer({ priceCents: 79_900 })] }));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: page }, CTX, priced.deps), 'checked');
   assert.equal((await deals.priceChecksFor(SITE, page, 1))[0]?.price_cents, 79_900);
 
   const unpriced = 'https://www.kogan.com/au/buy/fixture-soundbar';
   await deals.watchProductPage(SITE, { page_url: unpriced, retailer: 'Kogan' });
-  const bare = harness((url) => readOf(url, [], 'A soundbar.'));
+  const bare = harness((url) => fakeRead(url, { offers: [], text: 'A soundbar.' }));
   assert.equal(await checkWatchedPage(PLATFORM, { page_url: unpriced }, CTX, bare.deps), 'unwatched');
   assert.deepEqual(await watched(), [page]);
 });
@@ -335,7 +318,7 @@ test("a platform's due pages are each claimed and checked once, live deals' page
   const deal = await insertDeal(SITE);
   const page = 'https://www.myer.com.au/p/fixture-kettle';
   await deals.watchProductPage(SITE, { page_url: page, retailer: 'Myer' });
-  const { deps, reads } = harness((url) => readOf(url, [offer({ priceCents: url === page ? 12_900 : 49_900 })]));
+  const { deps, reads } = harness((url) => fakeRead(url, { offers: [offer({ priceCents: url === page ? 12_900 : 49_900 })] }));
 
   assert.equal(await checkDealPrices(platform, deps), 2);
   assert.deepEqual(reads.toSorted(), [page, deal.product_url].toSorted());
@@ -350,7 +333,7 @@ test('a page the model has to price during the Claude usage hold is handed back,
   const offerPriced = await watchedDeal({ price_checked_at: new Date(Date.now() - 10 * 3_600_000) });
   const holdUntil = new Date(Date.now() + 3_600_000);
   const { deps, reads, lines } = harness(
-    (url) => (url === textPriced.product_url ? readOf(url, [], 'Fixture vacuum. Now $529.00.') : readOf(url, [offer()])),
+    (url) => (url === textPriced.product_url ? fakeRead(url, { offers: [], text: 'Fixture vacuum. Now $529.00.' }) : fakeRead(url)),
     async () => {
       throw new ClaudeUsageHoldError(holdUntil, 'the five-hour window is at its limit');
     },
@@ -368,6 +351,13 @@ test('a page the model has to price during the Claude usage hold is handed back,
     [[textPriced.product_url, holdUntil.toISOString()]],
   );
   assert.deepEqual(await q(`SELECT claimed_by FROM deal_watch_items WHERE claimed_by IS NOT NULL`), []);
+  // Handed back unspent: due again at once, not after the wait a failed read earns.
+  const [again] = await deals.claimDueWatchItems(SITE, 'next-copy', {
+    limit: 1,
+    leaseSeconds: 60,
+    due: { liveDealHours: 8, watchedHours: 22, retryMinutes: 60 },
+  });
+  assert.equal(again?.page_url, textPriced.product_url);
 });
 
 test('a re-check takes a deal down for the first failed check, else for a higher price', () => {

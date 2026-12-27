@@ -34,6 +34,31 @@ test("only the allowed retailers' product pages are candidates, each once, as de
   );
 });
 
+test("the candidates take each retailer's pages in turn, so a run that reads the first few reads every retailer", () => {
+  const candidates = dealCandidatesIn(
+    [
+      hit('https://www.jbhifi.com.au/products/first-tv'),
+      hit('https://www.jbhifi.com.au/products/second-tv'),
+      hit('https://www.jbhifi.com.au/products/third-tv'),
+      hit('https://www.binglee.com.au/products/first-fridge'),
+      hit('https://www.kogan.com/au/buy/first-kettle/'),
+      hit('https://www.kogan.com/au/buy/second-kettle/'),
+    ],
+    SLEEKDROPS_DEAL_SOURCES,
+  );
+  assert.deepEqual(
+    candidates.map(({ productUrl }) => productUrl),
+    [
+      'https://www.jbhifi.com.au/products/first-tv',
+      'https://www.binglee.com.au/products/first-fridge',
+      'https://www.kogan.com/au/buy/first-kettle',
+      'https://www.jbhifi.com.au/products/second-tv',
+      'https://www.kogan.com/au/buy/second-kettle',
+      'https://www.jbhifi.com.au/products/third-tv',
+    ],
+  );
+});
+
 test('every search is made, a failed one is counted, and the candidates of the rest come back together', async () => {
   const asked: string[] = [];
   const found = await findDealCandidates(SLEEKDROPS_DEAL_SOURCES, async (query) => {

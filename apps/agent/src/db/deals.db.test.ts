@@ -292,7 +292,7 @@ test('a price check is kept with its evidence and marks the watched page checked
 });
 
 test('past its cap the watch list drops the pages added longest ago, never a live deal\'s page', { skip }, async () => {
-  // Page n was added n minutes before the last, so cap-1 is the oldest.
+  // Page n was added n minutes ago, so cap-300 is the oldest and cap-1 the newest.
   const page = (n: number | string): string => `https://www.bigw.com.au/product/cap-${n}`;
   await q(
     `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until)
@@ -403,6 +403,6 @@ test('every column of the deals tables is described', { skip }, async () => {
        FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name IN ('deals', 'deal_price_checks', 'deal_watch_items')`,
   );
-  assert.equal(columns.length, 23 + 8 + 10);
+  assert.equal(columns.length, 23 + 8 + 11);
   for (const column of columns) assert.ok(column.comment, `${column.table_name}.${column.column_name} has no comment`);
 });

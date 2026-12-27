@@ -510,10 +510,11 @@ export async function priceChecksFor(platformId: string, pageUrl: string, limit:
 // Watch list
 
 /**
- * Watch a product page for the next WATCH_ITEM_DAYS, or watch one already on
- * the list for that long again. Past WATCH_LIST_CAP pages, the platform stops
- * watching those added longest ago, never a page one of its live deals is on;
- * pages whose watch has run out go first.
+ * Watch a product page the deal scout is looking at now for the next
+ * WATCH_ITEM_DAYS, or watch one already on the list for that long again, and
+ * stamp it scouted. Past WATCH_LIST_CAP pages, the platform stops watching
+ * those added longest ago, never a page one of its live deals is on; pages
+ * whose watch has run out go first.
  */
 export async function watchProductPage(
   platformId: string,
@@ -522,10 +523,10 @@ export async function watchProductPage(
   const row = await withTransaction(async (client) => {
     await lockAdvisoryXact(client, 'deal-watch-list', platformId);
     const { rows } = await client.query<DealWatchItemRow>(
-      `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until)
-       VALUES ($1, $2, $3, now() + make_interval(days => $4))
+      `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until, last_scouted_at)
+       VALUES ($1, $2, $3, now() + make_interval(days => $4), now())
        ON CONFLICT (platform_id, page_url) DO UPDATE
-         SET retailer = EXCLUDED.retailer, watch_until = EXCLUDED.watch_until
+         SET retailer = EXCLUDED.retailer, watch_until = EXCLUDED.watch_until, last_scouted_at = EXCLUDED.last_scouted_at
        RETURNING ${DEAL_WATCH_ITEM_COLUMNS}`,
       [platformId, item.page_url, item.retailer, WATCH_ITEM_DAYS],
     );
@@ -544,6 +545,21 @@ export async function watchProductPage(
   });
   log.info('product page watched', { platform_id: platformId, page_url: row.page_url });
   return row;
+}
+
+/** Of `pageUrls`, the pages the platform's deal scout looked at within the last `withinHours`. */
+export async function pagesScoutedWithin(
+  platformId: string,
+  pageUrls: readonly string[],
+  withinHours: number,
+): Promise<Set<string>> {
+  const rows = await q<{ page_url: string }>(
+    `SELECT page_url FROM deal_watch_items
+      WHERE platform_id = $1 AND page_url = ANY($2::text[])
+        AND last_scouted_at > now() - make_interval(hours => $3)`,
+    [platformId, pageUrls, withinHours],
+  );
+  return new Set(rows.map((row) => row.page_url));
 }
 
 /** Keep every page one of the platform's live deals is on watched, for WATCH_ITEM_DAYS from now. */
@@ -587,12 +603,12 @@ export type ClaimedWatchItem = Pick<DealWatchItemRow, 'id' | 'platform_id' | 'pa
  * Claim up to `limit` of the platform's watched pages whose check is due, the
  * pages of live deals first, then those checked longest ago, under a lease of
  * `leaseSeconds` held by `claimedBy`. A page another check holds is skipped
- * until its lease lapses.
+ * until its lease lapses, and so is every page in `exceptIds`.
  */
 export async function claimDueWatchItems(
   platformId: string,
   claimedBy: string,
-  opts: { limit: number; leaseSeconds: number; due: WatchDue },
+  opts: { limit: number; leaseSeconds: number; due: WatchDue; exceptIds?: readonly string[] },
 ): Promise<ClaimedWatchItem[]> {
   const rows = await q<ClaimedWatchItem>(
     `UPDATE deal_watch_items
@@ -600,6 +616,7 @@ export async function claimDueWatchItems(
       WHERE id IN (
         SELECT w.id FROM deal_watch_items w
          WHERE w.platform_id = $1 AND w.watch_until > now() AND ${leaseLapsedSql('w')}
+           AND w.id <> ALL($9::uuid[])
            AND (w.last_attempt_at IS NULL OR w.last_attempt_at <= now() - make_interval(mins => $4))
            AND (w.last_checked_at IS NULL OR w.last_checked_at <= now() - make_interval(hours =>
                  CASE WHEN ${watchedPageHasLiveDeal('w', '$5')} THEN $6::int ELSE $7::int END))
@@ -616,6 +633,7 @@ export async function claimDueWatchItems(
       opts.due.liveDealHours,
       opts.due.watchedHours,
       opts.limit,
+      opts.exceptIds ?? [],
     ],
   );
   if (rows.length > 0) log.info('watched pages claimed', { platform_id: platformId, claimed_by: claimedBy, count: rows.length });
@@ -626,6 +644,21 @@ export async function claimDueWatchItems(
 export async function releaseWatchItem(platformId: string, id: string, claimedBy: string): Promise<boolean> {
   const rows = await q(
     `UPDATE deal_watch_items SET claimed_by = NULL, lease_expires_at = NULL
+      WHERE platform_id = $1 AND id = $2 AND claimed_by = $3
+      RETURNING id`,
+    [platformId, id, claimedBy],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Let go of a claimed watched page unspent, as for the Claude usage hold: the
+ * attempt is not counted, so the page is due again at once. False when the
+ * claim was no longer `claimedBy`'s.
+ */
+export async function handBackWatchItem(platformId: string, id: string, claimedBy: string): Promise<boolean> {
+  const rows = await q(
+    `UPDATE deal_watch_items SET claimed_by = NULL, lease_expires_at = NULL, last_attempt_at = NULL
       WHERE platform_id = $1 AND id = $2 AND claimed_by = $3
       RETURNING id`,
     [platformId, id, claimedBy],
@@ -696,6 +729,12 @@ export async function newLiveDealsToday(platformId: string, timeZone: string, db
   return rows[0].n;
 }
 
+/** When a deal being published ends: the moment its page states, or a number of days after it goes live. */
+export type DealEnd = { at: Date } | { afterDays: number };
+
+/** A deal the agent publishes, its end stamped on the database clock unless its page states one. */
+export type DealToPublish = Omit<NewDeal, 'expires_at'> & { ends: DealEnd };
+
 /** Thrown when a deal's /go/ slug already sends readers somewhere else. */
 export class DealGoSlugTakenError extends Error {
   override readonly name = 'DealGoSlugTakenError';
@@ -708,26 +747,33 @@ export class DealGoSlugTakenError extends Error {
 /**
  * Write a new live deal, checked now, and the /go/ link its buy button uses:
  * the platform's affiliate_links row of its go_slug, leading to its product
- * page until the day it expires in `timeZone`. Both in the caller's
+ * page until the day it expires in `timeZone`. A deal its page gives no end
+ * ends `afterDays` from now on the database clock. Both in the caller's
  * transaction `client`. Null, writing nothing, when the platform already has a
  * deal of that slug; throws DealGoSlugTakenError when the go slug is another
  * link's.
  */
 export async function publishDeal(
   platformId: string,
-  deal: NewDeal,
+  deal: DealToPublish,
   timeZone: string,
   client: pg.PoolClient,
 ): Promise<DealRow | null> {
+  const { ends, ...fields } = deal;
   const { rows } = await client.query<DealRow>(
     `INSERT INTO deals
        (platform_id, slug, title, description, brand, brand_mark, retailer, category_slug, product_url, go_slug,
         price_now_cents, was_price_cents, was_price_from, was_price_to, price_checked_at, checked_url, expires_at,
         featured)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $15, $16, $17)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now(), $15,
+             COALESCE($16::timestamptz, now() + make_interval(days => $18)), $17)
      ON CONFLICT (platform_id, slug) DO NOTHING
      RETURNING ${DEAL_COLUMNS}`,
-    [platformId, ...newDealValues(deal)],
+    [
+      platformId,
+      ...newDealValues({ ...fields, expires_at: 'at' in ends ? ends.at : null }),
+      'afterDays' in ends ? ends.afterDays : 0,
+    ],
   );
   const [row] = rows;
   if (!row) return null;
@@ -787,6 +833,20 @@ export async function releaseDealScout(platformId: string, claimedBy: string): P
     `UPDATE deal_scout_leases SET claimed_by = NULL, lease_expires_at = NULL
       WHERE platform_id = $1 AND claimed_by = $2`,
     [platformId, claimedBy],
+  );
+}
+
+/**
+ * Let go of the platform's deal scout unspent, as for the Claude usage hold,
+ * when `claimedBy` still holds it: the run is not counted, so the next one may
+ * start at once rather than `everyMinutes` after this one did.
+ */
+export async function handBackDealScout(platformId: string, claimedBy: string, everyMinutes: number): Promise<void> {
+  await q(
+    `UPDATE deal_scout_leases
+        SET claimed_by = NULL, lease_expires_at = NULL, last_started_at = now() - make_interval(mins => $3)
+      WHERE platform_id = $1 AND claimed_by = $2`,
+    [platformId, claimedBy, everyMinutes],
   );
 }
 

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
-import type { NewDeal } from './deals.js';
+import type { DealToPublish } from './deals.js';
 
 const scratch = scratchDatabase('agent_deal_automation');
 if (reachable) await scratch.create();
@@ -31,7 +31,7 @@ after(async () => {
   if (reachable) await scratch.drop();
 });
 
-function newDeal(slug: string, fields: Partial<NewDeal> = {}): NewDeal {
+function newDeal(slug: string, fields: Partial<DealToPublish> = {}): DealToPublish {
   return {
     slug,
     title: `Fixture deal ${slug}`,
@@ -47,13 +47,13 @@ function newDeal(slug: string, fields: Partial<NewDeal> = {}): NewDeal {
     was_price_from: null,
     was_price_to: null,
     checked_url: `https://www.jbhifi.com.au/products/${slug}?colour=black`,
-    expires_at: new Date('2099-01-05T13:30:00Z'),
+    ends: { at: new Date('2099-01-05T13:30:00Z') },
     featured: false,
     ...fields,
   };
 }
 
-const publish = (deal: NewDeal) => withTransaction((client) => deals.publishDeal(SLEEKDROPS, deal, SYDNEY, client));
+const publish = (deal: DealToPublish) => withTransaction((client) => deals.publishDeal(SLEEKDROPS, deal, SYDNEY, client));
 
 async function goLink(slug: string): Promise<{ default_url: string; expires_at: string; note: string } | undefined> {
   const [row] = await q<{ default_url: string; expires_at: string; note: string }>(
@@ -75,6 +75,17 @@ test('publishing a deal writes it live and checked now, with a /go/ link to its 
     expires_at: '2099-01-06',
     note: 'deal publish-once at JB Hi-Fi',
   });
+});
+
+test('a deal its page gives no end ends days after it goes live, on the database clock, and so does its /go/ link', { skip }, async () => {
+  const deal = await publish(newDeal('publish-undated', { ends: { afterDays: 7 } }));
+  const [expected] = await q<{ ends: Date; last_day: string }>(
+    `SELECT now() + make_interval(days => 7) AS ends,
+            to_char((now() + make_interval(days => 7)) AT TIME ZONE $1, 'YYYY-MM-DD') AS last_day`,
+    [SYDNEY],
+  );
+  assert.ok(Math.abs(deal!.expires_at!.getTime() - expected.ends.getTime()) < 60_000);
+  assert.equal((await goLink('deal-publish-undated'))?.expires_at, expected.last_day);
 });
 
 test('publishing a deal whose slug the platform has already writes nothing', { skip }, async () => {

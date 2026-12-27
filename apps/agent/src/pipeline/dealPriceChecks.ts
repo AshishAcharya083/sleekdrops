@@ -34,6 +34,7 @@ import {
   claimDueWatchItems,
   type DealRow,
   type DealTakeDownReason,
+  handBackWatchItem,
   liveDealOn,
   priceChecksFor,
   recordDealCheck,
@@ -79,17 +80,19 @@ const defaultLog = createLogger('deal-price-checks');
 
 const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 
-/** What checking one watched page came to. */
-export type WatchedPageOutcome =
-  /** Its price was recorded; no live deal is on it. */
-  | 'checked'
-  /** Its live deal still holds, at the same price or a lower one. */
-  | 'deal_kept'
-  | 'deal_taken_down'
-  /** It was not read, or showed no price that could be proven; it is tried again later. */
-  | 'not_read'
-  /** It is no longer watched: gone, refused, off the allow-list or never priced. */
-  | 'unwatched';
+/**
+ * What checking one watched page came to: checked (its price was recorded; no
+ * live deal is on it), deal_kept (its live deal still holds, at the same price
+ * or a lower one), deal_taken_down, not_read (it was not read, or showed no
+ * price that could be proven; it is tried again later) or unwatched (gone,
+ * refused, off the allow-list or never priced).
+ */
+export const WATCHED_PAGE_OUTCOMES = ['checked', 'deal_kept', 'deal_taken_down', 'not_read', 'unwatched'] as const;
+export type WatchedPageOutcome = (typeof WATCHED_PAGE_OUTCOMES)[number];
+
+export function isWatchedPageOutcome(value: unknown): value is WatchedPageOutcome {
+  return WATCHED_PAGE_OUTCOMES.some((outcome) => outcome === value);
+}
 
 export interface DealPriceCheckDeps {
   now?: () => Date;
@@ -132,11 +135,14 @@ export async function checkDealPrices(platform: Platform, deps: DealPriceCheckDe
   await watchLiveDealPages(platform.id);
 
   let checked = 0;
+  // Pages handed back for the Claude usage hold are due again at once, so this tick passes them by.
+  const handedBack: string[] = [];
   while (now().getTime() - startedAt < TICK_BUDGET_MINUTES * MINUTE_MS) {
     const [item] = await claimDueWatchItems(platform.id, claimedBy, {
       limit: 1,
       leaseSeconds: DEAL_WATCH_LEASE_SECONDS,
       due: { liveDealHours: LIVE_DEAL_CHECK_HOURS, watchedHours: WATCHED_PAGE_CHECK_HOURS, retryMinutes: RETRY_CHECK_MINUTES },
+      exceptIds: handedBack,
     });
     if (!item) break;
     let released = false;
@@ -144,13 +150,18 @@ export async function checkDealPrices(platform: Platform, deps: DealPriceCheckDe
       released = true;
       await releaseWatchItem(platform.id, item.id, claimedBy);
     };
+    const handBack = async (): Promise<void> => {
+      released = true;
+      handedBack.push(item.id);
+      await handBackWatchItem(platform.id, item.id, claimedBy);
+    };
     try {
       await checkWatchedPage(platform, item, { sources, timeZone: home.timeZone }, deps);
     } catch (err) {
       if (!isClaudeUsageHold(err)) throw err;
       // Only this page needed the model; the pages whose price needs none go on being checked.
       const fields = { platform_id: platform.id, page_url: item.page_url, claimed_by: claimedBy };
-      await handBackForUsageHold(err, { release, log: deps.log ?? defaultLog, fields });
+      await handBackForUsageHold(err, { release: handBack, log: deps.log ?? defaultLog, fields });
     } finally {
       if (!released) await release();
     }

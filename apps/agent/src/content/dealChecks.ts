@@ -193,6 +193,10 @@ function copiesPageText(description: string, pageText: string): boolean {
 export const PRICE_SOURCES = ['offer', 'page_text'] as const;
 export type PriceSource = (typeof PRICE_SOURCES)[number];
 
+export function isPriceSource(value: unknown): value is PriceSource {
+  return PRICE_SOURCES.some((source) => source === value);
+}
+
 /** A price the page itself proves. */
 export interface AcceptedPrice {
   priceCents: number;
@@ -258,11 +262,6 @@ export function saleEndOf(priceValidUntil: string | null, timeZone: string): Dat
   if (day) return new Date(dayStartsAt(day, timeZone).getTime() + DAY_MS);
   const moment = Date.parse(priceValidUntil);
   return Number.isNaN(moment) ? null : new Date(moment);
-}
-
-/** When a deal going live now ends: when its page says its price does, else UNDATED_DEAL_DAYS from now. */
-export function dealExpiresAt(saleEndsAt: Date | null, now: Date): Date {
-  return saleEndsAt ?? new Date(now.getTime() + UNDATED_DEAL_DAYS * DAY_MS);
 }
 
 // ---------------------------------------------------------------------------

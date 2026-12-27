@@ -20,7 +20,6 @@ import {
   acceptedPrice,
   backedWasPrice,
   type DealCheck,
-  dealExpiresAt,
   dealGoLiveProblems,
   PRICE_HISTORY_CHECKS,
   type PriceRead,
@@ -28,6 +27,7 @@ import {
   repeatsEarlierDeal,
   saleEndOf,
   sellsNow,
+  UNDATED_DEAL_DAYS,
 } from '../content/dealChecks.js';
 import { hourIn, slugify, todayIn } from '../content/contract.js';
 import {
@@ -37,7 +37,9 @@ import {
   dealsSettings,
   type EarlierDeal,
   earlierDealsOn,
+  handBackDealScout,
   newLiveDealsToday,
+  pagesScoutedWithin,
   publishDeal,
   priceChecksFor,
   recordPriceCheck,
@@ -78,12 +80,25 @@ export const DEAL_SCOUT_LAST_HOUR = 21;
 /** The most product pages one run reads: each costs a model call. */
 const MAX_PAGES_PER_RUN = 12;
 
+/**
+ * How long the scout passes a page by after it last looked at it, whatever
+ * came of that, so the pages it refused or could not read do not take every
+ * run's reads from the candidates after them. The price checker reads a
+ * watched page meanwhile, so a drop that would make a deal is still seen.
+ */
+export const RESCOUT_AFTER_HOURS = 24;
+
 const defaultLog = createLogger('deal-scout');
 
 const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 
 /** What one look at a platform came to. */
-export type DealScoutOutcome = 'off' | 'night' | 'target_met' | 'held' | 'busy' | 'ran';
+export const DEAL_SCOUT_OUTCOMES = ['off', 'night', 'target_met', 'held', 'busy', 'ran'] as const;
+export type DealScoutOutcome = (typeof DEAL_SCOUT_OUTCOMES)[number];
+
+export function isDealScoutOutcome(value: unknown): value is DealScoutOutcome {
+  return DEAL_SCOUT_OUTCOMES.some((outcome) => outcome === value);
+}
 
 export interface DealScoutDeps {
   now?: () => Date;
@@ -196,10 +211,19 @@ class ScoutRun {
       released = true;
       await releaseDealScout(this.platform.id, this.claimedBy);
     };
+    const handBack = async (): Promise<void> => {
+      released = true;
+      await handBackDealScout(this.platform.id, this.claimedBy, DEAL_SCOUT_EVERY_MINUTES);
+    };
     try {
       const search = this.deps.search ?? ((query: string, maxResults: number) => webSearch(query, maxResults));
       const { candidates, failedSearches } = await findDealCandidates(this.sources, search);
-      for (const candidate of candidates) {
+      const rested = await pagesScoutedWithin(
+        this.platform.id,
+        candidates.map((candidate) => candidate.productUrl),
+        RESCOUT_AFTER_HOURS,
+      );
+      for (const candidate of candidates.filter((each) => !rested.has(each.productUrl))) {
         if (this.leaseLost || this.pagesRead >= MAX_PAGES_PER_RUN) break;
         const result = await this.consider(candidate);
         if (result?.kind === 'target_met') break;
@@ -207,6 +231,7 @@ class ScoutRun {
       this.log.info('deal scout run finished', {
         ...this.fields,
         candidates: candidates.length,
+        recently_scouted: rested.size,
         failed_searches: failedSearches,
         pages_read: this.pagesRead,
         deals_published: this.published,
@@ -217,8 +242,8 @@ class ScoutRun {
       error = err;
       if (!isClaudeUsageHold(err)) throw err;
       outcome = 'held';
-      // The run is over; the first tick after the hold starts the next one.
-      await handBackForUsageHold(err, { release, log: this.log, fields: this.fields });
+      // The run is over unspent; the first tick after the hold starts the next one.
+      await handBackForUsageHold(err, { release: handBack, log: this.log, fields: this.fields });
     } finally {
       stopHeartbeat();
       if (!released) await release();
@@ -362,7 +387,7 @@ class ScoutRun {
           was_price_from: wasPrice?.was_price_from ?? null,
           was_price_to: wasPrice?.was_price_to ?? null,
           checked_url: page.url,
-          expires_at: dealExpiresAt(read.saleEndsAt, now),
+          ends: read.saleEndsAt ? { at: read.saleEndsAt } : { afterDays: UNDATED_DEAL_DAYS },
           featured: false,
         },
         timeZone,

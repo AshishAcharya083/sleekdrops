@@ -2,13 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_MS, HOUR_MS } from '../lib/timeUnits.js';
 import { SLEEKDROPS_DEAL_SOURCES } from '../platform/sleekdrops/deals.js';
-import type { ProductOffer } from '../tools/productOffer.js';
+import { fakeOffer as offer } from '../tools/retailerPagesFake.js';
 import {
   acceptedPrice,
   backedWasPrice,
   type CheckedPrice,
   DEAL_CHECKS,
-  dealExpiresAt,
   dealGoLiveProblems,
   type GoLiveCandidate,
   normaliseProductUrl,
@@ -148,19 +147,10 @@ test('every failed check is reported, in order', () => {
   assert.deepEqual(dealGoLiveProblems(deal, CTX), ['price', 'category', 'in_stock']);
 });
 
-const offer = (fields: Partial<ProductOffer> = {}): ProductOffer => ({
-  priceCents: 24_900,
-  currency: 'AUD',
-  inStock: true,
-  priceValidUntil: null,
-  statedWasCents: null,
-  ...fields,
-});
-
 test("a page's AUD offer is its price before any other offer or anything the model quoted", () => {
   const page = { text: 'Now $199', offers: [offer({ currency: 'USD', priceCents: 15_000 }), offer()] };
   assert.deepEqual(acceptedPrice(page, '$199'), {
-    priceCents: 24_900,
+    priceCents: 49_900,
     currency: 'AUD',
     source: 'offer',
     offer: offer(),
@@ -196,12 +186,6 @@ test("a stated sale end of a day ends that day in the site's zone; a moment stan
   assert.deepEqual(saleEndOf('2027-01-04T18:00:00+11:00', SYDNEY), new Date('2027-01-04T07:00:00Z'));
   assert.equal(saleEndOf('next week', SYDNEY), null);
   assert.equal(saleEndOf(null, SYDNEY), null);
-});
-
-test('a deal expires when its sale says it ends, else seven days after it goes live', () => {
-  const saleEnd = new Date('2027-01-02T13:00:00Z');
-  assert.equal(dealExpiresAt(saleEnd, NOW), saleEnd);
-  assert.deepEqual(dealExpiresAt(null, NOW), new Date('2027-01-03T00:00:00Z'));
 });
 
 test('a product page address is kept without its query, fragment, trailing slash or host case', () => {
