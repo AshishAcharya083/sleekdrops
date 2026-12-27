@@ -78,6 +78,12 @@ export interface AgentEventProperties {
     review_passed: boolean;
     /** Sentences the approver cut or reworded. */
     edits: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits: number;
+    /** Edits it asked for that were not made, over every reading; each edit of a batch that broke the page counts. */
+    edits_refused: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits_refused: number;
     /**
      * Points it left for a person to settle; 0 when it approved, or held the article without a reading or on an
      * answer that could not be used. When an edit broke the page, what was still open, which can be none.

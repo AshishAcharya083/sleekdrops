@@ -55,7 +55,7 @@ import { runWriter } from '../agents/writer.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
-import { decideApproval, describeApproval } from './approval.js';
+import { approvalEditCounts, decideApproval, describeApproval, logRefusedEdits } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
@@ -758,7 +758,8 @@ async function approveStage(
   tracker: UsageTracker,
 ): Promise<StageOutcome> {
   const [topic, offers] = await Promise.all([topicFor(article), offersForArticle(article.id)]);
-  const { approval, edited } = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const decision = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const { approval, edited } = decision;
   await updateArticle(article, {
     ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
     approval: JSON.stringify(approval),
@@ -771,6 +772,7 @@ async function approveStage(
     decision: approval.decision,
     review_passed: article.seo_review?.pass === true,
     edits: approval.edits.length,
+    ...approvalEditCounts(decision),
     reasons: approval.reasons.length,
     daily_auto: article.daily_auto === true,
   };
@@ -778,6 +780,7 @@ async function approveStage(
     next: { stage: 'publish', status: goesOut ? 'queued' : 'waiting_approval' },
     summary: describeApproval(approval),
     onCommitted: (trackEvent) => {
+      logRefusedEdits(log, article, decision.refusedEdits);
       log.info('article approval decided', reported);
       trackEvent({ name: AGENT_EVENTS.articleApprovalDecided, distinctId: article.id, properties: reported });
     },

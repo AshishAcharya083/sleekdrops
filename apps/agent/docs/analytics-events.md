@@ -70,6 +70,8 @@ It is sent once the move to the publish stage has been committed, beside one `ar
 An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
 When the site is off `auto` by the time the approver has decided, because it was taken off meanwhile or the article was run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
 Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles were approved on the approver's word alone.
+Before it, the same `onCommitted` writes one `approval edits refused` warn line for each reading in which an edit was not made (`operation` `approval_edits`, `outcome` `refused`, `article_id`, `platform_id`, `reading`, `edits_refused`, `graphic_edits_refused` and `broke_page`, whether the reading's edits broke the assembled page together).
+Neither the line nor the event ever carries the words an edit quoted, why it was refused or the assembly check's message.
 
 | Property | Value |
 | --- | --- |
@@ -78,6 +80,9 @@ Counted per site per week, `held` is how often a person is still needed, and `ap
 | `decision` | `approved` or `held`. |
 | `review_passed` | Whether the SEO review had passed it before the approver saw it. |
 | `edits` | How many sentences the approver cut or reworded. |
+| `graphic_edits` | Of `edits`, how many were words inside a graphic. |
+| `edits_refused` | How many edits it asked for were not made, over every reading: each refused edit, and each edit of a reading whose edits broke the assembled page together. `0` when nothing was refused. |
+| `graphic_edits_refused` | Of `edits_refused`, how many were words inside a graphic. |
 | `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article without a reading or on an answer that could not be used. When an edit broke the page, it counts the points that were still open, which can be none. |
 | `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |

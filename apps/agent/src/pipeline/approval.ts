@@ -30,6 +30,8 @@ import { applyCuts, type EditableText } from '../content/cuts.js';
 import { offerEvidence } from '../content/offers.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { excerpt } from '../lib/excerpt.js';
+import type { Logger } from '../lib/log.js';
+import type { AGENT_EVENTS, AgentEventProperties } from '../lib/productEvents.js';
 import { plural } from '../lib/plural.js';
 import { UnusableJsonError, type UsageTracker } from '../llm/index.js';
 import {
@@ -68,6 +70,20 @@ export interface ApprovalResult {
   approval: ArticleApproval;
   /** The article with its edits made and assembled again; null when nothing was changed. */
   edited: { article: ArticleRow; assembled: AssembledArticle } | null;
+  /** Each reading in which edits the approver asked for were not made, in reading order. */
+  refusedEdits: RefusedEdits[];
+}
+
+/** The edits of one reading that were not made, as counts: never the words asked for or why they were refused. */
+export interface RefusedEdits {
+  /** The reading, from 1. */
+  reading: number;
+  /** Edits not made; when the edits broke the assembled page together, each of them. */
+  refused: number;
+  /** Of those, the edits of words inside a graphic. */
+  graphic: number;
+  /** Whether the edits that could be made broke the assembled page together, so none of them was. */
+  brokePage: boolean;
 }
 
 export interface ApprovalDeps {
@@ -222,9 +238,11 @@ export async function decideApproval(
   // An earlier run's edits are in the page this one reads.
   const editsBefore = article.approval?.edits ?? [];
   const edits: ApprovalEdit[] = [];
+  const refusedEdits: RefusedEdits[] = [];
   const decided = (decision: ApprovalDecision, summary: string, reasons: string[] = []): ApprovalResult => ({
     approval: { decision, summary, reasons, edits: [...editsBefore, ...edits], decidedAt: now().toISOString() },
     edited,
+    refusedEdits: [...refusedEdits],
   });
   const unusable = (): ApprovalResult => decided('held', 'The approver gave no answer that could be used.');
   const pointsLeft = (reasons: string[]): ApprovalResult =>
@@ -290,6 +308,7 @@ export async function decideApproval(
     const cut = applyCuts(page, mayEdit ? proposed : [], fullBody);
     const refusals = cut.refused.map((edit) => `${named(edit)} ${EDIT_REFUSED_MESSAGE} ${edit.reason}.`);
     let changed = false;
+    let brokePage = false;
     if (cut.applied.length > 0) {
       const candidate = withEdits(current, cut.page);
       try {
@@ -304,7 +323,12 @@ export async function decideApproval(
         if (!(err instanceof AssemblyValidationError)) throw err;
         const broken = err.problems.map(({ message }) => message).join('; ');
         refusals.push(`${EDITS_BREAK_PAGE_MESSAGE} ${broken}.`);
+        brokePage = true;
       }
+    }
+    const notMade = [...cut.refused, ...(brokePage ? cut.applied : [])];
+    if (notMade.length > 0) {
+      refusedEdits.push({ reading, refused: notMade.length, graphic: notMade.filter(isGraphicEdit).length, brokePage });
     }
 
     if (reading === MAX_READINGS) {
@@ -327,6 +351,42 @@ export async function decideApproval(
     if (!changed && faults.length === 0) return decided('held', heldBecause(reply, blockers), blockers.map(reasonOf));
     notes = [...faults, ...refused.map((refusal) => secondLook(refusal, changedSince))];
     issues = withFound(issues, blockers, reply.problems, ground);
+  }
+}
+
+const isGraphicEdit = ({ field }: ApprovalEdit): boolean => field === 'graphic';
+
+export type ApprovalEditCounts = Pick<
+  AgentEventProperties[typeof AGENT_EVENTS.articleApprovalDecided],
+  'graphic_edits' | 'edits_refused' | 'graphic_edits_refused'
+>;
+
+/** The edits a decision made and could not make, as article_approval_decided counts them. */
+export function approvalEditCounts({ approval, refusedEdits }: Pick<ApprovalResult, 'approval' | 'refusedEdits'>): ApprovalEditCounts {
+  return {
+    graphic_edits: approval.edits.filter(isGraphicEdit).length,
+    edits_refused: refusedEdits.reduce((total, { refused }) => total + refused, 0),
+    graphic_edits_refused: refusedEdits.reduce((total, { graphic }) => total + graphic, 0),
+  };
+}
+
+/**
+ * One warn line for each reading whose edits were not all made, written once
+ * the decision has been stored. Counts and ids only: the words an edit quoted
+ * and why it was refused can carry the draft's text.
+ */
+export function logRefusedEdits(log: Logger, article: Pick<ArticleRow, 'id' | 'platform_id'>, readings: readonly RefusedEdits[]): void {
+  for (const { reading, refused, graphic, brokePage } of readings) {
+    log.warn('approval edits refused', {
+      operation: 'approval_edits',
+      outcome: 'refused',
+      article_id: article.id,
+      platform_id: article.platform_id,
+      reading,
+      edits_refused: refused,
+      graphic_edits_refused: graphic,
+      broke_page: brokePage,
+    });
   }
 }
 
