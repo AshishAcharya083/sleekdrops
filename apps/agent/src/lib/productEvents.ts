@@ -19,7 +19,9 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
-import type { ApprovalDecision, ArticleRow } from '../pipeline/types.js';
+import type { FactRefusal } from '../content/foundFacts.js';
+import type { ProseEngine } from '../llm/index.js';
+import type { ApprovalDecision, ArticleRow, FactFindingStage } from '../pipeline/types.js';
 
 export const AGENT_EVENTS = {
   assemblySentBack: 'assembly_sent_back',
@@ -36,6 +38,7 @@ export const AGENT_EVENTS = {
   researchEvidenceAccepted: 'research_evidence_accepted',
   puntergangArticleWritten: 'puntergang_article_written',
   puntergangArticlePublished: 'puntergang_article_published',
+  researchFactsFound: 'research_facts_found',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -78,6 +81,12 @@ export interface AgentEventProperties {
     review_passed: boolean;
     /** Sentences the approver cut or reworded. */
     edits: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits: number;
+    /** Edits it asked for that were not made, over every reading; each edit of a batch that broke the page counts. */
+    edits_refused: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits_refused: number;
     /**
      * Points it left for a person to settle; 0 when it approved, or held the article without a reading or on an
      * answer that could not be used. When an edit broke the page, what was still open, which can be none.
@@ -152,7 +161,19 @@ export interface AgentEventProperties {
     /** Whether the site started the article on its own. */
     daily_auto: boolean;
   };
+  [AGENT_EVENTS.researchFactsFound]: ArticleEventProperties &
+    FactsRefusedByReason & {
+      stage: FactFindingStage;
+      engine: ProseEngine;
+      /** Facts record_fact filed into the research. */
+      recorded: number;
+      /** Facts record_fact turned away, for every reason. */
+      refused: number;
+    };
 }
+
+/** How many facts record_fact turned away for each reason, one `refused_<reason>` count per FACT_REFUSALS entry. */
+export type FactsRefusedByReason = { [Refusal in FactRefusal as `refused_${Refusal}`]: number };
 
 /** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
 export const TOPIC_APPROVED_BY = ['person', 'autopilot'] as const;

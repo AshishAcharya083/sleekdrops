@@ -19,7 +19,7 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
   A timeout, an error or a refused answer is one `analytics event dropped` warn line (`operation`, `outcome`, `event`, `article_id` where the event has one, `platform_id`, `duration_ms`, and the `status_code` of a refusal) and the event is lost; nothing is retried.
 - **Release.** Every event carries the release the agent's spans report: `context.app_version` is the release version, or the commit's first 7 characters when there is none, and `context.commit_sha` the full commit.
 - **Ids, counts and enums only.** No draft text, title, keyword or validator message is ever a property.
-  The assembly events and `article_approval_decided` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
+  The assembly events, `article_approval_decided` and `research_facts_found` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
   The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
   So do the topic scout's: one site's `scout_run_completed` and `topic_approved` join as one funnel.
   The image stage's `article_image_stage_started` and `hero_image_found` count under the article's id, so they join as one funnel per article.
@@ -70,6 +70,9 @@ It is sent once the move to the publish stage has been committed, beside one `ar
 An article gets to the approver only when its site is on `auto` once its image is settled, so nothing is sent for one that was on `approval` or `draft` by then, nor when the stage's result is dropped.
 When the site is off `auto` by the time the approver has decided, because it was taken off meanwhile or the article was run again from there, the event still goes out, and an article with `decision` `approved` waits for a person all the same.
 Counted per site per week, `held` is how often a person is still needed, and `approved` with `review_passed` false is how many articles were approved on the approver's word alone.
+The approver itself writes one `approval edits refused` warn line for each reading in which an edit was not made (`operation` `approval_edits`, `outcome` `refused`, `article_id`, `platform_id`, `reading`, `edits_refused`, `graphic_edits_refused` and `broke_page`, whether the reading's edits broke the assembled page together).
+It writes it as soon as that reading's edits are settled, so the line is there even when the stage fails or its result is dropped and no event goes out.
+Neither the line nor the event ever carries the words an edit quoted, why it was refused or the assembly check's message.
 
 | Property | Value |
 | --- | --- |
@@ -78,6 +81,9 @@ Counted per site per week, `held` is how often a person is still needed, and `ap
 | `decision` | `approved` or `held`. |
 | `review_passed` | Whether the SEO review had passed it before the approver saw it. |
 | `edits` | How many sentences the approver cut or reworded. |
+| `graphic_edits` | Of `edits`, how many were words inside a graphic. |
+| `edits_refused` | How many edits it asked for were not made, over every reading: each refused edit, and each edit of a reading whose edits broke the assembled page together. `0` when nothing was refused. |
+| `graphic_edits_refused` | Of `edits_refused`, how many were words inside a graphic. |
 | `reasons` | How many points it left for a person to settle. `0` when it approved, and when it held the article without a reading or on an answer that could not be used. When an edit broke the page, it counts the points that were still open, which can be none. |
 | `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |
@@ -257,4 +263,26 @@ With `puntergang_article_written` it makes a per-article funnel: of the PunterGa
 | `edition_id` | The edition it was written for. |
 | `post_type` | The article's post type. |
 | `daily_auto` | Whether the site started the article on its own. |
+| `app_source` | `agent`. |
+
+### `research_facts_found`
+
+Fires once for each committed outline, write or edit stage whose engine was offered `record_fact`, the verify server's tool that files a fact from a page the run read into the research ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `reportFoundFacts`).
+Only the Claude engine offers it, so a stage on another engine sends nothing; a run that was offered it and filed nothing sends it with `recorded` `0`.
+It is sent beside the stage's `found facts recorded` info line, which every outline, write and edit stage writes, offered or not.
+Nothing is sent for a stage that failed, timed out, went back to the queue for the Claude usage hold, or whose result was dropped.
+No fact text, source address or publisher is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | The platform it is written for. |
+| `edition_id` | The edition it is written for. |
+| `post_type` | The article's post type. |
+| `stage` | `outline`, `write` or `edit`. |
+| `engine` | The engine the stage ran on: `claude`. |
+| `recorded` | How many facts it filed into the research. |
+| `refused` | How many facts `record_fact` turned away, for every reason. |
+| `refused_unread_source` | Of those, how many named a page the run had not read with `read_page`. |
+| `refused_limit_reached` | Of those, how many came after the run had filed the most facts it may. |
 | `app_source` | `agent`. |

@@ -26,7 +26,13 @@ import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { countWords, proseLines } from '../lib/markdownText.js';
 import { plural } from '../lib/plural.js';
-import { AGENT_EVENTS, type AgentEvent, type ArticleEventProperties, trackAgentEvent } from '../lib/productEvents.js';
+import {
+  AGENT_EVENTS,
+  type AgentEvent,
+  type ArticleEventProperties,
+  type FactsRefusedByReason,
+  trackAgentEvent,
+} from '../lib/productEvents.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
@@ -38,6 +44,7 @@ import {
   llmSettings,
   platformImageModel,
   proseModel,
+  recordsFoundFacts,
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
@@ -55,7 +62,7 @@ import { runWriter } from '../agents/writer.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
-import { decideApproval, describeApproval } from './approval.js';
+import { approvalEditCounts, decideApproval, describeApproval } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
@@ -643,22 +650,46 @@ function researchWithFoundFacts(article: ArticleRow, { facts }: FoundFactsOutcom
   return { research: JSON.stringify(withFoundFacts(article.research, facts)) };
 }
 
-/** The line a writing stage logs once its move has landed: the facts it found, and those it was refused by why. */
+/**
+ * What a writing stage reports once its move has landed: a line with the facts
+ * it found and those it was refused by why, and, when its engine was offered
+ * record_fact, the research_facts_found event with the same counts.
+ */
 function reportFoundFacts(
   article: ArticleRow,
   stage: FactFindingStage,
   model: string,
   { facts, refused }: FoundFactsOutcome,
 ): NonNullable<StageOutcome['onCommitted']> {
+  const engine = engineOf(model);
+  const refusedByReason = Object.fromEntries(
+    FACT_REFUSALS.map((refusal) => [`refused_${refusal}`, refused[refusal]]),
+  ) as FactsRefusedByReason;
   const reported = {
     article_id: article.id,
     platform_id: article.platform_id,
     stage,
-    engine: engineOf(model),
+    engine,
     recorded: facts.length,
-    ...Object.fromEntries(FACT_REFUSALS.map((refusal) => [`refused_${refusal}`, refused[refusal]])),
+    ...refusedByReason,
   };
-  return () => log.info('found facts recorded', reported);
+  if (!recordsFoundFacts(model)) return () => log.info('found facts recorded', reported);
+  const found: AgentEvent = {
+    name: AGENT_EVENTS.researchFactsFound,
+    distinctId: article.id,
+    properties: {
+      ...articleEventIds(article),
+      stage,
+      engine,
+      recorded: facts.length,
+      refused: FACT_REFUSALS.reduce((total, refusal) => total + refused[refusal], 0),
+      ...refusedByReason,
+    },
+  };
+  return (trackEvent) => {
+    log.info('found facts recorded', reported);
+    trackEvent(found);
+  };
 }
 
 /**
@@ -758,7 +789,8 @@ async function approveStage(
   tracker: UsageTracker,
 ): Promise<StageOutcome> {
   const [topic, offers] = await Promise.all([topicFor(article), offersForArticle(article.id)]);
-  const { approval, edited } = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const decision = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const { approval, edited } = decision;
   await updateArticle(article, {
     ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
     approval: JSON.stringify(approval),
@@ -771,6 +803,7 @@ async function approveStage(
     decision: approval.decision,
     review_passed: article.seo_review?.pass === true,
     edits: approval.edits.length,
+    ...approvalEditCounts(decision),
     reasons: approval.reasons.length,
     daily_auto: article.daily_auto === true,
   };

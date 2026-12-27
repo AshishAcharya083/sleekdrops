@@ -16,8 +16,10 @@ import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
+import { recordingLogger } from '../lib/recordingLogger.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
 import {
+  approvalEditCounts,
   CHANGE_NAMED_MESSAGE,
   CUT_NAMED_MESSAGE,
   decideApproval,
@@ -146,7 +148,9 @@ async function decideThen(
 ) {
   const readings: ApproverInput[] = [];
   const closings: ClosingInput[] = [];
+  const { log, lines } = recordingLogger();
   const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
     read: async (_ctx, input) => {
       readings.push(input);
       const answer = answers[Math.min(readings.length, answers.length) - 1];
@@ -158,7 +162,7 @@ async function decideThen(
       return closing(input);
     },
   });
-  return { ...result, readings, closings };
+  return { ...result, readings, closings, lines };
 }
 
 /** The same, where the page is settled without a closing check. */
@@ -1330,4 +1334,140 @@ test('the model is shown the page as it would be printed, beside the research', 
   assert.ok(prompt.includes('The Tour Championship finishes on 29 August 2027.'));
   const footer = ctx.edition.complianceFooter.trim();
   assert.ok(row.draft_md?.includes(footer) && !prompt.includes(footer), "the site's fixed footer is not its to judge");
+});
+
+// ── What is reported of the edits ───────────────────────────────────────────
+
+/** A graphic the approver can cut words from, and two cuts of it: the second asks for words the first took out. */
+const windCallout = {
+  type: 'callout',
+  title: 'The first event',
+  alt: 'Who the first event suits.',
+  sources: [{ label: 'PGA Tour', url: SCHEDULE_URL }],
+  assumptions: [],
+  data: { tone: 'note', text: 'Hawaii favours long hitters in the wind.' },
+};
+const cutWind = { field: 'graphic' as const, original: ' in the wind', replacement: '' };
+const cutHitters = { ...cutWind, original: 'favours long hitters in the wind' };
+const swapDay = { field: 'body' as const, original: 'on 7 January', replacement: 'on 6 January' };
+const brokenTitle = 'the title is too long';
+const breakingAssembly = async (): Promise<never> => {
+  throw new AssemblyValidationError([{ message: brokenTitle, rule: 'contract', field: 'title', repairable: false, hits: [] }], '');
+};
+
+test('each reading with a refused edit is one warn line of counts, and the decision counts them over every reading', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const result = await decideThen(
+    row,
+    [reply({ edits: [cutWind, swapDay] }), reply({ edits: [cutHitters] }), reply()],
+    clears(),
+  );
+  assert.deepEqual(result.approval.edits, [{ field: 'graphic', before: cutWind.original, after: '' }]);
+  assert.deepEqual(result.refusedEdits, [
+    { reading: 1, refused: 1, graphic: 0, brokePage: false },
+    { reading: 2, refused: 1, graphic: 1, brokePage: false },
+  ]);
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 1, edits_refused: 2, graphic_edits_refused: 1 });
+
+  const { lines } = result;
+  assert.deepEqual(lines, [
+    {
+      level: 'warn',
+      message: 'approval edits refused',
+      fields: {
+        operation: 'approval_edits',
+        outcome: 'refused',
+        article_id: row.id,
+        platform_id: 'peakodds',
+        reading: 1,
+        edits_refused: 1,
+        graphic_edits_refused: 0,
+        broke_page: false,
+      },
+    },
+    {
+      level: 'warn',
+      message: 'approval edits refused',
+      fields: {
+        operation: 'approval_edits',
+        outcome: 'refused',
+        article_id: row.id,
+        platform_id: 'peakodds',
+        reading: 2,
+        edits_refused: 1,
+        graphic_edits_refused: 1,
+        broke_page: false,
+      },
+    },
+  ]);
+  const printed = JSON.stringify(lines);
+  for (const words of [swapDay.original, swapDay.replacement, cutHitters.original, EDIT_REFUSED.figure, EDIT_REFUSED.notInGraphic]) {
+    assert.ok(!printed.includes(words), `the line never carries "${words}"`);
+  }
+});
+
+test('edits that break the assembled page together are each counted as refused, with the reading that asked for them', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
+  const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
+    read: async () => reply({ issues: [], edits: [cutPrize, cutWind] }),
+    close: async (_ctx, input) => clears()(input),
+    assemble: breakingAssembly,
+  });
+  assert.deepEqual(result.approval.edits, []);
+  assert.deepEqual(
+    result.refusedEdits,
+    [1, 2, 3].map((reading) => ({ reading, refused: 2, graphic: 1, brokePage: true })),
+  );
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 6, graphic_edits_refused: 3 });
+
+  assert.deepEqual(
+    lines.map(({ level, fields }) => [level, fields.reading, fields.edits_refused, fields.graphic_edits_refused, fields.broke_page]),
+    [
+      ['warn', 1, 2, 1, true],
+      ['warn', 2, 2, 1, true],
+      ['warn', 3, 2, 1, true],
+    ],
+  );
+  const printed = JSON.stringify(lines);
+  for (const words of [brokenTitle, PRIZE, cutWind.original.trim(), EDITS_BREAK_PAGE_MESSAGE]) {
+    assert.ok(!printed.includes(words), `the line never carries "${words}"`);
+  }
+});
+
+test('a refused edit is reported even when a later reading fails the stage', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
+  const answers = [reply({ edits: [cutWind, swapDay] }), new ClaudeUsageHoldError(new Date(), null)];
+  let readings = 0;
+  await assert.rejects(
+    decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+      log,
+      read: async () => {
+        const answer = answers[readings++];
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+      close: async (_ctx, input) => clears()(input),
+    }),
+    { name: 'ClaudeUsageHoldError' },
+  );
+  assert.deepEqual(
+    lines.map(({ level, message, fields }) => [level, message, fields.reading, fields.edits_refused]),
+    [['warn', 'approval edits refused', 1, 1]],
+  );
+});
+
+test('a decision with nothing refused reports no line and counts nothing refused', async () => {
+  const row = await article();
+  const result = await decideThen(
+    row,
+    [reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }), reply({ issues: [verdict()] })],
+    clears(),
+  );
+  assert.equal(result.approval.decision, 'approved');
+  assert.deepEqual(result.refusedEdits, []);
+  assert.deepEqual(result.lines, []);
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 0, graphic_edits_refused: 0 });
 });

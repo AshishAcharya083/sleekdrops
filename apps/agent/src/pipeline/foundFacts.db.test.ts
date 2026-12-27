@@ -27,9 +27,11 @@ const { captureConsole } = await import('../lib/captureConsole.js');
 const { sourceKey } = await import('../content/foundFacts.js');
 const { dossierSources } = await import('../content/sources.js');
 const { withModelStub } = await import('../llm/modelStub.js');
+const { AGENT_EVENTS } = await import('../lib/productEvents.js');
 const { runStage } = await import('./runner.js');
 
 import type { FoundFact } from '../content/foundFacts.js';
+import type { AgentEvent } from '../lib/productEvents.js';
 import type { ModelStub } from '../llm/modelStub.js';
 import type { ArticleRow, ResearchDossier, SeoReview } from './types.js';
 
@@ -133,17 +135,18 @@ const filing =
     return facts.map((fact, index) => `${fact.fact}${markers[index]}`).join('\n\n');
   };
 
-/** Run the article's stage as the worker would, and return the found-facts line it logged. */
-async function runLogged(row: ArticleRow, model: ModelStub): Promise<Record<string, unknown>> {
+/** Run the article's stage as the worker would, and return the found-facts line it logged and the events it sent. */
+async function runLogged(row: ArticleRow, model: ModelStub): Promise<{ line: Record<string, unknown>; events: AgentEvent[] }> {
   const logged = captureConsole(['log']);
+  const events: AgentEvent[] = [];
   try {
-    await withModelStub(model, () => runStage(row, undefined, { trackEvent: () => {} }));
+    await withModelStub(model, () => runStage(row, undefined, { trackEvent: (event) => events.push(event) }));
   } finally {
     logged.restore();
   }
   const line = logged.lines.map((text) => JSON.parse(text) as Record<string, unknown>).find(({ message }) => message === 'found facts recorded');
   assert.ok(line, 'the stage logs what it found');
-  return line;
+  return { line, events };
 }
 
 test('facts the writer and then the editor found join the research, numbered after its sources as they were cited', { skip }, async () => {
@@ -160,7 +163,7 @@ test('facts the writer and then the editor found join the research, numbered aft
     outline: JSON.stringify(outline),
   });
 
-  const writeLine = await runLogged(await reread(id), filing([BATTERY_PAGE], [batteryFact, priceFact]));
+  const { line: writeLine, events: writeEvents } = await runLogged(await reread(id), filing([BATTERY_PAGE], [batteryFact, priceFact]));
   const written = await reread(id);
   assert.deepEqual([written.stage, written.status], ['seo_review', 'queued']);
   assert.equal(written.draft_md, `${batteryFact.fact}[3]\n\n${priceFact.fact}`, 'the unread page gave the price no number');
@@ -169,10 +172,32 @@ test('facts the writer and then the editor found join the research, numbered aft
     [writeLine.stage, writeLine.engine, writeLine.recorded, writeLine.refused_unread_source, writeLine.refused_limit_reached],
     ['write', 'claude', 1, 1, 0],
   );
+  assert.deepEqual(writeEvents, [
+    {
+      name: AGENT_EVENTS.researchFactsFound,
+      distinctId: id,
+      properties: {
+        article_id: id,
+        platform_id: SITE,
+        edition_id: written.edition_id,
+        post_type: 'review',
+        stage: 'write',
+        engine: 'claude',
+        recorded: 1,
+        refused: 1,
+        refused_unread_source: 1,
+        refused_limit_reached: 0,
+      },
+    },
+  ]);
 
   await q("UPDATE articles SET stage = 'edit', status = 'queued', seo_review = $2 WHERE id = $1", [id, JSON.stringify(SENT_BACK)]);
-  await runLogged(await reread(id), filing([PRICE_PAGE], [priceFact]));
+  const { events: editEvents } = await runLogged(await reread(id), filing([PRICE_PAGE], [priceFact]));
   const edited = await reread(id);
+  assert.deepEqual(
+    editEvents.map(({ name, properties }) => [name, 'stage' in properties && properties.stage, 'recorded' in properties && properties.recorded]),
+    [[AGENT_EVENTS.researchFactsFound, 'edit', 1]],
+  );
   assert.equal(edited.draft_md, `${priceFact.fact}[4]`);
   assert.deepEqual(
     edited.research?.facts.slice(1).map(({ sourceUrl, foundBy }) => [sourceUrl, foundBy]),
@@ -206,7 +231,7 @@ test('a writer on Gemini adds nothing to the research, whatever it was shown', {
     });
     let offered: unknown = null;
     let system = '';
-    const line = await runLogged(await reread(id), async (call) => {
+    const { line, events } = await runLogged(await reread(id), async (call) => {
       offered = call.recordFacts ?? null;
       system = call.system ?? '';
       return `${batteryFact.fact}`;
@@ -218,6 +243,7 @@ test('a writer on Gemini adds nothing to the research, whatever it was shown', {
     assert.doesNotMatch(system, /record_fact/);
     assert.deepEqual(written.research, research);
     assert.deepEqual([line.engine, line.recorded], ['gemini', 0]);
+    assert.deepEqual(events, [], 'an engine never offered record_fact sends no found-facts event');
   } finally {
     await setSetting(SITE, 'models', {});
     clearSettingsCaches();
