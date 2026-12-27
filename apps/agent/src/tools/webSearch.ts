@@ -53,7 +53,7 @@ export interface SearchHit {
   content: string;
   /** The day the result is dated, YYYY-MM-DD, or only its month or year when no more is known. */
   published?: string;
-  /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
+  /** What a caller read from the page itself: the parts of its text the caller chose, on one line. Absent when only the snippet is known. */
   page?: Pick<PageRead, 'text' | 'readAt'>;
 }
 
@@ -477,7 +477,7 @@ export function formatSearches(searches: SerpRead[]): string {
               .map(
                 (r) =>
                   `- ${r.title}\n  URL: ${r.url}\n${publishedLine(r, '  ')}  ${excerpt(r.content, SNIPPET_CHARS)}` +
-                  (r.page ? `\n  Page text (read at ${r.page.readAt}): ${r.page.text}` : ''),
+                  (r.page ? `\n  Page text (read at ${r.page.readAt}, … where parts are left out): ${r.page.text}` : ''),
               )
               .join('\n')),
     )

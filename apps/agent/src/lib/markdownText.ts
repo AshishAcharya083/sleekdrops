@@ -24,6 +24,9 @@ export function normaliseBreaks(markdown: string): string {
   return (markdown ?? '').replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, ' ');
 }
 
+/** The row that rules off a table's head from its body. */
+export const TABLE_RULE = /^(?=.+\|)[\s:|-]+$/;
+
 /**
  * Blank out everything that is not prose, preserving line count so findings
  * keep real line numbers: fenced code, inline code, link targets, bare URLs,
@@ -38,7 +41,7 @@ export function proseLines(markdown: string): string[] {
       out.push('');
       continue;
     }
-    if (inFence || /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(raw)) {
+    if (inFence || TABLE_RULE.test(raw)) {
       out.push('');
       continue;
     }
@@ -54,7 +57,7 @@ export function proseLines(markdown: string): string[] {
   return out;
 }
 
-const LINK_TEXT = String.raw`\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]`;
+const LINK_TEXT = String.raw`(?<!\\)\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]`;
 const LINK_ADDRESS = String.raw`\((?:[^()]|\([^()]*\))*\)`;
 const LINK = new RegExp(LINK_TEXT + LINK_ADDRESS, 'g');
 

@@ -10,6 +10,11 @@ test('proseLines preserves line numbering across stripped regions', () => {
   assert.equal(lines[4], 'four');
 });
 
+test('only the rule under a table head is dropped as one', () => {
+  for (const rule of ['|---|---|', '| :--- | ---: |', ' --- | --- ', '---|']) assert.deepEqual(proseLines(`| a | b |\n${rule}`), ['| a | b |', ''], rule);
+  for (const prose of ['- - -', '|---|x|', 'a | b', '| ']) assert.deepEqual(proseLines(prose), [prose], prose);
+});
+
 test('markdownBlocks splits a draft into the blocks a reader sees', () => {
   const draft = [
     '## Key takeaways',
@@ -63,4 +68,10 @@ test('withoutLinkAddresses keeps what a link says and drops where it goes', () =
   ]) {
     assert.equal(withoutLinkAddresses(markdown), text);
   }
+});
+
+test('withoutLinkAddresses is quick on brackets that open no link', () => {
+  const started = performance.now();
+  for (const text of ['\\[', '[', '[]', '[a](', '[\\[']) withoutLinkAddresses(text.repeat(60_000 / text.length));
+  assert.ok(performance.now() - started < 1_000);
 });
