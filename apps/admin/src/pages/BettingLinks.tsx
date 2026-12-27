@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useState, type ChangeEvent } from 'react';
 import { openSpacesBadge, adSlotKey, adSlotSpaces, adSlotWaiting } from '../ad-slots';
 import { advertiseLink } from '../advertise-link';
-import { ACTIONS, EVENTS, LIVE_LINK_TARGETS, SURFACES, track } from '../analytics';
+import { ACTIONS, EVENTS, LIVE_LINK_TARGETS, SURFACES } from '../analytics';
 import {
   AD_SLOTS_PATH,
   ADVERTISING_PATH,
@@ -50,6 +50,7 @@ import {
   EmptyState,
   Field,
   FieldGroup,
+  LiveLink,
   ScrollTable,
   StaleNote,
   ToneBadge,
@@ -369,19 +370,9 @@ function AdSlots({
       <div className="section-head">
         <h2 id={AD_SLOTS_HEADING_ID}>Ad slots</h2>
         {advertise && (
-          <a
-            className="advertise-link"
-            href={advertise.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => track(EVENTS.liveLinkOpened, advertise.openedProps)}
-          >
-            View the Advertise page{'\u2060'}
-            <span className="ext" aria-hidden="true">
-              ↗
-            </span>
-            <span className="sr"> (opens in a new tab)</span>
-          </a>
+          <LiveLink className="advertise-link" href={advertise.url} opened={advertise.openedProps}>
+            View the Advertise page
+          </LiveLink>
         )}
       </div>
 
