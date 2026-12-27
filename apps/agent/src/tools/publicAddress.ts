@@ -25,7 +25,10 @@ const RESOLVE_TIMEOUT_MS = 10 * SECOND_MS;
 export const NOT_PUBLIC_ADDRESS_ERROR = 'is not a public web page';
 
 /** Why an address was refused. */
-export type AddressRefusal = 'refused name' | 'refused address range' | 'unresolvable' | 'redirect to a refused address';
+export const ADDRESS_REFUSALS = ['refused name', 'refused address range', 'unresolvable', 'redirect to a refused address'] as const;
+export type AddressRefusal = (typeof ADDRESS_REFUSALS)[number];
+export const isAddressRefusal = (value: unknown): value is AddressRefusal =>
+  (ADDRESS_REFUSALS as readonly unknown[]).includes(value);
 
 export class NotPublicAddressError extends Error {
   override readonly name = 'NotPublicAddressError';
