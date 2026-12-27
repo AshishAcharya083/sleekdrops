@@ -457,17 +457,23 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'edit': {
       const revised = await runEditor(ctx, article, model!, tracker);
-      // The SEO title lives in the brief the assembler builds the page from,
-      // so a revised one goes back there, and onto the title the board shows.
-      const retitled =
-        revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
-          ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
-          : {};
+      // The SEO title and meta description live in the brief the assembler
+      // builds the page from, so revised ones go back there, and a revised
+      // title onto the title the board shows.
+      const outline = article.outline;
+      const retitled = outline && revised.seoTitle && revised.seoTitle !== outline.seoTitle ? revised.seoTitle : null;
+      const redescribed = outline && revised.dek && revised.dek !== outline.dek ? revised.dek : null;
+      const briefChanges = outline && (retitled || redescribed)
+        ? {
+            outline: JSON.stringify({ ...outline, seoTitle: retitled ?? outline.seoTitle, dek: redescribed ?? outline.dek }),
+            ...(retitled ? { title: retitled } : {}),
+          }
+        : {};
       await updateArticle(
         article,
         {
           draft_md: revised.body,
-          ...retitled,
+          ...briefChanges,
           revision_round: article.revision_round + 1,
           // Admin feedback is consumed by exactly one edit pass.
           feedback: null,
@@ -475,8 +481,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         article.feedback ? ['feedback_applied_at'] : [],
       );
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
-        'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
-      }`;
+        retitled ? `, SEO title now "${retitled}"` : ''
+      }${redescribed ? ', meta description revised' : ''}`;
       next = { stage: 'seo_review', status: 'queued' };
       break;
     }

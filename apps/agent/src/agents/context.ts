@@ -8,8 +8,10 @@
 // here in code: they are the contract every platform's pieces are held to.
 import { type AuthorProfile, bylineFor, todayIn, voicesFor } from '../content/contract.js';
 import { getPostTypes, shapeById } from '../content/catalogue.js';
+import { BETTING_TERM_LIMITS, BETTING_TERMS } from '../content/bettingTerms.js';
+import { citationStyleFor } from '../content/citations.js';
 import { READABILITY_LIMITS } from '../content/readability.js';
-import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
+import { BET_CALL_POST_TYPES, BET_CALL_RULE, PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
 import { getEdition, loadPlatform } from '../platform/registry.js';
 import type { AgentId, Edition, MonetisationMode, Platform, PlatformSeed } from '../platform/types.js';
 import type { EditorialAngle, KeywordPlan, TopicRow } from '../pipeline/types.js';
@@ -221,7 +223,7 @@ export function editionMarket(edition: Edition): EditionMarket | null {
  * up repeating one original error. They are also the pages we are trying to
  * outrank, so mirroring their structure is the one guaranteed way not to.
  */
-export const SOURCE_DISCIPLINE = `
+const SHOPPING_SOURCE_RULES = `
 Sources — non-negotiable:
 - Primary sources only. The manufacturer's spec sheet, the retailer's own
   listing, the standards body, a hands-on owner review, or the research dossier
@@ -235,34 +237,49 @@ Sources — non-negotiable:
   the body. No "according to [blog]", no borrowed table columns, no rewritten
   version of someone else's paragraph. The reader chose this page over that one.
 - A claim you cannot trace to a primary source is either cut or hedged in plain
-  words — "Sony has not published a figure" beats a borrowed number.
-- Citations are markers, not links. A claim drawn from a numbered source in the
+  words — "Sony has not published a figure" beats a borrowed number.`.trim();
+
+const SHOPPING_MARKER_RULE = `- Citations are markers, not links. A claim drawn from a numbered source in the
   dossier carries its marker in square brackets after the sentence's full stop
   ("RTINGS measured 28.5 hours in 2026.[3]"); the site turns each marker into a
   link to that entry in the article's visible sources list. Keep every marker a
   draft already carries, never renumber them — the numbering belongs to the
-  dossier, not to the draft — and never write a source URL in the body.
-`.trim();
+  dossier, not to the draft — and never write a source URL in the body.`;
+
+export const SOURCE_DISCIPLINE = `${SHOPPING_SOURCE_RULES}\n${SHOPPING_MARKER_RULE}`;
 
 /** Unlike shopping roundups, a news report can be the source for a published price. */
-export const BETTING_SOURCE_DISCIPLINE = `
+const BETTING_SOURCE_RULES = `
 Source rules for sports coverage
 - Trace the fixture and start time to a dated official source. Verify team
   news, form and statistics against the organiser, team or original reporter.
 - Use only an odds-comparison or news source for decimal odds. Record the
   source and the actual observation time with its zone. Never use a bookmaker
   as a source or estimate a missing price.
-- Competing previews supply no picks, wording, structure or reasoning.
-- Attribute each claim to its source. Use the dossier's numbered markers after
-  the sentence when available. Keep their numbering and never put raw source
-  URLs in the body.
-`.trim();
+- Competing previews supply no picks, wording, structure or reasoning.`.trim();
 
-export const SOURCE_DISCIPLINE_BY_MODE: Readonly<Record<MonetisationMode, string>> = {
-  amazon: SOURCE_DISCIPLINE,
-  none: SOURCE_DISCIPLINE,
-  betting: BETTING_SOURCE_DISCIPLINE,
+const BETTING_MARKER_RULE = `- Attribute each claim to its source. Use the dossier's numbered markers after
+  the sentence when available. Keep their numbering and never put raw source
+  URLs in the body.`;
+
+/** What a platform that cites without markers is told instead of the marker rule. */
+const PLAIN_WORDS_CITATION_RULE = `- Write no citation markers: no [1], [2] or other bracketed number anywhere in
+  the body, and never a source URL. The page lists the dossier's sources under
+  the article by itself. Name a source in plain words where the reader needs
+  it: every price, odds figure and start time says where and when it was seen
+  ("1.85 on OddsChecker at 14:00 AEDT").`;
+
+const SOURCE_RULES_BY_MODE: Readonly<Record<MonetisationMode, { rules: string; markers: string }>> = {
+  amazon: { rules: SHOPPING_SOURCE_RULES, markers: SHOPPING_MARKER_RULE },
+  none: { rules: SHOPPING_SOURCE_RULES, markers: SHOPPING_MARKER_RULE },
+  betting: { rules: BETTING_SOURCE_RULES, markers: BETTING_MARKER_RULE },
 };
+
+/** Where a fact may come from and how the body credits it, as this platform cites. */
+export function sourceDiscipline(platform: Pick<Platform, 'id' | 'monetisation'>): string {
+  const { rules, markers } = SOURCE_RULES_BY_MODE[platform.monetisation];
+  return `${rules}\n${citationStyleFor(platform.id) === 'markers' ? markers : PLAIN_WORDS_CITATION_RULE}`;
+}
 
 /**
  * What the writer may take from its own general knowledge: undated background
@@ -272,8 +289,8 @@ export const SOURCE_DISCIPLINE_BY_MODE: Readonly<Record<MonetisationMode, string
  * background that drifts into a specific is caught at review. Only the writer
  * gets this; every other stage keeps "never from memory".
  */
-export function backgroundKnowledgeRules(mode: MonetisationMode): string {
-  const betting = mode === 'betting';
+export function backgroundKnowledgeRules(platform: Pick<Platform, 'id' | 'monetisation'>): string {
+  const betting = platform.monetisation === 'betting';
   return `
 Background knowledge - the one thing you may take from memory:
 - You may use your general knowledge for background that helps the reader
@@ -294,7 +311,7 @@ ${betting ? `- Anything about teams, players, coaches, form, injuries, fixtures,
   or recommends one${betting
     ? ' and never implies a bet is likely to win'
     : ' and never suggests one is better, safer or the latest'}.
-- Background carries no citation marker, and gives way to the dossier wherever
+- Background ${citationStyleFor(platform.id) === 'markers' ? 'carries no citation marker' : 'names no source'}, and gives way to the dossier wherever
   the two disagree.
 - Background is there so the reader understands the topic, never to reach the
   word count. If it does not help the reader, cut it.
@@ -386,6 +403,21 @@ link a product that has no /go/ slug in the provided list):
 `.trim();
 }
 
+const BETTING_TERM_RULE = `- Title and dek each carry a natural betting term, one of:
+  ${BETTING_TERMS.join(', ')}.
+  At most ${BETTING_TERM_LIMITS['SEO title']} in the title and ${BETTING_TERM_LIMITS['meta description']} in the dek, never the same one twice. A news
+  topic takes its betting search: "Boxing Day Test betting: what the series
+  score means for the markets", never "series score" alone.`;
+
+/**
+ * The call a betting article or guide closes on, for the writer, the editor and
+ * the reviewer alike. Empty for every other piece.
+ */
+export function betCallRule({ platform }: PromptContext, postType: string): string {
+  if (platform.monetisation !== 'betting') return '';
+  return BET_CALL_POST_TYPES.some((type) => type === postType) ? BET_CALL_RULE : '';
+}
+
 function seoRules(sports: boolean): string {
   return `
 SEO requirements:
@@ -396,7 +428,7 @@ SEO requirements:
   (repeat the right word rather than hunting for alternatives).
 - Title ≤ 60 characters, compelling and specific (year, count, or qualifier).
 - Dek (meta description) 140–160 characters, includes the primary keyword.
-- Descriptive H2/H3 hierarchy that answers real search intents. Turn the
+${sports ? `${BETTING_TERM_RULE}\n` : ''}- Descriptive H2/H3 hierarchy that answers real search intents. Turn the
   People Also Ask questions from the keyword plan into H2/H3 headings and
   answer each one directly underneath.
 ${sports ? `- Answer the query near the top. Follow the commissioned shape and keep its

@@ -12,11 +12,12 @@ import { z } from 'zod';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
 import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import { type CitationStyle, citationStyleFor } from '../content/citations.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
 import type { OfferEvidence } from '../content/offers.js';
 import type { MonetisationMode } from '../platform/types.js';
-import { type PromptContext, siteContext, SOURCE_DISCIPLINE_BY_MODE } from './context.js';
+import { type PromptContext, siteContext, sourceDiscipline } from './context.js';
 
 /** The agent id its sessions and its model override carry. */
 export const APPROVER_AGENT = 'approver';
@@ -102,7 +103,7 @@ export interface PrintedPage extends EditableText {
   heroAlt: string | null;
   /** The structured facts printed beside the body: picks with prices, measured claims, the launch date. */
   beside: Omit<PageFacts, 'sources'>;
-  /** In the order the body's citation markers count them. */
+  /** In the order the page lists them, which is how its citation markers count them where it has any. */
   sources: NonNullable<PageFacts['sources']>;
 }
 
@@ -142,11 +143,14 @@ That is Amazon's rule for the site, not a claim the research has to carry.`,
   none: '',
 };
 
-const EDIT_RULES = `EDITS. Take out what is wrong and leave everything else alone. An edit either
+/** The edit rules, as the page cites: with numbered markers, or with none. */
+function editRules(citations: CitationStyle): string {
+  const markers = citations === 'markers';
+  return `EDITS. Take out what is wrong and leave everything else alone. An edit either
 cuts words or says the same thing shorter without the part that is wrong.
 - "original" is copied from the page character for character: whole words, from
-  one line, and long enough to be found there only once. Include the citation
-  marker of a claim you cut.
+  one line, and long enough to be found there only once.${markers ? ` Include the citation
+  marker of a claim you cut.` : ''}
 - "replacement" is "" to cut the original. Otherwise it is never longer than the
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
@@ -155,9 +159,9 @@ cuts words or says the same thing shorter without the part that is wrong.
   turns the sentence round.
 - Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
   FAQ. That is one edit for each place.
-- When a fact is right and only its citation marker is wrong, cut the marker and
+${markers ? `- When a fact is right and only its citation marker is wrong, cut the marker and
   keep the fact.
-- To take out a list item or a table row, quote its whole line. Inside a table
+` : ''}- To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every link with its words as they are, and enough of each
   sentence to read well. A heading, the title and the dek can be reworded, never
@@ -166,6 +170,7 @@ cuts words or says the same thing shorter without the part that is wrong.
 Edit only what you called open or listed as a problem. When cutting would leave
 the page without its point, make no edit and leave the problem standing. A page
 with an edit is read again before it goes out.`;
+}
 
 const NO_EDITS = `EDITS. This page is already live, or a person has worked on it, so nothing in it
 may change. Return an empty "edits" list.`;
@@ -180,17 +185,23 @@ const MAY_STAY = `- The research carries it. Loose wording and sensible rounding
 /** The research as both requests show it. */
 export const researchShown = (evidence: Evidence | null): string => JSON.stringify(evidence, null, 2);
 
-/** The sources as the page lists them, numbered as its citation markers number them. */
-const sourceLines = (sources: PrintedPage['sources']): string =>
+/** The sources as the page lists them: numbered as its citation markers number them, or listed where it has none. */
+const sourceLines = (sources: PrintedPage['sources'], citations: CitationStyle): string =>
   sources
     .map(({ publisher, date, url }, index) => {
       const from = [publisher, date].filter(Boolean).join(', ');
-      return `[${index + 1}] ${from ? `${from}: ` : ''}${url}`;
+      return `${citations === 'markers' ? `[${index + 1}]` : '-'} ${from ? `${from}: ` : ''}${url}`;
     })
     .join('\n');
 
+const SOURCES_HEADING: Readonly<Record<CitationStyle, string>> = {
+  markers: 'Sources, as the citation markers number them:',
+  'plain-words': 'Sources, as the page lists them under the article:',
+};
+
 /** The page as a reader gets it, then the research, as both requests show them. */
 function pageAndResearch(ctx: PromptContext, page: PrintedPage, evidence: Evidence | null): string {
+  const citations = citationStyleFor(ctx.platform.id);
   return `THE PAGE
 Around it ${ctx.platform.name} itself prints ${PRINTED_AROUND[ctx.platform.monetisation]}.
 Nothing is wrong when one of those is missing here.${GO_LINKS[ctx.platform.monetisation]}
@@ -198,8 +209,8 @@ Title: ${page.title}
 Dek: ${page.dek}
 Tags: ${page.tags.join(', ') || '(none)'}
 Image description: ${page.heroAlt ?? '(none)'}
-Sources, as the citation markers number them:
-${sourceLines(page.sources) || '(none)'}
+${SOURCES_HEADING[citations]}
+${sourceLines(page.sources, citations) || '(none)'}
 Printed beside the body:
 ${JSON.stringify(page.beside, null, 2)}
 
@@ -213,13 +224,14 @@ ${researchShown(evidence)}`;
 type Request = Pick<ChatOptions, 'system' | 'temperature' | 'prompt'>;
 
 const systemFor = (ctx: PromptContext): string =>
-  `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`;
+  `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`;
 
 /** The approver's request to the model, without the model and the platform id. Pure, for the tests. */
 export function approverRequest(
   ctx: PromptContext,
   { page, evidence, issues, mayEdit, notes }: ApproverInput,
 ): Request {
+  const citations = citationStyleFor(ctx.platform.id);
   return {
     system: systemFor(ctx),
     temperature: 0,
@@ -246,8 +258,8 @@ PROBLEMS. Then read the whole page yourself: title, dek, tags, image description
 body, tables and the facts printed beside the body. List every place that could
 mislead a reader and is not already in the issues:
 - a fact the research does not carry
-- a fact credited to the wrong source, or a citation marker on a claim that
-  source does not make
+${citations === 'markers' ? `- a fact credited to the wrong source, or a citation marker on a claim that
+  source does not make` : '- a fact credited to the wrong source'}
 - the page disagreeing with itself or with the research: two prices for one
   thing, or a title, dek or heading promising what the body denies
 - a rule, a sum or a comparison that comes out the wrong way round
@@ -260,7 +272,7 @@ picture: you cannot see it, and an object, a colour or a place in it needs no
 research. A price, a date or a result there is a fact like any other. "quote" is
 copied from the page.
 
-${mayEdit ? EDIT_RULES : NO_EDITS}
+${mayEdit ? editRules(citations) : NO_EDITS}
 ${
   notes.length > 0
     ? `

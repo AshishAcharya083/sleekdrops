@@ -70,10 +70,41 @@ test('without a corpus the same draft reads clean of repetition, which is why it
 
 test('an edit reply revises the SEO title only when the pass was allowed to', () => {
   const reply = '```markdown\nSEO title: Rodriguez vs Garcia prediction and tips\n\n# Stray H1\n\nGarcia by decision.\n```';
-  assert.deepEqual(parseEditReply(reply, true), {
+  assert.deepEqual(parseEditReply(reply, { title: true, dek: false }), {
     seoTitle: 'Rodriguez vs Garcia prediction and tips',
+    dek: null,
     body: 'Garcia by decision.',
   });
-  assert.deepEqual(parseEditReply(reply, false), { seoTitle: null, body: 'Garcia by decision.' });
-  assert.deepEqual(parseEditReply('Garcia by decision.', true), { seoTitle: null, body: 'Garcia by decision.' });
+  assert.deepEqual(parseEditReply(reply, { title: false, dek: false }), { seoTitle: null, dek: null, body: 'Garcia by decision.' });
+  assert.deepEqual(parseEditReply('Garcia by decision.', { title: true, dek: true }), {
+    seoTitle: null,
+    dek: null,
+    body: 'Garcia by decision.',
+  });
+});
+
+test('an edit reply revises the meta description after the SEO title, and only when the pass was allowed to', () => {
+  const reply =
+    'SEO title: Boxing Day Test betting: the series score\n\nMeta description: What the series score means for the Test markets.\n\nThe call is a pass.';
+  assert.deepEqual(parseEditReply(reply, { title: true, dek: true }), {
+    seoTitle: 'Boxing Day Test betting: the series score',
+    dek: 'What the series score means for the Test markets.',
+    body: 'The call is a pass.',
+  });
+  assert.deepEqual(parseEditReply(reply, { title: true, dek: false }), {
+    seoTitle: 'Boxing Day Test betting: the series score',
+    dek: null,
+    body: 'The call is a pass.',
+  });
+  assert.deepEqual(parseEditReply('Meta description: Test markets after the series score.\n\nThe call is a pass.', { title: false, dek: true }), {
+    seoTitle: null,
+    dek: 'Test markets after the series score.',
+    body: 'The call is a pass.',
+  });
+  const reversed = 'Meta description: Test markets after the series score.\n\nSEO title: Boxing Day Test betting\n\nThe call is a pass.';
+  assert.deepEqual(parseEditReply(reversed, { title: true, dek: true }), {
+    seoTitle: 'Boxing Day Test betting',
+    dek: 'Test markets after the series score.',
+    body: 'The call is a pass.',
+  });
 });

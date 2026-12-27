@@ -26,7 +26,7 @@ import {
   operatorBrief,
   type PromptContext,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, EditorialAngle, TopicRow } from '../pipeline/types.js';
@@ -56,6 +56,8 @@ interface AngleExamples {
   take: string;
   /** The reflex the shape choice must not fall back on. */
   shapeDefault: string;
+  /** What every piece on the platform must be, beyond what its topic is about; empty where nothing is set. */
+  focus: string;
 }
 
 function shoppingAngleExamples(edition: Edition): AngleExamples {
@@ -74,6 +76,7 @@ failure modes are where these usually live - a product everyone recommends
 that owners say dies in year two is a take.`,
     shapeDefault: `do not default to the list format because the topic is a product
 roundup`,
+    focus: '',
   };
 }
 
@@ -93,6 +96,12 @@ everyone tips that has lost four of its last five on a short turnaround is a
 take.`,
     shapeDefault: `do not default to the shape the last piece on this
 sport took`,
+    focus: `BETTING ANGLE. Every piece is betting analysis, never a news report. A news
+topic becomes the betting question it raises: "series score" becomes "Boxing
+Day Test betting: what the series score means for the markets". The thesis
+names the market it bears on and where the evidence points, so the piece can
+close on a hedged lean or an explicit pass. Only a topic with no betting market
+at all makes no call.`,
   };
 }
 
@@ -120,7 +129,7 @@ export async function runAngleEditor(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'angle', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
+      system: withAgentGoal(ctx, 'angle', `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`),
       temperature: 0.6,
       maxTokens: 4000,
       prompt: `You are the commissioning editor. Before this piece is outlined, decide what it
@@ -135,7 +144,7 @@ ${JSON.stringify(article.research, null, 2)}
 What to decide:
 
 THESIS. One sentence someone could disagree with. ${examples.thesis}
-
+${examples.focus ? `\n${examples.focus}\n` : ''}
 READER. A situation, not a demographic. ${examples.reader}
 
 CONTRARIAN OR NON-OBVIOUS TAKE. The thing the evidence supports that a reader

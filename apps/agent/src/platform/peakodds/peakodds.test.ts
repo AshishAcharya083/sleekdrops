@@ -268,6 +268,7 @@ test('the myth-busting explainer answers first, works the maths, and carries no 
       ['worked-example', 'The worked example', true],
       ['what-it-means', 'What this means for you', true],
       ['faq', 'Questions punters ask', true],
+      ['bet-call', 'Bet or pass', true],
     ],
   );
   assert.deepEqual(shape.sections.filter((s) => s.carriesAnswer).map((s) => s.kind), ['short-answer']);
@@ -278,6 +279,16 @@ test('the myth-busting explainer answers first, works the maths, and carries no 
   assert.match(shape.openingStyle, /never promise a way to win, profit or beat the bookmaker/);
   assert.match(shape.openingStyle, /site appends/);
   assert.ok(!opensWithTakeaways(shape), 'the short answer comes first, not Key takeaways');
+});
+
+test('every PunterGang article and guide shape closes on a hedged bet-or-pass call', () => {
+  for (const shape of [...PUNTERGANG_GUIDE_SHAPES, PUNTERGANG_MYTH_BUSTER_SHAPE]) {
+    const last = shape.sections.at(-1);
+    assert.deepEqual([last?.kind, last?.slot, last?.required], ['bet-call', 'close', true], shape.id);
+    assert.match(last?.purpose ?? '', /hedged lean .* or an explicit pass, with the reason/, shape.id);
+    assert.match(last?.purpose ?? '', /Never a certainty, a stake size or a multi\./, shape.id);
+    assert.match(last?.purpose ?? '', /no betting market at all leaves this section out/, shape.id);
+  }
 });
 
 test('PunterGang writes in its own voice, under the editorial team byline', () => {

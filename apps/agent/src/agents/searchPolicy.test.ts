@@ -65,6 +65,6 @@ test('the writer and the editor are told where facts may come from', () => {
   // told not to cite or mirror a competing article they already have in hand.
   for (const file of ['writer.ts', 'editor.ts', 'outliner.ts']) {
     const source = readFileSync(join(AGENTS_DIR, file), 'utf8');
-    assert.match(source, /SOURCE_DISCIPLINE/, `${file} does not carry the source rules`);
+    assert.match(source, /sourceDiscipline\(/, `${file} does not carry the source rules`);
   }
 });

@@ -11,7 +11,7 @@
 // model ever writes it.
 import { KEY_TAKEAWAYS_OPENING, KEY_TAKEAWAYS_SECTION, READABILITY_LIMITS } from '../../content/readability.js';
 import type { PostTypeDef } from '../../content/catalogue.js';
-import type { ArticleShape } from '../../content/shapes.js';
+import type { ArticleShape, ShapeSection } from '../../content/shapes.js';
 
 /**
  * The picks table header, column for column. `content/compliance.ts` rejects any other.
@@ -34,9 +34,29 @@ export const PEAKODDS_POST_TYPES: PostTypeDef[] = [
  */
 export const PEAKODDS_POST_TYPE_WORDING: Readonly<Record<string, string>> = {
   article:
-    'a news or explainer piece on one development, rule, market or bet type - evidence-based, plain English, no length minimum.',
+    'betting analysis of one development, fixture, market or bet type - what it means for the markets, the evidence for and against, and a closing bet-or-pass call. Plain English, no length minimum.',
   guide:
-    'a plain-English guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, and how that reading could be wrong. Scannable over long: no word minimum.',
+    'a plain-English betting guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, how that reading could be wrong, and a closing bet-or-pass call. Scannable over long: no word minimum.',
+};
+
+/** The post types that close on a bet-or-pass call. A preview has its own picks and verdict. */
+export const BET_CALL_POST_TYPES = ['article', 'guide'] as const;
+
+const BET_CALL_PURPOSE =
+  'The call: a hedged lean - the market, the selection and its indicative decimal price with where and when it was seen - or an explicit pass, with the reason in a sentence or two either way. Never a certainty, a stake size or a multi. Only a topic with no betting market at all leaves this section out and makes no call.';
+
+/** What the writer, the editor and the reviewer are told about that call. */
+export const BET_CALL_RULE = `Bet or pass - this piece is betting analysis, not a news report, and it closes
+on a "Bet or pass" section. ${BET_CALL_PURPOSE}`;
+
+/** The closing section every PunterGang article and guide shape ends on. */
+const BET_CALL_SECTION: ShapeSection = {
+  kind: 'bet-call',
+  label: 'Bet or pass',
+  required: true,
+  slot: 'close',
+  purpose: BET_CALL_PURPOSE,
+  carriesAnswer: false,
 };
 
 const PICKS_TABLE_PURPOSE = `A markdown table with exactly these columns, in this order: ${PICKS_TABLE_COLUMNS.join(' | ')}.
@@ -290,6 +310,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
           'Only for real long-tail questions the sections above leave open. Real questions ending in "?", answered in the passage word range.',
         carriesAnswer: false,
       },
+      BET_CALL_SECTION,
     ],
   },
   {
@@ -357,6 +378,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
           'Only for real long-tail questions the sections above leave open. Real questions ending in "?", answered in the passage word range.',
         carriesAnswer: false,
       },
+      BET_CALL_SECTION,
     ],
   },
   {
@@ -389,6 +411,7 @@ export const PUNTERGANG_GUIDE_SHAPES: ArticleShape[] = [
         purpose: 'The headline question answered outright, with how that answer could turn out wrong.',
         carriesAnswer: true,
       },
+      BET_CALL_SECTION,
     ],
   },
 ];
@@ -452,5 +475,6 @@ ${SCANNABLE_NOTE} ${NO_FOOTER_NOTE}`,
         'The real questions punters ask about this belief, from the plan\'s People Also Ask list where it has them. Each one a real question ending in "?", answered in the passage word range.',
       carriesAnswer: false,
     },
+    BET_CALL_SECTION,
   ],
 };

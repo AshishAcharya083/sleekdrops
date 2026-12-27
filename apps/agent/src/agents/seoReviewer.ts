@@ -26,6 +26,8 @@
 // Asking a model whether prose "sounds like AI" gets you an opinion; grepping
 // for "delve" gets you an answer.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
+import { type BettingTermProblem, bettingTermProblems } from '../content/bettingTerms.js';
+import { citationStyleFor, proseCitationMarkers } from '../content/citations.js';
 import { stripComplianceFooter } from '../content/compliance.js';
 import { detectSlop, formatSlopReport, slopSeverity, SLOP_PASS_SCORE } from '../content/slop.js';
 import { loadPublishedCorpus } from '../content/corpus.js';
@@ -35,6 +37,7 @@ import { openingTakeawayPoints } from '../content/graphics.js';
 import { structureBrief } from '../content/shapes.js';
 import {
   antiSlopRules,
+  betCallRule,
   editionMarket,
   editorialAngleBrief,
   keywordPlanBrief,
@@ -43,7 +46,7 @@ import {
   searchOptimisationRules,
   type PromptContext,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -82,7 +85,8 @@ const MIN_WORDS_FOR_SPECIFICS = 400;
  * Issue prefixes. Every issue this stage files carries one, because the editor
  * treats the classes differently: a fabricated price is cut, a missing
  * position is argued, a scan hit is rewritten at its source, a missing keyword
- * is worked in where it belongs, a wall of text is broken up. Assembly issues
+ * is worked in where it belongs, a wall of text is broken up, a news title on a
+ * betting site gets its betting term, a stray citation marker is taken out. Assembly issues
  * are filed by the assemble stage when it sends an article back
  * (pipeline/assemblyRewrite.ts), onto the same list the editor reads.
  */
@@ -94,6 +98,8 @@ export const ISSUE_PREFIX = {
   keyword: 'Keyword - ',
   assembly: 'Assembly - ',
   readability: 'Readability - ',
+  bettingTerm: 'Betting term - ',
+  citation: 'Citation marker - ',
 } as const;
 
 /**
@@ -147,6 +153,10 @@ export interface ReviewAudits {
   keywords?: { plan: KeywordCoveragePlan | null; draft: KeywordCoverageDraft } | null;
   /** What the readability check found in the draft (content/readability.ts). */
   readability?: readonly ReadabilityProblem[] | null;
+  /** What the betting-term check found in the title and description; null where the site is not a betting one. */
+  bettingTerms?: readonly BettingTermProblem[] | null;
+  /** The citation markers in a draft for a site that writes none; null where the site cites with them. */
+  citationMarkers?: readonly string[] | null;
 }
 
 const CLAIM_KINDS = new Set(['number', 'price', 'spec', 'date', 'attribution']);
@@ -267,7 +277,7 @@ export async function auditCompetitorDelta(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
+      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`),
       temperature: 0.2,
       maxTokens: 4000,
       search: true,
@@ -342,7 +352,7 @@ export async function auditClaims(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`),
+      system: withAgentGoal(ctx, 'seo_review', `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`),
       temperature: 0,
       maxTokens: 8000,
       prompt: `Audit every specific in this draft against the research dossier. The dossier
@@ -442,6 +452,7 @@ export async function runSeoReviewer(
   const shape = article.structure_shape ?? article.outline?.structureShape ?? null;
   const shapeBrief = structureBrief(shape, ctx.platform);
   const sports = ctx.platform.monetisation === 'betting';
+  const betCall = betCallRule(ctx, article.post_type) !== '';
 
   // Deterministic first, so the model reviews prose we have already measured.
   // The scan reads the published corpus too, so repetition is measured against
@@ -469,7 +480,7 @@ export async function runSeoReviewer(
         'seo_review',
         [
           siteContext(ctx),
-          SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
+          sourceDiscipline(ctx.platform),
           priceAndLinkRules(ctx, article.post_type),
           searchOptimisationRules(ctx.platform),
           antiSlopRules(ctx.platform.monetisation, ctx.edition),
@@ -524,7 +535,11 @@ Score these dimensions 0-100 each:
        : ''
    }
 2. position - ${sports ? `does the draft give its reasoning and the case against
-   each pick? A selection must acknowledge how it could lose.` : `does the piece argue something, and does it pay for it? A stance
+   each pick? A selection must acknowledge how it could lose.${betCall ? `
+   This piece must close on a bet-or-pass call: a hedged lean on one market
+   or an explicit pass, with the reason. A draft that ends on stats or
+   narrative with no call scores no more than 50 here, unless the topic has no
+   betting market at all.` : ''}` : `does the piece argue something, and does it pay for it? A stance
    costs the writer a reader: it says which option loses, who should not buy,
    what to skip. "Both have merits", a cons list of one soft caveat, or a
    ranking where every entry wins at something are all the same failure.`}${
@@ -597,6 +612,10 @@ Return JSON:
       opensWithTakeaways: opensWithTakeaways(shape),
       openingTakeawayPoints: openingTakeawayPoints(draft),
     }),
+    bettingTerms: sports
+      ? bettingTermProblems({ seoTitle: article.outline?.seoTitle ?? article.title, dek: article.outline?.dek ?? '' })
+      : null,
+    citationMarkers: citationStyleFor(ctx.platform.id) === 'markers' ? null : proseCitationMarkers(draft),
   });
 }
 
@@ -714,6 +733,21 @@ export function finalizeReview(
       severity: 'high',
       issue: `${ISSUE_PREFIX.readability}${readability.length - MAX_READABILITY_ISSUES} further paragraph(s) or run(s) over the limits.`,
       fix: 'Work through the whole draft: split every long paragraph and break every run of paragraphs with a list or table.',
+    });
+  }
+
+  // --- Betting terms. Measured, so the editor is told which field to revise.
+  for (const problem of audits.bettingTerms ?? []) {
+    issues.push({ severity: 'high', issue: `${ISSUE_PREFIX.bettingTerm}${problem.message}.`, fix: problem.fix });
+  }
+
+  // --- Citation markers on a site that writes none.
+  const markers = audits.citationMarkers ?? [];
+  if (markers.length > 0) {
+    issues.push({
+      severity: 'high',
+      issue: `${ISSUE_PREFIX.citation}the draft carries ${markers.length} citation marker(s): ${[...new Set(markers)].join(' ')}.`,
+      fix: 'Delete every bracketed number. Where the sentence states a price, odds or a start time, say where and when it was seen in plain words instead.',
     });
   }
 

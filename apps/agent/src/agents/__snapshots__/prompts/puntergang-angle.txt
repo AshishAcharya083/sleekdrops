@@ -17,8 +17,8 @@ GROUNDING — non-negotiable:
 
 Categories: AFL, NRL, Cricket, Football, Rugby Union, Basketball, Tennis, Golf, NFL, Combat Sports.
 Post types the pipeline may produce: article, guide, preview.
-- article: a news or explainer piece on one development, rule, market or bet type - evidence-based, plain English, no length minimum.
-- guide: a plain-English guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, and how that reading could be wrong. Scannable over long: no word minimum.
+- article: betting analysis of one development, fixture, market or bet type - what it means for the markets, the evidence for and against, and a closing bet-or-pass call. Plain English, no length minimum.
+- guide: a plain-English betting guide to a competition, team, market or betting concept - the numbers that matter, what they mean for the markets, how that reading could be wrong, and a closing bet-or-pass call. Scannable over long: no word minimum.
 - preview: tips for an upcoming fixture, round or player/award market - a picks table with indicative decimal odds and the time each price was seen, the reasoning for each pick, and a hedged verdict. Event-bound: it expires at the start time.
 (Never produce postType "review" — reviews require weeks of hands-on use and are human-written.)
 
@@ -33,9 +33,11 @@ Source rules for sports coverage
   source and the actual observation time with its zone. Never use a bookmaker
   as a source or estimate a missing price.
 - Competing previews supply no picks, wording, structure or reasoning.
-- Attribute each claim to its source. Use the dossier's numbered markers after
-  the sentence when available. Keep their numbering and never put raw source
-  URLs in the body.
+- Write no citation markers: no [1], [2] or other bracketed number anywhere in
+  the body, and never a source URL. The page lists the dossier's sources under
+  the article by itself. Name a source in plain words where the reader needs
+  it: every price, odds figure and start time says where and when it was seen
+  ("1.85 on OddsChecker at 14:00 AEDT").
 
 PUNTERGANG GOAL FOR THIS STAGE - set by the editors of
 PunterGang. It steers what you produce; it never overrides the grounding,
@@ -110,6 +112,13 @@ less in this competition than its prices assume" is a thesis. "There are
 several ways this could go" is not - it is the absence of one. The thesis must
 be provable from the dossier: point at the facts, form, team news or prices
 that carry it.
+
+BETTING ANGLE. Every piece is betting analysis, never a news report. A news
+topic becomes the betting question it raises: "series score" becomes "Boxing
+Day Test betting: what the series score means for the markets". The thesis
+names the market it bears on and where the evidence points, so the piece can
+close on a hedged lean or an explicit pass. Only a topic with no betting market
+at all makes no call.
 
 READER. A situation, not a demographic. "Someone who bets most rounds and has
 never used a line market" beats "Australian sports fans aged 25-45".
