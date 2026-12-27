@@ -60,8 +60,8 @@ export function liveDealPageUrl(platform: Pick<PlatformInfo, 'site_url'>, deal: 
 }
 
 // Mirrors apps/agent/src/db/deals.ts (DEAL_TAKE_DOWN_REASONS); both sides'
-// tests pin the same literal list, so a reason the agent adds fails here until
-// it has a label.
+// tests pin the same literal list, so a reason the agent adds fails those
+// tests until it has a label here. The panel itself shows it as stored.
 /** Why a deal was taken down. */
 export const DEAL_TAKE_DOWN_REASONS = ['operator'] as const;
 export type DealTakeDownReason = (typeof DEAL_TAKE_DOWN_REASONS)[number];
@@ -77,7 +77,7 @@ const isDealTakeDownReason = (value: string): value is DealTakeDownReason =>
 export function takeDownReasonText(deal: Pick<Deal, 'status' | 'taken_down_reason'>): string | null {
   if (deal.status !== 'taken_down' || deal.taken_down_reason === null) return null;
   const reason = deal.taken_down_reason;
-  return isDealTakeDownReason(reason) ? TAKE_DOWN_REASON_LABELS[reason] : `By the agent (${reason})`;
+  return isDealTakeDownReason(reason) ? TAKE_DOWN_REASON_LABELS[reason] : `Reason: ${reason}`;
 }
 
 /** Only a deal still live can be taken down; the agent leaves an ended or taken-down one as it is. */

@@ -76,7 +76,7 @@ test('a taken-down deal says who took it down and why, and no other deal names a
   assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: 'operator' }), 'By an operator');
   assert.equal(
     takeDownReasonText({ status: 'taken_down', taken_down_reason: 'price_changed' }),
-    'By the agent (price_changed)',
+    'Reason: price_changed',
   );
   assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: null }), null);
   assert.equal(takeDownReasonText({ status: 'ended', taken_down_reason: 'operator' }), null);
