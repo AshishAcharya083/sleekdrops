@@ -154,7 +154,7 @@ export function App() {
     let live = true;
     setCheck({ kind: 'pending' });
     api<OperatorReply>(OPERATOR_PATH)
-      .then(({ operator }) => {
+      .then((operator) => {
         if (!live) return;
         setCheck({ kind: 'allowed', email: operator.email });
         reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.allowed);

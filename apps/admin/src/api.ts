@@ -931,7 +931,7 @@ export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PA
 
 /** GET /api/me: the signed-in operator, once the agent has let them in. */
 export interface OperatorReply {
-  operator: { email: string };
+  email: string;
 }
 
 export const OPERATOR_PATH = '/api/me';

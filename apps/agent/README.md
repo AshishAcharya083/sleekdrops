@@ -1084,7 +1084,7 @@ When Supabase or the allow-list cannot be reached the request answers 503, as
 does every route but health without `SUPABASE_URL` or
 `SUPABASE_PUBLISHABLE_KEY`. Each refusal is logged once with the Supabase user
 id and the reason, never the email or the token. `GET /api/me` answers
-`{ "operator": { "email" } }`. `GET /api/health` touches neither the database nor Supabase.
+`{ "email" }`. `GET /api/health` touches neither the database nor Supabase.
 
 To let someone in, add their Google email as a row of `admin_operators` in
 Supabase's Table Editor (case does not matter); delete the row to lock them

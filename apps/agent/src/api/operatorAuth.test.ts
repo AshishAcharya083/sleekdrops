@@ -83,7 +83,7 @@ test('an allowed Google operator is served, and /api/me answers only their email
   const { app, listChecks } = harness();
   const reply = await get(app, '/api/me');
   assert.equal(reply.status, 200);
-  assert.deepEqual(reply.body, { operator: { email: EMAIL } });
+  assert.deepEqual(reply.body, { email: EMAIL });
   assert.deepEqual(listChecks, [EMAIL], 'the allow-list is asked with the lower-cased email');
 });
 

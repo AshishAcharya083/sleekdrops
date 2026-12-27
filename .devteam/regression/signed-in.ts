@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 export const OPERATOR_EMAIL = 'operator@example.test';
 
 /** The reply to GET /api/me for the signed-in operator. */
-export const OPERATOR_REPLY = { operator: { email: OPERATOR_EMAIL } };
+export const OPERATOR_REPLY = { email: OPERATOR_EMAIL };
 
 /** apps/admin/src/auth.ts (OPERATOR_SESSION_KEY). */
 const OPERATOR_SESSION_KEY = 'sleekdrops_operator_session';

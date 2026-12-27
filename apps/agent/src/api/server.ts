@@ -636,7 +636,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
 
   // Who is signed in, so the panel can show it. Only the email: the rest of the
   // Supabase user stays with Supabase.
-  app.get(OPERATOR_PATH, (c) => c.json({ operator: { email: c.get('operator').email } }));
+  app.get(OPERATOR_PATH, (c) => c.json({ email: c.get('operator').email }));
 
   // The liveness check: no database or Supabase call, so a slow dependency
   // cannot get every replica restarted.
