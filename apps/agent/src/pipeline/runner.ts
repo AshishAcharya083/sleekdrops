@@ -435,17 +435,20 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       const topic = await topicFor(article);
       const { body: draft, found } = await runWriter(ctx, article, topic, model!, tracker);
       await updateArticle(article, { draft_md: draft, ...researchWithFoundFacts(article, found) });
-      onCommitted = reportFoundFacts(article, 'write', model!, found);
+      const reportFound = reportFoundFacts(article, 'write', model!, found);
+      onCommitted = reportFound;
       summary = `draft written (${draft.split(/\s+/).length} words)`;
       next = { stage: 'seo_review', status: 'queued' };
       if (PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
         const words = countWords(proseLines(draft));
-        onCommitted = (trackEvent) =>
+        onCommitted = (trackEvent) => {
+          reportFound(trackEvent);
           trackEvent({
             name: AGENT_EVENTS.puntergangArticleWritten,
             distinctId: article.id,
             properties: { ...articleEventIds(article), words },
           });
+        };
       }
       break;
     }
@@ -646,7 +649,7 @@ function reportFoundFacts(
   stage: FactFindingStage,
   model: string,
   { facts, refused }: FoundFactsOutcome,
-): StageOutcome['onCommitted'] {
+): NonNullable<StageOutcome['onCommitted']> {
   const reported = {
     article_id: article.id,
     platform_id: article.platform_id,
