@@ -245,6 +245,27 @@ const EVENT_PROPERTIES = {
   ],
   [AGENT_EVENTS.articleImageStageStarted]: ['article_id', 'platform_id', 'app_source'],
   [AGENT_EVENTS.heroImageFound]: ['article_id', 'platform_id', 'searches', 'photos_considered', 'duration_ms', 'app_source'],
+  [AGENT_EVENTS.researchStarted]: ['article_id', 'platform_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.researchEvidenceAccepted]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'facts',
+    'products',
+    'second_sweep',
+    'duration_ms',
+    'app_source',
+  ],
+  [AGENT_EVENTS.puntergangArticleWritten]: ['article_id', 'platform_id', 'edition_id', 'post_type', 'words', 'app_source'],
+  [AGENT_EVENTS.puntergangArticlePublished]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'daily_auto',
+    'app_source',
+  ],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
