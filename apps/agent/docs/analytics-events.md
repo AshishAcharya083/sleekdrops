@@ -15,7 +15,7 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
   With either empty it makes no request at all, exactly as telemetry export is off; no other setting turns it on.
 - **Hosted agent only.** The agent is hosted only in Hera's Test environment, so these events arrive in Test's Analytics tab, never Development's.
   A local agent sends them only to the host its own `.env` names.
-- **Never in a stage's way.** An event is sent once the stage's move has been committed, started without being awaited, with one request bounded by `EVENTS_INGEST_TIMEOUT_MS` (2 seconds).
+- **Never in a stage's way.** An event is sent once the stage's move has been committed (all but `research_started`, below), started without being awaited, with one request bounded by `EVENTS_INGEST_TIMEOUT_MS` (2 seconds).
   A timeout, an error or a refused answer is one `analytics event dropped` warn line (`operation`, `outcome`, `event`, `article_id` where the event has one, `platform_id`, `duration_ms`, and the `status_code` of a refusal) and the event is lost; nothing is retried.
 - **Release.** Every event carries the release the agent's spans report: `context.app_version` is the release version, or the commit's first 7 characters when there is none, and `context.commit_sha` the full commit.
 - **Ids, counts and enums only.** No draft text, title, keyword or validator message is ever a property.
@@ -23,7 +23,9 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
   The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
   So do the topic scout's: one site's `scout_run_completed` and `topic_approved` join as one funnel.
   The image stage's `article_image_stage_started` and `hero_image_found` count under the article's id, so they join as one funnel per article.
+  So do research's `research_started` and `research_evidence_accepted`, and PunterGang's `puntergang_article_written` and `puntergang_article_published`: each pair joins as one funnel per article.
 - **When it happened.** An event's `timestamp` is when it was sent, except `article_image_stage_started`, which carries the moment the image agent started, so it always comes before the `hero_image_found` sent beside it.
+  `research_started` is the one event sent as a stage begins work rather than once its move is committed, so it counts the runs that fail as well as the ones that get through.
 
 ## `app_source`
 
@@ -190,4 +192,69 @@ No address, search query, title, alt text or the model's reason is ever a proper
 | `searches` | How many image searches ran, over every round. |
 | `photos_considered` | How many photos were good enough to show the model, over every round. |
 | `duration_ms` | How long from the image agent's start to the hero being stored. |
+| `app_source` | `agent`. |
+
+### `research_started`
+
+Fires once each time the research stage begins work on an article: after its model and the article's platform and edition have resolved and its claim was renewed, before the researcher runs ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `stageStartedEvent`).
+It is sent whatever the run comes to: evidence accepted, turned down by the evidence gate, a search outage, a timeout, the Claude usage hold or a lost lease.
+A transient fault retried within the same run does not send it again; a run that starts research again (a requeue after the usage hold, a retry from the panel) does.
+A stage that could not start, because its model has no credential, sends nothing.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | The platform it is written for, such as `sleekdrops` or `peakodds`. |
+| `edition_id` | The edition it is written for. |
+| `post_type` | The article's post type, such as `guide` or `preview`. |
+| `app_source` | `agent`. |
+
+### `research_evidence_accepted`
+
+Fires when the research stage has saved a dossier that cleared the evidence gate and its move to the keyword stage has been committed ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `researchStage`).
+It is never sent when the gate turns the dossier down, the web search is down, the stage times out, the run goes back to the queue for the Claude usage hold, or the stage's result is dropped.
+With `research_started` it makes a per-article funnel: of the research runs started, how many collected enough evidence to be written up, per site through `platform_id`.
+No query, keyword, title or address is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | The platform it is written for. |
+| `edition_id` | The edition it is written for. |
+| `post_type` | The article's post type. |
+| `facts` | How many facts the saved dossier holds. |
+| `products` | How many products the saved dossier holds. |
+| `second_sweep` | Whether the first sweep fell short and a targeted second sweep cleared the gate. |
+| `duration_ms` | How long from the research stage's start to its dossier being saved. |
+| `app_source` | `agent`. |
+
+### `puntergang_article_written`
+
+Fires when the write stage has committed a PunterGang draft and its move to the SEO review ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), the `write` case of `executeStage`).
+Only PunterGang (`peakodds`) articles send it, and an edit round never does; a retry from the write stage writes a new draft and sends it again.
+Nothing is sent for a write stage that failed, timed out, went back to the queue for the Claude usage hold, or whose result was dropped.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | `peakodds`. |
+| `edition_id` | The edition it is written for. |
+| `post_type` | The article's post type, such as `article`, `guide` or `preview`. |
+| `words` | Words in the draft's prose, link addresses and code left out. |
+| `app_source` | `agent`. |
+
+### `puntergang_article_published`
+
+Fires when a PunterGang article goes live for the first time: the publish stage wrote it as `published` (not as a draft), it had never been published before, and the stage's move to done has been committed ([`src/pipeline/runner.ts`](../src/pipeline/runner.ts), `publishStage`).
+A draft, a republish, a retry from the publish stage, the editorial feedback loop and another platform's article send nothing.
+A daily PunterGang article sends it beside `daily_article_published`, which stays as it is.
+With `puntergang_article_written` it makes a per-article funnel: of the PunterGang drafts written, how many reach the site.
+
+| Property | Value |
+| --- | --- |
+| `article_id` | The article's id, also its `distinct_id`. |
+| `platform_id` | `peakodds`. |
+| `edition_id` | The edition it was written for. |
+| `post_type` | The article's post type. |
+| `daily_auto` | Whether the site started the article on its own. |
 | `app_source` | `agent`. |
