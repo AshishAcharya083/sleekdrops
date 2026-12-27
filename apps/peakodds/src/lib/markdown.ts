@@ -1,14 +1,15 @@
 // The site's one markdown renderer: Astro's own processor, so a post body
 // renders the way Astro renders markdown anywhere else, GitHub-flavoured
 // tables included. It is also the one place a body's [n] citation markers
-// become links to the post's sources list ([peakodds.post-sources]), and the
-// one place a body's graphic blocks are found ([repo.post-graphics]).
+// are taken out, so a post reads straight through with its sources listed
+// once at the end ([peakodds.post-sources]), and the one place a body's
+// graphic blocks are found ([repo.post-graphics]).
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { isDrawnGraphic } from './drawn-graphics.ts';
 import { GRAPHIC_FENCE, graphicBlockProblem, parseGraphicBlock, type GraphicBlock, type GraphicSource } from './graphic-spec.ts';
-import { isRecord, type PostSource } from './posts.ts';
+import { isRecord } from './posts.ts';
 
-/** The parts of a hast node the citation linker reads and writes. */
+/** The parts of a hast node the citation stripper reads and writes. */
 interface HastNode {
   type: string;
   tagName?: string;
@@ -37,8 +38,6 @@ interface GraphicFence {
 export type BodySegment = { readonly kind: 'html'; readonly html: string } | { readonly kind: 'graphic'; readonly graphic: GraphicBlock };
 
 export interface RenderBodyOptions {
-  /** How many sources the post lists; markers past it stay plain text. */
-  readonly sourceCount?: number;
   /** The post's slug, which a dropped block's build warning names. */
   readonly slug?: string;
 }
@@ -52,7 +51,7 @@ const processor = createMarkdownProcessor({
   gfm: true,
   syntaxHighlight: false,
   remarkPlugins: [remarkGraphicFences],
-  rehypePlugins: [rehypeCitations],
+  rehypePlugins: [rehypeStripCitations],
 });
 
 /** Where a drawable block sat in the rendered body; renderBody splits the HTML on it. */
@@ -60,13 +59,12 @@ const GRAPHIC_SLOT = 'graphic-slot';
 const GRAPHIC_SLOT_MARKUP = new RegExp(`<${GRAPHIC_SLOT} data-slot="(\\d+)"></${GRAPHIC_SLOT}>`);
 
 /**
- * Markdown to HTML at build time, with GFM tables. Given the post's source
- * count, a `[n]` marker for one of its sources becomes a link to that row of
- * the sources list; any other marker stays as written. Graphic blocks are
- * left out: renderBody is the renderer that draws them.
+ * Markdown to HTML at build time, with GFM tables and every `[n]` citation
+ * marker taken out. Graphic blocks are left out: renderBody is the renderer
+ * that draws them.
  */
-export async function renderMarkdown(markdown: string, { sourceCount = 0 }: { sourceCount?: number } = {}): Promise<string> {
-  const { code } = await (await processor).render(markdown, { frontmatter: { sourceCount } });
+export async function renderMarkdown(markdown: string): Promise<string> {
+  const { code } = await (await processor).render(markdown);
   return code;
 }
 
@@ -79,12 +77,12 @@ export async function renderMarkdown(markdown: string, { sourceCount = 0 }: { so
  */
 export async function renderBody(
   markdown: string,
-  { sourceCount = 0, slug = 'unnamed post' }: RenderBodyOptions = {},
+  { slug = 'unnamed post' }: RenderBodyOptions = {},
   deps: RenderBodyDeps = {},
 ): Promise<readonly BodySegment[]> {
   const warn = deps.warn ?? ((message: string) => console.warn(message));
   const fences: GraphicFence[] = [];
-  const { code } = await (await processor).render(markdown, { frontmatter: { sourceCount, graphicFences: fences } });
+  const { code } = await (await processor).render(markdown, { frontmatter: { graphicFences: fences } });
   const graphics = fences.map((fence, index) => {
     const drawn = drawableGraphic(fence);
     if ('problem' in drawn) warn(`[graphics] ${slug}: left out graphic block ${index + 1}, which ${drawn.problem}`);
@@ -154,11 +152,10 @@ function isFenceList(value: unknown): value is GraphicFence[] {
   return Array.isArray(value);
 }
 
-/** The rehype step: Astro hands it the frontmatter renderMarkdown passed, which carries the source count. */
-function rehypeCitations() {
-  return (tree: unknown, file: unknown): void => {
-    const sourceCount = isRecord(file) ? frontmatterOf(file).sourceCount : undefined;
-    if (isHastNode(tree) && typeof sourceCount === 'number' && sourceCount > 0) linkCitations(tree, sourceCount);
+/** The rehype step: takes every citation marker out of the body's text. */
+function rehypeStripCitations() {
+  return (tree: unknown): void => {
+    if (isHastNode(tree)) stripCitations(tree);
   };
 }
 
@@ -171,10 +168,11 @@ function isHastNode(value: unknown): value is HastNode {
   return isRecord(value) && typeof value.type === 'string';
 }
 
-// Mirrors apps/sleekdrops/src/lib/rehype-citations.mjs: CITATION_MARKER,
-// OPAQUE, sourceAnchorId, splitCitations and linkCitations below are that
-// file's, typed. Both apps' tests pin them to the same examples
-// ([repo.mirrored-code]); change both copies together.
+// Mirrors apps/sleekdrops/src/lib/rehype-citations.mjs: CITATION_MARKER and
+// OPAQUE below are that file's marker grammar and the elements it never looks
+// inside, typed. SleekDrops turns a marker into a link to its source;
+// PunterGang takes it out. Both apps' tests run the same examples through
+// their copy ([repo.mirrored-code]); change both copies together.
 
 /**
  * A bracketed marker: `[3]`, but never a markdown link reference (`[text][3]`,
@@ -186,103 +184,64 @@ const CITATION_MARKER = /\[(\d{1,3})\]/g;
 /** Elements whose text is verbatim content, or already a link. */
 const OPAQUE = new Set(['code', 'pre', 'a', 'kbd', 'samp', 'script', 'style']);
 
-/** The id the nth row of the sources list carries. See components/article/SourceList.astro. */
-export function sourceAnchorId(index: number): string {
-  return `source-${index}`;
+/** A marker with the space before it, so 'runs [2].' reads 'runs.'. */
+const SPACED_CITATION_MARKER = new RegExp(`\\s*${CITATION_MARKER.source}`, 'g');
+
+function withoutCitations(text: string): string {
+  return text.replace(SPACED_CITATION_MARKER, '');
 }
 
-/** The hast nodes one text node becomes: its text, with markers turned into links. Null when it has none. */
-export function splitCitations(value: string, sourceCount: number): HastNode[] | null {
-  const nodes: HastNode[] = [];
-  let cursor = 0;
-  CITATION_MARKER.lastIndex = 0;
-  for (const match of value.matchAll(CITATION_MARKER)) {
-    const index = Number(match[1]);
-    if (index < 1 || index > sourceCount) continue;
-    const start = match.index ?? 0;
-    if (start > cursor) nodes.push({ type: 'text', value: value.slice(cursor, start) });
-    nodes.push(citationNode(index));
-    cursor = start + match[0].length;
-  }
-  if (nodes.length === 0) return null;
-  if (cursor < value.length) nodes.push({ type: 'text', value: value.slice(cursor) });
-  return nodes;
-}
+/**
+ * An opening or closing OPAQUE tag in inline HTML, which reaches this step as
+ * raw nodes either side of the text it wraps: `<kbd>`, text, `</kbd>`.
+ */
+const RAW_OPAQUE_TAG = new RegExp(`<(/?)(?:${[...OPAQUE].join('|')})\\b[^>]*>`, 'gi');
 
-/** The raised [n] link to the nth row of the sources list. */
-function citationNode(index: number): HastNode {
-  return {
-    type: 'element',
-    tagName: 'sup',
-    properties: { className: ['citation'] },
-    children: [
-      {
-        type: 'element',
-        tagName: 'a',
-        properties: {
-          href: `#${sourceAnchorId(index)}`,
-          'aria-label': `Source ${index}`,
-          'data-citation': String(index),
-        },
-        children: [{ type: 'text', value: `[${index}]` }],
-      },
-    ],
-  };
-}
-
-/** Replace markers in every text node under `node`, in place. */
-function linkCitations(node: HastNode, sourceCount: number): void {
+/** Take markers out of every text node under `node` that no OPAQUE element wraps, in place. */
+function stripCitations(node: HastNode): void {
   if (!Array.isArray(node.children)) return;
   if (node.type === 'element' && node.tagName !== undefined && OPAQUE.has(node.tagName)) return;
-
-  const children: HastNode[] = [];
-  let changed = false;
+  let rawOpaqueDepth = 0;
   for (const child of node.children) {
-    if (child.type === 'text' && typeof child.value === 'string') {
-      const split = splitCitations(child.value, sourceCount);
-      if (split) {
-        children.push(...split);
-        changed = true;
-        continue;
-      }
-    }
-    children.push(child);
-    linkCitations(child, sourceCount);
+    if (child.type === 'raw') rawOpaqueDepth = Math.max(0, rawOpaqueDepth + rawOpaqueDepthChange(child.value ?? ''));
+    else if (rawOpaqueDepth > 0) continue;
+    else if (child.type === 'text' && typeof child.value === 'string') child.value = withoutCitations(child.value);
+    else stripCitations(child);
   }
-  if (changed) node.children = children;
+}
+
+function rawOpaqueDepthChange(html: string): number {
+  return [...html.matchAll(RAW_OPAQUE_TAG)].reduce((change, [, closing]) => change + (closing === '/' ? -1 : 1), 0);
 }
 
 // ------------------------------------------------------------ graphic text
 
 /**
  * A graphic's plain text as HTML for set:html ([web.html-output]): escaped,
- * with its [n] markers linked exactly as renderMarkdown links them in prose.
+ * with its [n] markers taken out exactly as renderMarkdown takes them out of
+ * prose.
  */
-export function citedTextHtml(text: string, sourceCount: number): string {
-  return hastToHtml(splitCitations(text, sourceCount) ?? [{ type: 'text', value: text }]);
+export function citedTextHtml(text: string): string {
+  return escapeHtml(withoutCitations(text));
 }
 
 /**
- * A graphic's sources as HTML for its source strip: each label escaped, then
- * the [n] marker of the post's source with the same address. A source the
- * post does not list links its label to its own address instead.
+ * A graphic's sources as HTML for its source strip: each label without its
+ * markers and escaped, linked to the source's own address when it has one.
  */
-export function graphicSourcesHtml(sources: readonly GraphicSource[], postSources: readonly PostSource[]): string {
-  return sources.map((source) => graphicSourceHtml(source, postSources)).join(', ');
+export function graphicSourcesHtml(sources: readonly GraphicSource[]): string {
+  return sources.map(graphicSourceHtml).join(', ');
 }
 
-function graphicSourceHtml(source: GraphicSource, postSources: readonly PostSource[]): string {
-  const label = citedTextHtml(source.label, postSources.length);
-  if (source.url === undefined) return label;
-  const number = postSources.findIndex((postSource) => postSource.url === source.url) + 1;
-  if (number > 0) return `${label}${hastToHtml([citationNode(number)])}`;
+function graphicSourceHtml(source: GraphicSource): string {
+  if (source.url === undefined) return citedTextHtml(source.label);
   return hastToHtml([
     {
       type: 'element',
       tagName: 'a',
       properties: { href: source.url, target: '_blank', rel: 'nofollow noopener noreferrer' },
       children: [
-        { type: 'text', value: source.label },
+        { type: 'text', value: withoutCitations(source.label) },
         { type: 'element', tagName: 'span', properties: { className: ['visually-hidden'] }, children: [{ type: 'text', value: ' (opens in a new tab)' }] },
       ],
     },

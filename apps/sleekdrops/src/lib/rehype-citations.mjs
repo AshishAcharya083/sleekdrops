@@ -19,8 +19,9 @@
  * node test runner can exercise it without a build.
  *
  * Mirrors apps/peakodds/src/lib/markdown.ts, which carries a typed copy of
- * CITATION_MARKER, OPAQUE, sourceAnchorId, splitCitations and linkCitations.
- * Both apps' tests pin them to the same examples ([repo.mirrored-code]).
+ * CITATION_MARKER and OPAQUE but takes every marker out of a PunterGang body
+ * instead of linking it. Both apps' tests run the same examples through their
+ * copy ([repo.mirrored-code]).
  */
 
 /**

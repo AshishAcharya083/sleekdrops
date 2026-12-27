@@ -5,14 +5,12 @@
 import SportChart from '@components/graphics/SportChart.astro';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { placementView } from '@lib/sport-surfaces';
-import type { PostSource } from '@lib/posts';
 
 interface Props {
   graphic: GraphicOf<'surface-placement'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 ---
 
-<SportChart graphic={graphic} postSources={postSources} view={placementView(graphic)} />
+<SportChart graphic={graphic} view={placementView(graphic)} />

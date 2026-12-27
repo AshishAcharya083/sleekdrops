@@ -2,7 +2,7 @@
 // The one frame every graphic is drawn in ([repo.post-graphics]): its title,
 // the block's alt text for screen readers, the drawing, an optional text
 // alternative listing the figures, and the cream source strip naming its
-// sources with the post's [n] markers and its assumptions in words.
+// sources, each linked to its own address, and its assumptions in words.
 //
 // Looks: a paper card with a mono kind label over its title (card); the lime
 // Key takeaways box opening the body (takeaways); the yolk-headed worked
@@ -17,7 +17,6 @@ import Eyebrow from '@components/listing/Eyebrow.astro';
 import { citedTextHtml, graphicSourcesHtml } from '@lib/markdown';
 import { graphicElementId } from '@lib/drawn-graphics';
 import { ILLUSTRATIVE_LABEL, type GraphicSource } from '@lib/graphic-spec';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicTag from './GraphicTag.astro';
 
@@ -27,8 +26,6 @@ interface Props {
   sources: readonly GraphicSource[];
   /** Shown in the source strip as assumed, and tag a card Illustrative; a graphic that lists them itself passes none. */
   assumptions: readonly string[];
-  /** The post's sources in citation order, so [n] markers link to them. */
-  postSources?: readonly PostSource[];
   look?: 'card' | 'takeaways' | 'example' | 'tiles' | 'callout';
   /** The mono label over the title; on the example look, the word in its header. */
   kind?: string;
@@ -38,13 +35,12 @@ interface Props {
   dataDisclosure?: boolean;
 }
 
-const { title, alt, sources, assumptions, postSources = [], look = 'card', kind, notes = [], dataDisclosure = false } = Astro.props;
+const { title, alt, sources, assumptions, look = 'card', kind, notes = [], dataDisclosure = false } = Astro.props;
 
 const Element = look === 'takeaways' || look === 'example' ? 'section' : look === 'callout' ? 'aside' : 'figure';
 const Credits = Element === 'figure' && look !== 'tiles' ? 'figcaption' : 'p';
 const titleId = graphicElementId('title');
 const altId = graphicElementId('alt');
-const sourceCount = postSources.length;
 const showsIllustrativeTag = look === 'card' && assumptions.length > 0;
 ---
 
@@ -127,13 +123,13 @@ const showsIllustrativeTag = look === 'card' && assumptions.length > 0;
   <Credits class="credits">
     <span>
       <b>{sources.length === 1 ? 'Source:' : 'Sources:'}</b>
-      <Cited html={graphicSourcesHtml(sources, postSources)} />
+      <Cited html={graphicSourcesHtml(sources)} />
     </span>
     {
       assumptions.length > 0 && (
         <span>
           <b>Assumed by PunterGang:</b>
-          <Cited html={citedTextHtml(assumptions.join(' '), sourceCount)} />
+          <Cited html={citedTextHtml(assumptions.join(' '))} />
         </span>
       )
     }

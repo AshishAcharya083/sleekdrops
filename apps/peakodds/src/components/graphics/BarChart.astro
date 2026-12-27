@@ -5,16 +5,14 @@
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { barChartView } from '@lib/graphic-view';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'bar-chart'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const chart = barChartView(graphic.data);
 ---
 
@@ -23,7 +21,6 @@ const chart = barChartView(graphic.data);
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
 >
   <div class="chart">
     <ul class="bars">
@@ -31,7 +28,7 @@ const chart = barChartView(graphic.data);
         chart.rows.map((row) => (
           <li class="row">
             <span class="name">
-              <Cited html={citedTextHtml(row.label, postSources.length)} />
+              <Cited html={citedTextHtml(row.label)} />
             </span>
             <span class="track" aria-hidden="true">
               <span class="fill" style={`--bar-width: ${row.width}`} />

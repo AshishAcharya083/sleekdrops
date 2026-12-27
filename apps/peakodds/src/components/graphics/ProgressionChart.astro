@@ -4,14 +4,12 @@
 import SportChart from '@components/graphics/SportChart.astro';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { progressionView } from '@lib/progression-chart';
-import type { PostSource } from '@lib/posts';
 
 interface Props {
   graphic: GraphicOf<'progression-chart'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 ---
 
-<SportChart graphic={graphic} postSources={postSources} view={progressionView(graphic)} />
+<SportChart graphic={graphic} view={progressionView(graphic)} />
