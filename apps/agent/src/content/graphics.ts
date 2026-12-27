@@ -1188,3 +1188,63 @@ function wordingProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   problems.push(...complianceReport(checked, ctx.compliance, { sourceUrls }).map((problem) => problem.message));
   return problems;
 }
+
+// ------------------------------------------------------------------ changing its words
+
+/** Lists read as a whole: a sum without one of its lines, or a chart without one of its series, says something else. */
+const READ_TOGETHER: ReadonlySet<string> = new Set(['lines', 'series']);
+
+/** Every text the graphics in a body print, in order. */
+export function graphicTexts(body: string): string[] {
+  return graphicBlocks(body).flatMap((block) => {
+    const graphic = publishableGraphic(block.json);
+    return graphic ? printedText(graphic).map((printed) => printed.text) : [];
+  });
+}
+
+/** What changes in a graphic, by path: the new words of a text, or null for what is taken out. */
+type GraphicChanges = ReadonlyMap<string, string | null>;
+
+function withChanges(value: unknown, changes: GraphicChanges, path: readonly string[] = []): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  const kept = Object.entries(value).flatMap(([key, item]) => {
+    const change = changes.get([...path, key].join('.'));
+    return change === null ? [] : [[key, change ?? withChanges(item, changes, [...path, key])] as const];
+  });
+  return Array.isArray(value) ? kept.map(([, item]) => item) : Object.fromEntries(kept);
+}
+
+/** The smallest part with this text in it that the graphic can do without: the text alone, or the entry it is in. */
+function lostWith(graphic: Graphic, path: string): string {
+  const keys = path.split('.');
+  const parts = keys.map((_, i) => keys.slice(0, keys.length - i));
+  const part = parts.find(
+    (each) =>
+      !READ_TOGETHER.has(each.at(-2) ?? '') &&
+      parseGraphic(withChanges(graphic, new Map([[each.join('.'), null]]))).ok,
+  );
+  // With no such part it is the text itself, and no graphic is left once that is gone.
+  return part?.join('.') ?? path;
+}
+
+/**
+ * The body with `change` applied to every text its graphics print. It returns
+ * the text to put there, '' to take it out, or undefined to leave it. What
+ * cannot do without a text goes with it: the tile, row or step it belongs to
+ * or, when the catalogue has no such graphic without it, the whole graphic.
+ */
+export function rewriteGraphicTexts(body: string, change: (printed: string) => string | undefined): string {
+  return rewriteGraphicBlocks(body, (block) => {
+    const graphic = publishableGraphic(block.json);
+    if (graphic === null) return undefined;
+    const changes = new Map<string, string | null>();
+    for (const { path, text: printed } of printedText(graphic)) {
+      const words = change(printed);
+      if (words === undefined) continue;
+      changes.set(words === '' ? lostWith(graphic, path) : path, words || null);
+    }
+    if (changes.size === 0) return undefined;
+    const parsed = parseGraphic(withChanges(graphic, changes));
+    return parsed.ok ? graphicBlockMarkdown(parsed.graphic) : '';
+  });
+}

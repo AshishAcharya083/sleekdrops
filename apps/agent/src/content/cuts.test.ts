@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ApprovalField } from '../pipeline/types.js';
 import { applyCuts, EDIT_REFUSED, type EditableText } from './cuts.js';
-import { graphicBlockMarkdown } from './graphics.js';
+import { graphicBlockMarkdown, graphicBlocks } from './graphics.js';
 
 const FILLER = Array.from(
   { length: 12 },
@@ -469,11 +469,137 @@ test('the structure of the page survives', () => {
   assert.equal(refusal('| Holder | Price | Cold for |'), EDIT_REFUSED.emptyTable, 'a table keeps its header');
 });
 
-test('a graphic is never edited', () => {
-  const graphic = graphicBlockMarkdown({ type: 'stat-tiles', title: 'Cold for 40 minutes', data: { tiles: [] } });
-  const page = { ...PAGE, body: `${graphic}\n\nCold for an hour.\n\n${FILLER}` };
-  assert.equal(refusal('Cold for 40 minutes', '', 'body', page), EDIT_REFUSED.notFound);
-  assert.equal(edited('Cold for an hour.', '', 'body', page), `${graphic}\n\n${FILLER}`);
+const TAKEAWAYS = {
+  type: 'key-takeaways',
+  title: 'Key takeaways',
+  alt: 'Three points. Bunnings keeps a can cold for 40 minutes. It has the only published warranty, 12 months. Both cost under $50.',
+  sources: [{ label: 'Research notes' }],
+  assumptions: [],
+  data: { points: ['Bunnings keeps a can cold for 40 minutes.', 'Bunnings has the only published warranty, 12 months.', 'Both cost under $50.'] },
+};
+const TILES = {
+  type: 'stat-tiles',
+  title: 'Minutes a can stays cold',
+  alt: 'Bunnings 40 minutes, Kmart 25 minutes, and not one was tested in the sun.',
+  sources: [{ label: 'Research notes' }],
+  assumptions: [],
+  data: {
+    tiles: [
+      { label: 'Bunnings', value: 40, unit: 'min' },
+      { label: 'Kmart', value: 25, unit: 'min', note: 'With its "ice" sleeve on' },
+    ],
+  },
+};
+const DRAWN: EditableText = {
+  ...PAGE,
+  body: `${graphicBlockMarkdown(TAKEAWAYS)}\n\n${BODY}\n\n## Side by side\n\n${graphicBlockMarkdown(TILES)}`,
+};
+
+/** What the graphics are after these edits, each words to go and what stands in their place, and why any was refused. */
+function drawnAfter(edits: ReadonlyArray<readonly [before: string, after?: string]>, page = DRAWN): { graphics: unknown[]; refused: string[] } {
+  const result = applyCuts(page, edits.map(([before, after]) => edit(before, after, 'graphic')));
+  assert.equal(result.page.title, page.title);
+  assert.equal(result.page.dek, page.dek);
+  return {
+    graphics: graphicBlocks(result.page.body).map(({ json }) => JSON.parse(json ?? '')),
+    refused: result.refused.map(({ reason }) => reason),
+  };
+}
+
+test('an edit to the body leaves the graphics alone, and one to a graphic the body', () => {
+  assert.equal(refusal('Minutes a can stays cold', '', 'body', DRAWN), EDIT_REFUSED.notFound);
+  assert.equal(edited('It costs $24.95.', '', 'body', DRAWN), DRAWN.body.replace(' It costs $24.95.[2]', ''));
+  assert.equal(refusal('It costs $24.95.', '', 'graphic', DRAWN), EDIT_REFUSED.notInGraphic);
+  const { page } = applyCuts(DRAWN, [edit('Both cost under $50.', '', 'graphic')]);
+  assert.ok(page.body.includes(BODY));
+});
+
+test('a claim is cut from what a graphic shows and from its text version', () => {
+  const [first, warranty, last] = TAKEAWAYS.data.points;
+  assert.deepEqual(drawnAfter([[warranty], ['It has the only published warranty, 12 months.']]), {
+    graphics: [
+      { ...TAKEAWAYS, alt: TAKEAWAYS.alt.replace(' It has the only published warranty, 12 months.', ''), data: { points: [first, last] } },
+      TILES,
+    ],
+    refused: [],
+  });
+
+  // Words both have are cut from both, or changed in both.
+  assert.deepEqual(drawnAfter([[first]]), {
+    graphics: [{ ...TAKEAWAYS, alt: TAKEAWAYS.alt.replace(` ${first}`, ''), data: { points: [warranty, last] } }, TILES],
+    refused: [],
+  });
+  const shorter = (text: string): string => text.replace('the only published', 'a published');
+  assert.deepEqual(drawnAfter([['the only published warranty', 'a published warranty']]), {
+    graphics: [{ ...TAKEAWAYS, alt: shorter(TAKEAWAYS.alt), data: { points: TAKEAWAYS.data.points.map(shorter) } }, TILES],
+    refused: [],
+  });
+});
+
+test('a label that is quoted whole is cut alone, with what it labels', () => {
+  const [bunnings, kmart] = TILES.data.tiles;
+  assert.deepEqual(drawnAfter([['Kmart']]), { graphics: [TAKEAWAYS, { ...TILES, data: { tiles: [bunnings] } }], refused: [] });
+
+  // Its text version has words of its own for it, and what stood on the tile went with the tile.
+  const alt = 'Bunnings 40 minutes, and not one was tested in the sun.';
+  assert.deepEqual(drawnAfter([['Kmart'], [', Kmart 25 minutes'], ['With its "ice" sleeve on']]), {
+    graphics: [TAKEAWAYS, { ...TILES, alt, data: { tiles: [bunnings] } }],
+    refused: [],
+  });
+  // Listed twice, the second is for the text version when the words stand there too, and asks for nothing when they do not.
+  assert.deepEqual(drawnAfter([['Kmart'], ['Kmart']]).graphics[1], {
+    ...TILES,
+    alt: 'Bunnings 40 minutes, 25 minutes, and not one was tested in the sun.',
+    data: { tiles: [bunnings] },
+  });
+  assert.deepEqual(drawnAfter([[', Kmart 25 minutes'], [', Kmart 25 minutes']]), { graphics: [TAKEAWAYS, { ...TILES, alt }], refused: [] });
+
+  // Which of two is meant cannot be told, also not once one of them is gone or has come to read like the other.
+  const twice = { ...DRAWN, body: `${DRAWN.body}\n\n${graphicBlockMarkdown({ ...TILES, title: 'The same again' })}` };
+  assert.deepEqual(drawnAfter([['Kmart']], twice).refused, [EDIT_REFUSED.sameLabels]);
+  assert.deepEqual(drawnAfter([['The same again'], ['Kmart']], twice), { graphics: [TAKEAWAYS, TILES], refused: [EDIT_REFUSED.sameLabels] });
+  const alike = { ...TILES, data: { tiles: [bunnings, { ...kmart, label: 'Bunnings (small)' }] } };
+  const page = { ...DRAWN, body: `${BODY}\n\n${graphicBlockMarkdown(alike)}` };
+  assert.deepEqual(drawnAfter([[' (small)'], ['Bunnings']], page).refused, [EDIT_REFUSED.sameLabels]);
+});
+
+test('a graphic is quoted as the page shows it, where a quotation mark has a stroke before it', () => {
+  const [bunnings, { note, ...kmart }] = TILES.data.tiles;
+  for (const quoted of [note, 'With its \\"ice\\" sleeve on']) {
+    assert.deepEqual(drawnAfter([[quoted ?? '']]), { graphics: [TAKEAWAYS, { ...TILES, data: { tiles: [bunnings, kmart] } }], refused: [] });
+  }
+  const shorter = { ...TILES, data: { tiles: [bunnings, { ...kmart, note: 'With "ice" on' }] } };
+  assert.deepEqual(drawnAfter([['its \\"ice\\" sleeve on', '\\"ice\\" on']]), { graphics: [TAKEAWAYS, shorter], refused: [] });
+  // Brackets around nothing are nothing.
+  const inBrackets = { ...TILES, data: { tiles: [bunnings, { ...kmart, note: '(sleeve on)' }] } };
+  const page = { ...DRAWN, body: `${BODY}\n\n${graphicBlockMarkdown(inBrackets)}` };
+  assert.deepEqual(drawnAfter([['sleeve on']], page), { graphics: [{ ...TILES, data: { tiles: [bunnings, kmart] } }], refused: [] });
+
+  // In the body a stroke is a stroke.
+  assert.equal(edited(', the \\"cold\\" one,', '', 'body', { ...PAGE, body: `${BODY}\n\nBunnings, the \\"cold\\" one, costs more.` }), `${BODY}\n\nBunnings costs more.`);
+});
+
+test('the title of a graphic takes the graphic out, but never the key takeaways or all there is under a heading', () => {
+  assert.deepEqual(drawnAfter([['Minutes a can stays cold']]), { graphics: [TAKEAWAYS, TILES], refused: [EDIT_REFUSED.emptyHeading] });
+  const page = { ...DRAWN, body: `${DRAWN.body}\n\nNeither was dearer than $25.` };
+  assert.deepEqual(drawnAfter([['Minutes a can stays cold']], page), { graphics: [TAKEAWAYS], refused: [] });
+
+  assert.deepEqual(drawnAfter([['Key takeaways']]), { graphics: [TAKEAWAYS, TILES], refused: [EDIT_REFUSED.emptyTakeaways] });
+  const [first, warranty, last] = TAKEAWAYS.data.points;
+  const { graphics, refused } = drawnAfter([[warranty], [last]]);
+  assert.deepEqual(refused, [EDIT_REFUSED.emptyTakeaways]);
+  assert.deepEqual((graphics[0] as typeof TAKEAWAYS).data.points, [first, last]);
+});
+
+test('the words of a graphic follow the rules of every other text', () => {
+  const why = (before: string, after = ''): string => refusal(before, after, 'graphic', DRAWN);
+  assert.equal(why('Research notes'), EDIT_REFUSED.notInGraphic, 'its sources are not its words');
+  assert.equal(why('minutes'), EDIT_REFUSED.repeated);
+  assert.equal(why('Kmart 25 min'), EDIT_REFUSED.inside);
+  assert.equal(why('40 minutes', '45 minutes'), EDIT_REFUSED.figure);
+  assert.equal(why('Bunnings keeps a can cold', 'Kmart keeps it cold'), EDIT_REFUSED.name);
+  assert.equal(why('its "ice" sleeve on', 'its "ice sleeve on'), EDIT_REFUSED.markup);
+  assert.equal(why('and not one was tested', 'and one was tested'), EDIT_REFUSED.negation);
 });
 
 test('the edits of every round together share one allowance', () => {

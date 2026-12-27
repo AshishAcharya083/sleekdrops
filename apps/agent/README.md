@@ -76,9 +76,11 @@ The model answers and code decides what the answer comes to
 
 - A page goes out only on an answer that read it as it stands, says it can go out
   and asks for nothing more. After an edit the page is assembled again and read
-  again, three readings at most. The edits of the third are made as well, and
-  then a closing check reads the page once more and has to clear each point that
-  was left, each change that was made and what the answer said of the whole page.
+  again, three readings at most. If it no longer assembles, none of the edits is
+  made and the next reading is told what broke. The edits of the third are made
+  as well, and then a closing check reads the page once more and has to clear
+  each point that was left, each change that was made and what the answer said of
+  the whole page.
 - An issue it does not mention stays open, and so does a problem it found itself.
 - A claim it calls supported needs the words from the research that carry it, one
   it calls worked out needs what it starts from and the working, and those words
@@ -104,6 +106,11 @@ The model answers and code decides what the answer comes to
   that together with the others cuts more than 15% of the article is refused.
   Fewer words can still say something else ("has" for "lacks"), which no rule here
   sees: that is what the next reading and the closing check are for.
+- The words of a graphic are edited by the same rules, in its title, its alt and
+  its data. A text cut whole goes, and so does what cannot do without it: the
+  tile, row or step it belongs to, or else the graphic. No figure a graphic draws
+  is ever changed, the key takeaways never go altogether, and every graphic has
+  to pass the checks of the assembly again.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
