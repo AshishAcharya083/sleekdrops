@@ -39,6 +39,7 @@ const { appendComplianceFooter } = await import('../content/compliance.js');
 import type { SweepDeps } from './researcher.js';
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { AgentId, PlatformSeed } from '../platform/types.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import type {
   ArticleRow,
   ContentBrief,
@@ -234,6 +235,7 @@ async function lookForAPhoto(): Promise<unknown> {
     listPosts: async () => [],
     searchImages: async () => [{ url: 'https://cdn.example/photo.jpg', page: 'https://www.example.com/', description: 'A photo' }],
     fetch: async () => new Response(new Uint8Array(await photo())),
+    resolve: resolvesPublicly,
   });
 }
 

@@ -5,9 +5,13 @@
 import '../lib/testOffline.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { captureConsole } from '../lib/captureConsole.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { createWebAccess } from './webAccess.js';
+import { NOT_PUBLIC_ADDRESS_ERROR, NotPublicAddressError } from './publicAddress.js';
+import { resolvesPublicly, resolving } from './publicAddressFake.js';
 import { failed, fakeWebAccess, unreachable, type WebAccessReply } from './webAccessFake.js';
 import { fetchPageText, htmlToText, productReader } from './webpage.js';
 
@@ -27,7 +31,7 @@ function pageDeps(reply: WebAccessReply, secondsPerRead = 0) {
     return new Response('<title>Direct</title><p>Read without the service.</p>', { headers: { 'Content-Type': 'text/html' } });
   };
   const webAccess = createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch: service.fetch, now });
-  return { deps: { webAccess, fetch: fakeSite, now }, service, readDirectly };
+  return { deps: { webAccess, fetch: fakeSite, now, resolve: resolvesPublicly }, service, readDirectly };
 }
 
 test('script, style and comment contents never reach the prompt', () => {
@@ -118,7 +122,7 @@ test('a page read directly is cut at the same length, and says so', async () => 
   const long = 'A long page. '.repeat(1_000);
   const site: typeof fetch = async () => new Response(`<p>${long}</p>`, { headers: { 'Content-Type': 'text/html' } });
 
-  const { text } = await fetchPageText('https://example.com/long', { fetch: site });
+  const { text } = await fetchPageText('https://example.com/long', { fetch: site, resolve: resolvesPublicly });
 
   assert.equal(text, `${long.slice(0, 12_000)}\n\n[truncated at 12000 characters]`);
 });
@@ -176,7 +180,10 @@ test('without web access a page is read directly, and nothing is logged', async 
   const { deps, readDirectly } = pageDeps(unreachable());
   const output = captureConsole(['log', 'warn']);
   try {
-    assert.deepEqual(await fetchPageText('https://example.com/spec', { fetch: deps.fetch, now: deps.now }), READ_DIRECTLY);
+    assert.deepEqual(
+      await fetchPageText('https://example.com/spec', { fetch: deps.fetch, now: deps.now, resolve: deps.resolve }),
+      READ_DIRECTLY,
+    );
   } finally {
     output.restore();
   }
@@ -229,5 +236,145 @@ test('an address that is not http(s) never reaches web access', async () => {
   const { deps, service } = pageDeps(unreachable());
 
   await assert.rejects(fetchPageText('file:///etc/passwd', deps), /only http\(s\) URLs/);
+  assert.equal(service.calls.length, 0);
+});
+
+/** A server on this machine, as an internal service the agent can reach would be, and the paths asked of it. */
+async function internalServer() {
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    asked.push(req.url ?? '');
+    res.setHeader('Content-Type', 'text/html');
+    res.end('INTERNAL-ONLY admin data');
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/admin`, asked, close: () => server.close() };
+}
+
+test('an internal address is never read directly, with web access not set up or failing', async () => {
+  const internal = await internalServer();
+  const output = captureConsole(['log', 'warn']);
+  try {
+    const failing = pageDeps(unreachable());
+    for (const deps of [{ webAccess: createWebAccess({ url: '', token: '' }) }, failing.deps]) {
+      await assert.rejects(fetchPageText(internal.url, deps), (err) => {
+        assert.ok(err instanceof NotPublicAddressError);
+        assert.equal(err.message, `127.0.0.1 ${NOT_PUBLIC_ADDRESS_ERROR} (refused address range), so it was not read`);
+        return true;
+      });
+    }
+    assert.equal(failing.service.calls.length, 0, 'web access is not asked either');
+  } finally {
+    output.restore();
+    internal.close();
+  }
+  assert.deepEqual(internal.asked, []);
+  assert.doesNotMatch(output.lines.join('\n'), /INTERNAL-ONLY/);
+});
+
+test('a refused read logs one warn line with the host and the reason, and nothing of the page', async () => {
+  const { deps } = pageDeps(unreachable());
+  const output = captureConsole(['log', 'warn']);
+  try {
+    await assert.rejects(fetchPageText('http://searxng:8080/search?q=x', deps), NotPublicAddressError);
+  } finally {
+    output.restore();
+  }
+  assert.equal(output.lines.length, 1);
+  const line = JSON.parse(output.lines[0]);
+  assert.equal(line.level, 'warn');
+  assert.equal(line.host, 'searxng');
+  assert.equal(line.reason, 'refused name');
+});
+
+test('a public name that resolves inside the network reaches neither reader', async () => {
+  for (const inside of ['127.0.0.1', '169.254.169.254']) {
+    const { deps, service, readDirectly } = pageDeps(unreachable());
+    const resolve = resolving({ 'shop.example': ['93.184.215.14', inside] });
+    const output = captureConsole(['log', 'warn']);
+    try {
+      await assert.rejects(fetchPageText('https://shop.example/', { ...deps, resolve }), {
+        message: `shop.example ${NOT_PUBLIC_ADDRESS_ERROR} (refused address range), so it was not read`,
+      });
+      await assert.rejects(fetchPageText('https://shop.example/', { fetch: deps.fetch, resolve }), NotPublicAddressError);
+    } finally {
+      output.restore();
+    }
+    assert.equal(service.calls.length, 0);
+    assert.deepEqual(readDirectly, []);
+  }
+});
+
+test('a public page that redirects inside the network is refused without reading what is there', async () => {
+  const asked: string[] = [];
+  const site: typeof fetch = async (input) => {
+    asked.push(String(input));
+    return String(input) === 'https://example.com/spec'
+      ? new Response(null, { status: 302, headers: { Location: 'http://10.0.0.7/admin' } })
+      : new Response('INTERNAL-ONLY admin data', { headers: { 'Content-Type': 'text/html' } });
+  };
+  const output = captureConsole(['log', 'warn']);
+  try {
+    await assert.rejects(fetchPageText('https://example.com/spec', { fetch: site, resolve: resolvesPublicly }), {
+      message: `10.0.0.7 ${NOT_PUBLIC_ADDRESS_ERROR} (redirect to a refused address), so it was not read`,
+    });
+  } finally {
+    output.restore();
+  }
+  assert.deepEqual(asked, ['https://example.com/spec']);
+});
+
+test('a page read directly follows its redirects to where it ends', async () => {
+  const site: typeof fetch = async (input, init) => {
+    assert.equal(init?.redirect, 'manual', 'fetch is never left to follow a redirect itself');
+    return String(input) === 'https://example.com/old'
+      ? new Response(null, { status: 301, headers: { Location: '/spec' } })
+      : new Response('<title>Spec</title><p>The spec.</p>', { headers: { 'Content-Type': 'text/html' } });
+  };
+
+  const page = await fetchPageText('https://example.com/old', { fetch: site, resolve: resolvesPublicly, now: () => Date.parse(READ_AT) });
+
+  assert.deepEqual(page, { url: 'https://example.com/spec', title: 'Spec', text: 'Spec The spec.', readAt: READ_AT });
+});
+
+test('a page web access says it ended up inside the network at is refused', async () => {
+  const { deps } = pageDeps({
+    body: { final_url: 'http://metadata.google.internal/computeMetadata/v1/', metadata: { title: 'Meta' }, content: 'secret', next_offset: null },
+  });
+  const output = captureConsole(['log', 'warn']);
+  try {
+    await assert.rejects(fetchPageText('https://example.com/spec', deps), {
+      message: `metadata.google.internal ${NOT_PUBLIC_ADDRESS_ERROR} (redirect to a refused address), so it was not read`,
+    });
+  } finally {
+    output.restore();
+  }
+});
+
+test('a page web access ended up at under a public name that resolves inside the network is refused', async () => {
+  for (const inside of ['127.0.0.1', '169.254.169.254']) {
+    const { deps } = pageDeps({
+      body: { final_url: 'https://moved.example/admin', metadata: { title: 'Admin' }, content: 'INTERNAL-ONLY admin data', next_offset: null },
+    });
+    const resolve = resolving({ 'moved.example': [inside] });
+    const output = captureConsole(['log', 'warn']);
+    try {
+      await assert.rejects(fetchPageText('https://example.com/spec', { ...deps, resolve }), {
+        message: `moved.example ${NOT_PUBLIC_ADDRESS_ERROR} (redirect to a refused address), so it was not read`,
+      });
+    } finally {
+      output.restore();
+    }
+  }
+});
+
+test('the product on an internal page is never asked of web access', async () => {
+  const { deps, service } = pageDeps({ body: { product: { name: 'Acme Cooler 2', images: [] } } });
+  const output = captureConsole(['log', 'warn']);
+  try {
+    await assert.rejects(async () => productReader(deps)?.('http://192.168.1.1/cooler'), NotPublicAddressError);
+  } finally {
+    output.restore();
+  }
   assert.equal(service.calls.length, 0);
 });

@@ -11,6 +11,7 @@ import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
+import { checkPublicAddress, checkRedirectedTo, fetchPublic, type PublicAddressDeps } from './publicAddress.js';
 import { type WebAccess, webAccess } from './webAccess.js';
 import { notePage } from './webUse.js';
 
@@ -43,9 +44,8 @@ export interface WholePage extends PageRead {
   notes?: string[];
 }
 
-export interface PageReadDeps {
+export interface PageReadDeps extends PublicAddressDeps {
   webAccess?: WebAccess;
-  fetch?: typeof fetch;
   now?: () => number;
 }
 
@@ -151,10 +151,12 @@ async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps)
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`only http(s) URLs can be read, got ${parsed.protocol}`);
   }
+  // Before either reader: web access would read an internal address on its own network.
+  await checkPublicAddress(parsed, deps);
 
   const client = deps.webAccess ?? webAccess;
-  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars) : null;
-  const page = fromService ?? (await readDirectly(parsed, maxChars, deps.fetch ?? fetch));
+  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars, deps) : null;
+  const page = fromService ?? (await readDirectly(parsed, maxChars, deps));
   return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
 
@@ -162,8 +164,13 @@ async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps)
  * What tells the product a page is about, or null while web access is not there
  * to ask. It alone can tell, so there is no direct read to fall back on.
  */
-export function productReader({ webAccess: client = webAccess }: PageReadDeps = {}): WebAccess['readProduct'] | null {
-  return client.ready() ? (url) => client.readProduct(url) : null;
+export function productReader(deps: PageReadDeps = {}): WebAccess['readProduct'] | null {
+  const client = deps.webAccess ?? webAccess;
+  if (!client.ready()) return null;
+  return async (url) => {
+    await checkPublicAddress(new URL(url), deps);
+    return client.readProduct(url);
+  };
 }
 
 /** A page as one of the two readers returns it: without a time of its own it was read just now. */
@@ -171,7 +178,12 @@ type ReadText = Omit<WholePage, 'readAt'> & Partial<Pick<WholePage, 'readAt'>>;
 
 const cutAt = (maxChars: number) => `truncated at ${maxChars} characters`;
 
-async function readThroughWebAccess(client: WebAccess, url: URL, maxChars: number): Promise<ReadText | null> {
+async function readThroughWebAccess(
+  client: WebAccess,
+  url: URL,
+  maxChars: number,
+  deps: PublicAddressDeps,
+): Promise<ReadText | null> {
   const answer = await client.readPage(url.toString(), maxChars).catch((err: unknown) => {
     log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
     return null;
@@ -179,39 +191,38 @@ async function readThroughWebAccess(client: WebAccess, url: URL, maxChars: numbe
   if (!answer) return null;
   if ('unreadable' in answer) throw new Error(answer.unreadable);
   const { content, truncated, warnings, ...page } = answer.page;
+  // Web access follows a page's redirects on its own, so where it ended up is checked after.
+  if (URL.canParse(page.url)) await checkRedirectedTo(new URL(page.url), deps);
   return { ...page, text: content, notes: truncated ? [...warnings, cutAt(maxChars)] : warnings };
 }
 
-async function readDirectly(parsed: URL, maxChars: number, request: typeof fetch): Promise<ReadText> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await request(parsed.toString(), {
-      signal: controller.signal,
-      redirect: 'follow',
+async function readDirectly(parsed: URL, maxChars: number, deps: PublicAddressDeps): Promise<ReadText> {
+  const { response: res, url } = await fetchPublic(
+    parsed,
+    {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         'User-Agent': BOT_USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
       },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${parsed.hostname}`);
+    },
+    deps,
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${parsed.hostname}`);
 
-    const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
-    if (contentType && !/^text\/|\+xml$|^application\/(xhtml|xml|json)$/.test(contentType)) {
-      throw new Error(`${parsed.hostname} served ${contentType}, which has no text to read`);
-    }
-
-    const body = await res.arrayBuffer();
-    const html = Buffer.from(body.byteLength > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body)
-      .toString('utf8');
-    const { title, text } = htmlToText(html);
-    return {
-      url: res.url || parsed.toString(),
-      title,
-      text: text.slice(0, maxChars),
-      notes: text.length > maxChars ? [cutAt(maxChars)] : [],
-    };
-  } finally {
-    clearTimeout(timer);
+  const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+  if (contentType && !/^text\/|\+xml$|^application\/(xhtml|xml|json)$/.test(contentType)) {
+    throw new Error(`${parsed.hostname} served ${contentType}, which has no text to read`);
   }
+
+  const body = await res.arrayBuffer();
+  const html = Buffer.from(body.byteLength > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body)
+    .toString('utf8');
+  const { title, text } = htmlToText(html);
+  return {
+    url: url.toString(),
+    title,
+    text: text.slice(0, maxChars),
+    notes: text.length > maxChars ? [cutAt(maxChars)] : [],
+  };
 }

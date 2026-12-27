@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FoundFactLedger } from '../content/foundFacts.js';
 import type { ResearchDossier } from '../pipeline/types.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import { createWebAccess } from '../tools/webAccess.js';
 import { fakeWebAccess, found, type WebAccessCall, type WebAccessReply } from '../tools/webAccessFake.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
@@ -20,7 +21,7 @@ function serverWhere(
 ): ReturnType<typeof verificationServer> {
   const { fetch } = fakeWebAccess(answer);
   return verificationServer(
-    { webAccess: createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch, now }), now },
+    { webAccess: createWebAccess({ url: 'https://web-access.example', token: 'a-token', fetch, now }), now, resolve: resolvesPublicly },
     options,
   );
 }

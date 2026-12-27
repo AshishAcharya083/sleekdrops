@@ -535,6 +535,11 @@ general engine blocks after a few image searches in a row and those do not.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
+- A page or photo address that points inside a network is never read, by web
+  access or directly: localhost, names such as `searxng` or `*.internal`,
+  loopback, private, link-local and other non-public IP addresses, a name that
+  resolves to one, and a redirect to any of them. The model is told the address
+  is not a public web page (`src/tools/publicAddress.ts`).
 - After two failures in a row the service is left alone for five minutes, unless
   there is no SearXNG to ask instead.
 - A run that used the web says so in its session's summary: how many searches
