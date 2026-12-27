@@ -83,16 +83,15 @@ const TRANSIENT_SIGNATURES: ReadonlyArray<{ signal: string; pattern: RegExp }> =
     pattern:
       /Truncated JSON|No JSON value in LLM response|\bin JSON at position\b|Unexpected (?:token|end of JSON input|non-whitespace character)/i,
   },
-  // An engine that answered with nothing at all, stopped before it did or
-  // halfway through, hung past its own deadline, or reported a failed run.
-  // `did not answer within` is how claude.ts and gemini.ts spell their
-  // 10-minute deadline: it says nothing about the article and is the most
-  // retryable fault there is, but it carries none of the words the timeout
-  // signature below looks for.
+  // An engine that answered with nothing at all, stopped before it did, hung
+  // past its own deadline, or reported a failed run. `did not answer within`
+  // is how claude.ts and gemini.ts spell their 10-minute deadline: it says
+  // nothing about the article and is the most retryable fault there is, but it
+  // carries none of the words the timeout signature below looks for.
   {
     signal: 'engine',
     pattern:
-      /returned an empty completion|ended without a result message|turn budget before answering|cut off at its output limit|did not answer within|engine failed \(/i,
+      /returned an empty completion|ended without a result message|turn budget before answering|did not answer within|engine failed \(/i,
   },
   { signal: 'timeout', pattern: /\bETIMEDOUT\b|\bTimeoutError\b|\bAbortError\b|aborted|timed out|timeout/i },
   {
@@ -168,6 +167,12 @@ export function classifyFailure(err: unknown): FailureVerdict {
   // Checked by name for the same reason as the gate above.
   if (err instanceof Error && err.name === 'UnusableJsonError') {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
+  }
+
+  // The engine's answer lost all but its last part, which says nothing about
+  // the article: asked again, it can well come whole.
+  if (err instanceof Error && err.name === 'EngineAnswerCutError') {
+    return { failureClass: 'transient', signal: 'engine' };
   }
 
   // Nothing has been said about the topic yet. It is not retried at once: the

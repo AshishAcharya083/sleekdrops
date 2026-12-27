@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
-import { claudePrompt, queryOptions, readClaudeRun } from './claude.js';
+import { claudePrompt, EngineAnswerCutError, queryOptions, readClaudeRun } from './claude.js';
 import { isUsageLimitError } from './claudeUsage.js';
 import { READ_PAGE_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
 
@@ -197,7 +197,7 @@ test('an answer finished in a second message is refused, never taken for its las
   const cut = [reply('msg_8', text('The first half, cut in the mid')), reply('msg_9', text('dle.')), result({ result: 'dle.' })];
   const searched = [reply('msg_1', text('Let me look.')), reply('msg_1', { type: 'tool_use' }), ...cut];
   for (const messages of [cut, searched]) {
-    await assert.rejects(readClaudeRun(stream(...messages), run()), { message: 'Claude engine had its answer cut off at its output limit' });
+    await assert.rejects(readClaudeRun(stream(...messages), run()), EngineAnswerCutError);
   }
 });
 
@@ -309,7 +309,7 @@ test('the bundled CLI sends the model every picture as it was given, each after 
 test('the bundled CLI gives a reply twice its own output limit, and one it had to finish in a second message is refused', async () => {
   const stub = await messagesStub('Half an article.', { cut: true });
   try {
-    await assert.rejects(askCli(stub.url, 'You are the editor.', 'Write it.'), /cut off at its output limit/);
+    await assert.rejects(askCli(stub.url, 'You are the editor.', 'Write it.'), EngineAnswerCutError);
     const run = stub.asked.filter(({ messages }) => messages.length > 1);
     assert.deepEqual(run.map((request) => request.max_tokens), [64_000]);
   } finally {

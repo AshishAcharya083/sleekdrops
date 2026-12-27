@@ -210,6 +210,14 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
   return new ClaudeUsageLimitError(resetAt);
 }
 
+/** An answer that came in more than one message, of which a run's result has only the last. */
+export class EngineAnswerCutError extends Error {
+  override readonly name = 'EngineAnswerCutError';
+  constructor() {
+    super('Claude engine had its answer cut off at its output limit');
+  }
+}
+
 /**
  * Read one run's messages to its answer. Split out of claudeChat so the
  * stream's handling, the usage limit above all, can be driven by a test
@@ -225,7 +233,7 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
  * A reply that meets the output limit is finished by the CLI in a second
  * message, and the run's `result` is then that message alone: an edit once put
  * the last nine tokens of an article in place of the article. An answer in more
- * than one message is therefore thrown too, and chat() asks again.
+ * than one message is therefore an EngineAnswerCutError, and chat() asks again.
  */
 export async function readClaudeRun(
   messages: AsyncIterable<SDKMessage>,
@@ -263,7 +271,7 @@ export async function readClaudeRun(
         throw new Error(`Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`);
       }
       if (!message.result) throw new Error('Claude engine returned an empty completion');
-      if (answeredIn.size > 1) throw new Error('Claude engine had its answer cut off at its output limit');
+      if (answeredIn.size > 1) throw new EngineAnswerCutError();
       const usage = message.usage;
       return {
         text: message.result,
