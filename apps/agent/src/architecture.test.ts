@@ -648,6 +648,146 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
   ]);
 });
 
+// [ci.release-promotion] -------------------------------------------------------
+
+/**
+ * A released version reaches main only through the promotion workflow, which
+ * pushes with the workflow token. Such a push starts no push-triggered
+ * workflow, so every production Pages deploy has to be started by the
+ * promotion itself, and take the release it promoted.
+ */
+const PROMOTION_WORKFLOW = '.github/workflows/promote-release.yml';
+const PROMOTE_ACTION = './.github/actions/promote-release';
+const WORKFLOW_DISPATCH_RUN = /\bgh workflow run\b/;
+const PUSH_TO_MAIN = new RegExp(`\\bgit push\\b[^\\n]*\\b${PRODUCTION_BRANCH}\\b`);
+
+function stepsOf(workflow: YamlMap): YamlMap[] {
+  return Object.values(mapAt(workflow, 'jobs')).flatMap((job) =>
+    isMap(job) && Array.isArray(job.steps) ? job.steps.filter(isMap) : [],
+  );
+}
+
+function releasePromotionProblems(workflows: RepoFile[]): string[] {
+  const parsed = workflows.flatMap(({ path, source }) => {
+    const workflow: unknown = parseYaml(source);
+    return isMap(workflow) ? [{ path, workflow }] : [];
+  });
+  const promotion = parsed.find(({ path }) => path === PROMOTION_WORKFLOW)?.workflow;
+  if (!promotion) return [`[ci.release-promotion] ${PROMOTION_WORKFLOW} is missing - a released version reaches main only through it`];
+
+  const on = mapAt(promotion, 'on');
+  const releaseTypes = mapAt(on, 'release').types;
+  const trigger =
+    Array.isArray(releaseTypes) && releaseTypes.some((type) => type === 'released' || type === 'published') && 'workflow_dispatch' in on
+      ? []
+      : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} must run on a published release and on workflow_dispatch`];
+  const steps = stepsOf(promotion);
+  const promotes = steps.some((step) => stringAt(step, 'uses') === PROMOTE_ACTION)
+    ? []
+    : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} does not move main through ${PROMOTE_ACTION}`];
+  const dispatchScript = steps
+    .map((step) => stringAt(step, 'run') ?? '')
+    .filter((run) => WORKFLOW_DISPATCH_RUN.test(run))
+    .join('\n');
+
+  const mainDeploys = [
+    ...new Set(
+      workflows
+        .filter(({ path }) => path !== PROMOTION_WORKFLOW)
+        .flatMap(pagesDeploys)
+        .filter((deploy) => deploy.branch === PRODUCTION_BRANCH && PAGES_SITES.some(({ app }) => app === deploy.app))
+        .map((deploy) => deploy.workflow),
+    ),
+  ];
+  const undispatched = mainDeploys.flatMap((path) => {
+    const file = posix.basename(path);
+    return dispatchScript.includes(file)
+      ? []
+      : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} does not start ${file} - a release promoted to main would never deploy it`];
+  });
+  const noReleaseInput = mainDeploys.flatMap((path) => {
+    const workflow = parsed.find((entry) => entry.path === path)?.workflow ?? {};
+    const inputs = mapAt(mapAt(mapAt(workflow, 'on'), 'workflow_dispatch'), 'inputs');
+    return 'release_version' in inputs
+      ? []
+      : [`[ci.release-promotion] ${path} takes no release_version input on workflow_dispatch - the promotion names the release it deploys`];
+  });
+  const otherPushers = parsed.flatMap(({ path, workflow }) =>
+    path !== PROMOTION_WORKFLOW && stepsOf(workflow).some((step) => PUSH_TO_MAIN.test(stringAt(step, 'run') ?? ''))
+      ? [`[ci.release-promotion] ${path} pushes to ${PRODUCTION_BRANCH} - only ${PROMOTION_WORKFLOW} moves main`]
+      : [],
+  );
+  return [...trigger, ...promotes, ...undispatched, ...noReleaseInput, ...otherPushers];
+}
+
+test('only the promotion moves main, and it starts every production Pages deploy with the release it promoted', () => {
+  const workflows = ciFilePaths()
+    .filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path))
+    .map((path) => ({ path, source: readRepoFile(path) }));
+
+  assert.deepEqual(releasePromotionProblems(workflows), []);
+});
+
+test('a production deploy the promotion does not start or name a release for, and a second push to main, are caught', () => {
+  const promotion = (deploys: string): string =>
+    [
+      'on:',
+      '  release:',
+      '    types: [released]',
+      '  workflow_dispatch:',
+      'jobs:',
+      '  promote:',
+      '    steps:',
+      `      - uses: ${PROMOTE_ACTION}`,
+      `      - run: for workflow in ${deploys}; do gh workflow run "$workflow" --ref main; done`,
+    ].join('\n');
+  const mainDeploy = (app: string, dispatch: string): string =>
+    [
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      ...dispatch.split('\n'),
+      'jobs:',
+      '  deploy:',
+      '    steps:',
+      `      - uses: ${PAGES_DEPLOY_ACTION}`,
+      '        with:',
+      '          branch: main',
+      `          working-directory: ${app}`,
+    ].join('\n');
+  const takesRelease = '  workflow_dispatch:\n    inputs:\n      release_version:\n        type: string';
+  const sleekdrops = '.github/workflows/sleekdrops-main.yml';
+  const peakodds = '.github/workflows/peakodds-main.yml';
+
+  assert.deepEqual(
+    releasePromotionProblems([
+      { path: PROMOTION_WORKFLOW, source: promotion('sleekdrops-main.yml peakodds-main.yml') },
+      { path: sleekdrops, source: mainDeploy('apps/sleekdrops', takesRelease) },
+      { path: peakodds, source: mainDeploy('apps/peakodds', takesRelease) },
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    releasePromotionProblems([
+      { path: PROMOTION_WORKFLOW, source: promotion('sleekdrops-main.yml') },
+      { path: sleekdrops, source: mainDeploy('apps/sleekdrops', '  workflow_dispatch:') },
+      { path: peakodds, source: mainDeploy('apps/peakodds', takesRelease) },
+      {
+        path: '.github/workflows/merge-develop.yml',
+        source: 'on: release\njobs:\n  merge:\n    steps:\n      - run: git push origin HEAD:main',
+      },
+    ]),
+    [
+      `[ci.release-promotion] ${PROMOTION_WORKFLOW} does not start peakodds-main.yml - a release promoted to main would never deploy it`,
+      `[ci.release-promotion] ${sleekdrops} takes no release_version input on workflow_dispatch - the promotion names the release it deploys`,
+      `[ci.release-promotion] .github/workflows/merge-develop.yml pushes to main - only ${PROMOTION_WORKFLOW} moves main`,
+    ],
+  );
+  assert.deepEqual(releasePromotionProblems([{ path: sleekdrops, source: mainDeploy('apps/sleekdrops', takesRelease) }]), [
+    `[ci.release-promotion] ${PROMOTION_WORKFLOW} is missing - a released version reaches main only through it`,
+  ]);
+});
+
 // [repo.one-admin-portal] -----------------------------------------------------
 
 /**
