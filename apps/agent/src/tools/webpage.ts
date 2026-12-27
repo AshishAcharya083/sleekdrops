@@ -10,6 +10,7 @@
 import { errorText } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { type WebAccess, webAccess } from './webAccess.js';
+import { notePage } from './webUse.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_HTML_BYTES = 2_000_000;
@@ -99,6 +100,17 @@ function decodeTitle(raw: string): string {
  * claim checked out.
  */
 export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promise<PageRead> {
+  let hasText = false;
+  try {
+    const page = await readPublicPage(url, deps);
+    hasText = page.text.trim() !== '';
+    return page;
+  } finally {
+    notePage(hasText);
+  }
+}
+
+async function readPublicPage(url: string, deps: PageReadDeps): Promise<PageRead> {
   let parsed: URL;
   try {
     parsed = new URL(url);

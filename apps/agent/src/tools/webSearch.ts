@@ -18,6 +18,7 @@ import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
 import type { PageRead } from './webpage.js';
+import { noteSearch, noteWebAccessTrouble } from './webUse.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -103,7 +104,15 @@ interface Search<T> {
   read: Record<SearchService, (results: unknown[]) => T[]>;
 }
 
-interface Answered<T> {
+/** What can keep web access from answering a search, in the words a session's summary uses. */
+export const WEB_ACCESS_TROUBLES = ['not set up', 'set aside', 'at its pace limit', 'failing', 'without a usable result'] as const;
+export type WebAccessTrouble = (typeof WEB_ACCESS_TROUBLES)[number];
+
+export function isWebAccessTrouble(value: unknown): value is WebAccessTrouble {
+  return typeof value === 'string' && (WEB_ACCESS_TROUBLES as readonly string[]).includes(value);
+}
+
+export interface Answered<T> {
   hits: T[];
   answeredBy: SearchService;
 }
@@ -176,7 +185,7 @@ async function sweep(
   const settled = await Promise.allSettled(
     queries.map((query) => searchPeriodFirst({ ...pageSearch(query, maxResults, SWEEP, deps), within: periodOf(query) }, deps)),
   );
-  logOutcomes(settled);
+  recordOutcomes(settled);
   return settled.map((outcome, i) => {
     if (outcome.status === 'fulfilled') return { query: queries[i], results: outcome.value.hits };
     const missing = outcome.reason instanceof MissingConfigError ? { missing: outcome.reason } : {};
@@ -228,7 +237,7 @@ function pageSearch(query: string, maxResults: number, patience: Patience, { now
 
 async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[]> {
   const [outcome] = await Promise.allSettled([search(wanted, deps)]);
-  logOutcomes([outcome]);
+  recordOutcomes([outcome]);
   if (outcome.status === 'rejected') throw outcome.reason;
   return outcome.value.hits;
 }
@@ -278,9 +287,11 @@ async function askOnce<T>(
   const client = deps.webAccess ?? webAccess;
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
   if (client.ready() || (client.configured && !hasFallback)) {
+    let trouble: WebAccessTrouble = 'failing';
     try {
       const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within);
       if ('results' in answer) {
+        trouble = 'without a usable result';
         const hits = read.web_access(answer.results);
         if (hits.length === 0 && answer.results.length > 0) {
           throw new Error(`web access ${category} search found ${nothingUsableIn(answer.results)}`);
@@ -288,16 +299,24 @@ async function askOnce<T>(
         return { hits, answeredBy: 'web_access' };
       }
       if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
+      trouble = 'at its pace limit';
       if (!hasFallback) throw new Error(answer.problem);
     } catch (err) {
-      if (!hasFallback) throw err;
+      if (!hasFallback) {
+        noteWebAccessTrouble(trouble);
+        throw err;
+      }
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
+    noteWebAccessTrouble(trouble);
+  } else {
+    noteWebAccessTrouble(client.configured ? 'set aside' : 'not set up');
   }
   return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
 }
 
-function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
+function recordOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
+  for (const outcome of outcomes) noteSearch(outcome.status === 'fulfilled' ? outcome.value : null);
   const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
   if (failures.length > 0) {
     log.warn('web_search_failed', { failed_searches: failures.length, searches: outcomes.length, error: errorText(failures[0].reason) });

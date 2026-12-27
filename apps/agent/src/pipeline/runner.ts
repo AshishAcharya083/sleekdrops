@@ -50,6 +50,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
 import { buildsAmazonLinks } from '../platform/types.js';
+import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
 import { decideApproval, describeApproval } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
@@ -842,6 +843,7 @@ async function runStageAttempts(
     for (let attempt = 1; ; attempt++) {
       const tracker = new UsageTracker();
       const trace = newLlmCallTrace();
+      const webUse = newWebUse();
       const attemptStartedAt = Date.now();
 
       const [session] = await q<{ id: string }>(
@@ -864,7 +866,7 @@ async function runStageAttempts(
           [
             session.id,
             status,
-            summary,
+            summaryWithWebUse(summary, webUse),
             error ?? null,
             tracker.tokensInput,
             tracker.tokensOutput,
@@ -887,7 +889,7 @@ async function runStageAttempts(
           () =>
             Promise.race([
               leaseLost,
-              withLlmCallTrace(trace, () => execute(current, stage, model, tracker, ctx)),
+              withWebUse(webUse, () => withLlmCallTrace(trace, () => execute(current, stage, model, tracker, ctx))),
             ]),
           () =>
             stageTimeoutError({

@@ -10,6 +10,7 @@
 // These tools are read-only and network-only. The Claude engine runs with the
 // built-in tool set disabled (`tools: []`), so this server is the complete
 // list of things an agent can do besides answer.
+import { AsyncResource } from 'node:async_hooks';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { errorText } from '../lib/errorText.js';
@@ -74,7 +75,7 @@ const webSearch = (deps: VerificationDeps) =>
         .optional()
         .describe('How many results to return (default 6).'),
     },
-    async ({ query, maxResults }) => {
+    AsyncResource.bind(async ({ query, maxResults }) => {
       try {
         const hits = await searchWeb(query, maxResults ?? 6, deps);
         if (hits.length === 0) {
@@ -92,7 +93,7 @@ const webSearch = (deps: VerificationDeps) =>
       } catch (err) {
         return failure(`web_search failed for "${query}": ${errorText(err)}`);
       }
-    },
+    }),
   );
 
 const readPage = (deps: VerificationDeps) =>
@@ -103,20 +104,22 @@ const readPage = (deps: VerificationDeps) =>
     {
       url: z.string().url().describe('The full http(s) URL of the page to read.'),
     },
-    async ({ url }) => {
+    AsyncResource.bind(async ({ url }) => {
       try {
         const page = await fetchPageText(url, deps);
         return text(`${page.title || page.url}\n${page.url}\n${publishedLine(page, '')}Read at: ${page.readAt}\n\n${page.text}`);
       } catch (err) {
         return failure(`read_page failed for ${url}: ${errorText(err)}`);
       }
-    },
+    }),
   );
 
 /**
  * A fresh server instance per run. `createSdkMcpServer` hands the SDK a live
  * object bound to one query, so sharing one across concurrent stages would
- * cross their tool traffic.
+ * cross their tool traffic. Its tools are bound to the run that made it, so
+ * what a model looks up counts as that run's (tools/webUse.ts) wherever the
+ * SDK calls them from.
  */
 export function verificationServer(deps: VerificationDeps = {}) {
   return createSdkMcpServer({
