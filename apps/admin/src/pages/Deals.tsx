@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ACTIONS, EVENTS, LIVE_LINK_TARGETS, REBUILD_STATUSES, SURFACES } from '../analytics';
 import {
   api,
@@ -268,6 +268,8 @@ function DealsSettingsPanel() {
   const { data, error, refresh } = usePoll<DealsSettingsReply>(DEALS_SETTINGS_PATH, 60_000);
   const action = useAction(refresh);
   const saved = useFlash(SAVED_FLASH_MS);
+  const enabledId = useId();
+  const dailyTargetId = useId();
   // The operator's edits; null shows what is saved.
   const [draft, setDraft] = useState<DealsSettingsForm | null>(null);
   // A save's reply stands in for the poll it made stale until the refresh it
@@ -316,7 +318,7 @@ function DealsSettingsPanel() {
         <ApiErrorBanner error={error} onRetry={refresh} />
         <ApiErrorBanner error={action.error} />
         <div className="fields">
-          <Field id="deals-enabled" label="Deal finding">
+          <Field id={enabledId} label="Deal finding">
             {(control) => (
               <select
                 {...control}
@@ -330,7 +332,7 @@ function DealsSettingsPanel() {
               </select>
             )}
           </Field>
-          <Field id="deals-daily-target" label="Deals per day" error={targetError}>
+          <Field id={dailyTargetId} label="Deals per day" error={targetError}>
             {(control) => (
               <input
                 {...control}
