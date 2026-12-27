@@ -4,9 +4,8 @@
 // line per source with its publisher, address and date. Nothing in the body
 // points at a row, so the rows carry no numbers or ids. Renders nothing for a
 // post with no sources.
-import MonoLabel from '@components/offers/MonoLabel.astro';
 import type { Edition } from '@data/editions';
-import { formatSourceAddress, formatSourceDate, plural } from '@lib/format';
+import { formatSourceAddress, formatSourceDate } from '@lib/format';
 import type { PostSource } from '@lib/posts';
 
 interface Props {
@@ -20,10 +19,7 @@ const { sources, edition } = Astro.props;
 {
   sources.length > 0 && (
     <section class="sources" aria-labelledby="sources-title">
-      <div class="heading">
-        <h2 id="sources-title">Sources</h2>
-        <MonoLabel parts={[plural(sources.length, 'source')]} small />
-      </div>
+      <h2 id="sources-title">Sources</h2>
       <ol class="rows" role="list">
         {sources.map((source) => (
           <li class="row">
@@ -54,36 +50,32 @@ const { sources, edition } = Astro.props;
     letter-spacing: 0.04em;
   }
 
-  .heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2);
-    margin-bottom: var(--space-0-5);
+  h2 {
+    margin: 0 0 var(--space-0-5);
     padding-bottom: var(--space-1-5);
     border-bottom: var(--border-tag) dashed var(--color-rule);
-  }
-
-  h2 {
-    margin: 0;
     font: 700 var(--text-label-sm) / 1.3 var(--font-mono);
     letter-spacing: var(--tracking-label);
     text-transform: uppercase;
   }
 
+  /* One publisher column as wide as the longest name, up to a third, shared by every row so the addresses line up. */
   .rows {
+    display: grid;
+    grid-template-columns: fit-content(33%) minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /* A fixed publisher column, so every address starts on one line down the list. */
   .row {
     display: grid;
-    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) auto;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     grid-template-areas: 'publisher link date';
     align-items: baseline;
-    gap: var(--space-0-5) var(--space-3);
+    row-gap: var(--space-0-5);
     padding-block: var(--space-1);
   }
 
@@ -121,8 +113,11 @@ const { sources, edition } = Astro.props;
       margin-top: var(--space-8);
     }
 
-    .row {
+    .rows {
       grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .row {
       grid-template-areas:
         'publisher date'
         'link link';
