@@ -30,6 +30,8 @@ export const AGENT_EVENTS = {
   dailyArticlePublished: 'daily_article_published',
   scoutRunCompleted: 'scout_run_completed',
   topicApproved: 'topic_approved',
+  articleImageStageStarted: 'article_image_stage_started',
+  heroImageFound: 'hero_image_found',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -113,6 +115,20 @@ export interface AgentEventProperties {
     /** What the topic was before: a scout's suggestion or a person's draft. */
     from: TopicApprovedFrom;
   };
+  [AGENT_EVENTS.articleImageStageStarted]: {
+    article_id: string;
+    platform_id: string;
+  };
+  [AGENT_EVENTS.heroImageFound]: {
+    article_id: string;
+    platform_id: string;
+    /** Image searches run, over every round. */
+    searches: number;
+    /** Photos good enough to show the model, over every round. */
+    photos_considered: number;
+    /** From the image agent's start to the stored hero. */
+    duration_ms: number;
+  };
 }
 
 /** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
@@ -147,9 +163,17 @@ export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_i
   article_id: string;
 };
 
-/** One event: its name, the distinct id it counts under, and its properties. */
+/**
+ * One event: its name, the distinct id it counts under, its properties, and
+ * when it happened when that was before it is sent, as a stage's start is.
+ */
 export type AgentEvent = {
-  [Name in AgentEventName]: { name: Name; distinctId: string; properties: AgentEventProperties[Name] };
+  [Name in AgentEventName]: {
+    name: Name;
+    distinctId: string;
+    properties: AgentEventProperties[Name];
+    occurredAt?: Date;
+  };
 }[AgentEventName];
 
 export interface ProductEventDeps {
@@ -172,15 +196,15 @@ export async function trackAgentEvent(event: AgentEvent, deps: ProductEventDeps 
   const log = deps.log ?? defaultLog;
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? (() => new Date());
-  const timestamp = now().toISOString();
+  const sentAt = now().toISOString();
   const body = {
-    sent_at: timestamp,
+    sent_at: sentAt,
     events: [
       {
         event_id: (deps.mintEventId ?? randomUUID)(),
         name: event.name,
         distinct_id: event.distinctId,
-        timestamp,
+        timestamp: event.occurredAt?.toISOString() ?? sentAt,
         context: releaseContext(settings),
         properties: { ...event.properties, app_source: APP_SOURCE },
       },

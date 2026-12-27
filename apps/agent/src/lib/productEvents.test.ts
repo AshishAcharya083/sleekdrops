@@ -86,6 +86,14 @@ test('with no release version the event reports the short commit, as the spans d
   assert.deepEqual(JSON.parse(request.body).events[0].context, { app_version: '0123456', commit_sha: COMMIT });
 });
 
+test('an event that happened before it was sent keeps the moment it happened', async () => {
+  const before = ingest.received.length;
+  await trackAgentEvent({ ...SENT_BACK, occurredAt: new Date('2026-12-18T05:58:30.000Z') }, deps(ingest.url));
+
+  const { sent_at, events } = JSON.parse(ingest.received.slice(before)[0].body);
+  assert.deepEqual([sent_at, events[0].timestamp], ['2026-12-18T06:00:00.000Z', '2026-12-18T05:58:30.000Z']);
+});
+
 test('with an empty host or server key nothing is sent and nothing is logged', async () => {
   const logger = recordingLogger();
   const fetchCalls: unknown[] = [];
@@ -235,6 +243,8 @@ const EVENT_PROPERTIES = {
     'from',
     'app_source',
   ],
+  [AGENT_EVENTS.articleImageStageStarted]: ['article_id', 'platform_id', 'app_source'],
+  [AGENT_EVENTS.heroImageFound]: ['article_id', 'platform_id', 'searches', 'photos_considered', 'duration_ms', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */

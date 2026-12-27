@@ -37,10 +37,26 @@ export interface WebPhoto extends ImageHit {
   fingerprint: string;
 }
 
+/** The steps of a sweep that can fail: finding a product's pages, reading one, an image search and a photo download. */
+export const PHOTO_SWEEP_STEPS = ['web_search', 'page_read', 'image_search', 'photo_download'] as const;
+export type PhotoSweepStep = (typeof PHOTO_SWEEP_STEPS)[number];
+
+export function isPhotoSweepStep(value: unknown): value is PhotoSweepStep {
+  return typeof value === 'string' && (PHOTO_SWEEP_STEPS as readonly string[]).includes(value);
+}
+
+/** One step of a sweep that failed, and its scrubbed error text. */
+export interface PhotoSweepFailure {
+  step: PhotoSweepStep;
+  error: string;
+}
+
 export interface PhotoSweep {
   photos: WebPhoto[];
   /** What the sweep came to, for whoever reads why an article has no photo. */
   outcome: string;
+  /** Every step that failed, searches first and then downloads, in the order they did; empty when none did. */
+  failures: PhotoSweepFailure[];
 }
 
 export interface WebPhotoDeps {
@@ -179,8 +195,8 @@ function firstOfEach<T>(items: readonly T[], key: (item: T) => string): T[] {
   return items.filter((item) => !seen.has(key(item)) && seen.add(key(item)));
 }
 
-/** Takes one step of a sweep. A step that fails finds nothing, and the sweep's outcome says why. */
-type Attempt = <T>(step: string, take: () => Promise<T[]>) => Promise<T[]>;
+/** Takes one step of a sweep, described by `what`. A step that fails finds nothing, and the sweep's outcome says why. */
+type Attempt = <T>(step: PhotoSweepStep, what: string, take: () => Promise<T[]>) => Promise<T[]>;
 
 /** The words of a text as an address spells them: in lower case, without accents or apostrophes. */
 const wordsOf = (text: string): string[] =>
@@ -239,7 +255,7 @@ async function picturesOnProductPages(
   { searchPages = webSearch, productReader: reader = productReader }: WebPhotoDeps,
 ): Promise<ImageHit[]> {
   if (!reader()) return [];
-  const results = await attempt(`the web search for "${query}"`, () => searchPages(query));
+  const results = await attempt('web_search', `the web search for "${query}"`, () => searchPages(query));
   const pages = results
     .map(({ url }) => url)
     .filter((url) => !isNeverUsed(url))
@@ -250,7 +266,7 @@ async function picturesOnProductPages(
     const readProduct = reader();
     if (!readProduct || pictures.length >= ENOUGH_PRODUCT_PICTURES) break;
     pictures.push(
-      ...(await attempt(`reading ${page}`, async () => {
+      ...(await attempt('page_read', `reading ${page}`, async () => {
         const product = await readProduct(page);
         if (!product || !(product.sold || isMakers(page, query))) return [];
         return product.images.slice(0, PICTURES_PER_PAGE).map((url) => ({ url, description: product.name, page }));
@@ -267,7 +283,7 @@ async function picturesOnProductPages(
  */
 async function picturesFor({ query, of }: PhotoSearch, attempt: Attempt, deps: WebPhotoDeps): Promise<ImageHit[]> {
   const searchImages = (where: string, options: ImageSearchOptions) =>
-    attempt(`the image search for "${query}"${where}`, () => (deps.searchImages ?? imageSearch)(query, options));
+    attempt('image_search', `the image search for "${query}"${where}`, () => (deps.searchImages ?? imageSearch)(query, options));
   const inLibraries = (maxResults: number) => searchImages(' in the photo libraries', { maxResults, sites: PHOTO_LIBRARIES });
   if (of === 'scene') return inLibraries(HITS_PER_SEARCH);
 
@@ -324,12 +340,12 @@ export async function findWebPhotos(
   isTaken: (fingerprint: string) => boolean,
   deps: WebPhotoDeps = {},
 ): Promise<PhotoSweep> {
-  const failures: string[] = [];
-  const attempt: Attempt = async (step, take) => {
+  const failedSteps: Array<PhotoSweepFailure & { what: string }> = [];
+  const attempt: Attempt = async (step, what, take) => {
     try {
       return await take();
     } catch (err) {
-      failures.push(`${step} failed: ${errorText(err)}`);
+      failedSteps.push({ step, what, error: errorText(err) });
       return [];
     }
   };
@@ -349,12 +365,17 @@ export async function findWebPhotos(
     }
     photos = firstOfEach(photos, ({ fingerprint }) => fingerprint).slice(0, MAX_PHOTOS);
   }
-  if (unusable.length > 0) {
-    failures.push(`${plural(unusable.length, 'image')} could not be used, the first because: ${errorText(unusable[0])}`);
-  }
+  const failedDownloads = unusable.map((reason): PhotoSweepFailure => ({ step: 'photo_download', error: errorText(reason) }));
 
   return {
     photos,
-    outcome: [`${plural(found.flat().length, 'image')} found, ${photos.length} good enough to look at`, ...failures].join('; '),
+    outcome: [
+      `${plural(found.flat().length, 'image')} found, ${photos.length} good enough to look at`,
+      ...failedSteps.map(({ what, error }) => `${what} failed: ${error}`),
+      ...(failedDownloads.length > 0
+        ? [`${plural(failedDownloads.length, 'image')} could not be used, the first because: ${failedDownloads[0].error}`]
+        : []),
+    ].join('; '),
+    failures: [...failedSteps.map(({ step, error }) => ({ step, error })), ...failedDownloads],
   };
 }

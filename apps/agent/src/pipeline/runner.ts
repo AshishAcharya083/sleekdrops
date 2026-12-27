@@ -489,37 +489,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'assemble':
       return assembleStage(article, ctx, tracker);
-    case 'image': {
-      const existing = article.frontmatter ?? {};
-      // Every path that settles a hero also records where it came from.
-      // Provenance is a rights fact, not a note: distribution may upload an
-      // image we generated to a social network and may not upload a
-      // photograph the agent found on someone else's site, and that decision
-      // cannot be made by parsing this stage's summary line.
-      if (article.hero_image_url) {
-        // The operator dropped a file in the admin panel; the assembler has
-        // already stamped it into frontmatter. Searching would be waste.
-        await updateArticle(article, { hero_image_source: 'operator' });
-        summary = 'operator-supplied hero image — image search skipped';
-      } else if (hasHero(article)) {
-        summary = 'hero image already set — keeping it';
-      } else {
-        const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);
-        if (image.heroImage) {
-          await updateArticle(article, {
-            frontmatter: JSON.stringify({
-              ...existing,
-              heroImage: image.heroImage,
-              heroAlt: image.heroAlt ?? undefined,
-            }),
-            hero_image_source: image.source,
-          });
-        }
-        summary = image.summary;
-      }
-      next = AFTER_IMAGE[await publishModeOf(article.platform_id)];
-      break;
-    }
+    case 'image':
+      return imageStage(article, ctx, model!, tracker);
     case 'approve':
       return approveStage(article, ctx, model!, tracker);
     case 'publish': {
@@ -574,6 +545,80 @@ const AFTER_IMAGE: Record<PublishMode, StageOutcome['next']> = {
   auto: { stage: 'approve', status: 'queued' },
   draft: { stage: 'publish', status: 'queued' },
 };
+
+/** The image stage's seams: the image agent, so a test can give it any outcome without a model or the web, and the clock. */
+export interface ImageStageDeps {
+  runImageAgent?: typeof runImageAgent;
+  now?: () => Date;
+}
+
+/**
+ * Settle the article's hero: the operator's, one already stored, or what the
+ * image agent finds or makes. A run in which the agent looked for a photo
+ * reports that it did once its move is committed, and that a photo was found
+ * when one was stored.
+ *
+ * Exported only so a test can drive it with its own image agent.
+ */
+export async function imageStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+  deps: ImageStageDeps = {},
+): Promise<StageOutcome> {
+  const settled = async (summary: string, onCommitted?: StageOutcome['onCommitted']): Promise<StageOutcome> => ({
+    next: AFTER_IMAGE[await publishModeOf(article.platform_id)],
+    summary,
+    onCommitted,
+  });
+  // Every path that settles a hero also records where it came from.
+  // Provenance is a rights fact, not a note: distribution may upload an
+  // image we generated to a social network and may not upload a
+  // photograph the agent found on someone else's site, and that decision
+  // cannot be made by parsing this stage's summary line.
+  if (article.hero_image_url) {
+    // The operator dropped a file in the admin panel; the assembler has
+    // already stamped it into frontmatter. Searching would be waste.
+    await updateArticle(article, { hero_image_source: 'operator' });
+    return settled('operator-supplied hero image — image search skipped');
+  }
+  if (hasHero(article)) return settled('hero image already set — keeping it');
+
+  const now = deps.now ?? (() => new Date());
+  const startedAt = now();
+  const image = await (deps.runImageAgent ?? runImageAgent)(ctx, article, model, await platformImageModel(article.platform_id), tracker);
+  if (image.heroImage) {
+    await updateArticle(article, {
+      frontmatter: JSON.stringify({
+        ...(article.frontmatter ?? {}),
+        heroImage: image.heroImage,
+        heroAlt: image.heroAlt ?? undefined,
+      }),
+      hero_image_source: image.source,
+    });
+  }
+  const { webSearch } = image;
+  if (!webSearch) return settled(image.summary);
+
+  const durationMs = now().getTime() - startedAt.getTime();
+  const ids = { article_id: article.id, platform_id: article.platform_id };
+  return settled(image.summary, (trackEvent) => {
+    trackEvent({ name: AGENT_EVENTS.articleImageStageStarted, distinctId: article.id, occurredAt: startedAt, properties: ids });
+    if (image.heroImage && image.source === 'found') {
+      trackEvent({
+        name: AGENT_EVENTS.heroImageFound,
+        distinctId: article.id,
+        properties: {
+          ...ids,
+          searches: webSearch.searches,
+          photos_considered: webSearch.photosConsidered,
+          duration_ms: durationMs,
+        },
+      });
+    }
+  });
+}
 
 /**
  * Have the approver decide, and store what it decided with any words it took
