@@ -64,3 +64,9 @@ test('every Live Link Opened target is documented on its event', () => {
   assert.ok(section, 'no "### Live Link Opened" section in docs/analytics-events.md');
   for (const target of mapValues('LIVE_LINK_TARGETS')) assert.match(section[1], new RegExp(`\`${target}\``));
 });
+
+test('every rebuild status is documented on the event that reports it', () => {
+  const section = /\n### Deal Taken Down\n([\s\S]*?)(?=\n### )/.exec(doc);
+  assert.ok(section, 'no "### Deal Taken Down" section in docs/analytics-events.md');
+  for (const status of mapValues('REBUILD_STATUSES')) assert.match(section[1], new RegExp(`\`${status}\``));
+});

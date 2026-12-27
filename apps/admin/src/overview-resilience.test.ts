@@ -108,6 +108,7 @@ test('every polling tab is covered by that guarantee', () => {
     [
       'BettingLinks.tsx',
       'Channels.tsx',
+      'Deals.tsx',
       'Offers.tsx',
       'Overview.tsx',
       'Pipeline.tsx',

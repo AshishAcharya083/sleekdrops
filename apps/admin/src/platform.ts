@@ -77,6 +77,8 @@ export interface PlatformInfo {
   monetisation: MonetisationMode;
   /** The platform's distribution_enabled setting; a missing row reads false. */
   distribution_enabled: boolean;
+  /** Whether the platform offers automatic deals (the agent's offersDeals). */
+  deals_enabled: boolean;
   /** The origin its articles live on, with no trailing slash; null while the agent has none configured. */
   site_url: string | null;
   links: SiteLinks;
@@ -159,6 +161,9 @@ export const channelsEnabled = (platform: PlatformInfo): boolean => platform.dis
 /** Betting links are the /go/ links staff manage by hand, so only a betting platform has them. */
 export const bettingLinksEnabled = (platform: PlatformInfo): boolean => platform.monetisation === 'betting';
 
+/** Deals are found and checked by the agent, so only a platform it offers them on has them. */
+export const dealsEnabled = (platform: PlatformInfo): boolean => platform.deals_enabled === true;
+
 /**
  * What the platform's scout queries do. The agent keeps a query to the period
  * it names, except on a betting platform, where the words are about the match.
@@ -173,13 +178,15 @@ export function scoutQueriesHint(platform: PlatformInfo): string {
 
 /**
  * The tabs the selected platform shows: Channels only while it distributes,
- * Betting links only while it earns through betting links.
+ * Betting links only while it earns through betting links, Deals only where
+ * it offers deals.
  */
 export function visibleTabs<T extends string>(tabs: readonly T[], platform: PlatformInfo): T[] {
   return tabs.filter(
     (tab) =>
       (tab !== 'Channels' || channelsEnabled(platform)) &&
-      (tab !== 'Betting links' || bettingLinksEnabled(platform)),
+      (tab !== 'Betting links' || bettingLinksEnabled(platform)) &&
+      (tab !== 'Deals' || dealsEnabled(platform)),
   );
 }
 
@@ -323,6 +330,16 @@ export function siteArticleUrl(platform: Pick<PlatformInfo, 'site_url'> & { id?:
     return edition === 'au' || edition === 'global' ? `${platform.site_url}/${edition}/${slug}` : null;
   }
   return `${platform.site_url}/blog/${slug}`;
+}
+
+/**
+ * A deal's page on the platform's live site - the route of
+ * apps/sleekdrops/src/pages/deals/[slug].astro - or null when the agent has no
+ * site URL for it, so the slug renders as text, never as a link to the wrong site.
+ */
+export function siteDealUrl(platform: Pick<PlatformInfo, 'site_url'>, slug: string): string | null {
+  if (!platform.site_url) return null;
+  return `${platform.site_url}/deals/${slug}`;
 }
 
 // Mirrors apps/peakodds/src/lib/advertise.ts (advertiseHref): the site builds

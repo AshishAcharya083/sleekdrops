@@ -32,6 +32,7 @@ import { Topics } from './pages/Topics';
 import { Pipeline } from './pages/Pipeline';
 import { Published } from './pages/Published';
 import { BettingLinks } from './pages/BettingLinks';
+import { Deals } from './pages/Deals';
 import { Channels } from './pages/Channels';
 import { Sessions } from './pages/Sessions';
 import { SettingsPage } from './pages/Settings';
@@ -41,6 +42,7 @@ const TABS = [
   'Topics',
   'Pipeline',
   'Published',
+  'Deals',
   'Betting links',
   'Channels',
   'Sessions',
@@ -229,6 +231,7 @@ export function App() {
                 <Pipeline openArticleId={runToOpen} onOpened={() => setRunToOpen(null)} />
               )}
               {shownTab === 'Published' && <Published />}
+              {shownTab === 'Deals' && <Deals />}
               {shownTab === 'Betting links' && <BettingLinks />}
               {shownTab === 'Channels' && (
                 <Channels metaCallback={metaCallback} onMetaCallbackTaken={() => setMetaCallback(null)} />

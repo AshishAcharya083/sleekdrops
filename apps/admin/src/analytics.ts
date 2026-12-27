@@ -63,6 +63,8 @@ export const EVENTS = {
   bettingLinkAdded: 'Betting Link Added',
   bettingLinkEdited: 'Betting Link Edited',
   bettingLinkRemoved: 'Betting Link Removed',
+  dealTakenDown: 'Deal Taken Down',
+  dealsSettingsSaved: 'Deals Settings Saved',
   liveLinkOpened: 'Live Link Opened',
   claudeUsageChecked: 'Claude Usage Checked',
   metaSignInStarted: 'Meta Sign-In Started',
@@ -79,6 +81,7 @@ export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 export const SURFACES = {
   bettingLinks: 'betting-links',
   channels: 'channels',
+  deals: 'deals',
   draftRow: 'draft-row',
   manualDrawer: 'manual-drawer',
   offers: 'offers',
@@ -135,6 +138,8 @@ export const ACTIONS = {
   bettingLinkAdd: 'betting_link_add',
   bettingLinkEdit: 'betting_link_edit',
   bettingLinkRemove: 'betting_link_remove',
+  dealTakeDown: 'deal_take_down',
+  dealsSettingsSave: 'deals_settings_save',
   operatorIdentify: 'operator_identify',
   metaSignInStart: 'meta_sign_in_start',
   metaSignInExchange: 'meta_sign_in_exchange',
@@ -150,6 +155,12 @@ export const META_SIGN_IN_OUTCOMES = {
   refused: 'refused',
 } as const;
 
+/** The `status` of an event whose write asked for a site rebuild: whether the request went out. */
+export const REBUILD_STATUSES = {
+  dispatched: 'rebuild_dispatched',
+  failed: 'rebuild_failed',
+} as const;
+
 /**
  * The `target` of a Live Link Opened event: what the operator opened outside
  * the panel. apps/admin/docs/analytics-events.md lists each one on its event.
@@ -160,6 +171,8 @@ export const LIVE_LINK_TARGETS = {
   siteProduction: 'site_production',
   siteDevelopment: 'site_development',
   siteAdvertise: 'site_advertise',
+  siteDeal: 'site_deal',
+  retailerPage: 'retailer_page',
 } as const;
 
 export type LiveLinkTarget = (typeof LIVE_LINK_TARGETS)[keyof typeof LIVE_LINK_TARGETS];
