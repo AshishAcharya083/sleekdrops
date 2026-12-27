@@ -1,0 +1,106 @@
+---
+import type { Deal } from '@data/deals';
+
+/**
+ * DealPriceProof - a deal's price, backed was-price and saving, the proof
+ * behind them (when the was-price held and when the price was checked) and the
+ * end date. The one block every deal surface prints its prices through.
+ *
+ * `size` picks the compact card scale or the large drop-panel and deal-page
+ * scale; `tone="inverse"` is for the dark drop panel. `note` adds a last
+ * proof line, as the deal page's checkout note.
+ */
+export interface Props {
+  deal: Deal;
+  size: 'compact' | 'large';
+  tone?: 'surface' | 'inverse';
+  note?: string;
+}
+const { deal, size, tone = 'surface', note } = Astro.props;
+---
+<div class:list={['price-proof', `price-proof--${size}`, `price-proof--${tone}`]}>
+  <div class="prices">
+    <span class="now">{deal.priceNow}</span>
+    {deal.priceWas && <span class="was"><span class="visually-hidden">Was </span>{deal.priceWas}</span>}
+    {deal.discountLabel && <span class="save">{deal.discountLabel}</span>}
+  </div>
+  <div class="proof">
+    {deal.priceWasHeldLabel && <p>{deal.priceWasHeldLabel}</p>}
+    <p>{deal.priceCheckedLabel}</p>
+    {note && <p>{note}</p>}
+  </div>
+  {deal.ends && <p class="ends">{deal.ends}</p>}
+</div>
+
+<style>
+  .price-proof {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    color: var(--ink);
+  }
+  .prices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--s-3);
+  }
+  .now {
+    font-family: var(--font-display);
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .was {
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+  .save {
+    font-size: var(--t-eyebrow);
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    background: var(--accent);
+    color: var(--paper);
+    padding: var(--s-1) var(--s-3);
+    border-radius: var(--r-full);
+    white-space: nowrap;
+  }
+  .proof {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+  .proof p {
+    margin: 0;
+    line-height: var(--lh-base);
+    color: var(--muted);
+  }
+  .ends {
+    margin: 0;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+
+  .price-proof--compact .now { font-size: var(--t-h5); }
+  .price-proof--compact .was,
+  .price-proof--compact .proof p,
+  .price-proof--compact .ends { font-size: var(--t-eyebrow); }
+
+  .price-proof--large { gap: var(--s-4); }
+  .price-proof--large .prices { gap: var(--s-4); }
+  .price-proof--large .now { font-size: var(--t-h2); }
+  .price-proof--large .was { font-size: var(--t-body-lg); }
+  .price-proof--large .proof p { font-size: var(--t-body-sm); }
+  .price-proof--large .ends { font-size: var(--t-caption); }
+
+  /* On the dark drop panel the muted text is --paper dimmed, never a literal
+     grey, so it stays readable when the panel inverts with the theme. */
+  .price-proof--inverse { color: var(--paper); }
+  .price-proof--inverse .was,
+  .price-proof--inverse .proof p,
+  .price-proof--inverse .ends {
+    color: var(--paper);
+    opacity: 0.7;
+  }
+  .price-proof--inverse .was { opacity: 0.5; }
+</style>

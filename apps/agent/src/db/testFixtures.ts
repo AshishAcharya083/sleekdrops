@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
+import { insertDealRow, type DealRow } from './deals.js';
 import { pool, q } from './pool.js';
 
 const insertedArticleIds: string[] = [];
@@ -42,6 +43,45 @@ export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unk
 export async function deleteInsertedArticles(): Promise<void> {
   if (insertedArticleIds.length === 0) return;
   await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/**
+ * A deals row for `platformId`: a live deal checked now, with no end date and
+ * no was-price, unless `fields` says otherwise, with a unique slug and go
+ * slug. A backed was-price gets the dates it held, and a deal taken down the
+ * operator reason, so every row passes the table's checks.
+ */
+export async function insertDeal(
+  platformId: string,
+  fields: Partial<
+    Pick<DealRow, 'slug' | 'price_now_cents' | 'was_price_cents' | 'price_checked_at' | 'expires_at' | 'status'>
+  > = {},
+): Promise<DealRow> {
+  const tag = randomUUID().slice(0, 8);
+  const slug = fields.slug ?? `fixture-deal-${tag}`;
+  const wasPriceCents = fields.was_price_cents ?? null;
+  const status = fields.status ?? 'live';
+  return insertDealRow(platformId, {
+    slug,
+    title: `Fixture deal ${tag}`,
+    description: 'A fixture deal.',
+    brand: 'Dyson',
+    brand_mark: 'D',
+    retailer: 'JB Hi-Fi',
+    category_slug: 'home',
+    product_url: `https://www.jbhifi.com.au/products/${slug}`,
+    go_slug: `${slug}-${tag}`,
+    price_now_cents: fields.price_now_cents ?? 49_900,
+    was_price_cents: wasPriceCents,
+    was_price_from: wasPriceCents === null ? null : new Date('2026-11-01T00:00:00Z'),
+    was_price_to: wasPriceCents === null ? null : new Date('2026-12-01T00:00:00Z'),
+    checked_url: `https://www.jbhifi.com.au/products/${slug}`,
+    expires_at: fields.expires_at ?? null,
+    featured: false,
+    price_checked_at: fields.price_checked_at,
+    status,
+    taken_down_reason: status === 'taken_down' ? 'operator' : null,
+  });
 }
 
 /** The SQLSTATE `sql` fails with, or null when it succeeds. */

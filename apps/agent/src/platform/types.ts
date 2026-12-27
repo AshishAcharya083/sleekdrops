@@ -25,6 +25,11 @@ export function buildsAmazonLinks(mode: MonetisationMode): boolean {
   return mode === 'amazon';
 }
 
+/** Whether a platform's site offers price-checked retailer deals (SleekDrops does; a betting site never does). */
+export function offersDeals(mode: MonetisationMode): boolean {
+  return mode === 'amazon';
+}
+
 /** Agent ids that may carry a goal: 'scout' plus every Stage except 'approve' | 'publish' | 'done'. */
 export type AgentId =
   | 'scout'

@@ -2,6 +2,7 @@
 
 export const MIN_TAG_POSTS: number;
 export function isIndexableTag(postCount: number): boolean;
+export function isIndexableDeals(liveDealCount: number): boolean;
 export function slugify(text: string): string;
 export function parseFrontmatter(markdown: string): Record<string, unknown> | null;
 

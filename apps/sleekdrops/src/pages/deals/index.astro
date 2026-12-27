@@ -8,18 +8,20 @@ import AffiliateDisclosure from '@components/affiliate/AffiliateDisclosure.astro
 import { getActiveDeals, todaysDrop } from '@data/deals';
 import { buildCategorySchema, buildMeta } from '@lib/seo';
 import { listViewProps } from '@lib/listing';
+import { isIndexableDeals } from '@lib/sitemap-policy.mjs';
 
-const deals = getActiveDeals().filter((d) => d.id !== todaysDrop?.id);
+const liveDeals = getActiveDeals();
+const deals = liveDeals.filter((d) => d.id !== todaysDrop?.id);
 
 const desc =
-  'Live affiliate deals worth your attention, checked when they are published and removed when they expire. Every code and expiry is shown up front.';
+  'Live deals from Australian retailers, each showing when and where we last checked its price. A deal comes off this page when it ends or its price check is a day old.';
 
 const meta = buildMeta({
   title: "Today's drops & deals",
   description: desc,
   pathname: '/deals',
   // Nothing to list yet: a thin page, kept out of the index until there is.
-  noindex: deals.length === 0 && !todaysDrop,
+  noindex: !isIndexableDeals(liveDeals.length),
 });
 ---
 <BaseLayout
@@ -55,25 +57,29 @@ const meta = buildMeta({
     {/* The list-view hook sits on the region rather than on the grid, so the
         event is emitted whichever branch renders: a listing that showed a
         visitor nothing is a `count: 0` row, not a missing one. */}
-    <section data-list-view={JSON.stringify(listViewProps({ listId: 'deals-index', count: deals.length }))}>
-      {deals.length > 0 ? (
-        <>
+    <section
+      data-list-view={JSON.stringify(listViewProps({ listId: 'deals-index', count: deals.length }))}
+      data-deal-list
+    >
+      {deals.length > 0 && (
+        <div data-deal-list-items>
           <h2 class="rest-title">More this week</h2>
           <div class="deals-grid">
             {deals.map((deal, index) => <DealCard deal={deal} listId="deals-index" position={index} />)}
           </div>
-        </>
-      ) : (
-        <div class="deals-empty">
-          <h2 class="rest-title">Nothing else live right now</h2>
-          <p>
-            We list a deal only while its price actually holds, so this page runs empty
-            between drops rather than padded with expired ones. Our buying guides are
-            the better read in the meantime.
-          </p>
-          <a class="more" href="/guides">Read the buying guides →</a>
         </div>
       )}
+      {/* Built hidden beside live deals, so the browser can show it once the
+          last of them ends after the build (scripts/deal-expiry.ts). */}
+      <div class="deals-empty" data-deal-list-empty hidden={deals.length > 0}>
+        <h2 class="rest-title">Nothing else live right now</h2>
+        <p>
+          We list a deal only while its price actually holds, so this page runs empty
+          between drops rather than padded with expired ones. Our buying guides are
+          the better read in the meantime.
+        </p>
+        <a class="more" href="/guides">Read the buying guides →</a>
+      </div>
     </section>
 
     <div class="disclosure-wrap">
