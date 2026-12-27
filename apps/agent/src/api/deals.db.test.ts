@@ -12,16 +12,16 @@ import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import { fakeGitHub } from '../tools/githubFake.js';
-import { call, TEST_ADMIN_TOKEN } from './testClient.js';
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 /** SleekDrops' publish target for the rebuild a take-down asks for; GitHub is faked, so the token goes nowhere. */
 const SITE_ENV = { GITHUB_TOKEN: 'test-github-token', GITHUB_REPO: 'example/sleekdrops' };
 
 const scratch = scratchDatabase('agent_deals_api');
 if (reachable) await scratch.create();
-// config.ts reads the admin and GitHub tokens as it is first imported, which this is.
+// config.ts reads the GitHub token as it is first imported, which this is.
 const { pool } = await withEnv(
-  { ...(reachable ? { DATABASE_URL: scratch.url } : {}), ...SITE_ENV, ADMIN_TOKEN: TEST_ADMIN_TOKEN },
+  { ...(reachable ? { DATABASE_URL: scratch.url } : {}), ...SITE_ENV },
   () => import('../db/pool.js'),
 );
 const { migrate } = await import('../db/migrate.js');
@@ -56,7 +56,7 @@ interface ErrorReply {
   error: string;
 }
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 before(async () => {
   if (!reachable) return;
@@ -138,6 +138,30 @@ test('a site that does not offer deals is refused by every deal route', { skip }
     assert.deepEqual(reply.body, { error: DEALS_UNAVAILABLE_ERROR });
   }
   assert.equal((await stored('peakodds', deal.id)).status, 'live');
+  assert.equal(github.calls.length, 0);
+});
+
+test('every deal route refuses a request with no operator sign-in and changes nothing', { skip }, async (t) => {
+  const deal = await insertDeal('sleekdrops');
+  const github = fakeGitHub(t);
+  const routes: Array<[method: string, path: string]> = [
+    ['GET', '/api/deals'],
+    ['GET', '/api/deals/settings'],
+    ['PUT', '/api/deals/settings'],
+    ['POST', `/api/deals/${deal.id}/take-down`],
+  ];
+
+  for (const [method, path] of routes) {
+    const res = await app.fetch(
+      new Request(`http://localhost${path}`, {
+        method,
+        headers: { 'X-Platform': 'sleekdrops', 'Content-Type': 'application/json' },
+        ...(method === 'PUT' ? { body: JSON.stringify({ enabled: false }) } : {}),
+      }),
+    );
+    assert.equal(res.status, 401, `${method} ${path} must require a sign-in`);
+  }
+  assert.equal((await stored('sleekdrops', deal.id)).status, 'live');
   assert.equal(github.calls.length, 0);
 });
 
