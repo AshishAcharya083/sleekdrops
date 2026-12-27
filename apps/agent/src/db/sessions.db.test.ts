@@ -4,7 +4,7 @@
 import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { withEnv } from '../lib/testEnv.js';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 
@@ -13,7 +13,7 @@ if (reachable) await scratch.create();
 // config.ts reads both values when the pool first imports it, so the pool and
 // the server imported after it keep them once withEnv restores the environment.
 const { pool, q } = await withEnv(
-  { ADMIN_TOKEN: TEST_ADMIN_TOKEN, ...(reachable ? { DATABASE_URL: scratch.url } : {}) },
+  { ...(reachable ? { DATABASE_URL: scratch.url } : {}) },
   () => import('./pool.js'),
 );
 const { migrate } = await import('./migrate.js');
@@ -25,7 +25,7 @@ const { SESSIONS_STATUS_ERROR } = await import('./sessions.js');
 const SLEEKDROPS = 'sleekdrops';
 const PEAKODDS = 'peakodds';
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 interface SessionReply {
   id: string;

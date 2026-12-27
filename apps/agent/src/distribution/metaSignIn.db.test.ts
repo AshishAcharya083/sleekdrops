@@ -9,10 +9,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { captureConsole } from '../lib/captureConsole.js';
 import { poolSkip } from '../db/testProbe.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { debugToken, graphError, mockGraph, type Reply, type RecordedCall } from './providers/facebookGraphFake.js';
-
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -102,12 +100,13 @@ function metaRoute(request: RecordedCall): Reply {
 const graph = mockGraph([[/.*/, metaRoute]]);
 registerProvider(createFacebookProvider({ fetch: graph.fetch }));
 const metaSignIn = { app: APP, graph: createMetaSignInGraph({ fetch: graph.fetch }) };
-const app = createApp({ metaSignIn });
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH, metaSignIn });
 const otherSiteApp = createApp({
+  operatorAuth: TEST_OPERATOR_AUTH,
   metaSignIn,
   loadPlatform: async () => ({ ...(await loadPlatform(SITE)), id: OTHER_SITE }),
 });
-const unconfiguredApp = createApp({ metaSignIn: { ...metaSignIn, app: { ...APP, appId: ' ', appSecret: '' } } });
+const unconfiguredApp = createApp({ operatorAuth: TEST_OPERATOR_AUTH, metaSignIn: { ...metaSignIn, app: { ...APP, appId: ' ', appSecret: '' } } });
 
 const signIns: string[] = [];
 

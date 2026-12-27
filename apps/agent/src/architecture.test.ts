@@ -142,6 +142,53 @@ test('an image library import is caught however it is written, outside the JPEG 
   );
 });
 
+// [agent.operator-auth] -------------------------------------------------------
+
+const OPERATOR_AUTH_MODULE = 'api/operatorAuth.ts';
+/** A route reading the Authorization header itself, however the header is named or read. */
+const AUTHORIZATION_HEADER_READ = /\.(?:header|get)\(\s*['"`]authorization['"`]/gi;
+/** The shared admin token sign-in replaced, read or compared anywhere in the API. */
+const SHARED_ADMIN_TOKEN = /\b(?:ADMIN_TOKEN|adminToken)\b/g;
+
+function operatorAuthBypasses({ path, source }: RepoFile): string[] {
+  if (!path.startsWith('api/') || /\.test\.[cm]?[jt]s$/.test(path) || path === OPERATOR_AUTH_MODULE) return [];
+  return [
+    ...[...source.matchAll(AUTHORIZATION_HEADER_READ)].map(
+      () => `[agent.operator-auth] ${path} reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    ),
+    ...[...source.matchAll(SHARED_ADMIN_TOKEN)].map(
+      (match) => `[agent.operator-auth] ${path} uses ${match[0]} - operators sign in through ${OPERATOR_AUTH_MODULE}, never a shared token`,
+    ),
+  ];
+}
+
+test('only the operator-auth middleware reads a request\'s Authorization header in the admin API', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === OPERATOR_AUTH_MODULE), `found no ${OPERATOR_AUTH_MODULE} to exempt`);
+  assert.deepEqual(sources.flatMap(operatorAuthBypasses), []);
+});
+
+test('an Authorization header read or a shared admin token in an API module is caught however it is written', () => {
+  const bypass = [
+    "const auth = c.req.header('Authorization') ?? '';",
+    'if (c.req.header("authorization") !== expected) return c.json({ error: "no" }, 401);',
+    'const raw = c.req.raw.headers.get(`Authorization`);',
+    'if (!config.adminToken) return next();',
+  ].join('\n');
+  assert.deepEqual(operatorAuthBypasses({ path: 'api/server.ts', source: bypass }), [
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts uses adminToken - operators sign in through ${OPERATOR_AUTH_MODULE}, never a shared token`,
+  ]);
+  assert.deepEqual(operatorAuthBypasses({ path: OPERATOR_AUTH_MODULE, source: bypass }), []);
+  assert.deepEqual(operatorAuthBypasses({ path: 'api/server.test.ts', source: bypass }), []);
+  assert.deepEqual(
+    operatorAuthBypasses({ path: 'api/server.ts', source: "allowHeaders: ['Content-Type', 'Authorization']," }),
+    [],
+  );
+});
+
 // [agent.telemetry] -----------------------------------------------------------
 
 /** The telemetry modules, and the logger's bridge to the OpenTelemetry logs pipeline. */
@@ -986,7 +1033,10 @@ const HOSTING_SPEC_FILE = /(?:^|\/)\.devteam\/app\.ya?ml$/;
 const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
 /** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
 const RELEASE_IDENTITY_NAMES = ['DEVTEAM_RELEASE_VERSION', 'DEVTEAM_COMMIT_SHA', 'DEVTEAM_ENVIRONMENT'];
-const ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
+/** The Supabase project the admin API checks operators' Google sign-ins against: without both, no one gets in. */
+const OPERATOR_SIGN_IN_NAMES = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'];
+/** The shared admin token sign-in replaced. */
+const RETIRED_ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
 /** The agent exports with the server key, and hands the admin panel the ingest key and host it runs with. */
 const REQUIRED_ANALYTICS_NAMES = ['DEVTEAM_ANALYTICS_HOST', 'DEVTEAM_ANALYTICS_INGEST_KEY', 'DEVTEAM_ANALYTICS_SERVER_KEY'];
 /** The admin panel's feedback settings: without them the widget stays hidden and nothing else changes. */
@@ -1035,13 +1085,20 @@ function hostingSpecProblems(source: string): string[] {
       : [],
   );
   const agent = services.find(([name]) => name === 'agent')?.[1];
-  const adminToken = !agent
+  const operatorSignIn = !agent
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares no agent service`]
-    : !namesAt(agent, 'env').includes(ADMIN_TOKEN_NAME)
-      ? [`[repo.hosting-spec] the agent service's env does not list ${ADMIN_TOKEN_NAME} - the hosted admin API must require its token`]
-      : namesAt(agent, 'optionalEnv').includes(ADMIN_TOKEN_NAME)
-        ? [`[repo.hosting-spec] the agent service lists ${ADMIN_TOKEN_NAME} as optional - a deploy must wait for it rather than serve an open admin API`]
-        : [];
+    : [
+        ...OPERATOR_SIGN_IN_NAMES.flatMap((name) =>
+          !namesAt(agent, 'env').includes(name)
+            ? [`[repo.hosting-spec] the agent service's env does not list ${name} - without it no operator can sign in to the admin`]
+            : namesAt(agent, 'optionalEnv').includes(name)
+              ? [`[repo.hosting-spec] the agent service lists ${name} as optional - a deploy must wait for it rather than serve an admin no one can sign in to`]
+              : [],
+        ),
+        ...(words.has(RETIRED_ADMIN_TOKEN_NAME)
+          ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${RETIRED_ADMIN_TOKEN_NAME} - operators sign in with Google through Supabase, not a shared token`]
+          : []),
+      ];
   const managedPostgres = mapAt(mapAt(spec, 'data'), 'postgres').enabled === true;
   const sharedDatabase = !agent
     ? []
@@ -1061,7 +1118,7 @@ function hostingSpecProblems(source: string): string[] {
   const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
     : [];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
+  return [...releaseNames, ...buildEnv, ...operatorSignIn, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
 }
 
 /** Hera refuses a deploy while an external service has no value or does not answer, so one the app runs without is never declared as one. */
@@ -1231,7 +1288,7 @@ const GOOD_SPEC = [
   '  agent:',
   '    kind: api',
   '    env:',
-  '      [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
+  '      [DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY]',
   '    optionalEnv: [DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
   '    buildEnv: []',
   '  searxng:',
@@ -1273,12 +1330,15 @@ test('a name compiled into an image through buildEnv is caught', () => {
   );
 });
 
-test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () => {
-  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('ADMIN_TOKEN, ', '')), [
-    "[repo.hosting-spec] the agent service's env does not list ADMIN_TOKEN - the hosted admin API must require its token",
+test('an agent service without the Supabase sign-in names required, or still declaring ADMIN_TOKEN, is caught', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace(', SUPABASE_PUBLISHABLE_KEY', '')), [
+    "[repo.hosting-spec] the agent service's env does not list SUPABASE_PUBLISHABLE_KEY - without it no operator can sign in to the admin",
   ]);
-  assert.deepEqual(hostingSpecProblems(withOptional('ADMIN_TOKEN')), [
-    '[repo.hosting-spec] the agent service lists ADMIN_TOKEN as optional - a deploy must wait for it rather than serve an open admin API',
+  assert.deepEqual(hostingSpecProblems(withOptional('SUPABASE_URL')), [
+    '[repo.hosting-spec] the agent service lists SUPABASE_URL as optional - a deploy must wait for it rather than serve an admin no one can sign in to',
+  ]);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('[DATABASE_URL, ', '[ADMIN_TOKEN, DATABASE_URL, ')), [
+    '[repo.hosting-spec] .devteam/app.yml declares ADMIN_TOKEN - operators sign in with Google through Supabase, not a shared token',
   ]);
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
     '[repo.hosting-spec] .devteam/app.yml declares no agent service',
@@ -1319,7 +1379,7 @@ test('an external service no service requires is caught, and one a service requi
   const caught = (names: string) => [
     `[repo.hosting-spec] external.web-access makes Hera refuse a deploy while that service is off or unset, but no service requires ${names} - keep an optional service to env and optionalEnv`,
   ];
-  const required = GOOD_SPEC.join('\n').replace('[ADMIN_TOKEN, ', '[WEB_ACCESS_URL, WEB_ACCESS_TOKEN, ADMIN_TOKEN, ');
+  const required = GOOD_SPEC.join('\n').replace('[DATABASE_URL, ', '[WEB_ACCESS_URL, WEB_ACCESS_TOKEN, DATABASE_URL, ');
   const optional = (names: string) => required.replace('optionalEnv: [', `optionalEnv: [${names}, `);
 
   assert.deepEqual(problemsOf(required), []);

@@ -599,7 +599,6 @@ function bootHosted(databaseUrl: string, ingestUrl: string, port: number): Boote
     {
       DATABASE_URL: databaseUrl,
       PORT: String(port),
-      ADMIN_TOKEN: 'hosted-admin-token-3c9a',
       DEVTEAM_ANALYTICS_HOST: ingestUrl,
       DEVTEAM_ANALYTICS_SERVER_KEY: HOSTED_SERVER_KEY,
       DEVTEAM_ANALYTICS_INGEST_KEY: HOSTED_INGEST_KEY,

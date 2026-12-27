@@ -2,7 +2,6 @@
 // and on SIGTERM/SIGINT hand held work back to the queue before exiting.
 import { constants } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { config } from './config.js';
 import { migrate } from './db/migrate.js';
 import { databaseConnectionHint, isDatabaseConnectionError, waitForDatabase } from './db/pool.js';
 import { startInsightsCollector, stopInsightsCollector } from './distribution/insights.js';
@@ -134,10 +133,7 @@ async function main(): Promise<void> {
   // the health check answers 503 until this passes, and a failure exits before
   // any work is claimed, so the deploy fails instead.
   if (checkingTelemetry) {
-    const delivered = await confirmTelemetryDelivery({
-      baseUrl: `http://127.0.0.1:${port}`,
-      adminToken: config.adminToken,
-    });
+    const delivered = await confirmTelemetryDelivery({ baseUrl: `http://127.0.0.1:${port}` });
     if (!delivered) await exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
     if (shuttingDown) return;
   }

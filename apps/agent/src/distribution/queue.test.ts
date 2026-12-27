@@ -210,7 +210,7 @@ test("a channel's secret name can only name a channel secret", () => {
   // The agent's own configuration, even under the network's prefix.
   assert.equal(isChannelTokenRef('facebook-app-secret', 'facebook'), false);
   assert.equal(isChannelTokenRef('FACEBOOK_GRAPH_VERSION', 'facebook'), false);
-  for (const platform of ['ADMIN_TOKEN', 'database-url', 'ANTHROPIC_API_KEY', 'github-token']) {
+  for (const platform of ['SUPABASE_SERVICE_ROLE_KEY', 'database-url', 'ANTHROPIC_API_KEY', 'github-token']) {
     assert.equal(isChannelTokenRef(platform, 'facebook'), false, platform);
   }
   assert.equal(isChannelTokenRef('facebook', 'facebook'), false, 'a bare prefix names nothing');

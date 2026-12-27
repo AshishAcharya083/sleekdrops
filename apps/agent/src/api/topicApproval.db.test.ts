@@ -4,9 +4,7 @@
 import '../lib/testOffline.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, TEST_ADMIN_TOKEN } from './testClient.js';
-
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 const { skip } = await import('../db/testDb.js');
 const { pool, q } = await import('../db/pool.js');
@@ -19,7 +17,7 @@ const SITE = 'sleekdrops';
 const EDITION = 'au';
 
 const events: AgentEvent[] = [];
-const app = createApp({ trackEvent: (event) => events.push(event) });
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH, trackEvent: (event) => events.push(event) });
 const runs: string[] = [];
 const topics: string[] = [];
 

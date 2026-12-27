@@ -8,28 +8,34 @@
  * out.
  */
 import type { MiddlewareHandler } from 'hono';
+import type { Operator } from '../lib/operatorAccess.js';
 import { loadPlatform, UnknownPlatformError } from '../platform/registry.js';
 import type { Platform } from '../platform/types.js';
 import type { TraceEnv } from './trace.js';
 
 export const PLATFORM_HEADER = 'X-Platform';
 
-/** Hono environment of the admin API: the trace id plus the request's platform. */
-export type ApiEnv = { Variables: TraceEnv['Variables'] & { platform: Platform } };
+/** Hono environment of the admin API: the trace id, the signed-in operator and the request's platform. */
+export type ApiEnv = { Variables: TraceEnv['Variables'] & { operator: Operator; platform: Platform } };
 
 export type PlatformLoader = (id: string) => Promise<Platform>;
 
 /** Signs the operator's analytics identity, which is the same on every site. */
 export const OPERATOR_SIGNATURE_PATH = '/api/operator-signature';
 
+/** The signed-in operator, the same on every site. */
+export const OPERATOR_PATH = '/api/me';
+
 /**
  * Routes that answer without a platform: liveness, the switcher's own list,
- * and the operator signature the panel asks for before it has chosen a site.
+ * the signed-in operator and the operator signature the panel asks for before
+ * it has chosen a site.
  */
 function isPlatformExempt(method: string, path: string): boolean {
   return (
     path === '/api/health' ||
     (method === 'GET' && path === '/api/platforms') ||
+    (method === 'GET' && path === OPERATOR_PATH) ||
     (method === 'POST' && path === OPERATOR_SIGNATURE_PATH)
   );
 }

@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import type { PlatformSeed } from './types.js';
 
 const FIRST_PLATFORM_MIGRATION = '018_platforms.sql';
@@ -16,7 +17,6 @@ if (reachable) {
   // Everything imported below connects through this.
   process.env.DATABASE_URL = scratch.url;
 }
-process.env.ADMIN_TOKEN = 'test-admin-token';
 
 const { getSetting, pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -27,7 +27,7 @@ const { SLEEKDROPS_PLATFORM_ID, sleekdropsSeed } = await import('./sleekdrops/in
 const { createApp } = await import('../api/server.js');
 const { sqlState } = await import('../db/testFixtures.js');
 
-const AUTH = { Authorization: 'Bearer test-admin-token', 'Content-Type': 'application/json' };
+const AUTH = { ...TEST_AUTH_HEADER, 'Content-Type': 'application/json' };
 
 /** The pre-018 rows, by table, so the backfill can be checked row for row. */
 const legacy: Record<string, string[]> = {};
@@ -428,7 +428,7 @@ test('a loaded platform cannot be mutated under other callers', { skip }, async 
 });
 
 test('the admin API tags manual topics and the articles approvals create with SleekDrops', { skip }, async () => {
-  const app = createApp();
+  const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
   const headers = { ...AUTH, 'X-Platform': 'sleekdrops' };
   const created = await app.fetch(
     new Request('http://localhost/api/topics/manual', {

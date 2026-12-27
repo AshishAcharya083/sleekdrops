@@ -15,13 +15,13 @@ import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 import { captureConsole } from '../lib/captureConsole.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { DAY_MS, HOUR_MS } from '../lib/timeUnits.js';
 
 const scratch = scratchDatabase('agent_assembly_rewrite');
 if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(
-  reachable ? { DATABASE_URL: scratch.url, ADMIN_TOKEN: TEST_ADMIN_TOKEN } : {},
+  reachable ? { DATABASE_URL: scratch.url } : {},
   () => import('../db/pool.js'),
 );
 
@@ -53,7 +53,7 @@ if (reachable) {
   }
 }
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 /** The product events the runner reported, in order. */
 const events: AgentEvent[] = [];

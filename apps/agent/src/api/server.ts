@@ -153,12 +153,14 @@ import {
   type HeroImageUpload,
 } from '../tools/heroImages.js';
 import {
+  OPERATOR_PATH,
   OPERATOR_SIGNATURE_PATH,
   PLATFORM_HEADER,
   platformMiddleware,
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
+import { operatorAuth, type OperatorAuthDeps } from './operatorAuth.js';
 import { injectPanelEnv, panelEnv } from './panelHtml.js';
 import {
   articleBelongs,
@@ -580,6 +582,8 @@ export interface AppOptions {
   trackEvent?: (event: AgentEvent) => void;
   /** The Meta app and Graph calls a sign-in uses - the real ones unless a test supplies its own. */
   metaSignIn?: MetaSignInDeps;
+  /** How an operator's session is checked - Supabase and the allow-list unless a test supplies its own. */
+  operatorAuth?: OperatorAuthDeps;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -624,18 +628,15 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json({ error: 'internal server error', traceId }, 500, { [TRACE_HEADER]: traceId });
   });
 
-  // Optional bearer auth on the API (set ADMIN_TOKEN to enable).
-  app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/health' || !config.adminToken) return next();
-    const auth = c.req.header('Authorization') ?? '';
-    if (auth !== `Bearer ${config.adminToken}`) {
-      return c.json({ error: 'unauthorized' }, 401);
-    }
-    return next();
-  });
+  // Every route but health needs an allowed operator's Supabase session.
+  app.use('/api/*', operatorAuth(options.operatorAuth));
 
   // After auth, so a bad token is still a 401 whatever platform it names.
   app.use('/api/*', platformMiddleware(options.loadPlatform));
+
+  // Who is signed in, so the panel can show it. Only the email: the rest of the
+  // Supabase user stays with Supabase.
+  app.get(OPERATOR_PATH, (c) => c.json({ operator: { email: c.get('operator').email } }));
 
   app.get('/api/health', async (c) => {
     if (telemetryCheckPending()) return c.json({ ok: false, error: 'telemetry check pending' }, 503);

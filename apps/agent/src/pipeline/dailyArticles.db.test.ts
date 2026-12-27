@@ -10,12 +10,12 @@ import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
 const scratch = scratchDatabase('agent_daily_articles');
 if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(
-  reachable ? { DATABASE_URL: scratch.url, ADMIN_TOKEN: TEST_ADMIN_TOKEN } : {},
+  reachable ? { DATABASE_URL: scratch.url } : {},
   () => import('../db/pool.js'),
 );
 const { createApp } = await import('../api/server.js');
@@ -41,7 +41,7 @@ import type { ArticleRow } from './types.js';
 
 const SITE = 'sleekdrops';
 const EDITION = 'au';
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 /** A model that needs no credential, so the stub answers wherever the suite runs. */
 const MODEL = 'gemini-2.5-flash';
 
