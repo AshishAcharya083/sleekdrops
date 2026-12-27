@@ -26,7 +26,7 @@ export function requireDeals(platform: Pick<Platform, 'monetisation'>): void {
   if (!offersDeals(platform.monetisation)) throw new DealAdminError(DEALS_UNAVAILABLE_ERROR);
 }
 
-/** The most deals one list reply carries. */
+/** The most deals one list reply carries. Mirrors apps/admin/src/deals.ts (DEALS_LIST_LIMIT). */
 export const MAX_DEALS_LIST_LIMIT = 200;
 
 /** GET /api/deals?limit= */
