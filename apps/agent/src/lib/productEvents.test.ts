@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import {
   AGENT_EVENTS,
   EVENTS_INGEST_TIMEOUT_MS,
+  isTopicApprovedBy,
+  isTopicApprovedFrom,
   isTopicPickedBy,
+  TOPIC_APPROVED_BY,
+  TOPIC_APPROVED_FROM,
   TOPIC_PICKED_BY,
   trackAgentEvent,
   type AgentEvent,
@@ -208,6 +212,29 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.scoutRunCompleted]: [
+    'scout_run_id',
+    'platform_id',
+    'edition_id',
+    'topics_found',
+    'duration_ms',
+    'searches_web_access',
+    'searches_searxng',
+    'recent_period_searches',
+    'recent_period_fallbacks',
+    'app_source',
+  ],
+  [AGENT_EVENTS.topicApproved]: [
+    'topic_id',
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'scout_run_id',
+    'approved_by',
+    'from',
+    'app_source',
+  ],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
@@ -228,6 +255,13 @@ function taxonomyDrift(doc: string): string[] {
 test('only the picker or the waiting order picks a topic', () => {
   for (const by of TOPIC_PICKED_BY) assert.equal(isTopicPickedBy(by), true, by);
   for (const value of ['operator', 'Agent', '', null, undefined]) assert.equal(isTopicPickedBy(value), false, String(value));
+});
+
+test('a topic is approved only by a person or the autopilot, from a suggestion or a draft', () => {
+  for (const by of TOPIC_APPROVED_BY) assert.equal(isTopicApprovedBy(by), true, by);
+  for (const value of ['agent', 'Person', '', null, undefined]) assert.equal(isTopicApprovedBy(value), false, String(value));
+  for (const from of TOPIC_APPROVED_FROM) assert.equal(isTopicApprovedFrom(from), true, from);
+  for (const value of ['approved', 'Draft', '', null, undefined]) assert.equal(isTopicApprovedFrom(value), false, String(value));
 });
 
 test('every event in AGENT_EVENTS is documented with its properties, and every documented event is in AGENT_EVENTS', () => {

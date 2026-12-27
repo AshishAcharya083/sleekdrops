@@ -21,6 +21,7 @@ import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
 import { withDeadline } from '../lib/deadline.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
 import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
@@ -457,17 +458,23 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'edit': {
       const revised = await runEditor(ctx, article, model!, tracker);
-      // The SEO title lives in the brief the assembler builds the page from,
-      // so a revised one goes back there, and onto the title the board shows.
-      const retitled =
-        revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
-          ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
-          : {};
+      // The SEO title and meta description live in the brief the assembler
+      // builds the page from, so revised ones go back there, and a revised
+      // title onto the title the board shows.
+      const outline = article.outline;
+      const retitled = outline && revised.seoTitle && revised.seoTitle !== outline.seoTitle ? revised.seoTitle : null;
+      const redescribed = outline && revised.dek && revised.dek !== outline.dek ? revised.dek : null;
+      const briefChanges = outline && (retitled || redescribed)
+        ? {
+            outline: JSON.stringify({ ...outline, seoTitle: retitled ?? outline.seoTitle, dek: redescribed ?? outline.dek }),
+            ...(retitled ? { title: retitled } : {}),
+          }
+        : {};
       await updateArticle(
         article,
         {
           draft_md: revised.body,
-          ...retitled,
+          ...briefChanges,
           revision_round: article.revision_round + 1,
           // Admin feedback is consumed by exactly one edit pass.
           feedback: null,
@@ -475,8 +482,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         article.feedback ? ['feedback_applied_at'] : [],
       );
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
-        'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
-      }`;
+        retitled ? `, SEO title now "${retitled}"` : ''
+      }${redescribed ? ', meta description revised' : ''}`;
       next = { stage: 'seo_review', status: 'queued' };
       break;
     }
@@ -786,6 +793,7 @@ async function runStageAttempts(
     model = needsModel(article, stage) ? await modelFor(agent, article.platform_id) : null;
   } catch (err) {
     const message = scrubSecrets(err instanceof Error ? err.message : String(err));
+    const { failureClass } = classifyFailure(err);
     await q(
       `INSERT INTO agent_sessions (article_id, platform_id, agent, status, summary, error, attempt, ended_at)
        VALUES ($1, $6, $2, 'failed', $3, $4, $5, now())`,
@@ -794,11 +802,19 @@ async function runStageAttempts(
     await finishArticle(article, {
       status: 'failed',
       error: message,
-      failure_class: classifyFailure(err).failureClass,
+      failure_class: failureClass,
       stage_attempts: 1,
       ...LEASE_RELEASED,
     });
-    console.error(`[pipeline] ${article.id} ${stage} could not start: ${message}`);
+    log.error('stage could not start', {
+      operation: 'run_stage',
+      outcome: 'failed',
+      article_id: article.id,
+      stage,
+      platform_id: article.platform_id,
+      failure_class: failureClass,
+      ...errorLogFields(err),
+    });
     span.fail(message);
     return;
   }
@@ -914,11 +930,19 @@ async function runStageAttempts(
           stage_attempts: attempt,
           ...LEASE_RELEASED,
         });
-        if (committed) onCommitted?.(trackEvent);
-        console.log(
-          `[pipeline] ${article.id} ${stage} done → ${next.stage}/${next.status}: ${summary}` +
-            (attempt > 1 ? ` (recovered on attempt ${attempt})` : ''),
-        );
+        if (!committed) return;
+        onCommitted?.(trackEvent);
+        log.info('stage finished', {
+          operation: 'run_stage',
+          outcome: 'ok',
+          article_id: article.id,
+          stage,
+          platform_id: article.platform_id,
+          next_stage: next.stage,
+          next_status: next.status,
+          attempt,
+          duration_ms: Date.now() - startedAt,
+        });
         return;
       } catch (err) {
         if (err instanceof LeaseLostError) {
@@ -1013,7 +1037,17 @@ async function runStageAttempts(
             stage_attempts: attempt,
             ...LEASE_RELEASED,
           });
-          console.error(`[pipeline] ${article.id} ${stage} FAILED (${failureClass}): ${message}`);
+          log.error('stage failed', {
+            operation: 'run_stage',
+            outcome: 'failed',
+            article_id: article.id,
+            stage,
+            platform_id: article.platform_id,
+            failure_class: failureClass,
+            attempt,
+            duration_ms: Date.now() - startedAt,
+            ...errorLogFields(err),
+          });
           span.fail(message);
           return;
         }
@@ -1034,10 +1068,17 @@ async function runStageAttempts(
         }
 
         const delay = stageRetryDelayMs(attempt);
-        console.warn(
-          `[pipeline] ${article.id} ${stage} transient failure (${signal}) on attempt ${attempt}, ` +
-            `retrying in ${delay}ms: ${message}`,
-        );
+        log.warn('stage retrying after a transient failure', {
+          operation: 'run_stage',
+          outcome: 'failed',
+          article_id: article.id,
+          stage,
+          platform_id: article.platform_id,
+          signal,
+          attempt,
+          retry_in_ms: delay,
+          ...errorLogFields(err),
+        });
         await sleep(delay);
 
         // Re-read rather than retry against the row we claimed: a failed

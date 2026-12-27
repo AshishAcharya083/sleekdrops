@@ -289,7 +289,7 @@ test(
       await agent.waitFor(/"attempt":2/);
       assert.match(agent.output(), new RegExp(`"target":"${DUAL_STACK_HOST}:1"`));
       assert.equal(agent.child.exitCode, null, 'the agent exited instead of waiting for Postgres');
-      assert.doesNotMatch(agent.output(), /\[agent\] fatal/);
+      assert.doesNotMatch(agent.output(), /"message":"agent could not start"/);
     } finally {
       agent.child.kill('SIGKILL');
       await agent.exited;
@@ -338,7 +338,7 @@ test(
       assert.equal(await agent.exited, 143, 'exits with the SIGTERM status from its own handler');
       const took = Date.now() - signalledAt;
       assert.ok(took < 2_000, `exited ${took}ms after SIGTERM, waiting on the telemetry host`);
-      assert.doesNotMatch(agent.output(), /listening|polling/);
+      assert.doesNotMatch(agent.output(), /listening|worker started|collector started/);
     } finally {
       agent.killAll();
       await agent.exited;
@@ -386,7 +386,7 @@ test(
       const res = await fetch(`http://127.0.0.1:${port}/api/health`);
       assert.equal(res.status, 200);
       assert.deepEqual(await res.json(), { ok: true });
-      assert.doesNotMatch(agent.output(), /\[agent\] fatal/);
+      assert.doesNotMatch(agent.output(), /"message":"agent could not start"/);
     } finally {
       agent.child.kill('SIGKILL');
       await agent.exited;
@@ -412,7 +412,7 @@ test(
       Date.now() - startedAt < 25_000,
       'an authentication failure was retried instead of surfacing immediately',
     );
-    assert.match(agent.output(), /\[agent\] fatal/);
+    assert.match(agent.output(), /"message":"agent could not start"/);
     assert.match(agent.output(), /password authentication failed/i);
     assert.doesNotMatch(agent.output(), /retrying/);
   },
@@ -453,7 +453,7 @@ test(
         await migrationsRecorded(scratch.url),
         'the agent served health with no migrations recorded',
       );
-      assert.doesNotMatch(agent.output(), /\[agent\] fatal/);
+      assert.doesNotMatch(agent.output(), /"message":"agent could not start"/);
     } finally {
       agent.child.kill('SIGKILL');
       await agent.exited;
@@ -508,8 +508,8 @@ test(
     );
     const db = new pg.Pool({ connectionString: scratch.url.href, max: 1 });
     try {
-      await agent.waitFor(/post insights polling/);
-      const workerId = /\[worker\] (worker-\S+) polling/.exec(agent.output())?.[1];
+      await agent.waitFor(/insights collector started/);
+      const workerId = /"message":"pipeline worker started".*?"worker_id":"(worker-[^"]+)"/.exec(agent.output())?.[1];
       assert.ok(workerId?.startsWith(`worker-${revision}-`), 'the worker id names the revision');
 
       const insert = (claimedBy: string) =>
@@ -533,7 +533,7 @@ test(
       assert.equal(await agent.exited, 0, 'a clean exit, not a kill');
       const took = Date.now() - signalledAt;
       assert.ok(took < 10_000, `exited ${took}ms after SIGTERM, past Cloud Run's 10 second grace`);
-      assert.match(agent.output(), /released 1 claimed article\(s\) back to the queue/);
+      assert.match(agent.output(), new RegExp(`"message":"released claims at shutdown".*"articles":\\["${mine} \\(`));
 
       const rows = await db.query<{
         id: string;
@@ -582,7 +582,7 @@ test('the migrate CLI waits for the database instead of failing on the first ref
     await migration.waitFor(/database not reachable yet, retrying/);
     await migration.waitFor(/"attempt":2/);
     assert.equal(migration.child.exitCode, null, 'migrate exited instead of waiting for Postgres');
-    assert.doesNotMatch(migration.output(), /\[migrate\] failed/);
+    assert.doesNotMatch(migration.output(), /"message":"migrations failed"/);
   } finally {
     migration.child.kill('SIGKILL');
     await migration.exited;
@@ -625,13 +625,13 @@ test(
       const pending = await fetch(`http://127.0.0.1:${port}/api/health`);
       assert.equal(pending.status, 503);
       assert.deepEqual(await pending.json(), { ok: false, error: 'telemetry check pending' });
-      assert.doesNotMatch(agent.output(), /polling/, 'work started before the telemetry check passed');
+      assert.doesNotMatch(agent.output(), /worker started|collector started/, 'work started before the telemetry check passed');
 
       release();
       await agent.waitFor(/telemetry check passed/);
       const ready = await fetch(`http://127.0.0.1:${port}/api/health`);
       assert.equal(ready.status, 200);
-      await agent.waitFor(/post insights polling/);
+      await agent.waitFor(/insights collector started/);
 
       const sessionId = /"message":"telemetry check passed".*"session_id":"([0-9a-f]{32})"/.exec(agent.output())?.[1];
       assert.ok(sessionId, 'the passed line names the session it checked');
@@ -671,7 +671,7 @@ test(
       const res = await fetch(`http://127.0.0.1:${port}/api/health`);
       assert.equal(res.status, 503);
       assert.deepEqual(await res.json(), { ok: false, error: 'telemetry check pending' });
-      assert.doesNotMatch(agent.output(), /polling|telemetry check passed/);
+      assert.doesNotMatch(agent.output(), /worker started|collector started|telemetry check passed/);
     } finally {
       agent.killAll();
       await agent.exited;

@@ -8,8 +8,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isEditionId, type EditionId } from '../data/editions.ts';
+import { isPostType, type PeakOddsPostType } from './post-types.ts';
 
-export type PeakOddsPostType = 'article' | 'guide' | 'preview';
+export type { PeakOddsPostType };
 
 /**
  * One entry of a post's frontmatter `sources`, as the agent's assembler
@@ -57,7 +58,6 @@ export const POST_ROW_COLUMNS =
 /** Where fetch-content.mjs leaves the rows, relative to the app root (the build's working directory). */
 export const CONTENT_CACHE_FILE = '.content-cache/posts.json';
 
-const POST_TYPES: readonly PeakOddsPostType[] = ['article', 'guide', 'preview'];
 const CALENDAR_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SOURCE_DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
@@ -217,10 +217,6 @@ function isSourceDate(value: unknown): value is string {
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isPostType(value: string): value is PeakOddsPostType {
-  return POST_TYPES.some((postType) => postType === value);
 }
 
 function optionalString(value: unknown): string | undefined {

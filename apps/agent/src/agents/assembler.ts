@@ -32,6 +32,7 @@ import {
   voiceFor,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
+import { citationStyleFor } from '../content/citations.js';
 import {
   appendComplianceFooter,
   type ComplianceHit,
@@ -306,10 +307,12 @@ export async function runAssembler(
   // The sources the page shows, and the markers in the body that point at
   // them. A marker numbered past the end of the list has nothing to link to,
   // so it goes the same way an unresolvable /go/ link does — the sentence
-  // survives, the broken reference does not.
+  // survives, the broken reference does not. A site that cites in plain words
+  // keeps its sources list and loses every marker.
   const citedSources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
+  const linkableMarkers = citationStyleFor(ctx.platform.id) === 'markers' ? citedSources.length : 0;
   // A graphic's JSON is no prose: a one-value array reads as a marker.
-  body = mapOutsideGraphicBlocks(body, (prose) => stripUnresolvedCitations(prose, citedSources.length));
+  body = mapOutsideGraphicBlocks(body, (prose) => stripUnresolvedCitations(prose, linkableMarkers));
   const sources = withGraphicSources(citedSources, graphicSourceUrls(body));
   frontmatter.readTime = estimateReadTime(body);
 

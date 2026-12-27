@@ -43,8 +43,16 @@ test('script, style and comment contents never reach the prompt', () => {
 });
 
 test('block boundaries survive as line breaks', () => {
-  const { text } = htmlToText('<h2>Battery</h2><p>30 hours with ANC on.</p><p>Sony, 2026.</p>');
+  const { text } = htmlToText('<div>Battery</div><p>30 hours with ANC on.</p><p>Sony, 2026.</p>');
   assert.equal(text, 'Battery\n30 hours with ANC on.\nSony, 2026.');
+});
+
+test('a heading keeps its rank, wherever its words begin', () => {
+  const { text } = htmlToText(
+    `<header>Shop</header><h1>Power stations</h1><H2 class="name">
+       <a href="/acme"><span>Acme 3000</span></a></H2><p>2,610 Wh</p><h3></h3><p>In stock</p><hr><h3 id="b">Noise<br>45 dB</h3>`,
+  );
+  assert.deepEqual(text.split(/\s*\n\s*/), ['Shop', '# Power stations', '## Acme 3000', '2,610 Wh', '###', 'In stock', '### Noise', '45 dB']);
 });
 
 test('named and numeric entities both decode, in the title and the body', () => {
@@ -106,6 +114,15 @@ test('a page web access had to cut says so, like one read directly', async () =>
   assert.equal(text, 'The first part.\n\n[truncated at 12000 characters]');
 });
 
+test('a page read directly is cut at the same length, and says so', async () => {
+  const long = 'A long page. '.repeat(1_000);
+  const site: typeof fetch = async () => new Response(`<p>${long}</p>`, { headers: { 'Content-Type': 'text/html' } });
+
+  const { text } = await fetchPageText('https://example.com/long', { fetch: site });
+
+  assert.equal(text, `${long.slice(0, 12_000)}\n\n[truncated at 12000 characters]`);
+});
+
 test('a page web access gives no time for was read just now, and a date it cannot read or still to come is left out', async () => {
   for (const published_at of ['last week', '2026-12-27T00:00:00Z']) {
     const { deps } = pageDeps({
@@ -130,6 +147,18 @@ test('a page web access calls incomplete says so to whoever reads it', async () 
   const { text } = await fetchPageText('https://example.com/app', deps);
 
   assert.equal(text, `Loading prices\n\n[${warning}]`);
+});
+
+test('a note on a page stays on one line, however it comes', async () => {
+  const warnings = ['It may\n- look like\n  a list of results.', 'slow '.repeat(500)];
+  const { deps } = pageDeps({
+    body: { final_url: 'https://example.com/', metadata: { title: 'Page' }, content: 'Loading prices', next_offset: null, warnings },
+  });
+
+  const [, short, long] = (await fetchPageText('https://example.com/', deps)).text.split('\n\n');
+
+  assert.equal(short, '[It may - look like a list of results.]');
+  assert.equal(long.length, 302);
 });
 
 test('a page the site refuses to web access is not tried again from another address', async () => {

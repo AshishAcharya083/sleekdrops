@@ -5,18 +5,15 @@
 import Eyebrow from '@components/listing/Eyebrow.astro';
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 
 interface Props {
   graphic: GraphicOf<'steps'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const { steps } = graphic.data;
-const sourceCount = postSources.length;
 const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps';
 ---
 
@@ -26,7 +23,6 @@ const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
 >
   <ol class="steps">
     {
@@ -36,16 +32,16 @@ const kind = steps.some((step) => step.when !== undefined) ? 'Timeline' : 'Steps
             {step.when && (
               <p class="when">
                 <Eyebrow parts={[]}>
-                  <Cited html={citedTextHtml(step.when, sourceCount)} />
+                  <Cited html={citedTextHtml(step.when)} />
                 </Eyebrow>
               </p>
             )}
             <p class="title">
-              <Cited html={citedTextHtml(step.label, sourceCount)} />
+              <Cited html={citedTextHtml(step.label)} />
             </p>
             {step.detail && (
               <p class="detail">
-                <Cited html={citedTextHtml(step.detail, sourceCount)} />
+                <Cited html={citedTextHtml(step.detail)} />
               </p>
             )}
           </div>

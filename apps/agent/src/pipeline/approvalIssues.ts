@@ -27,6 +27,9 @@ const STYLE_PREFIXES: readonly string[] = [
   ISSUE_PREFIX.scan,
   ISSUE_PREFIX.keyword,
   ISSUE_PREFIX.readability,
+  ISSUE_PREFIX.bettingTerm,
+  // Cleared by the assembly the article has passed since, which strips every marker on a site that writes none.
+  ISSUE_PREFIX.citation,
   // Cleared by the assembly the article has passed since.
   ISSUE_PREFIX.assembly,
 ];

@@ -19,7 +19,7 @@ interface Props {
 }
 
 const { edition, post, editions } = Astro.props;
-const { description } = postMeta(edition, post);
+const meta = postMeta(edition, post);
 const structuredData = [
   articleStructuredData(post, edition, postCanonicalUrl(post, Astro.site)),
   postBreadcrumbStructuredData(post, edition, Astro.site),
@@ -28,8 +28,8 @@ const structuredData = [
 
 <HeadTags
   type="article"
-  title={post.title}
-  description={description}
+  title={meta.title}
+  description={meta.description}
   path={editionHref(post.editionId, post.slug)}
   edition={edition}
   image={postShareImage(post)}

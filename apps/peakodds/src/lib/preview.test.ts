@@ -57,13 +57,14 @@ test('the page model names the start the way the listings do and links the sport
   assert.equal(buildPreview(preview({ sport: 'Basketball' }), KICK_OFF).startLabel, 'Start');
 });
 
-test('article structured data comes from the post, with its edition language and PunterGang as publisher', () => {
+test('article structured data comes from the post, with its edition language, its betting keywords and PunterGang as publisher', () => {
   const url = 'https://peakodds.example/au/harbour-city-v-ridgeway-united';
   assert.deepEqual(articleStructuredData(preview({ description: '' }), { locale: 'en-AU' }, url), {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: 'Harbour City v Ridgeway United: a home streak meets a stubborn defence',
     description: 'Harbour City v Ridgeway United: a home streak meets a stubborn defence',
+    keywords: 'Football betting tips, Football betting preview, Football odds',
     author: { '@type': 'Organization', name: 'PunterGang Editorial Team' },
     datePublished: '2026-11-19',
     dateModified: '2026-11-19',

@@ -5,19 +5,16 @@
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
 import { statTilesView } from '@lib/graphic-view';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'stat-tiles'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const tiles = statTilesView(graphic);
-const sourceCount = postSources.length;
 // Three across at most: four tiles sit two by two.
 const columns = tiles.length === 4 ? 2 : tiles.length;
 const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft)', 'var(--color-paper)'];
@@ -29,7 +26,6 @@ const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={graphic.assumptions}
-  postSources={postSources}
 >
   <ul class="tiles" style={`--tile-columns: ${columns}`}>
     {
@@ -40,11 +36,11 @@ const FILLS = ['var(--color-lime)', 'var(--color-yolk-2)', 'var(--color-sky-soft
           </span>
           <p class="value">{tile.value}</p>
           <p class="label">
-            <Cited html={citedTextHtml(tile.label, sourceCount)} />
+            <Cited html={citedTextHtml(tile.label)} />
           </p>
           {tile.note && (
             <p class="note">
-              <Cited html={citedTextHtml(tile.note, sourceCount)} />
+              <Cited html={citedTextHtml(tile.note)} />
             </p>
           )}
         </li>

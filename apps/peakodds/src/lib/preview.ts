@@ -6,6 +6,7 @@ import { editionHref, type Edition } from '../data/editions.ts';
 import { BYLINE_NAME, SITE_NAME } from '../data/site.ts';
 import { isEventExpired } from './expiry.ts';
 import { sportInSentence, sportSlug, startWords, type StartWords } from './listing.ts';
+import { postKeywords } from './page-meta.ts';
 import { picksIn, splitPreviewBody, type PreviewSegment, type RecognisedPick } from './picks.ts';
 import type { PeakOddsPost } from './posts.ts';
 import { siteUrl } from './site-url.ts';
@@ -38,9 +39,9 @@ export function buildPreview(post: PeakOddsPost, now: Date): PreviewModel {
   };
 }
 
-/** Article structured data for any post, from its own fields. */
+/** Article structured data for any post, from its own fields, with search keywords from its sport and format. */
 export function articleStructuredData(
-  post: Pick<PeakOddsPost, 'title' | 'description' | 'pubDate' | 'updatedDate'>,
+  post: Pick<PeakOddsPost, 'title' | 'description' | 'sport' | 'postType' | 'pubDate' | 'updatedDate'>,
   edition: Pick<Edition, 'locale'>,
   canonicalUrl: string,
 ): Record<string, unknown> {
@@ -49,6 +50,7 @@ export function articleStructuredData(
     '@type': 'Article',
     headline: post.title,
     description: post.description || post.title,
+    keywords: postKeywords(post).join(', '),
     author: { '@type': 'Organization', name: BYLINE_NAME },
     datePublished: post.pubDate,
     dateModified: post.updatedDate ?? post.pubDate,

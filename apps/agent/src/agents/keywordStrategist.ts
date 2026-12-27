@@ -13,6 +13,7 @@
 // before the outliner instead of leaving keyword choice as a side effect of
 // writing a brief.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
+import { BETTING_TERM_LIMITS, BETTING_TERMS } from '../content/bettingTerms.js';
 import { formatSerps, webSearchMany } from '../tools/webSearch.js';
 import {
   editionMarket,
@@ -41,6 +42,28 @@ function audienceRule(ctx: PromptContext): string {
   // "an AU", "a UK": the article follows how the code's first letter is said.
   const article = /^[AEFHILMNORSX]/.test(market.code) ? 'an' : 'a';
   return `${market.adjective} buyers are the audience; include ${article} ${market.code}-qualified variant if it is natural.`;
+}
+
+/**
+ * On a betting site every query is a punter's: a news topic is searched for
+ * its betting angle. A line of its own, ending in a newline, or nothing.
+ */
+function bettingQueryRule(ctx: PromptContext): string {
+  if (ctx.platform.monetisation !== 'betting') return '';
+  return `- Every candidate is a query a punter types, with one betting term in it
+  (${BETTING_TERMS.join(', ')}). A news topic is searched for its betting
+  angle: "series score" becomes "boxing day test betting".
+`;
+}
+
+/** Where a betting site's title options and meta description carry their betting term. */
+function bettingTitleRule(ctx: PromptContext): string {
+  if (ctx.platform.monetisation !== 'betting') return '';
+  return `- titleOptions and metaDescription each carry a natural betting term - one of
+  ${BETTING_TERMS.join(', ')} - at most ${BETTING_TERM_LIMITS['SEO title']} in a title and ${BETTING_TERM_LIMITS['meta description']} in the description, never
+  the same one twice. A news angle takes its betting search: "Boxing Day Test
+  betting: what the series score means for the markets".
+`;
 }
 
 export async function runKeywordStrategist(
@@ -81,7 +104,7 @@ Rules:
   and at least one question phrasing, when they fit the topic.
 - ${audienceRule(ctx)}
 - No brand-name-only queries: we cannot outrank the manufacturer's own page.
-
+${bettingQueryRule(ctx)}
 Return JSON {"candidates": string[]} — ${CANDIDATES_TO_CHECK + 3} to ${CANDIDATES_TO_CHECK + 6} queries, best first.`,
     },
     tracker,
@@ -139,7 +162,7 @@ How to choose:
   for, its format (paragraph for "what is", list for "how", table for
   comparisons), and a 40-60 word answer written to be extracted verbatim.
   Ground it in the dossier — never invent a spec or a price to fill it.
-
+${bettingTitleRule(ctx)}
 Return JSON:
 {"primaryKeyword": string,
  "rationale": string (2-4 sentences: why this beat the others, grounded in the SERPs),

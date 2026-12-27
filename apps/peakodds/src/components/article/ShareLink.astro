@@ -1,17 +1,23 @@
 ---
 // A post's copy-link row under its masthead facts: the page address on a
-// dashed coupon strip with the one Copy control, which copies the canonical URL.
+// dashed coupon strip with the one Copy control, which copies the canonical URL
+// and reports post_link_copied.
 import MonoLabel from '@components/offers/MonoLabel.astro';
 import CopyButton from '@components/ui/CopyButton.astro';
+import type { EditionId } from '@data/editions';
+import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
   /** The post's canonical URL, from postCanonicalUrl. */
   url: string;
   /** What the post is, as it reads mid-sentence: 'preview', 'guide', 'article'. */
   noun: string;
+  post: Pick<PeakOddsPost, 'slug' | 'postType'>;
+  /** The edition whose page it is. */
+  edition: EditionId;
 }
 
-const { url, noun } = Astro.props;
+const { url, noun, post, edition } = Astro.props;
 const { host, pathname } = new URL(url);
 ---
 
@@ -22,7 +28,12 @@ const { host, pathname } = new URL(url);
     </span>
     <code data-copy-source>{host}{pathname}</code>
   </span>
-  <CopyButton kind="text" text={url} label={`Copy link to this ${noun}`} />
+  <CopyButton
+    kind="link"
+    post={{ slug: post.slug, postType: post.postType, edition }}
+    text={url}
+    label={`Copy link to this ${noun}`}
+  />
 </div>
 
 <style>

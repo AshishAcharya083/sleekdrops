@@ -19,8 +19,9 @@ import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
 import { withoutLinkAddresses } from '../lib/markdownText.js';
+import { passagesFor } from '../lib/passages.js';
 import { siteUrl } from '../lib/siteUrl.js';
-import { fetchPageText, type PageRead } from '../tools/webpage.js';
+import { fetchWholePage, inBrackets, type PageReadDeps, type WholePage } from '../tools/webpage.js';
 import { formatSearches, type SerpRead, webSearchMany } from '../tools/webSearch.js';
 import {
   assertEvidenceSufficient,
@@ -45,7 +46,7 @@ import {
   type PromptContext,
   siteContext,
   SOURCE_DISCIPLINE,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -176,7 +177,7 @@ function fallbackQuery(key: StratumKey, title: string, market: EditionMarket | n
     case 'primary':
       return `${title} specifications official site`;
     case 'expert':
-      return `${title} review tested measured gsmarena notebookcheck`;
+      return `${title} independent review tested measured`;
     case 'owner':
       return `${title} problems after 6 months owner reviews${prefixed(localSources(market)?.ownerSite)}`;
     case 'price':
@@ -240,34 +241,37 @@ const RESULTS_PER_SEARCH = 5;
 const PAGES_READ_PER_SEARCH = 2;
 /** Pages read at once, so a sweep does not open twenty connections in one go. */
 const PAGE_READS_AT_ONCE = 4;
-/** How much of each page's text reaches the evidence prompt. */
-const PAGE_EXCERPT_CHARS = 1_500;
+/** How much of each page's text reaches the evidence prompt, taken where the page speaks to its search. */
+const PAGE_EXCERPT_CHARS = 6_000;
 
 /** What a research sweep reaches, each defaulting to the real call. */
-export interface SweepDeps {
+export interface SweepDeps extends PageReadDeps {
   search?: (queries: string[], maxResults: number) => Promise<SerpRead[]>;
-  readPage?: (url: string) => Promise<Pick<PageRead, 'text' | 'readAt' | 'published'>>;
+  readPage?: (url: string) => Promise<SweptPage>;
 }
 
+type SweptPage = Pick<WholePage, 'text' | 'readAt' | 'published' | 'notes'>;
+
 /**
- * One research sweep: the searches, then the full text of the top results of
- * each, filed beside their snippets with the moment it was read. A page that
- * fails to load keeps its snippet only, and a page two searches share is read
- * once. Of the days the search and the page give, the later one stands: a page
- * that is kept current can still carry the day it first went up.
+ * One research sweep: the searches, then the top results of each opened, and
+ * what they say about that search filed beside their snippets with the moment
+ * they were read. A page that fails to load keeps its snippet only, and a page
+ * two searches share is read once. Of the days the search and the page give,
+ * the later one stands: a page that is kept current can still carry the day it
+ * first went up.
  */
 export async function researchSweep(queries: string[], deps: SweepDeps = {}): Promise<SerpRead[]> {
   const search = deps.search ?? webSearchMany;
-  const readPage = deps.readPage ?? fetchPageText;
+  const readPage = deps.readPage ?? ((url: string) => fetchWholePage(url, deps));
   const searches = await search(queries, RESULTS_PER_SEARCH);
   const urls = [...new Set(searches.flatMap((s) => s.results.slice(0, PAGES_READ_PER_SEARCH).map((hit) => hit.url)))];
-  const pages = new Map<string, Pick<PageRead, 'text' | 'readAt' | 'published'>>();
+  const pages = new Map<string, SweptPage>();
   const readTurn = atMostAtOnce(PAGE_READS_AT_ONCE);
   const reads = await Promise.allSettled(
     urls.map(async (url) => {
       const page = await readTurn(() => readPage(url));
-      const text = excerpt(withoutLinkAddresses(page.text), PAGE_EXCERPT_CHARS);
-      if (text) pages.set(url, { ...page, text });
+      const text = withoutLinkAddresses(page.text);
+      if (text.trim()) pages.set(url, { ...page, text });
     }),
   );
   const unread = reads.filter((read) => read.status === 'rejected');
@@ -280,7 +284,9 @@ export async function researchSweep(queries: string[], deps: SweepDeps = {}): Pr
       const page = i < PAGES_READ_PER_SEARCH ? pages.get(hit.url) : undefined;
       if (!page) return hit;
       const published = [hit.published, page.published].filter((day) => day !== undefined).sort().at(-1);
-      return { ...hit, ...(published ? { published } : {}), page: { text: page.text, readAt: page.readAt } };
+      const said = excerpt(passagesFor(s.query, page.text, PAGE_EXCERPT_CHARS) ?? page.text, PAGE_EXCERPT_CHARS);
+      const text = [said, ...inBrackets(page.notes)].join(' ');
+      return { ...hit, ...(published ? { published } : {}), page: { text, readAt: page.readAt } };
     }),
   }));
 }
@@ -307,10 +313,11 @@ export function groupEvidence(planned: PlannedStratum[], searches: SerpRead[]): 
  * Derived from the stratum rather than from the plan the first pass wrote,
  * which is the point: the first plan is the thing that came up short, so
  * re-running its phrasing buys another set of the same results. These name
- * the sources the stratum is actually gathered from - the protocol-publishing
- * outlets for expert, the owner corpora for owner - because a stratum comes up
- * thin far more often from asking the wrong question than from the evidence
- * not existing.
+ * what the stratum is actually gathered from - tests and expert reviews for
+ * expert, the owner corpora for owner - because a stratum comes up thin far
+ * more often from asking the wrong question than from the evidence not
+ * existing. The expert ones name no outlet: a phone lab has nothing to say
+ * about a power station or a returns policy.
  */
 export function resweepQueries(
   stratum: string,
@@ -323,10 +330,7 @@ export function resweepQueries(
     case 'primary':
       return [`${title} official specifications press release`, `${title} RRP${where} official announcement`];
     case 'expert':
-      return [
-        `${title} gsmarena review battery test screen brightness`,
-        `${title} notebookcheck OR dxomark OR displaymate OR ifixit measured`,
-      ];
+      return [`${title} independent test results measured`, `${title} expert review analysis findings`];
     case 'owner':
       return [`${title} problems reddit owners`, `${title} ${local?.ownerSite ?? 'owner'} reviews complaints`];
     case 'price':
@@ -506,7 +510,7 @@ export async function runResearcher(
   const sports = sportsEvidence(ctx);
   const defaults = sports ? sportsSearchPlan(article.title) : undefined;
   const strata = defaults ?? strataFor(market);
-  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
+  const sources = sourceDiscipline(ctx.platform);
 
   // Pass 1: plan the searches, one set per stratum. Asking for a single list
   // is what produced a single kind of evidence.
@@ -860,7 +864,7 @@ export async function runTargetedResweep(
   deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
   const sports = sportsEvidence(ctx);
-  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
+  const sources = sourceDiscipline(ctx.platform);
   const planned = sports
     ? sportsSearchPlan(article.title).filter((entry) => shortfalls.some((gap) => gap.stratum === entry.key))
     : resweepPlan(shortfalls, article.title, editionMarket(ctx.edition));

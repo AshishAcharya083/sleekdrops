@@ -28,6 +28,8 @@ export const AGENT_EVENTS = {
   dailyAutoTopicEnabled: 'daily_auto_topic_enabled',
   dailyArticleScheduled: 'daily_article_scheduled',
   dailyArticlePublished: 'daily_article_published',
+  scoutRunCompleted: 'scout_run_completed',
+  topicApproved: 'topic_approved',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -86,6 +88,49 @@ export interface AgentEventProperties {
   };
   [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties & { picked_by: TopicPickedBy };
   [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
+  [AGENT_EVENTS.scoutRunCompleted]: {
+    scout_run_id: string;
+    platform_id: string;
+    edition_id: string;
+    topics_found: number;
+    duration_ms: number;
+    /** Searches web access answered. */
+    searches_web_access: number;
+    /** Searches SearXNG answered. */
+    searches_searxng: number;
+    /** Queries searched within the recent period they name ("this week", "this month"). */
+    recent_period_searches: number;
+    /** Of those, how many were asked again without the period, because it found nothing or failed. */
+    recent_period_fallbacks: number;
+  };
+  [AGENT_EVENTS.topicApproved]: Pick<ArticleRow, 'edition_id' | 'post_type'> & {
+    topic_id: string;
+    article_id: string;
+    platform_id: string;
+    /** The scout run that found the topic; null for a topic a person wrote. */
+    scout_run_id: string | null;
+    approved_by: TopicApprovedBy;
+    /** What the topic was before: a scout's suggestion or a person's draft. */
+    from: TopicApprovedFrom;
+  };
+}
+
+/** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
+export const TOPIC_APPROVED_BY = ['person', 'autopilot'] as const;
+
+export type TopicApprovedBy = (typeof TOPIC_APPROVED_BY)[number];
+
+export function isTopicApprovedBy(value: unknown): value is TopicApprovedBy {
+  return TOPIC_APPROVED_BY.some((by) => by === value);
+}
+
+/** The topic statuses an article can be started from. */
+export const TOPIC_APPROVED_FROM = ['suggested', 'draft'] as const;
+
+export type TopicApprovedFrom = (typeof TOPIC_APPROVED_FROM)[number];
+
+export function isTopicApprovedFrom(value: unknown): value is TopicApprovedFrom {
+  return TOPIC_APPROVED_FROM.some((from) => from === value);
 }
 
 /** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */

@@ -15,7 +15,9 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
-import { fetchPageText } from '../tools/webpage.js';
+import { withoutLinkAddresses } from '../lib/markdownText.js';
+import { passagesFor } from '../lib/passages.js';
+import { fetchPageText, fetchWholePage, inBrackets, PAGE_TEXT_CHARS, type PageRead, type PageReadDeps } from '../tools/webpage.js';
 import { publishedLine, webSearch as searchWeb, type WebSearchDeps } from '../tools/webSearch.js';
 
 /** MCP server name — the `mcp__<server>__<tool>` prefix the CLI allows on. */
@@ -40,6 +42,10 @@ Use these to confirm specifics — prices, model numbers, specs, release dates,
 availability — and to catch anything in your context that is stale or wrong.
 Prefer the primary source (a manufacturer's spec page, a retailer's listing, a
 standards body) over any article about it.
+
+read_page cuts a long page short, often before the part you came for. Name what
+you are looking for in its find field and you get the parts of the page that
+mention it instead, with … where something is left out.
 
 A result or page shows the day it was published where that is known. That can be
 the day it first went up, not the day it last changed: an old news story is
@@ -103,16 +109,28 @@ const readPage = (deps: VerificationDeps) =>
       'to read a claim in its own source instead of trusting a snippet.',
     {
       url: z.string().url().describe('The full http(s) URL of the page to read.'),
+      find: z
+        .string()
+        .optional()
+        .describe('What you are looking for on the page, in a few words, e.g. "battery life measured hours". A long page then gives the parts that mention it instead of its beginning.'),
     },
-    AsyncResource.bind(async ({ url }) => {
+    AsyncResource.bind(async ({ url, find }) => {
       try {
-        const page = await fetchPageText(url, deps);
+        const page = find?.trim() ? await partsOfPage(url, find.trim(), deps) : await fetchPageText(url, deps);
         return text(`${page.title || page.url}\n${page.url}\n${publishedLine(page, '')}Read at: ${page.readAt}\n\n${page.text}`);
       } catch (err) {
         return failure(`read_page failed for ${url}: ${errorText(err)}`);
       }
     }),
   );
+
+/** The page with the parts of it that mention `find` for its text. */
+async function partsOfPage(url: string, find: string, deps: PageReadDeps): Promise<PageRead> {
+  const { notes, ...page } = await fetchWholePage(url, deps);
+  const parts = passagesFor(find, withoutLinkAddresses(page.text), PAGE_TEXT_CHARS);
+  const said = parts ?? `Nothing was found on this page for "${find}". Read it without find to see its beginning.`;
+  return { ...page, text: [said, ...inBrackets(notes)].join('\n\n') };
+}
 
 /**
  * A fresh server instance per run. `createSdkMcpServer` hands the SDK a live

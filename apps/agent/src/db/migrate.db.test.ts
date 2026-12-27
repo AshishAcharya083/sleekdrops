@@ -28,6 +28,14 @@ after(async () => {
   if (reachable) await scratch.drop();
 });
 
+/** The migrations the captured lines say were applied, one per `migration applied` line. */
+function appliedIn(lines: string[]): string[] {
+  return lines.flatMap((line) => {
+    const parsed: { message?: string; migration?: string } = JSON.parse(line);
+    return parsed.message === 'migration applied' && parsed.migration ? [parsed.migration] : [];
+  });
+}
+
 async function recordedMigrations(): Promise<{ name: string; applied_at: Date }[]> {
   return q('SELECT name, applied_at FROM schema_migrations ORDER BY name');
 }
@@ -45,10 +53,7 @@ test('concurrent migrations of an empty database apply each file exactly once', 
     recorded.map((row) => row.name),
     MIGRATION_FILES,
   );
-  assert.deepEqual(
-    logged.lines.filter((line) => line.startsWith('[migrate] applied')).sort(),
-    MIGRATION_FILES.map((file) => `[migrate] applied ${file}`),
-  );
+  assert.deepEqual(appliedIn(logged.lines).sort(), MIGRATION_FILES);
 
   const again = captureConsole(['log']);
   try {

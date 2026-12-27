@@ -93,9 +93,13 @@ const callAgent: StageCall = async function (
     case 'seo_review':
       return runSeoReviewer(ctx, article, model!, tracker);
     case 'edit': {
-      // Shown as the markdown it is, with a revised SEO title above it as the editor wrote it.
+      // Shown as the markdown it is, with a revised SEO title and meta description above it as the editor wrote them.
       const revised = await runEditor(ctx, article, model!, tracker);
-      return revised.seoTitle ? `SEO title: ${revised.seoTitle}\n\n${revised.body}` : revised.body;
+      const fields = [
+        revised.seoTitle ? `SEO title: ${revised.seoTitle}` : '',
+        revised.dek ? `Meta description: ${revised.dek}` : '',
+      ].filter(Boolean);
+      return [...fields, revised.body].join('\n\n');
     }
     case 'assemble': {
       // The same graphics check and repair the pipeline runs, on a copy: nothing it changes is stored.

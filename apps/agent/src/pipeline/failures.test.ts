@@ -9,6 +9,7 @@ import { EvidenceGateError, NoProductsError } from '../content/evidence.js';
 import { MissingConfigError } from '../lib/missingConfigError.js';
 import { classifyFailure, FAILURE_CLASSES, isFailureClass, MAX_STAGE_ATTEMPTS, stageRetryDelayMs } from './failures.js';
 import { dossierCheck } from '../agents/researcher.js';
+import { EngineAnswerCutError } from '../llm/claude.js';
 import { extractJson, repromptJson, requireKeys, type ShapeCheck } from '../llm/index.js';
 import { assertSearchWorked } from '../tools/searchOutage.js';
 
@@ -139,6 +140,10 @@ test('an engine that hangs or falls over is transient', () => {
     assert.equal(verdict.failureClass, 'transient', message);
     assert.equal(verdict.signal, 'engine', message);
   }
+});
+
+test('an answer the engine cut off is transient', () => {
+  assert.deepEqual(classifyFailure(new EngineAnswerCutError()), { failureClass: 'transient', signal: 'engine' });
 });
 
 test('a dossier too thin to write from is a verdict on the content - another gather reaches the same count', () => {

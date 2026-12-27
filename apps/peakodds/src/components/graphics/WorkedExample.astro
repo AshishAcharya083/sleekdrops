@@ -5,19 +5,16 @@
 // as written; nothing here computes money.
 import { citedTextHtml } from '@lib/markdown';
 import type { GraphicOf } from '@lib/graphic-spec';
-import type { PostSource } from '@lib/posts';
 import Cited from './Cited.astro';
 import GraphicFrame from './GraphicFrame.astro';
 import GraphicTag from './GraphicTag.astro';
 
 interface Props {
   graphic: GraphicOf<'worked-example'>;
-  postSources?: readonly PostSource[];
 }
 
-const { graphic, postSources = [] } = Astro.props;
+const { graphic } = Astro.props;
 const { lines, result } = graphic.data;
-const sourceCount = postSources.length;
 ---
 
 <GraphicFrame
@@ -27,7 +24,6 @@ const sourceCount = postSources.length;
   alt={graphic.alt}
   sources={graphic.sources}
   assumptions={[]}
-  postSources={postSources}
   notes={['Every figure here is made up by PunterGang to show the working.']}
 >
   <div class="body">
@@ -36,7 +32,7 @@ const sourceCount = postSources.length;
         graphic.assumptions.map((assumption) => (
           <li class="input">
             <span class="input-text">
-              <Cited html={citedTextHtml(assumption, sourceCount)} />
+              <Cited html={citedTextHtml(assumption)} />
             </span>
             <GraphicTag tone="assumption" />
           </li>
@@ -49,16 +45,16 @@ const sourceCount = postSources.length;
           lines.map((line) => (
             <div class="line">
               {/* No whitespace before the colon dt::after adds. */}
-              <dt><Cited html={citedTextHtml(line.label, sourceCount)} /></dt>
+              <dt><Cited html={citedTextHtml(line.label)} /></dt>
               <dd>
-                <Cited html={citedTextHtml(line.working, sourceCount)} />
+                <Cited html={citedTextHtml(line.working)} />
               </dd>
             </div>
           ))
         }
       </dl>
       <p class="result">
-        <Cited html={citedTextHtml(result, sourceCount)} />
+        <Cited html={citedTextHtml(result)} />
       </p>
     </div>
   </div>

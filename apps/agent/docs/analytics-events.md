@@ -21,6 +21,7 @@ Every event goes through `trackAgentEvent` in [`src/lib/productEvents.ts`](../sr
 - **Ids, counts and enums only.** No draft text, title, keyword or validator message is ever a property.
   The assembly events and `article_approval_decided` count under the article's id as their `distinct_id`, so the events of one article join as one person in a funnel.
   The daily publishing events count under the platform's id instead, so one site's `daily_auto_topic_enabled`, `daily_article_scheduled` and `daily_article_published` join as one funnel.
+  So do the topic scout's: one site's `scout_run_completed` and `topic_approved` join as one funnel.
 
 ## `app_source`
 
@@ -119,4 +120,43 @@ With `daily_article_scheduled` it says whether a site with daily publishing on g
 | `article_id` | The daily article that went live. |
 | `edition_id` | The edition it was written for. |
 | `post_type` | The article's post type. |
+| `app_source` | `agent`. |
+
+### `scout_run_completed`
+
+Fires when a topic scout run has finished: its `done` update to `scout_runs` has committed and its session is closed ([`src/pipeline/scout.ts`](../src/pipeline/scout.ts), `runClaimedScout`).
+It is sent beside one `scout run finished` info line (`operation` `scout_run`, `outcome` `ok`) with the same ids, `duration_ms` and `topics_found`.
+A run that failed sends nothing (its `scout run failed` error line reports it), and neither does one that met the Claude usage hold and went back to the queue.
+No query text, title or keyword is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `scout_run_id` | The scout run's id. |
+| `platform_id` | The site it scouted, also its `distinct_id`. |
+| `edition_id` | The edition it scouted for. |
+| `topics_found` | How many new topics it saved. |
+| `duration_ms` | How long the run took, from its claim being picked up to its outcome being written. |
+| `searches_web_access` | How many of its searches the web access service answered. |
+| `searches_searxng` | How many SearXNG answered. |
+| `recent_period_searches` | How many queries were searched within the recent period they name, such as "this week" or "this month". A betting site's queries are never limited, so it reports `0`. |
+| `recent_period_fallbacks` | Of those, how many were asked again without the period because the period found nothing or the search failed. |
+| `app_source` | `agent`. |
+
+### `topic_approved`
+
+Fires once for each topic that becomes an article through `createArticleFromTopic` ([`src/pipeline/topicArticle.ts`](../src/pipeline/topicArticle.ts)), after the write has committed: from `POST /api/topics/approve` and `POST /api/topics/:id/approve` once the statement has resolved ([`src/api/server.ts`](../src/api/server.ts)), and from the daily scheduler once its transaction has committed ([`src/pipeline/scheduler.ts`](../src/pipeline/scheduler.ts)).
+Nothing is sent for a topic that was no longer waiting, so no article was started.
+It counts under the platform's id, so with `scout_run_completed` it says how many of a site's scouted topics are taken up, by a person or by the site itself.
+It differs from the admin panel's `Topic Approved`, which stays as it is: that one fires in the panel once per approve action, with the number of topics in `count`, and only for a person's approval, while this one fires once per article the agent actually started, the ones the daily scheduler starts included, and names the scout run behind it.
+
+| Property | Value |
+| --- | --- |
+| `topic_id` | The topic that was approved. |
+| `article_id` | The article it started. |
+| `platform_id` | The site, also its `distinct_id`. |
+| `edition_id` | The edition the article is written for. |
+| `post_type` | The article's post type, such as `guide` or `preview`. |
+| `scout_run_id` | The scout run that found the topic; `null` for a topic a person wrote. |
+| `approved_by` | `person` from the admin routes, `autopilot` from the daily scheduler. |
+| `from` | `suggested` for a scout's suggestion, `draft` for a person's draft topic. |
 | `app_source` | `agent`. |

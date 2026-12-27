@@ -8,6 +8,7 @@
 // every item it touches ends in a public post, so nothing here retries
 // forever, and nothing that fails writes what it was authenticating with.
 import { config } from '../config.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { databaseErrorSummary } from '../lib/telemetryPrivacy.js';
@@ -339,16 +340,18 @@ export function startDistributionWorker(): void {
     if (ticking) return;
     ticking = true;
     void distributionTick()
-      .catch((err) => console.error('[distribution] tick failed:', err))
+      .catch((err: unknown) =>
+        log.error('distribution tick failed', { operation: 'distribution_tick', outcome: 'failed', ...errorLogFields(err) }),
+      )
       .finally(() => {
         ticking = false;
       });
   }, config.distribution.pollMs);
   interval.unref();
-  console.log(
-    `[distribution] queue worker polling every ${config.distribution.pollMs}ms ` +
-      `(readiness window ${READINESS_WINDOW_SECONDS}s)`,
-  );
+  log.info('distribution worker started', {
+    poll_ms: config.distribution.pollMs,
+    readiness_window_seconds: READINESS_WINDOW_SECONDS,
+  });
 }
 
 export function stopDistributionWorker(): void {

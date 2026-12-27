@@ -87,7 +87,7 @@ const railLabel = 'The range and offer';
         )
       }
       {post.description && <p class="lede">{post.description}</p>}
-      <ShareLink url={canonicalUrl} noun="preview" />
+      <ShareLink url={canonicalUrl} noun="preview" post={post} edition={edition.id} />
     </Masthead>
     <div class="wrap">
       <div class="pv">

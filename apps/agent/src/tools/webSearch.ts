@@ -19,7 +19,7 @@ import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
 import type { PageRead } from './webpage.js';
-import { noteSearch, noteWebAccessTrouble } from './webUse.js';
+import { notePeriodSearch, noteSearch, noteWebAccessTrouble } from './webUse.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -53,7 +53,7 @@ export interface SearchHit {
   content: string;
   /** The day the result is dated, YYYY-MM-DD, or only its month or year when no more is known. */
   published?: string;
-  /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
+  /** What a caller read from the page itself: the parts of its text the caller chose, on one line. Absent when only the snippet is known. */
   page?: Pick<PageRead, 'text' | 'readAt'>;
 }
 
@@ -292,9 +292,11 @@ async function searchPeriodFirst<T>(wanted: Search<T>, deps: WebSearchDeps): Pro
   if (within) {
     try {
       const recent = await search(wanted, deps);
+      notePeriodSearch(recent.hits.length === 0);
       if (recent.hits.length > 0) return recent;
       log.info('nothing found within the period; asking without it', { period: within });
     } catch (err) {
+      notePeriodSearch(true);
       log.warn('search within the period failed; asking without it', { period: within, error: errorText(err) });
     }
   }
@@ -475,7 +477,7 @@ export function formatSearches(searches: SerpRead[]): string {
               .map(
                 (r) =>
                   `- ${r.title}\n  URL: ${r.url}\n${publishedLine(r, '  ')}  ${excerpt(r.content, SNIPPET_CHARS)}` +
-                  (r.page ? `\n  Page text (read at ${r.page.readAt}): ${r.page.text}` : ''),
+                  (r.page ? `\n  Page text (read at ${r.page.readAt}, … where parts are left out): ${r.page.text}` : ''),
               )
               .join('\n')),
     )
