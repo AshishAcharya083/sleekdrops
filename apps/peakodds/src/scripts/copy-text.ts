@@ -7,10 +7,13 @@
 // A click writes the text to the clipboard and shows 'Copied'. When the
 // clipboard is missing or refuses, the text is selected instead and the status
 // says to copy it by hand. A button marked data-copy-kind="promo" copies an
-// offer's promo code and reports promo_copy either way; data-copy-kind="text"
-// reports nothing.
+// offer's promo code and reports promo_copy either way; data-copy-kind="link"
+// copies a post's share link and reports post_link_copied either way, with how
+// it was copied; data-copy-kind="text" reports nothing.
+import { isEditionId } from '../data/editions.ts';
 import { EVENTS, trackEvent, type EventQueue } from '../lib/analytics-events.ts';
 import { isOfferPlacement } from '../lib/offer-placements.ts';
+import { isPostType } from '../lib/post-types.ts';
 import { COPY_STATUS_TEXT, createCopyControl, type CopyState, type CopyTimers } from '../lib/copy-state.ts';
 
 type ClipboardWriter = Pick<Clipboard, 'writeText'>;
@@ -53,6 +56,7 @@ function wireCopyButton(button: HTMLButtonElement, deps: WiringDeps): void {
     if (!copied) selectContents(source);
     control.settle(copied ? 'copied' : 'fallback');
     trackPromoCopy(button, deps.trackEvent);
+    trackPostLinkCopy(button, copied, deps.trackEvent);
   };
   button.addEventListener('click', () => void copy());
   render('idle', button, status);
@@ -89,4 +93,15 @@ function trackPromoCopy(button: HTMLElement, send: WiringDeps['trackEvent']): vo
   const { copyKind, offerSlug, offerPlacement } = button.dataset;
   if (copyKind !== 'promo' || !offerSlug || !isOfferPlacement(offerPlacement)) return;
   send(EVENTS.promoCopy, { slug: offerSlug, placement: offerPlacement });
+}
+
+function trackPostLinkCopy(button: HTMLElement, copied: boolean, send: WiringDeps['trackEvent']): void {
+  const { copyKind, postSlug, postType, postEdition = '' } = button.dataset;
+  if (copyKind !== 'link' || !postSlug || !isPostType(postType) || !isEditionId(postEdition)) return;
+  send(EVENTS.postLinkCopied, {
+    slug: postSlug,
+    post_type: postType,
+    edition: postEdition,
+    method: copied ? 'clipboard' : 'manual',
+  });
 }

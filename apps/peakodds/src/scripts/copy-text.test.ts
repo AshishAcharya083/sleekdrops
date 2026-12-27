@@ -120,6 +120,45 @@ test('copying text that is not a promo code reports nothing', async () => {
   assert.deepEqual(run.tracked, []);
 });
 
+const LINK_BUTTON = {
+  'data-copy-kind': 'link',
+  'data-post-slug': 'boxing-day-test-preview',
+  'data-post-type': 'preview',
+  'data-post-edition': 'global',
+};
+
+test("copying a post's share link reports post_link_copied with how it was copied, never the URL", async () => {
+  const cases = [
+    { clipboard: fakeClipboard(), method: 'clipboard' },
+    { clipboard: fakeClipboard({ refuses: true }), method: 'manual' },
+    { clipboard: null, method: 'manual' },
+  ] as const;
+  for (const { clipboard, method } of cases) {
+    const { page, button } = coupon(LINK_BUTTON);
+    button.dataset.copyText = 'https://puntergang.com/global/boxing-day-test-preview';
+    const run = deps(clipboard);
+    wireCopyButtons(asParentNode(page), run.deps);
+    button.click();
+    await settled();
+    assert.deepEqual(
+      run.tracked,
+      [[EVENTS.postLinkCopied, { slug: 'boxing-day-test-preview', post_type: 'preview', edition: 'global', method }]],
+      method,
+    );
+  }
+});
+
+test('a share link missing its post hooks, or naming an unknown post type or edition, reports nothing', async () => {
+  for (const broken of [{ 'data-post-slug': '' }, { 'data-post-type': 'review' }, { 'data-post-edition': 'uk' }]) {
+    const { page, button } = coupon({ ...LINK_BUTTON, ...broken });
+    const run = deps(fakeClipboard());
+    wireCopyButtons(asParentNode(page), run.deps);
+    button.click();
+    await settled();
+    assert.deepEqual(run.tracked, [], JSON.stringify(broken));
+  }
+});
+
 test('wiring the page twice copies once per click', async () => {
   const { page, button } = coupon();
   const clipboard = fakeClipboard();
