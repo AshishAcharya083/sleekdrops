@@ -11,12 +11,13 @@
 import { z } from 'zod';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
-import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import { APPROVAL_FIELDS, type ApprovalEdit, GRAPHIC_APPROVAL_FIELD, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
 import { type CitationStyle, citationStyleFor } from '../content/citations.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
 import { GRAPHIC_FENCE } from '../content/graphics.js';
 import type { OfferEvidence } from '../content/offers.js';
+import { KEY_TAKEAWAYS } from '../content/readability.js';
 import type { MonetisationMode } from '../platform/types.js';
 import { type PromptContext, siteContext, sourceDiscipline } from './context.js';
 
@@ -168,7 +169,7 @@ ${markers ? `- When a fact is right and only its citation marker is wrong, cut t
   sentence to read well. A heading, and the page's own title and dek, can be
   reworded, never emptied.
 - A block that starts with \`\`\`${GRAPHIC_FENCE} is what the site draws a graphic from. Its
-  words are edited with the field "graphic" and the rules above. Copy "original"
+  words are edited with the field "${GRAPHIC_APPROVAL_FIELD}" and the rules above. Copy "original"
   from between two quotation marks of its title, alt or data: all that stands
   there, or a part. The alt says again what the data shows, so a claim in one is
   nearly always in the other. The same words are edited in both at once, other
@@ -181,8 +182,8 @@ ${markers ? `- When a fact is right and only its citation marker is wrong, cut t
   it. Words that point to what is gone, or count it ("Five prices"), then have to
   go as well.
 - A graphic goes when its title is cut whole, and also when its alt is: say a
-  wrong alt shorter instead. The key takeaways never go and keep at least two
-  points, and a graphic that is all there is under a heading stays.
+  wrong alt shorter instead. The key takeaways never go and keep at least
+  ${KEY_TAKEAWAYS.leastPoints} points, and a graphic that is all there is under a heading stays.
 Edit only what you called open or listed as a problem. The tags, the image
 description, the sources and the facts printed beside the body cannot be edited:
 list what is wrong there. When cutting would leave the page without its point,

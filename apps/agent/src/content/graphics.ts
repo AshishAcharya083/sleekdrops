@@ -166,7 +166,9 @@ const issue = (ctx: z.RefinementCtx, path: (string | number)[], message: string)
 
 // ------------------------------------------------------------------ data schemas
 
-const keyTakeawaysData = z.object({ points: z.array(text(200)).min(2).max(5) }).strict();
+const keyTakeawaysData = z
+  .object({ points: z.array(text(200)).min(KEY_TAKEAWAYS.leastPoints).max(KEY_TAKEAWAYS.maxPoints) })
+  .strict();
 
 const statTilesData = z
   .object({

@@ -136,8 +136,8 @@ cuts words or says the same thing shorter without the part that is wrong.
   it. Words that point to what is gone, or count it ("Five prices"), then have to
   go as well.
 - A graphic goes when its title is cut whole, and also when its alt is: say a
-  wrong alt shorter instead. The key takeaways never go and keep at least two
-  points, and a graphic that is all there is under a heading stays.
+  wrong alt shorter instead. The key takeaways never go and keep at least
+  2 points, and a graphic that is all there is under a heading stays.
 Edit only what you called open or listed as a problem. The tags, the image
 description, the sources and the facts printed beside the body cannot be edited:
 list what is wrong there. When cutting would leave the page without its point,

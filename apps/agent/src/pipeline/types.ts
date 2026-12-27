@@ -156,8 +156,10 @@ export function isApprovalDecision(value: unknown): value is ApprovalDecision {
   return APPROVAL_DECISIONS.some((decision) => decision === value);
 }
 
-/** The parts of a page the approver may cut or say shorter. "graphic" is the words of the graphics in its body. */
-export const APPROVAL_FIELDS = ['title', 'dek', 'body', 'graphic'] as const;
+/** The field of an edit to the words the graphics in a page's body print. */
+export const GRAPHIC_APPROVAL_FIELD = 'graphic';
+/** The parts of a page the approver may cut or say shorter. */
+export const APPROVAL_FIELDS = ['title', 'dek', 'body', GRAPHIC_APPROVAL_FIELD] as const;
 
 export type ApprovalField = (typeof APPROVAL_FIELDS)[number];
 
