@@ -91,10 +91,23 @@ export async function ensureDataApiRoles(): Promise<void> {
 
 /** Run `sql` as the publishable key (role anon) in a transaction that is rolled back. */
 export async function asAnon<T extends QueryResultRow>(sql: string): Promise<T[]> {
+  return asDataApiRole<T>('anon', sql);
+}
+
+/**
+ * Run `sql` as any signed-in Supabase user (role authenticated) in a
+ * transaction that is rolled back: every Google account that signs in to the
+ * admin, allowed or not, reaches the Data API as this role.
+ */
+export async function asAuthenticated<T extends QueryResultRow>(sql: string): Promise<T[]> {
+  return asDataApiRole<T>('authenticated', sql);
+}
+
+async function asDataApiRole<T extends QueryResultRow>(role: 'anon' | 'authenticated', sql: string): Promise<T[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE anon');
+    await client.query(`SET LOCAL ROLE ${role}`);
     return (await client.query<T>(sql)).rows;
   } finally {
     await client.query('ROLLBACK');
