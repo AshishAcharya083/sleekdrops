@@ -39,6 +39,7 @@ export const AGENT_EVENTS = {
   puntergangArticleWritten: 'puntergang_article_written',
   puntergangArticlePublished: 'puntergang_article_published',
   researchFactsFound: 'research_facts_found',
+  dealRebuildDispatched: 'deal_rebuild_dispatched',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -170,6 +171,10 @@ export interface AgentEventProperties {
       /** Facts record_fact turned away, for every reason. */
       refused: number;
     };
+  [AGENT_EVENTS.dealRebuildDispatched]: {
+    platform_id: string;
+    reason: DealRebuildReason;
+  };
 }
 
 /** How many facts record_fact turned away for each reason, one `refused_<reason>` count per FACT_REFUSALS entry. */
@@ -200,6 +205,19 @@ export type TopicPickedBy = (typeof TOPIC_PICKED_BY)[number];
 
 export function isTopicPickedBy(value: unknown): value is TopicPickedBy {
   return TOPIC_PICKED_BY.some((by) => by === value);
+}
+
+/**
+ * Why a deals site was rebuilt: a live deal new to its build, one gone from
+ * it, one shown with another price, was-price or expiry, or live deals
+ * re-checked well after the check times the build shows.
+ */
+export const DEAL_REBUILD_REASONS = ['added', 'removed', 'repriced', 'check_refresh'] as const;
+
+export type DealRebuildReason = (typeof DEAL_REBUILD_REASONS)[number];
+
+export function isDealRebuildReason(value: unknown): value is DealRebuildReason {
+  return DEAL_REBUILD_REASONS.some((reason) => reason === value);
 }
 
 /** The ids of one article, as the events about it carry them. */
