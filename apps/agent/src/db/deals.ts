@@ -131,7 +131,7 @@ export function liveDealSql(alias: string, staleHoursParam: string): string {
 }
 
 /** liveDealSql over the unaliased deals table, with DEAL_STALE_AFTER_HOURS bound at $2. */
-export const LIVE_DEAL_SQL = liveDealSql('deals', '$2');
+const LIVE_DEAL_SQL = liveDealSql('deals', '$2');
 
 /** The same rule as liveDealSql, over a row and the caller's clock. */
 export function isDealLive(deal: Pick<DealRow, 'status' | 'expires_at' | 'price_checked_at'>, now: Date): boolean {
