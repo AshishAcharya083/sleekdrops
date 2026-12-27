@@ -43,3 +43,15 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000
+
+# Keep every pages.dev copy of this site out of search: the bare
+# <project>.pages.dev alias of production, develop.<project>.pages.dev and each
+# per-deploy <hash>.<project>.pages.dev. The header covers every file, not only
+# the HTML pages that already carry a robots meta tag. sleekdrops.com matches
+# neither pattern, so the live site stays indexable; that is why these rules
+# are host-scoped rather than set on /*.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex, nofollow
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex, nofollow

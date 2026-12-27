@@ -73,3 +73,34 @@ export function withoutMotionBlocks(css: string): string {
     .filter((block) => block.query.includes('prefers-reduced-motion: no-preference'))
     .reduce((rest, block) => rest.replace(block.body, ''), css);
 }
+
+export interface HeaderRule {
+  /** The URL pattern the rule applies to, such as '/*' or 'https://:project.pages.dev/*'. */
+  readonly pattern: string;
+  /** The headers it sets, by lower-cased name. */
+  readonly headers: ReadonlyMap<string, string>;
+}
+
+/**
+ * The rules of a Cloudflare Pages `_headers` file, in file order: each
+ * unindented line starts a rule for that URL pattern, and the indented
+ * `Name: value` lines under it are the headers it sets. Comments, blank lines
+ * and `! Name` detach lines are skipped.
+ *
+ * Mirrors apps/sleekdrops/src/lib/source-test.ts (headerRules). Both apps' site-env.test.ts assert the same
+ * literal examples.
+ */
+export function headerRules(text: string): HeaderRule[] {
+  const rules: { pattern: string; headers: Map<string, string> }[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
+    if (!/^\s/.test(line)) {
+      rules.push({ pattern: line.trim(), headers: new Map() });
+      continue;
+    }
+    const header = /^\s+([^!\s:][^:]*):\s*(.*)$/.exec(line);
+    const rule = rules.at(-1);
+    if (header && rule) rule.headers.set(header[1].trim().toLowerCase(), header[2].trim());
+  }
+  return rules;
+}
