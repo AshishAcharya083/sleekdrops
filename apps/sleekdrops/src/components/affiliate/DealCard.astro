@@ -1,6 +1,7 @@
 ---
 import { EVENTS } from '@lib/analytics';
 import { cardClickProps, type ListId } from '@lib/listing';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
 import type { Deal } from '@data/deals';
 
 /**
@@ -40,21 +41,12 @@ const { deal, listId, position } = Astro.props;
 >
   <div class="deal-mini-head">
     <div class="logo" aria-hidden="true">{deal.brandMark}</div>
-    <div class="brand-row">
-      <span class="brand-name">{deal.brand}</span>
-      {deal.discountLabel && <span class="disc">{deal.discountLabel}</span>}
-    </div>
+    <span class="brand-name">{deal.brand}</span>
   </div>
   <div class="title">{deal.title}</div>
-  <div class="prices">
-    <span class="now">{deal.priceNow}</span>
-    {deal.priceWas && <span class="was"><span class="visually-hidden">Was </span>{deal.priceWas}</span>}
+  <div class="price-block">
+    <DealPriceProof deal={deal} size="compact" />
   </div>
-  <div class="proof">
-    {deal.priceWasHeldLabel && <span>{deal.priceWasHeldLabel}</span>}
-    <span>{deal.priceCheckedLabel}</span>
-  </div>
-  {deal.ends && <span class="ends">{deal.ends}</span>}
 </a>
 
 <style>
@@ -94,17 +86,11 @@ const { deal, listId, position } = Astro.props;
     font-size: 18px;
     flex-shrink: 0;
   }
-  .brand-row { display: flex; flex-direction: column; }
   .brand-name {
     font-size: 11px;
     color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.14em;
-    font-weight: 700;
-  }
-  .disc {
-    font-size: 13px;
-    color: var(--accent);
     font-weight: 700;
   }
   .title {
@@ -114,33 +100,5 @@ const { deal, listId, position } = Astro.props;
     color: var(--ink);
     letter-spacing: -0.01em;
   }
-  .prices {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    margin-top: auto;
-  }
-  .now {
-    font-family: var(--font-display);
-    font-size: 24px;
-    letter-spacing: -0.02em;
-    color: var(--ink);
-  }
-  .was {
-    font-size: 12px;
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  .proof {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--muted);
-  }
-  .ends {
-    font-size: 11px;
-    color: var(--muted);
-  }
+  .price-block { margin-top: auto; }
 </style>

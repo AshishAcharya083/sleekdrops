@@ -5,6 +5,7 @@ import Breadcrumbs from '@components/seo/Breadcrumbs.astro';
 import Eyebrow from '@components/ui/Eyebrow.astro';
 import Button from '@components/ui/Button.astro';
 import AffiliateDisclosure from '@components/affiliate/AffiliateDisclosure.astro';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
 import { getActiveDeals, type Deal } from '@data/deals';
 import { getCategoryBySlug } from '@data/categories';
 import { buildMeta, buildOfferSchema } from '@lib/seo';
@@ -60,16 +61,11 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
       data-deal-expires-at={deal.expiresAt}
       data-deal-stale-after={deal.staleAfter}
     >
-      <div class="prices">
-        <span class="now">{deal.priceNow}</span>
-        {deal.priceWas && <span class="was"><span class="visually-hidden">Was </span>{deal.priceWas}</span>}
-        {deal.discountLabel && <span class="save">{deal.discountLabel}</span>}
-      </div>
-      <div class="proof">
-        {deal.priceWasHeldLabel && <p>{deal.priceWasHeldLabel}</p>}
-        <p>{deal.priceCheckedLabel}</p>
-        <p>Prices can change: the price at {possessive(deal.retailer)} checkout is the one that applies.</p>
-      </div>
+      <DealPriceProof
+        deal={deal}
+        size="large"
+        note={`Prices can change: the price at ${possessive(deal.retailer)} checkout is the one that applies.`}
+      />
       <div class="buy" data-deal-buy>
         <Button
           href={deal.href}
@@ -80,7 +76,6 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
         >
           View deal at {deal.retailer}
         </Button>
-        {deal.ends && <p class="ends">{deal.ends}</p>}
       </div>
       <p class="ended-notice" data-deal-ended-notice hidden>
         This deal has ended. <a href="/deals">See today's deals</a>
@@ -134,55 +129,15 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
     flex-direction: column;
     gap: 20px;
   }
-  .prices {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 16px;
-  }
-  .now {
-    font-family: var(--font-display);
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: -0.03em;
-    color: var(--ink);
-  }
-  .was {
-    font-size: 18px;
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  .save {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    background: var(--accent);
-    color: white;
-    padding: 6px 12px;
-    border-radius: 999px;
-    white-space: nowrap;
-  }
-  .proof {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .proof p {
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--muted);
-    margin: 0;
-  }
   .buy {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 12px;
+    gap: var(--s-3);
   }
   .buy[hidden] { display: none; }
   .ended-notice {
-    font-size: 16px;
+    font-size: var(--t-body);
     font-weight: 600;
     color: var(--ink);
     margin: 0;
@@ -190,14 +145,8 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
   .ended-notice a {
     color: var(--ink);
     text-decoration: none;
-    padding-bottom: 2px;
+    padding-bottom: var(--s-1);
     border-bottom: 1.5px solid var(--accent);
-    margin-left: 8px;
-  }
-  .ends {
-    font-size: 13px;
-    color: var(--muted);
-    margin: 0;
-    letter-spacing: 0.04em;
+    margin-left: var(--s-2);
   }
 </style>

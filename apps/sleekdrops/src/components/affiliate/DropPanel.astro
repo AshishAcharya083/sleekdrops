@@ -1,6 +1,7 @@
 ---
 import Eyebrow from '@components/ui/Eyebrow.astro';
 import Button from '@components/ui/Button.astro';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
 import { todaysDrop } from '@data/deals';
 import { DROP_PANEL_ID, type DropPanelAction } from '@lib/hero-cta';
 import { EVENTS } from '@lib/analytics';
@@ -47,18 +48,11 @@ const d = todaysDrop;
     <Eyebrow dot>Today's drop · {d.brand}</Eyebrow>
     <h3>{d.title.replace(/\.$/, '')}</h3>
     <p class="desc">{d.description}</p>
-    <div class="price-row">
-      <span class="price-now">{d.priceNow}</span>
-      {d.priceWas && <span class="price-was"><span class="visually-hidden">Was </span>{d.priceWas}</span>}
-      {d.discountLabel && <span class="save">{d.discountLabel.toUpperCase()}</span>}
+    <div class="price-block">
+      <DealPriceProof deal={d} size="large" tone="inverse" />
     </div>
-    <p class="proof">
-      {d.priceWasHeldLabel && <span>{d.priceWasHeldLabel}</span>}
-      <span>{d.priceCheckedLabel}</span>
-    </p>
   </div>
   <div class="drop-cta">
-    {d.ends && <span class="ends">{d.ends}</span>}
     <Button
       href={`/deals/${d.slug}`}
       variant="accent"
@@ -135,43 +129,10 @@ const d = todaysDrop;
     opacity: 0.7;
     max-width: 32ch;
   }
-  .price-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 14px;
-    margin: 16px 0 0;
-  }
-  .price-now {
-    font-family: var(--font-display);
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: -0.03em;
-  }
-  .price-was {
-    font-size: 16px;
-    text-decoration: line-through;
-    opacity: 0.5;
-  }
-  .save {
-    font-size: 11px;
-    font-weight: 700;
-    background: var(--accent);
-    color: white;
-    padding: 4px 10px;
-    border-radius: 999px;
-    letter-spacing: 0.1em;
-    white-space: nowrap;
-  }
-  .proof {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 12px 0 0;
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--paper);
-    opacity: 0.7;
+  .price-block {
+    position: relative;
+    z-index: 1;
+    margin-top: var(--s-4);
   }
   .drop-cta {
     display: flex;
@@ -182,11 +143,5 @@ const d = todaysDrop;
     margin-top: 24px;
     position: relative;
     z-index: 1;
-  }
-  .ends {
-    font-size: 11px;
-    opacity: 0.6;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
   }
 </style>
