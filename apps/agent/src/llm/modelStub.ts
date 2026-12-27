@@ -6,6 +6,7 @@
 // AsyncLocalStorage like the call trace, so nothing outside `withModelStub`
 // can ever be answered by it.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { FoundFactLedger } from '../content/foundFacts.js';
 import type { ChatImage } from './index.js';
 
 /** One request an agent made of a model, as the stub sees it. */
@@ -19,6 +20,8 @@ export interface StubbedCall {
   maxTokens?: number;
   jsonMode?: boolean;
   search?: boolean;
+  /** The ledger the call may file found facts into, as record_fact would. */
+  recordFacts?: FoundFactLedger;
 }
 
 /**

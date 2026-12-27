@@ -14,14 +14,17 @@
 // cross-corpus repetition finding: the piece would be failed for recycling a
 // published article and handed an issue list that never mentions it.
 //
-// No web access here either. When the reviewer's issue is "this figure is
-// unverified", the fix is to cut or hedge it — not to go and find a number
-// nobody reviewed and slide it into a draft on its way out.
-import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
+// The editor may search, and add what it finds to the research, on the same
+// terms as the writer: only through record_fact, from a page it read. When the
+// reviewer's issue is "this figure is unverified", the fix is to cut or hedge
+// it, or to read its source and record it so the next review can check it -
+// never a number from memory slid into a draft on its way out.
+import { chat, cleanMarkdownReply, recordsFoundFacts, UsageTracker } from '../llm/index.js';
 import { BETTING_TERMS } from '../content/bettingTerms.js';
 import { type CitationStyle, citationStyleFor } from '../content/citations.js';
 import { appendComplianceFooter, stripComplianceFooter } from '../content/compliance.js';
 import { voiceFor } from '../content/contract.js';
+import { FoundFactLedger, type FoundFactsOutcome } from '../content/foundFacts.js';
 import { articleGraphicMenu, GRAPHIC_EDIT_RULE, graphicWritingBrief } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
 import { detectSlop, formatSlopReport } from '../content/slop.js';
@@ -32,6 +35,7 @@ import {
   authorVoiceBrief,
   betCallRule,
   editorialAngleBrief,
+  foundFactRules,
   keywordPlanBrief,
   priceAndLinkRules,
   type PromptContext,
@@ -39,6 +43,7 @@ import {
   searchOptimisationRules,
   siteContext,
   sourceDiscipline,
+  verificationRules,
   withAgentGoal,
 } from './context.js';
 import type { CorpusDocument } from '../content/corpus.js';
@@ -61,9 +66,14 @@ type EditorIssuePrefix = Exclude<(typeof ISSUE_PREFIX)[keyof typeof ISSUE_PREFIX
  * argued, and "adds nothing" is only fixed with evidence the top results lack
  * - never with a better sentence.
  */
-function issueClassGuide(citations: CitationStyle): Record<EditorIssuePrefix, string> {
+function issueClassGuide(citations: CitationStyle, recordsFacts: boolean): Record<EditorIssuePrefix, string> {
   return {
-    [ISSUE_PREFIX.claim]: `- "${ISSUE_PREFIX.claim}" - the dossier does not carry that specific. Cut it, or
+    [ISSUE_PREFIX.claim]: recordsFacts
+      ? `- "${ISSUE_PREFIX.claim}" - the dossier does not carry that specific. Cut it,
+  restate it in words the dossier does support, or read it on its own page and
+  record it with record_fact, then keep it as that page says it. Never swap in a
+  number you have not recorded.`
+      : `- "${ISSUE_PREFIX.claim}" - the dossier does not carry that specific. Cut it, or
   restate it in words the dossier does support. Never swap in another number.`,
     [ISSUE_PREFIX.delta]: `- "${ISSUE_PREFIX.delta}" - the piece says nothing the pages already ranking do
   not. Fixing it means landing a specific from the dossier that they lack: a
@@ -117,6 +127,11 @@ export interface EditedDraft {
   dek: string | null;
 }
 
+/** An edit pass's draft, and the facts it found and added to the research for it. */
+export interface RevisedDraft extends EditedDraft {
+  found: FoundFactsOutcome;
+}
+
 /** Which of the brief's fields an edit pass may revise besides the body. */
 export interface BriefFieldsInPlay {
   title: boolean;
@@ -156,7 +171,7 @@ export async function runEditor(
   article: ArticleRow,
   model: string,
   tracker: UsageTracker,
-): Promise<EditedDraft> {
+): Promise<RevisedDraft> {
   // Sent back after assembly, a page carries the site's own footer. It is not the model's to change.
   const stored = article.draft_md ?? '';
   const draft = stripComplianceFooter(stored, ctx.edition);
@@ -177,7 +192,9 @@ export async function runEditor(
   const delta = article.seo_review?.competitorDelta ?? null;
   // Only explain the classes this round actually has to fix. A guide to issues
   // that are not in the list is prompt the model has to read past.
-  const classGuide = Object.entries(issueClassGuide(citationStyleFor(ctx.platform.id)))
+  const recordsFacts = recordsFoundFacts(model);
+  const found = new FoundFactLedger(article.research, ctx.platform, 'edit');
+  const classGuide = Object.entries(issueClassGuide(citationStyleFor(ctx.platform.id), recordsFacts))
     .filter(([prefix]) => issues.some((i) => i.issue.startsWith(prefix)))
     .map(([, guide]) => guide);
   const seoTitle = article.outline?.seoTitle ?? article.title;
@@ -186,10 +203,20 @@ export async function runEditor(
     issues.some((i) => prefixes.some((prefix) => i.issue.startsWith(prefix)));
   const inPlay: BriefFieldsInPlay = { title: raisedBy(TITLE_ISSUE_PREFIXES), dek: raisedBy(DEK_ISSUE_PREFIXES) };
   const graphics = articleGraphicMenu(ctx.platform.id, article.category);
+  const factBoundary = recordsFacts
+    ? `Never add facts that are not in
+the research dossier unless you recorded them with record_fact: where an issue
+says a claim is unverified, cut it, hedge it in plain words or record its
+source, rather than replacing it with a figure from memory.`
+    : `Never add facts that are not in
+the research dossier: where an issue says a claim is unverified, cut it or
+hedge it in plain words rather than replacing it with a figure from memory.`;
 
   const result = await chat({
     platformId: ctx.platform.id,
     model,
+    search: true,
+    recordFacts: recordsFacts ? found : undefined,
     system: withAgentGoal(
       ctx,
       'edit',
@@ -197,6 +224,8 @@ export async function runEditor(
         siteContext(ctx),
         ctx.platform.editorialRules,
         sourceDiscipline(ctx.platform),
+        verificationRules(ctx.edition, ctx.platform),
+        foundFactRules(ctx.platform, recordsFacts),
         antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
         betCallRule(ctx, article.post_type),
@@ -209,9 +238,7 @@ export async function runEditor(
     ),
     temperature: 0.4,
     prompt: `Revise this draft to resolve every issue below. Keep everything that already
-works — this is a surgical edit, not a rewrite. Never add facts that are not in
-the research dossier: where an issue says a claim is unverified, cut it or
-hedge it in plain words rather than replacing it with a figure from memory.
+works — this is a surgical edit, not a rewrite. ${factBoundary}
 Keep all /go/<slug> links intact (fix them if malformed).${graphics ? `\n${GRAPHIC_EDIT_RULE}` : ''}
 ${feedback ? `
 ADMIN FEEDBACK — highest priority, apply it even where it goes beyond the SEO
@@ -283,7 +310,8 @@ Reply with the complete revised markdown body only — no frontmatter, no H1, no
 
   const edited = parseEditReply(result.text, inPlay);
   // Put back at once: a person can publish a draft that was not assembled again.
-  return draft === stored ? edited : { ...edited, body: appendComplianceFooter(edited.body, ctx.edition) };
+  const body = draft === stored ? edited.body : appendComplianceFooter(edited.body, ctx.edition);
+  return { ...edited, body, found: found.outcome() };
 }
 
 /**

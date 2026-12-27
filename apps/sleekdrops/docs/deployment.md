@@ -31,6 +31,21 @@ The failure in the other direction — production's line going missing and silen
 
 **The preview `robots.txt` deliberately does not `Disallow: /`.** What keeps a preview out of the index is the `noindex` on every page, and Google is explicit that a page blocked by `robots.txt` cannot be crawled and therefore cannot have its `noindex` seen — a blanket disallow would *preserve* anything already indexed rather than remove it. Blocking discovery and blocking indexing are different jobs; `noindex` is the one that does the second.
 
+**Every `pages.dev` host sends `X-Robots-Tag: noindex, nofollow`.**
+Cloudflare serves each build at more addresses than its branch host: production is also at the bare `sleekdrops.pages.dev` and at a `<hash>.sleekdrops.pages.dev` per deploy, and those copies are production builds, so their pages carry no robots meta.
+`public/_headers` therefore sets the header on `https://:project.pages.dev/*` and `https://:version.:project.pages.dev/*`, which covers the bare alias, `develop.sleekdrops.pages.dev` and every per-deploy host, for every file they serve (images, RSS, `llms.txt` and the sitemap XML as well as pages).
+`sleekdrops.com` matches neither pattern, so the live site sends no `X-Robots-Tag`; no rule sets it on `/*` or on the custom domain.
+Because of that rule, production must never be served from a `pages.dev` origin: a test in [`src/lib/site-env.test.ts`](../src/lib/site-env.test.ts) reads `public/_headers` for both halves and fails CI if `deploy-production.yml` sets `SITE_URL` to a `pages.dev` host.
+
+After a release, check both sides (a page and a non-HTML file):
+
+```
+curl -sI https://develop.sleekdrops.pages.dev/ | grep -i x-robots-tag              # noindex, nofollow
+curl -sI https://develop.sleekdrops.pages.dev/og-default.png | grep -i x-robots-tag # noindex, nofollow
+curl -sI https://sleekdrops.com/ | grep -i x-robots-tag                            # nothing
+curl -sI https://sleekdrops.com/og-default.png | grep -i x-robots-tag              # nothing
+```
+
 The build runs `pnpm prebuild` (which generates `public/_redirects` from `src/data/affiliate-links.json`) → `astro check` → `astro build`. Output goes to `dist/`. `wrangler-action@v3` pushes `dist/` to the matching Cloudflare Pages project.
 
 ---

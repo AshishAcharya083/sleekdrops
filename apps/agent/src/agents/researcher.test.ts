@@ -271,7 +271,7 @@ function researchGuide(
           return queries.map((query, i) => ({ query, ...search(sweeps, i) }));
         },
         readPage: async () => ({ text: 'Measured.', readAt: READ_AT }),
-      }),
+      }).then(({ dossier }) => dossier),
   );
 }
 
@@ -354,11 +354,12 @@ test('finding no product while the searches fail says nothing about the topic', 
 
 test('a dossier that already clears the bar never pays for a second sweep', async () => {
   let sweeps = 0;
-  const dossier = await sweepUntilSufficient(sufficient(), guideArticle, async () => {
+  const { dossier, secondSweep } = await sweepUntilSufficient(sufficient(), guideArticle, async () => {
     sweeps += 1;
     return {};
   });
   assert.equal(sweeps, 0);
+  assert.equal(secondSweep, false);
   assert.equal(dossier.sufficiency?.pass, true);
 });
 
@@ -369,7 +370,7 @@ test('one thin stratum buys a second sweep and the piece survives it', async () 
   thin.facts = thin.facts.filter((f) => f.fact !== 'expert fact 3');
 
   let asked: string[] = [];
-  const dossier = await sweepUntilSufficient(thin, guideArticle, async (shortfalls) => {
+  const { dossier, secondSweep } = await sweepUntilSufficient(thin, guideArticle, async (shortfalls) => {
     asked = shortfalls.map((s) => s.stratum);
     return {
       facts: [{ fact: 'GSMArena measured 210AW on high', sourceUrl: 'https://www.gsmarena.com/x',
@@ -378,6 +379,7 @@ test('one thin stratum buys a second sweep and the piece survives it', async () 
   });
 
   assert.deepEqual(asked, ['expert']);
+  assert.equal(secondSweep, true, 'it says the second sweep is what cleared the gate');
   assert.equal(dossier.sufficiency?.pass, true);
   assert.equal(dossier.facts.length, 10, 'the first pass’s evidence is added to, never replaced');
   assert.equal(dossier.facts.at(-1)?.publisher, 'GSMArena');

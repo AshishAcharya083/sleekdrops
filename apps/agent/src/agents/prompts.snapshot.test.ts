@@ -73,6 +73,8 @@ import type {
 const SNAPSHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '__snapshots__', 'prompts');
 const UPDATE = process.env.UPDATE_PROMPT_SNAPSHOTS === '1';
 const MODEL = 'snapshot-model';
+/** A model on the one engine that offers record_fact, for the writing prompts that differ there. */
+const CLAUDE_MODEL = 'claude-snapshot-model';
 const ctx = promptContextFromSeed(sleekdropsSeed, 'au');
 
 /** 12:00 in Sydney, so the audience's day and the server's day agree. */
@@ -366,6 +368,7 @@ function render(calls: StubbedCall[], outcome: string): string {
     [
       `=== call ${i + 1}: ${call.kind} model=${call.model} temperature=${call.temperature ?? '-'} ` +
         `maxTokens=${call.maxTokens ?? '-'} json=${call.jsonMode ?? false} search=${call.search ?? false}` +
+        (call.recordFacts ? ' record_fact' : '') +
         (call.images ? ` images=${call.images.map(({ label }) => label).join(', ')}` : ''),
       '--- system',
       call.system ?? '',
@@ -482,6 +485,14 @@ test('write', async () => {
   await capture('write', () => runWriter(ctx, article({ outline: brief }), topic, MODEL, tracker()));
 });
 
+test('outline on claude', async () => {
+  await capture('outline-claude', () => runOutliner(ctx, article(), CLAUDE_MODEL, tracker()));
+});
+
+test('write on claude', async () => {
+  await capture('write-claude', () => runWriter(ctx, article({ outline: brief }), topic, CLAUDE_MODEL, tracker()));
+});
+
 /**
  * Run a review stage with the published corpus read through a stub that finds
  * nothing, so another test file's posts can never reach the scan, and return
@@ -517,43 +528,41 @@ test('seo_review', async () => {
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
+const sentBackForEdit = (): ArticleRow =>
+  article({
+    outline: brief,
+    draft_md: draft,
+    structure_shape: shape,
+    feedback: 'Name the battery price.',
+    seo_review: {
+      score: 72,
+      pass: false,
+      dimensions: { evidence: 70 },
+      issues: [
+        { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
+        {
+          severity: 'high',
+          issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
+          fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
+        },
+        {
+          severity: 'high',
+          issue: 'Assembly - a table carries a forbidden column: "Rating"',
+          fix: 'Change the draft so it meets what this names.',
+        },
+      ],
+    } as never,
+  });
+
 test('edit', async () => {
-  const reads = await withEmptyCorpus(() =>
-    capture('edit', () =>
-      runEditor(
-        ctx,
-        article({
-          outline: brief,
-          draft_md: draft,
-          structure_shape: shape,
-          feedback: 'Name the battery price.',
-          seo_review: {
-            score: 72,
-            pass: false,
-            dimensions: { evidence: 70 },
-            issues: [
-              { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
-              {
-                severity: 'high',
-                issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
-                fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
-              },
-              {
-                severity: 'high',
-                issue: 'Assembly - a table carries a forbidden column: "Rating"',
-                fix: 'Change the draft so it meets what this names.',
-              },
-            ],
-          } as never,
-        }),
-        MODEL,
-        tracker(),
-      ),
-    ),
-  );
+  const reads = await withEmptyCorpus(() => capture('edit', () => runEditor(ctx, sentBackForEdit(), MODEL, tracker())));
   assert.equal(reads.length, 1, 'one corpus read');
   assert.match(reads[0].sql, /FROM posts/);
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
+});
+
+test('edit on claude', async () => {
+  await withEmptyCorpus(() => capture('edit-claude', () => runEditor(ctx, sentBackForEdit(), CLAUDE_MODEL, tracker())));
 });
 
 test('approve', async () => {
@@ -787,6 +796,12 @@ test('puntergang outline', async () => {
 
 test('puntergang write', async () => {
   await capture('puntergang-write', () => runWriter(puntergang, pgArticle({ outline: pgBrief }), null, MODEL, tracker()));
+});
+
+test('puntergang write on claude', async () => {
+  await capture('puntergang-write-claude', () =>
+    runWriter(puntergang, pgArticle({ outline: pgBrief }), null, CLAUDE_MODEL, tracker()),
+  );
 });
 
 test('puntergang seo_review', async () => {

@@ -10,6 +10,7 @@ import type { ApproverInput, ApproverReply, ClosingInput, ClosingReply } from '.
 import { promptContextFromSeed } from '../agents/context.js';
 import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
 import { EDIT_REFUSED } from '../content/cuts.js';
+import { FoundFactLedger, sourceKey, withFoundFacts } from '../content/foundFacts.js';
 import { graphicBlockMarkdown, graphicBlocks } from '../content/graphics.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
@@ -203,6 +204,22 @@ test('a claim the research carries stands, in the words that carry it', async ()
   const shown = verdict({ verdict: 'supported', quotes: ['"fact": "The Tour Championship finishes on 29 August 2027.",\n "sourceUrl"'] });
   const row = await article({ seo_review: failed([claim('It closes on 29 August', 'date')]) });
   assert.equal((await decideThen(row, [reply({ issues: [shown] })], clears())).approval.decision, 'approved');
+});
+
+test('a fact the writer found and added to the research settles a claim like any fact research gathered', async () => {
+  const PURSES_URL = 'https://www.pgatour.com/news/2027-purses';
+  const found = 'Prize money rises to $450 million across the 2027 season.';
+  const settled = reply({ issues: [verdict({ verdict: 'supported', quotes: [found] })] });
+  const notYet = await decideThen(await article(), [settled], clears());
+  assert.notEqual(notYet.approval.decision, 'approved', 'not before the writer recorded it');
+
+  const ledger = new FoundFactLedger(research, ctx.platform, 'write');
+  const pagesRead = new Set([sourceKey(PURSES_URL) ?? '']);
+  ledger.record({ fact: found, sourceUrl: PURSES_URL, publisher: 'PGA Tour', date: '2026-12', tier: 'primary' }, pagesRead);
+  const row = await article({ research: withFoundFacts(research, ledger.outcome().facts) });
+
+  const { approval } = await decideThen(row, [settled], clears());
+  assert.equal(approval.decision, 'approved');
 });
 
 test('words of the research that can be about something else do not settle a claim on their own', async () => {

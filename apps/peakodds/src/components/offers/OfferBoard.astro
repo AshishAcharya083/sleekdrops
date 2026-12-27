@@ -7,6 +7,7 @@
 //
 // In the browser, offers that end after the build are hidden, the lone-card
 // span is worked out again and a board left empty is hidden (scripts/offer-boards.ts).
+// On phones the boards stack, so only the first open space [data-offer-open] shows.
 import type { Edition } from '@data/editions';
 import { buildNow } from '@lib/build-clock';
 import { sportFill } from '@lib/listing';
@@ -47,7 +48,7 @@ const Board = titled ? 'section' : 'div';
       )}
       <ul class="slots" role="list" data-layout={layout} style={sport ? `--offer-stub-fill: ${sportFill(sport)}` : undefined}>
         {slots.map((slot, index) => (
-          <li class="slot" data-offer-slot data-span={spanFor(layout, slots.length, index)}>
+          <li class="slot" data-offer-slot data-offer-open={slot.kind === 'open' ? '' : undefined} data-span={spanFor(layout, slots.length, index)}>
             {slot.kind === 'offer' ? (
               <OfferCard offer={slot.offer} placement={placement} edition={edition} headingId={`offer-${placement}-${slot.offer.slug}`} />
             ) : (
@@ -155,6 +156,11 @@ const Board = titled ? 'section' : 'div';
     .slots[data-layout='home'],
     .slots[data-layout='guide_end'] {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* One stacked 'Your brand here' is enough. Open slots follow the offers, so an offer ending never changes which is first. */
+    .slots:is([data-layout='home'], [data-layout='guide_end']) > .slot[data-offer-open] ~ .slot[data-offer-open] {
+      display: none;
     }
   }
 </style>

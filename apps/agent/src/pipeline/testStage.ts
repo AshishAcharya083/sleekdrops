@@ -81,15 +81,15 @@ const callAgent: StageCall = async function (
 ): Promise<unknown> {
   switch (stage) {
     case 'research':
-      return runResearcher(ctx, article, await topicFor(article), model!, tracker);
+      return (await runResearcher(ctx, article, await topicFor(article), model!, tracker)).dossier;
     case 'keyword':
       return runKeywordStrategist(ctx, article, await topicFor(article), model!, tracker);
     case 'angle':
       return runAngleEditor(ctx, article, await topicFor(article), model!, tracker);
     case 'outline':
-      return runOutliner(ctx, article, model!, tracker);
+      return (await runOutliner(ctx, article, model!, tracker)).brief;
     case 'write':
-      return runWriter(ctx, article, await topicFor(article), model!, tracker);
+      return (await runWriter(ctx, article, await topicFor(article), model!, tracker)).body;
     case 'seo_review':
       return runSeoReviewer(ctx, article, model!, tracker);
     case 'edit': {

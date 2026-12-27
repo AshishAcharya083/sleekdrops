@@ -15,6 +15,7 @@
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
+import { FACT_REFUSALS, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
@@ -23,8 +24,9 @@ import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.
 import { withDeadline } from '../lib/deadline.js';
 import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
+import { countWords, proseLines } from '../lib/markdownText.js';
 import { plural } from '../lib/plural.js';
-import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
+import { AGENT_EVENTS, type AgentEvent, type ArticleEventProperties, trackAgentEvent } from '../lib/productEvents.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
@@ -50,6 +52,7 @@ import { runProductDiscovery, runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
 import { decideApproval, describeApproval } from './approval.js';
@@ -81,7 +84,7 @@ import {
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
 import { type PublishMode, publishModeOf } from './publishMode.js';
 import { hasBeenLive, StageTimeoutError } from './types.js';
-import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
+import type { ArticleRow, FactFindingStage, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
 
@@ -355,14 +358,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
   let onCommitted: StageOutcome['onCommitted'];
 
   switch (stage) {
-    case 'research': {
-      const topic = await topicFor(article);
-      const dossier = await runResearcher(ctx, article, topic, model!, tracker);
-      await updateArticle(article, { research: JSON.stringify(dossier) });
-      summary = `${dossier.facts?.length ?? 0} facts, ${dossier.products?.length ?? 0} products, primary keyword "${dossier.keywords?.primary}"`;
-      next = { stage: 'keyword', status: 'queued' };
-      break;
-    }
+    case 'research':
+      return researchStage(article, ctx, model!, tracker);
     case 'keyword': {
       const topic = await topicFor(article);
       const plan = await runKeywordStrategist(ctx, article, topic, model!, tracker);
@@ -415,7 +412,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'outline': {
-      const brief = await runOutliner(ctx, article, model!, tracker);
+      const { brief, found } = await runOutliner(ctx, article, model!, tracker);
       brief.slug = await uniqueSlug(article, brief.slug);
       // The shape goes in its own column as well as inside the brief: the
       // brief is what carries it into the writer and reviewer prompts, the
@@ -427,17 +424,32 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         structure_shape: shape ? JSON.stringify(shape) : null,
         slug: brief.slug,
         title: brief.seoTitle,
+        ...researchWithFoundFacts(article, found),
       });
+      onCommitted = reportFoundFacts(article, 'outline', model!, found);
       summary = `"${brief.seoTitle}" — ${shape ? `${describeShapeSelection(shape)}, ` : ''}${brief.sections?.length ?? 0} sections, target ${brief.wordCountTarget} words`;
       next = { stage: 'write', status: 'queued' };
       break;
     }
     case 'write': {
       const topic = await topicFor(article);
-      const draft = await runWriter(ctx, article, topic, model!, tracker);
-      await updateArticle(article, { draft_md: draft });
+      const { body: draft, found } = await runWriter(ctx, article, topic, model!, tracker);
+      await updateArticle(article, { draft_md: draft, ...researchWithFoundFacts(article, found) });
+      const reportFound = reportFoundFacts(article, 'write', model!, found);
+      onCommitted = reportFound;
       summary = `draft written (${draft.split(/\s+/).length} words)`;
       next = { stage: 'seo_review', status: 'queued' };
+      if (PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
+        const words = countWords(proseLines(draft));
+        onCommitted = (trackEvent) => {
+          reportFound(trackEvent);
+          trackEvent({
+            name: AGENT_EVENTS.puntergangArticleWritten,
+            distinctId: article.id,
+            properties: { ...articleEventIds(article), words },
+          });
+        };
+      }
       break;
     }
     case 'seo_review': {
@@ -475,12 +487,14 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         {
           draft_md: revised.body,
           ...briefChanges,
+          ...researchWithFoundFacts(article, revised.found),
           revision_round: article.revision_round + 1,
           // Admin feedback is consumed by exactly one edit pass.
           feedback: null,
         },
         article.feedback ? ['feedback_applied_at'] : [],
       );
+      onCommitted = reportFoundFacts(article, 'edit', model!, revised.found);
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
         retitled ? `, SEO title now "${retitled}"` : ''
       }${redescribed ? ', meta description revised' : ''}`;
@@ -493,47 +507,159 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       return imageStage(article, ctx, model!, tracker);
     case 'approve':
       return approveStage(article, ctx, model!, tracker);
-    case 'publish': {
-      // Read before this pass stamps it: a republish, a retry and the
-      // editorial feedback loop all come back here with it set.
-      const firstPublish = article.published_at === null;
-      const result = await runPublisher(article);
-      await updateArticle(article, {}, ['published_at']);
-      if (article.topic_id) {
-        await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
-          article.topic_id,
-        ]);
-      }
-      // Social posting is enqueued, never sent from here. This stage is
-      // re-entered by a republish, by a retry-from-stage and by the editorial
-      // feedback loop, so a send would fire again for the same slug every
-      // time; the queue is unique on (slug, channel) and every later pass is a
-      // no-op. A draft enqueues nothing, on the same reading of the publish
-      // mode that keeps `dispatchContentUpdated` from firing for one.
-      const distribution = article.daily_auto
-        ? 'scheduled website article only'
-        : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
-      summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`;
-      next = { stage: 'done', status: 'done' };
-      if (article.daily_auto === true && firstPublish && result.postStatus === 'published') {
-        onCommitted = (trackEvent) =>
-          trackEvent({
-            name: AGENT_EVENTS.dailyArticlePublished,
-            distinctId: article.platform_id,
-            properties: {
-              platform_id: article.platform_id,
-              article_id: article.id,
-              edition_id: article.edition_id,
-              post_type: article.post_type,
-            },
-          });
-      }
-      break;
-    }
+    case 'publish':
+      return publishStage(article);
   }
 
   return { next, summary, onCommitted };
 };
+
+/** The sites whose articles report the PunterGang funnel: a draft written, then the piece live for the first time. */
+const PUNTERGANG_FUNNEL_SITES: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID]);
+
+/** The ids every event about one article carries. */
+function articleEventIds(article: ArticleRow): ArticleEventProperties {
+  return {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    edition_id: article.edition_id,
+    post_type: article.post_type,
+  };
+}
+
+/** The research stage's seams: the researcher, so a test can give it any dossier without a model or the web, and the clock. */
+export interface ResearchStageDeps {
+  runResearcher?: typeof runResearcher;
+  now?: () => Date;
+}
+
+/**
+ * Research the topic and save the dossier that cleared the evidence gate. A
+ * dossier the gate turns down and a search that is down throw from the
+ * researcher and fail the stage; a saved one reports that its evidence was
+ * accepted once the move to the keyword stage is committed.
+ *
+ * Exported only so a test can drive it with its own researcher.
+ */
+export async function researchStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+  deps: ResearchStageDeps = {},
+): Promise<StageOutcome> {
+  const now = deps.now ?? (() => new Date());
+  const startedAt = now();
+  const topic = await topicFor(article);
+  const { dossier, secondSweep } = await (deps.runResearcher ?? runResearcher)(ctx, article, topic, model, tracker);
+  await updateArticle(article, { research: JSON.stringify(dossier) });
+  const accepted = {
+    ...articleEventIds(article),
+    facts: dossier.facts?.length ?? 0,
+    products: dossier.products?.length ?? 0,
+    second_sweep: secondSweep,
+    duration_ms: now().getTime() - startedAt.getTime(),
+  };
+  return {
+    next: { stage: 'keyword', status: 'queued' },
+    summary: `${accepted.facts} facts, ${accepted.products} products, primary keyword "${dossier.keywords?.primary}"`,
+    onCommitted: (trackEvent) =>
+      trackEvent({ name: AGENT_EVENTS.researchEvidenceAccepted, distinctId: article.id, properties: accepted }),
+  };
+}
+
+/** The publish stage's seam: the publisher, so a test can publish any platform's article without its site. */
+export interface PublishStageDeps {
+  runPublisher?: typeof runPublisher;
+}
+
+/**
+ * Push the article to its site, mark its topic approved and enqueue its social
+ * posts. A daily article, and any PunterGang article, going live for the first
+ * time reports it once the move to done is committed.
+ *
+ * Exported only so a test can drive it with its own publisher.
+ */
+export async function publishStage(article: ArticleRow, deps: PublishStageDeps = {}): Promise<StageOutcome> {
+  // Read before this pass stamps it: a republish, a retry and the
+  // editorial feedback loop all come back here with it set.
+  const firstPublish = article.published_at === null;
+  const result = await (deps.runPublisher ?? runPublisher)(article);
+  await updateArticle(article, {}, ['published_at']);
+  if (article.topic_id) {
+    await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
+      article.topic_id,
+    ]);
+  }
+  // Social posting is enqueued, never sent from here. This stage is
+  // re-entered by a republish, by a retry-from-stage and by the editorial
+  // feedback loop, so a send would fire again for the same slug every
+  // time; the queue is unique on (slug, channel) and every later pass is a
+  // no-op. A draft enqueues nothing, on the same reading of the publish
+  // mode that keeps `dispatchContentUpdated` from firing for one.
+  const distribution = article.daily_auto
+    ? 'scheduled website article only'
+    : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
+  const wentLive = firstPublish && result.postStatus === 'published';
+  const reported: AgentEvent[] = [];
+  if (wentLive && article.daily_auto === true) {
+    reported.push({
+      name: AGENT_EVENTS.dailyArticlePublished,
+      distinctId: article.platform_id,
+      properties: articleEventIds(article),
+    });
+  }
+  if (wentLive && PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
+    reported.push({
+      name: AGENT_EVENTS.puntergangArticlePublished,
+      distinctId: article.id,
+      properties: { ...articleEventIds(article), daily_auto: article.daily_auto === true },
+    });
+  }
+  return {
+    next: { stage: 'done', status: 'done' },
+    summary: `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`,
+    onCommitted: reported.length > 0 ? (trackEvent) => reported.forEach((event) => trackEvent(event)) : undefined,
+  };
+}
+
+/**
+ * The first step of a stage's funnel, sent as the stage begins work rather
+ * than once its move is committed: it has to count the runs that go on to
+ * fail, or the funnel would only ever hold the ones that got through.
+ */
+function stageStartedEvent(article: ArticleRow, stage: Exclude<Stage, 'done'>): AgentEvent | null {
+  if (stage !== 'research') return null;
+  return { name: AGENT_EVENTS.researchStarted, distinctId: article.id, properties: articleEventIds(article) };
+}
+
+/**
+ * The research column with the facts a writing stage found added to its end,
+ * written in the same update as the stage's own output. Nothing when it found
+ * none.
+ */
+function researchWithFoundFacts(article: ArticleRow, { facts }: FoundFactsOutcome): { research?: string } {
+  if (facts.length === 0 || !article.research) return {};
+  return { research: JSON.stringify(withFoundFacts(article.research, facts)) };
+}
+
+/** The line a writing stage logs once its move has landed: the facts it found, and those it was refused by why. */
+function reportFoundFacts(
+  article: ArticleRow,
+  stage: FactFindingStage,
+  model: string,
+  { facts, refused }: FoundFactsOutcome,
+): NonNullable<StageOutcome['onCommitted']> {
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    stage,
+    engine: engineOf(model),
+    recorded: facts.length,
+    ...Object.fromEntries(FACT_REFUSALS.map((refusal) => [`refused_${refusal}`, refused[refusal]])),
+  };
+  return () => log.info('found facts recorded', reported);
+}
 
 /**
  * Where an article with its image settled goes. A site that publishes on its
@@ -948,6 +1074,8 @@ async function runStageAttempts(
         // onwards - and so a claim that is already gone stops the run here
         // rather than after it has paid for another stage.
         if (holder && !(await renewLease(article.id, holder))) throw new LeaseLostError();
+        const started = attempt === 1 ? stageStartedEvent(article, stage) : null;
+        if (started) trackEvent(started);
 
         const { next, summary, onCommitted } = await withDeadline(
           budgetSeconds * 1000,
