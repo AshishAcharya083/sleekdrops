@@ -8,9 +8,9 @@
 // non-position on every topic.
 //
 // Grounded strictly in the dossier and the keyword plan's competitor reads.
-// No web access, deliberately: an angle is a judgement about evidence we
-// already hold, and a stage that could search would reach for the top three
-// results and come back with their take, which is the one take we cannot use.
+// It may search, but only to check the evidence it reasons from: an angle is a
+// judgement about evidence we already hold, and one built on the top three
+// results would come back with their take, which is the one take we cannot use.
 //
 // The stage is allowed to come back empty-handed. `defensible: false` records
 // that the evidence supports no real position, which is a far better input to
@@ -20,6 +20,7 @@ import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
 import { voiceFor, voicesFor } from '../content/contract.js';
 import { shapesForPostType } from '../content/shapes.js';
 import {
+  CHECK_ONLY_SEARCH,
   editionMarket,
   keywordPlanBrief,
   moneyExample,
@@ -27,6 +28,7 @@ import {
   type PromptContext,
   siteContext,
   sourceDiscipline,
+  verificationRules,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, EditorialAngle, TopicRow } from '../pipeline/types.js';
@@ -129,7 +131,14 @@ export async function runAngleEditor(
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'angle', `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`),
+      search: true,
+      system: withAgentGoal(
+        ctx,
+        'angle',
+        [siteContext(ctx), sourceDiscipline(ctx.platform), verificationRules(ctx.edition, ctx.platform), CHECK_ONLY_SEARCH].join(
+          '\n\n',
+        ),
+      ),
       temperature: 0.6,
       maxTokens: 4000,
       prompt: `You are the commissioning editor. Before this piece is outlined, decide what it

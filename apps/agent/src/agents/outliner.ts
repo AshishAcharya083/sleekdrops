@@ -13,8 +13,9 @@
 // running order of an article is a decision on the row, reproducible and
 // visible in the admin panel, instead of whatever the outliner improvised.
 import { z } from 'zod';
-import { chatJson, schemaCheck, UsageTracker } from '../llm/index.js';
+import { chatJson, recordsFoundFacts, schemaCheck, UsageTracker } from '../llm/index.js';
 import { slugify, voiceFor } from '../content/contract.js';
+import { FoundFactLedger, type FoundFactsOutcome } from '../content/foundFacts.js';
 import {
   articleGraphicMenu,
   GRAPHICS_PER_ARTICLE,
@@ -28,11 +29,13 @@ import { selectShape, shapeRecord, structureBrief } from '../content/shapes.js';
 import type { ShapeRecord } from '../content/shapes.js';
 import {
   editorialAngleBrief,
+  foundFactRules,
   keywordPlanBrief,
   type PromptContext,
   searchOptimisationRules,
   siteContext,
   sourceDiscipline,
+  verificationRules,
   withAgentGoal,
 } from './context.js';
 import { wordFloor } from './keywordStrategist.js';
@@ -65,12 +68,18 @@ const OUTLINE_WORDING_BY_MODE: Readonly<Record<MonetisationMode, OutlineWording>
   },
 };
 
+/** The brief, and the facts the outliner found and added to the research for it. */
+export interface OutlinedBrief {
+  brief: ContentBrief;
+  found: FoundFactsOutcome;
+}
+
 export async function runOutliner(
   ctx: PromptContext,
   article: ArticleRow,
   model: string,
   tracker: UsageTracker,
-): Promise<ContentBrief> {
+): Promise<OutlinedBrief> {
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
   const angle = article.editorial_angle;
@@ -86,15 +95,25 @@ export async function runOutliner(
   const budget = shape.passageBudget;
   const wording = OUTLINE_WORDING_BY_MODE[ctx.platform.monetisation];
   const graphics = articleGraphicMenu(ctx.platform.id, article.category);
+  const found = new FoundFactLedger(article.research, ctx.platform, 'outline');
+  const recordsFacts = recordsFoundFacts(model);
 
   const brief = await chatJson<ContentBrief>(
     {
       platformId: ctx.platform.id,
       model,
+      search: true,
+      recordFacts: recordsFacts ? found : undefined,
       system: withAgentGoal(
         ctx,
         'outline',
-        `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}\n\n${searchOptimisationRules(ctx.platform)}`,
+        [
+          siteContext(ctx),
+          sourceDiscipline(ctx.platform),
+          verificationRules(ctx.edition, ctx.platform),
+          foundFactRules(ctx.platform, recordsFacts),
+          searchOptimisationRules(ctx.platform),
+        ].join('\n\n'),
       ),
       temperature: 0.5,
       maxTokens: 8000,
@@ -161,7 +180,7 @@ Return JSON:
     schemaCheck(outlineReplySchema(graphics)),
   );
 
-  return finaliseBrief(brief, { platform: ctx.platform, article, plan, shape });
+  return { brief: finaliseBrief(brief, { platform: ctx.platform, article, plan, shape }), found: found.outcome() };
 }
 
 /**

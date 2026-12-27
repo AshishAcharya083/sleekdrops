@@ -6,12 +6,14 @@
 // cannot touch a sentence it was not shown, a /go/ link or a citation marker.
 // Whether a rewrite is good enough is not the model's call either: assembly
 // runs the same checks again on the result.
+//
+// It may search to check a fact in a sentence it rewords, never to add one.
 import { z } from 'zod';
 import { chatJson, schemaCheck, UsageTracker } from '../llm/index.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PEAKODDS_REPAIR_GUIDANCE } from '../platform/peakodds/repairGuidance.js';
 import { ASSEMBLY_FIELDS, type AssemblyField, type AssemblyProblem } from './assembler.js';
-import type { PromptContext } from './context.js';
+import { CHECK_ONLY_SEARCH, type PromptContext, sourceDiscipline, verificationRules } from './context.js';
 
 export const complianceRewriteSchema = z.object({
   replacements: z.array(
@@ -92,7 +94,11 @@ export async function runComplianceFixer(
 editorial stage, but a few of its sentences break the publication's compliance
 rules. You reword only those sentences; the rest of the article is final.`,
         ctx.platform.editorialRules,
+        sourceDiscipline(ctx.platform),
+        verificationRules(ctx.edition, ctx.platform),
+        CHECK_ONLY_SEARCH,
       ].join('\n\n'),
+      search: true,
       temperature: 0.2,
       prompt: `Reword each flagged sentence so it no longer breaks the rules named under it.
 

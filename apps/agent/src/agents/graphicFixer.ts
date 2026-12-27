@@ -6,11 +6,13 @@
 // cannot touch the prose. Whether a repair is good enough is not the model's
 // call either: the pipeline checks every repaired graphic again and drops the
 // ones that still fail (pipeline/graphicRepair.ts).
+//
+// It may search to check a figure the dossier gives, never to add one.
 import { z } from 'zod';
 import { GRAPHIC_FIELD_RULES, graphicMenuText, type GraphicMenu } from '../content/graphics.js';
 import { chatJson, schemaCheck, UsageTracker } from '../llm/index.js';
 import type { ResearchDossier } from '../pipeline/types.js';
-import type { PromptContext } from './context.js';
+import { CHECK_ONLY_SEARCH, type PromptContext, sourceDiscipline, verificationRules } from './context.js';
 
 export const graphicRepairSchema = z.object({
   graphics: z.array(
@@ -62,7 +64,11 @@ export async function runGraphicFixer(
 stage, but some of its graphics failed the checks a graphic passes before it is
 published. You repair only those graphics; the rest of the article is final.`,
         ctx.platform.editorialRules,
+        sourceDiscipline(ctx.platform),
+        verificationRules(ctx.edition, ctx.platform),
+        CHECK_ONLY_SEARCH,
       ].join('\n\n'),
+      search: true,
       temperature: 0.2,
       prompt: `Repair each graphic below so it passes every check named under it, using only the research dossier.
 

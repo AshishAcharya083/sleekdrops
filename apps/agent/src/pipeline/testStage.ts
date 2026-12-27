@@ -87,9 +87,9 @@ const callAgent: StageCall = async function (
     case 'angle':
       return runAngleEditor(ctx, article, await topicFor(article), model!, tracker);
     case 'outline':
-      return runOutliner(ctx, article, model!, tracker);
+      return (await runOutliner(ctx, article, model!, tracker)).brief;
     case 'write':
-      return runWriter(ctx, article, await topicFor(article), model!, tracker);
+      return (await runWriter(ctx, article, await topicFor(article), model!, tracker)).body;
     case 'seo_review':
       return runSeoReviewer(ctx, article, model!, tracker);
     case 'edit': {
