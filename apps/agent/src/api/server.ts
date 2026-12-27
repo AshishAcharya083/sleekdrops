@@ -23,6 +23,15 @@ import {
 import { listAdSlots } from '../db/adSlots.js';
 import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
+import { dealsSettings, listDeals, takeDownDeal } from '../db/deals.js';
+import {
+  DealAdminError,
+  dealsListQuerySchema,
+  dealsSettingsReply,
+  dealsSettingsUpdateSchema,
+  requireDeals,
+  saveDealsSettings,
+} from '../content/dealAdmin.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
 import { listSessions, sessionAgents, sessionsQuerySchema } from '../db/sessions.js';
 import {
@@ -111,7 +120,7 @@ import {
 } from '../platform/profileStore.js';
 import { listPlatforms } from '../platform/registry.js';
 import { blockedTopicReason } from '../platform/topicRules.js';
-import type { Platform } from '../platform/types.js';
+import { offersDeals, type Platform } from '../platform/types.js';
 import {
   cancelArticle,
   groupAttempts,
@@ -163,6 +172,7 @@ import { injectPanelEnv, panelEnv } from './panelHtml.js';
 import {
   articleBelongs,
   channelBelongs,
+  dealBelongs,
   notFound,
   platformQueueItemIds,
   queueItemBelongs,
@@ -279,6 +289,7 @@ function platformSummary(platform: Platform, distributionEnabled: Set<string>) {
     links: siteLinks(platform),
     // A platform with no setting row has never had distribution switched on.
     distribution_enabled: distributionEnabled.has(platform.id),
+    deals_enabled: offersDeals(platform.monetisation),
     categories: [...platform.categories],
     post_types: [...platform.postTypes],
     editions: platform.editions.map((edition) => ({
@@ -341,6 +352,7 @@ function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
     err instanceof ChannelAdminError ||
     err instanceof BettingLinkError ||
     err instanceof AdvertisingError ||
+    err instanceof DealAdminError ||
     err instanceof OperatorSignatureError
   ) {
     return c.json({ error: err.message }, err.status);
@@ -523,7 +535,7 @@ async function requestRebuild(platformId: string): Promise<{
   }
 }
 
-/** The site rebuild a betting-link or Advertising write asked for, as its reply reports it. */
+/** The site rebuild a write asked for, as its reply reports it. */
 async function rebuildReply(platformId: string): Promise<{ dispatched: boolean; dispatch_error: string | null }> {
   const { body } = await requestRebuild(platformId);
   return { dispatched: body.dispatched, dispatch_error: body.dispatchError };
@@ -1597,6 +1609,68 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         dispatched: rebuild.dispatched,
       });
       return c.json({ advertising, rebuild });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // ── Deals (the deals a site finds and checks on its own) ─────────────────
+  app.get('/api/deals', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireDeals(platform);
+      const parsed = dealsListQuerySchema.safeParse(c.req.query());
+      if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+      const list = await listDeals(platform.id, { limit: parsed.data.limit });
+      return c.json({ deals: list.deals, has_more: list.has_more });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.get('/api/deals/settings', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireDeals(platform);
+      return c.json({ deals_settings: dealsSettingsReply(await dealsSettings(platform)) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.put('/api/deals/settings', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireDeals(platform);
+      const parsed = dealsSettingsUpdateSchema.safeParse(body);
+      if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+      const settings = dealsSettingsReply(await saveDealsSettings(platform, parsed.data));
+      log.info('deals settings saved', { platform_id: platform.id, ...settings });
+      return c.json({ deals_settings: settings });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // The site drops the deal once it rebuilds; a failed rebuild request is
+  // reported, never a failed take-down.
+  app.post('/api/deals/:id/take-down', async (c) => {
+    const platform = c.get('platform');
+    const id = c.req.param('id');
+    try {
+      requireDeals(platform);
+      if (!(await dealBelongs(platform.id, id))) return notFound(c, 'deal');
+      const deal = await takeDownDeal(platform.id, id, 'operator');
+      if (!deal) return notFound(c, 'deal');
+      const rebuild = await rebuildReply(platform.id);
+      log.info('deal taken down', {
+        platform_id: platform.id,
+        deal_id: deal.id,
+        slug: deal.slug,
+        dispatched: rebuild.dispatched,
+      });
+      return c.json({ deal, rebuild });
     } catch (err) {
       return domainRefusal(c, err);
     }

@@ -995,6 +995,27 @@ itself a `/go/` link, and the edition one of the platform's own. Invalid input
 is a 400, a slug the platform has no betting link for a 404, and every route
 answers 409 for a platform that does not earn through betting links.
 
+## Deals tab
+
+A platform that offers deals (`offersDeals`, SleekDrops) lists and steers them
+on the admin's Deals tab; `GET /api/platforms` reports it as `deals_enabled`.
+`src/content/dealAdmin.ts` holds the request rules and `src/db/deals.ts` the
+deals themselves; the admin API routes are:
+
+- `GET /api/deals?limit=` - the platform's deals in every status, newest first,
+  each with its price proof and `is_live`: `{ deals, has_more }`. `limit` is
+  1-200, 50 when left out
+- `POST /api/deals/:id/take-down` - marks the deal taken down by the operator
+  and asks for the site's rebuild: `{ deal, rebuild: { dispatched,
+  dispatch_error } }`. A failed rebuild request never undoes the take-down
+- `GET /api/deals/settings` - the automatic deals switch and daily target:
+  `{ deals_settings: { enabled, daily_target } }`
+- `PUT /api/deals/settings` - saves `enabled`, `daily_target` (a whole number
+  from 0 to 20) or both, keeping the field it leaves out; no rebuild
+
+Invalid input is a 400, a deal the platform does not have a 404, and every
+route answers 409 for a platform that does not offer deals.
+
 ## State model (PostgreSQL)
 
 - `platforms` - one brand per row (SleekDrops is `sleekdrops`): byline,

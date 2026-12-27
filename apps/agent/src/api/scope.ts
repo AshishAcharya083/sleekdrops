@@ -7,6 +7,7 @@
  * platform of the channel it posts to.
  */
 import type { Context } from 'hono';
+import { getDeal } from '../db/deals.js';
 import { q } from '../db/pool.js';
 import { isUuid } from '../distribution/admin.js';
 
@@ -35,6 +36,10 @@ export function channelBelongs(platformId: string, id: string): Promise<boolean>
     id,
     platformId,
   ]);
+}
+
+export async function dealBelongs(platformId: string, id: string): Promise<boolean> {
+  return (await getDeal(platformId, id)) !== null;
 }
 
 /** The subset of `ids` that are queue items on the platform's channels. */

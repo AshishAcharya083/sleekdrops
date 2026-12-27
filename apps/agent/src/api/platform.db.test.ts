@@ -42,6 +42,7 @@ interface PlatformsReply {
     id: string;
     monetisation: string;
     distribution_enabled: boolean;
+    deals_enabled: boolean;
     site_url: string | null;
     links: { production: SiteLinkReply; development: SiteLinkReply };
   }>;
@@ -232,6 +233,8 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
       },
       // No distribution_enabled row: off.
       distribution_enabled: false,
+      // A betting site offers no deals.
+      deals_enabled: false,
       categories: ['AFL', 'NRL'],
       post_types: ['preview', 'guide'],
       editions: [
@@ -242,6 +245,7 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
     const sleekdrops = body.platforms.find((p) => p.id === SLEEKDROPS);
     assert.equal(sleekdrops?.monetisation, 'amazon');
     assert.equal(sleekdrops?.distribution_enabled, true);
+    assert.equal(sleekdrops?.deals_enabled, true);
   });
 });
 
