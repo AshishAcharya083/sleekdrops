@@ -252,7 +252,7 @@ export async function listLiveDeals(platformId: string, db: Db = pool): Promise<
 /** End every deal of the platform still marked live that is no longer live (expired or stale); returns those it ended. */
 export async function endLapsedDeals(platformId: string, db: Db = pool): Promise<DealRow[]> {
   const { rows } = await db.query<DealRow>(
-    `UPDATE deals SET status = 'ended', updated_at = now()
+    `UPDATE deals SET status = 'ended'
       WHERE platform_id = $1 AND status = 'live' AND NOT ${LIVE_DEAL_SQL}
       RETURNING ${DEAL_COLUMNS}`,
     [platformId, DEAL_STALE_AFTER_HOURS],
@@ -404,7 +404,7 @@ export async function takeDownDeal(
   if (!isUuid(id)) return null;
   const { rows } = await db.query<DealRow & { changed: boolean }>(
     `WITH changed AS (
-       UPDATE deals SET status = 'taken_down', taken_down_reason = $3, updated_at = now()
+       UPDATE deals SET status = 'taken_down', taken_down_reason = $3
         WHERE platform_id = $1 AND id = $2 AND status = 'live'
         RETURNING ${DEAL_COLUMNS}
      )
