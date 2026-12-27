@@ -1,5 +1,7 @@
-// Thin API client. If the agent server has ADMIN_TOKEN set, the token typed
-// into the header bar is stored in localStorage and sent as a bearer.
+// Thin API client. Every request carries the operator's Supabase access token
+// as a bearer, taken from auth.ts; the agent answers 401 once that sign-in has
+// ended, which signs the panel out, and 403 for a Google account it will not
+// let in. Both are told to the listeners onAuthRefused() registers.
 //
 // This is also the panel's single fetch chokepoint, so it is where the client
 // trace id goes out as X-Devteam-Trace-Id, where the selected platform goes out
@@ -13,6 +15,8 @@ import { SERVER_TRACE_HEADER, TRACE_HEADER, captureError, getTraceId, log } from
 import { apiBase } from './api-base';
 import { ApiError, apiErrorFromResponse } from './api-error';
 import { requestLogLine, type RequestLogLine, type RequestResult } from './api-log';
+import { operatorSession } from './auth';
+import { authRefusalForStatus, type AuthRefusal } from './sign-in';
 
 // The stage order, the threshold scale, the operator copy and the attempt
 // grouping live in stages.ts: pure, dependency-free and unit-tested in
@@ -925,12 +929,29 @@ export const META_SIGN_INS_PATH = `${META_SIGN_IN_PATH}/sign-ins`;
 export const META_SIGN_IN_EXCHANGE_PATH = `${META_SIGN_INS_PATH}/exchange`;
 export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PATH}/${encodeURIComponent(id)}/connect`;
 
-export function getToken(): string {
-  return localStorage.getItem('sleekdrops_admin_token') ?? '';
+/** GET /api/me: the signed-in operator, once the agent has let them in. */
+export interface OperatorReply {
+  email: string;
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem('sleekdrops_admin_token', token);
+export const OPERATOR_PATH = '/api/me';
+
+type AuthRefusalListener = (refusal: AuthRefusal) => void;
+
+const authRefusalListeners = new Set<AuthRefusalListener>();
+
+/** Told when the agent refuses the operator's sign-in, after a 401 has signed the panel out. */
+export function onAuthRefused(listener: AuthRefusalListener): () => void {
+  authRefusalListeners.add(listener);
+  return () => authRefusalListeners.delete(listener);
+}
+
+/** A refused sign-in ends the session on a 401, then every listener hears what the agent said. */
+async function refuseSignIn(status: number): Promise<void> {
+  const refusal = authRefusalForStatus(status);
+  if (!refusal) return;
+  if (refusal === 'signed_out') await operatorSession.signOut().catch(() => {});
+  for (const listener of authRefusalListeners) listener(refusal);
 }
 
 /** Where the agent API lives: the origin that served the panel - see api-base.ts. */
@@ -975,7 +996,7 @@ function logOutcome(line: RequestLogLine, extra?: { server_trace_id?: string }):
  */
 async function request<T>(path: string, init: RequestInit, headers: Record<string, string>): Promise<T> {
   const method = init.method ?? 'GET';
-  const token = getToken();
+  const token = await operatorSession.accessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const traceId = getTraceId();
   if (traceId) headers[TRACE_HEADER] = traceId;
@@ -1016,6 +1037,7 @@ async function request<T>(path: string, init: RequestInit, headers: Record<strin
       duration_ms: line.attributes.duration_ms,
       server_trace_id: serverTraceId,
     });
+    await refuseSignIn(res.status);
     throw error;
   }
   logOutcome(line);

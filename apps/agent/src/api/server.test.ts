@@ -3,9 +3,9 @@
 // the routes that touch it exercise the uncaught-error path end to end.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from './testClient.js';
 
 process.env.DATABASE_URL = 'postgres://unused:unused@127.0.0.1:1/unreachable';
-process.env.ADMIN_TOKEN = 'test-admin-token';
 // Declared (empty) so a developer's own .env can't switch hero-image storage on
 // mid-test - dotenv leaves keys that already exist in the environment alone.
 process.env.SUPABASE_URL = '';
@@ -16,6 +16,7 @@ const { TRACE_HEADER } = await import('./trace.js');
 const { SESSION_HEADER } = await import('../lib/telemetrySession.js');
 const { PLATFORM_HEADER } = await import('./platform.js');
 const { UnknownPlatformError } = await import('../platform/registry.js');
+const { SIGN_IN_REQUIRED_ERROR } = await import('../lib/operatorAccess.js');
 
 type Platform = import('../platform/types.js').Platform;
 
@@ -74,6 +75,7 @@ const PLATFORMS = new Map<string, Platform>([
   ],
 ]);
 const app = createApp({
+  operatorAuth: TEST_OPERATOR_AUTH,
   loadPlatform: async (id) => {
     const platform = PLATFORMS.get(id);
     if (!platform) throw new UnknownPlatformError(`unknown platform: ${id}`);
@@ -81,7 +83,7 @@ const app = createApp({
   },
 });
 // Every admin call names its platform, exactly as the panel sends it.
-const AUTH = { Authorization: 'Bearer test-admin-token', [PLATFORM_HEADER]: 'sleekdrops' };
+const AUTH = { ...TEST_AUTH_HEADER, [PLATFORM_HEADER]: 'sleekdrops' };
 const CLIENT_TRACE_ID = '0199b3e7c2f97c9aa4b1d2e3f4a5b6c7';
 
 /** Drive one request and collect the JSON log lines it wrote to stdout/stderr. */
@@ -150,7 +152,7 @@ test('an unauthorized call is still traced', async () => {
   const { res, logs } = await call('/api/topics', { headers: { [TRACE_HEADER]: CLIENT_TRACE_ID } });
 
   assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), { error: 'unauthorized' });
+  assert.deepEqual(await res.json(), { error: SIGN_IN_REQUIRED_ERROR });
   assert.equal(res.headers.get(TRACE_HEADER), CLIENT_TRACE_ID);
   assert.equal(logs.find((l) => l.message === 'request')?.trace_id, CLIENT_TRACE_ID);
 });
@@ -183,10 +185,10 @@ test('an uncaught route error returns the { error } shape plus the trace id', as
 test('an unauthorized overview call names the auth failure the panel reacts to', async () => {
   const { res } = await call('/api/overview', { headers: { [TRACE_HEADER]: CLIENT_TRACE_ID } });
 
-  // The panel turns this exact 401 into "check the admin token" rather than
-  // "API unreachable" (apps/admin/src/api-error.ts).
+  // The panel turns a 401 into its sign-in screen rather than "API
+  // unreachable" (apps/admin/src/api.ts).
   assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), { error: 'unauthorized' });
+  assert.deepEqual(await res.json(), { error: SIGN_IN_REQUIRED_ERROR });
 });
 
 test('a database outage degrades the overview instead of blanking the dashboard', async () => {
@@ -288,7 +290,7 @@ test('only http(s) pages on localhost, 127.0.0.1 or [::1] count as this machine'
 // ── Platform scoping ────────────────────────────────────────────────────────
 // Every admin route answers for exactly one platform, named in X-Platform.
 
-const BEARER = { Authorization: 'Bearer test-admin-token' };
+const BEARER = TEST_AUTH_HEADER;
 
 test('an admin call without X-Platform is refused, with no default platform', async () => {
   for (const [method, path] of [
@@ -320,20 +322,18 @@ test('an unknown platform is named in the refusal', async () => {
   assert.deepEqual(await res.json(), { error: 'unknown platform: nope' });
 });
 
-test('a bad token is still a 401 before the platform is looked at', async () => {
+test('a request with no sign-in is still a 401 before the platform is looked at', async () => {
   const { res } = await call('/api/topics', { headers: { [PLATFORM_HEADER]: 'nope' } });
 
   assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), { error: 'unauthorized' });
+  assert.deepEqual(await res.json(), { error: SIGN_IN_REQUIRED_ERROR });
 });
 
-test('health and the platform list answer without X-Platform', async () => {
-  for (const path of ['/api/health', '/api/platforms']) {
-    const { res } = await call(path, { headers: BEARER });
-    // The database is unreachable here, so neither is a 200 - but neither is
-    // the 400 a scoped route gives.
-    assert.notEqual(res.status, 400, path);
-  }
+test('the platform list answers without X-Platform', async () => {
+  const { res } = await call('/api/platforms', { headers: BEARER });
+  // The database is unreachable here, so this is no 200 - but nor is it the
+  // 400 a scoped route gives.
+  assert.notEqual(res.status, 400);
 });
 
 /** A manual topic exactly as the drawer posts it. */

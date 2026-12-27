@@ -9,8 +9,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q, setSetting } = await import('../db/pool.js');
@@ -526,9 +526,9 @@ test('GET /api/distribution reports the placement split and the flag', { skip },
   });
   await insightsTick({ availableProviders: () => [provider] });
 
-  const res = await createApp().fetch(
+  const res = await createApp({ operatorAuth: TEST_OPERATOR_AUTH }).fetch(
     new Request('http://localhost/api/distribution?limit=200', {
-      headers: { Authorization: 'Bearer test-admin-token', 'X-Platform': PLATFORM },
+      headers: { ...TEST_AUTH_HEADER, 'X-Platform': PLATFORM },
     }),
   );
   assert.equal(res.status, 200);

@@ -7,14 +7,13 @@ import '../lib/testOffline.js';
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
-import { call, TEST_ADMIN_TOKEN } from './testClient.js';
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 const scratch = scratchDatabase('agent_claude_usage_api');
 if (reachable) {
   await scratch.create();
   process.env.DATABASE_URL = scratch.url;
 }
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -27,7 +26,7 @@ import type { ClaudeUsageView } from '../llm/claudeUsage.js';
 
 const TOKEN = 'sk-ant-oat01-test-only-not-a-real-token';
 const API_KEY = 'sk-ant-api03-test-only-not-a-real-key';
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 const realFetch = globalThis.fetch;
 const sent: string[] = [];
 

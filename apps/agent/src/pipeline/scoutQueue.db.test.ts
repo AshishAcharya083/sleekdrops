@@ -3,8 +3,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { poolSkip } from '../db/testProbe.js';
-
-process.env.ADMIN_TOKEN = 'test-admin-token';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -23,9 +22,9 @@ const reachable = skip === false;
 
 if (reachable) await migrate();
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 const PLATFORM = 'sleekdrops';
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': PLATFORM };
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': PLATFORM };
 const created: string[] = [];
 
 after(async () => {

@@ -6,10 +6,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { withEnv } from '../lib/testEnv.js';
-import { call, TEST_ADMIN_TOKEN } from './testClient.js';
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 import { poolSkip } from '../db/testProbe.js';
-
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const { pool, q, withTransaction } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -27,7 +25,7 @@ import type { SocialProvider } from '../distribution/types.js';
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 // The reply fields these tests read, as each route's contract states them.
 interface ErrorReply {

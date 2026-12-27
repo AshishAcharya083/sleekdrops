@@ -11,7 +11,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../../db/testProbe.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const TOKEN = 'EAAG-page-token-4f21c9d7';

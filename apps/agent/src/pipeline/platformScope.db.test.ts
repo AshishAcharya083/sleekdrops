@@ -12,7 +12,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is loaded: the could-not-start case is driven by a Claude
 // model with no credential, and an inherited token would turn it into a live
 // model call.

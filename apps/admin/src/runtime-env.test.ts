@@ -11,6 +11,8 @@ const INJECTED = {
   DEVTEAM_RELEASE_VERSION: 'v1.4.0',
   DEVTEAM_COMMIT_SHA: COMMIT,
   DEVTEAM_FLAGS_HOST: 'https://flags.example.test',
+  SUPABASE_URL: 'https://project.supabase.example.test',
+  SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_example',
 };
 
 test('the panel runs with the values the agent injected into its page', () => {
@@ -20,6 +22,8 @@ test('the panel runs with the values the agent injected into its page', () => {
     releaseVersion: 'v1.4.0',
     commitSha: COMMIT,
     flagsHost: 'https://flags.example.test',
+    supabaseUrl: 'https://project.supabase.example.test',
+    supabasePublishableKey: 'sb_publishable_example',
   });
 });
 
@@ -30,7 +34,15 @@ test('with no release version the release is named by the commit\'s first 7 char
 });
 
 test('a page the agent did not serve, or an empty or malformed value, leaves every value empty', () => {
-  const empty = { analyticsIngestKey: '', analyticsHost: '', releaseVersion: '', commitSha: '', flagsHost: '' };
+  const empty = {
+    analyticsIngestKey: '',
+    analyticsHost: '',
+    releaseVersion: '',
+    commitSha: '',
+    flagsHost: '',
+    supabaseUrl: '',
+    supabasePublishableKey: '',
+  };
   assert.deepEqual(runtimeEnv(undefined), empty);
   assert.deepEqual(runtimeEnv(null), empty);
   assert.deepEqual(runtimeEnv('not an object'), empty);
@@ -41,6 +53,8 @@ test('a page the agent did not serve, or an empty or malformed value, leaves eve
       DEVTEAM_RELEASE_VERSION: null,
       DEVTEAM_COMMIT_SHA: '',
       DEVTEAM_FLAGS_HOST: { host: 'x' },
+      SUPABASE_URL: 7,
+      SUPABASE_PUBLISHABLE_KEY: ' ',
     }),
     empty,
   );

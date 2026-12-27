@@ -11,8 +11,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 process.env.GITHUB_TOKEN = 'test-github-token';
 process.env.GITHUB_REPO = 'example/sleekdrops';
@@ -37,8 +37,8 @@ const PROVIDER = `stub-publish-${randomUUID().slice(0, 8)}`;
 const TITLE = 'The headphones for a quiet commute';
 const HERO = 'https://example.supabase.co/storage/v1/object/public/images/heroes/quiet.png';
 
-const app = createApp();
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
 
 const realFetch = globalThis.fetch;
 const articles: string[] = [];

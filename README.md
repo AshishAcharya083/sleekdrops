@@ -16,7 +16,7 @@ The old `sleekdrops-agent` repo is superseded by `apps/agent` and can be archive
         ┌─────────────── apps/admin (served by the agent) ────────────────┐
         │      Topics · Pipeline board · Sessions · Usage · Settings      │
         └───────────────────────────┬─────────────────────────────────────┘
-                                    │ REST (/api/*, ADMIN_TOKEN bearer)
+                                    │ REST (/api/*, Google sign-in)
 ┌─ apps/agent (Hera Cloud Test; ./up.sh locally) ─▼───────────────────────┐
 │ topic scout → [you or the topic picker] → research → outline → write    │
 │    → SEO review ⇄ edit (bounded loop) → assemble → image                │
@@ -151,8 +151,9 @@ The agent runs on **Hera Cloud's Test environment**: the admin API, the worker,
 the scheduler and the admin panel in one container, built from the
 [`Dockerfile`](Dockerfile) as `.devteam/app.yml` declares, against the Supabase
 database above. That panel is the one admin portal. Find its address in Hera,
-on the project's **Cloud** screen, and sign in by pasting Test's `ADMIN_TOKEN`
-into the token field in its header. The old admin addresses,
+on the project's **Cloud** screen, and sign in with Google; your Google email
+must be a row of the `admin_operators` table, added in Supabase's Table Editor
+([Admin sign-in](apps/agent/README.md#admin-sign-in)). The old admin addresses,
 sleekdrops-admin.pages.dev and develop.sleekdrops-admin.pages.dev, redirect
 there: the `ADMIN_PORTAL_URL` repository variable holds the portal's address
 (it is never written into this repository), and
@@ -231,8 +232,8 @@ held in the queue until a hero image is added and the item released.
 The agent serves the admin panel itself, and the panel always talks to the
 agent that served it. The one hosted copy is the Test environment's (see
 [Where everything runs](#where-everything-runs)); a local `./up.sh` serves its
-own on http://localhost:8787. Either way, paste that agent's `ADMIN_TOKEN` into
-the token field in the panel's header once.
+own on http://localhost:8787. Either way, sign in with Google; your email must
+be in that agent's `admin_operators` table.
 
 See [`apps/agent/README.md`](apps/agent/README.md) for the pipeline design and
 [`apps/sleekdrops/README.md`](apps/sleekdrops/README.md) for the editorial rules.

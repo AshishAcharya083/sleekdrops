@@ -10,12 +10,11 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
-import { TEST_ADMIN_TOKEN } from '../api/testClient.js';
 
 const scratch = scratchDatabase('agent_edit_stage');
 if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(
-  reachable ? { DATABASE_URL: scratch.url, ADMIN_TOKEN: TEST_ADMIN_TOKEN } : {},
+  reachable ? { DATABASE_URL: scratch.url } : {},
   () => import('../db/pool.js'),
 );
 const { migrate } = await import('../db/migrate.js');

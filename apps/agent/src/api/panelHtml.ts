@@ -4,8 +4,9 @@
 // window.__DEVTEAM_ENV__ (read in apps/admin/src/runtime-env.ts).
 //
 // Only browser-safe values belong here: the ingest key is the browser-shipped
-// one. The server key, the feedback identity secret and the admin token are
-// never part of it.
+// one, and the Supabase publishable key is the one the panel signs operators in
+// with. The server key, the feedback identity secret and the Supabase
+// service-role key are never part of it.
 import { config } from '../config.js';
 
 /** window.__DEVTEAM_ENV__: every value a string, '' when unset. */
@@ -15,6 +16,8 @@ export interface PanelEnv {
   DEVTEAM_RELEASE_VERSION: string;
   DEVTEAM_COMMIT_SHA: string;
   DEVTEAM_FLAGS_HOST: string;
+  SUPABASE_URL: string;
+  SUPABASE_PUBLISHABLE_KEY: string;
 }
 
 export function panelEnv(): PanelEnv {
@@ -24,6 +27,8 @@ export function panelEnv(): PanelEnv {
     DEVTEAM_RELEASE_VERSION: config.telemetry.releaseVersion,
     DEVTEAM_COMMIT_SHA: config.telemetry.commitSha,
     DEVTEAM_FLAGS_HOST: config.adminPortal.flagsHost,
+    SUPABASE_URL: config.supabase.url,
+    SUPABASE_PUBLISHABLE_KEY: config.supabase.publishableKey,
   };
 }
 

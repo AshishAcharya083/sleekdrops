@@ -70,7 +70,7 @@ export interface ProfileSave {
   profile: EditableProfile;
 }
 
-/** Remembers who is editing, the same way the admin token is kept. */
+/** Remembers who is editing, in this browser's localStorage. */
 export const PROFILE_AUTHOR_KEY = 'sleekdrops_profile_author';
 
 export const MAX_AUTHOR_LENGTH = 100;

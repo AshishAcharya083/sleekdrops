@@ -114,23 +114,11 @@ body {
   background: var(--accent);
 }
 
-.token-field {
-  display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; max-width: 280px;
-  min-height: 44px; padding: 0 12px; border: 2px solid var(--border-strong); border-radius: 10px;
-  background: var(--panel); color: var(--muted); cursor: text;
+.account { display: flex; align-items: center; gap: 12px; flex: 0 1 auto; min-width: 0; }
+.account-email {
+  min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-2); font: 14px/1.3 var(--font-body);
 }
-.token-field:hover { border-color: var(--ink); }
-.token-field:focus-within { border-color: var(--ink); outline: 3px solid var(--focus); outline-offset: 2px; }
-.token-field svg {
-  flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2;
-  stroke-linecap: round;
-}
-/* The field draws the focus ring, so the bare input inside it does not. */
-.token-field input {
-  flex: 1 1 auto; min-width: 0; min-height: 40px; border: 0; outline: none;
-  background: transparent; color: var(--ink); font: 14px var(--font-body);
-}
-.token-field input::placeholder { color: var(--muted); }
 
 /* Each row's first tab lines up with the mark: no side padding on the tabs. */
 .tab-bar { display: flex; flex-wrap: wrap; gap: 0 24px; border-top: 1.5px solid var(--border); }
@@ -151,13 +139,14 @@ body {
 
 /* tablet */
 @media (max-width: 900px) {
-  .shell { --gutter: 24px; }
-  /* The token field takes a row of its own rather than squeezing the switcher. */
-  .token-field { order: 3; flex-basis: 100%; max-width: none; }
+  .shell, .gate { --gutter: 24px; }
+  /* The account takes a row of its own rather than squeezing the switcher. */
+  .account { order: 3; flex-basis: 100%; justify-content: space-between; }
+  .account-email { max-width: none; flex: 1 1 auto; }
 }
 /* phone: the header is ~270px tall here, so it scrolls away instead of sticking. */
 @media (max-width: 520px) {
-  .shell { --gutter: 16px; }
+  .shell, .gate { --gutter: 16px; }
   .topbar { position: static; }
   .brand { font-size: 18px; }
   .site-switch button { padding: 0 11px; font-size: 14px; }
@@ -1725,3 +1714,31 @@ details.settings-panel[open] > summary .chev { transform: rotate(180deg); }
 [data-site-accent='flare'] .post-slug a:hover .slug-text { text-decoration-color: var(--accent); }
 .post-slug .ext { margin-left: 2px; font-family: var(--font-body); font-size: 12px; }
 .confirm-modal .confirm-slug { font-weight: 400; }
+
+/* ── Sign-in: the one card shown until the agent lets the operator in ─── */
+.gate { display: grid; place-items: center; min-height: 100vh; padding: 32px var(--gutter); background: var(--bg); }
+.gate-card {
+  display: grid; gap: 22px; justify-items: stretch; width: min(420px, 100%); padding: 32px 28px 28px;
+  border: 2px solid var(--ink); border-radius: 12px; background: var(--panel);
+  box-shadow: 6px 6px 0 var(--border-strong);
+}
+.gate-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 22px; letter-spacing: -0.03em; line-height: 1.2; }
+.gate-brand .brand-mark { width: 40px; height: 40px; font-size: 19px; }
+.gate-title { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.gate-label {
+  margin-bottom: 6px; color: var(--muted); font: 400 11.5px/1.3 var(--font-type);
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.gate-email {
+  display: block; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 8px;
+  background: var(--panel-2); font: 700 14.5px/1.4 var(--font-body); overflow-wrap: anywhere;
+}
+.gate-text { margin: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+.gate-card button.btn { gap: 10px; width: 100%; min-height: 48px; font-size: 15px; }
+.gate-card .g-logo { flex: none; width: 20px; height: 20px; }
+.gate-card button.btn:disabled .g-logo { opacity: 0.45; }
+.gate-card .error-banner { margin: 0; }
+@media (max-width: 520px) {
+  .gate { padding-block: 20px; }
+  .gate-card { padding: 24px 20px 22px; box-shadow: 4px 4px 0 var(--border-strong); }
+}
