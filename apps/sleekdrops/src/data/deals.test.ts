@@ -60,6 +60,11 @@ test('a deal with no end date lists with no end, until it goes stale', () => {
   assert.deepEqual(slugs({ deals: [row('no-end-stale', { expires_at: null, price_checked_at: '2026-12-26T06:00:00+00:00' })] }), []);
 });
 
+test("a retailer ending in s gets a bare apostrophe in the was-price dates", () => {
+  const [deal] = dealsFromCache({ deals: [row('backed-s', { ...BACKED, retailer: 'Sample Electronics' })] }, NOW);
+  assert.equal(deal?.priceWasHeldLabel, "Sample Electronics' price from 1 Nov 2026 to 21 Dec 2026");
+});
+
 test('a deal last checked 24 hours or more before the build is left out as stale', () => {
   const cache = {
     deals: [

@@ -115,6 +115,11 @@ export function currencyName(currency: string): string {
   return parts.find((part) => part.type === 'currency')?.value ?? currency;
 }
 
+/** A name's possessive: "JB Hi-Fi's", and "Sample Electronics'" for a name ending in s. */
+export function possessive(name: string): string {
+  return /s$/i.test(name) ? `${name}'` : `${name}'s`;
+}
+
 /** "1 review", "3 reviews"; `many` defaults to `one` + "s" and covers irregular plurals. */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;

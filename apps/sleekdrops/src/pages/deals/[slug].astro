@@ -9,6 +9,7 @@ import { getActiveDeals, type Deal } from '@data/deals';
 import { getCategoryBySlug } from '@data/categories';
 import { buildMeta, buildOfferSchema } from '@lib/seo';
 import { EVENTS } from '@lib/analytics';
+import { possessive } from '@lib/format';
 
 export const getStaticPaths = (async () => {
   return getActiveDeals().map((deal) => ({
@@ -67,7 +68,7 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
       <div class="proof">
         {deal.priceWasHeldLabel && <p>{deal.priceWasHeldLabel}</p>}
         <p>{deal.priceCheckedLabel}</p>
-        <p>Prices can change: the price at {deal.retailer}'s checkout is the one that applies.</p>
+        <p>Prices can change: the price at {possessive(deal.retailer)} checkout is the one that applies.</p>
       </div>
       <div class="buy" data-deal-buy>
         <Button

@@ -18,7 +18,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import { buildNow } from '../lib/build-clock.ts';
 import { dealStaleAfter, isDealLive } from '../lib/deal-expiry.ts';
-import { formatPrice, formatSydneyDay, formatSydneyTime } from '../lib/format.ts';
+import { formatPrice, formatSydneyDay, formatSydneyTime, possessive } from '../lib/format.ts';
 import { formatShare } from '../lib/methodology.ts';
 import { getCategoryBySlug } from './categories.ts';
 import type { CategorySlug } from './categories-types.ts';
@@ -118,7 +118,7 @@ function wasPriceOf(row: DealRow): BackedWasPrice | NoWasPrice {
     discountLabel: discountLabel(row.price_now_cents, wasCents),
     priceWasFrom: from,
     priceWasTo: to,
-    priceWasHeldLabel: `${row.retailer}'s price from ${formatSydneyDay(from)} to ${formatSydneyDay(to)}`,
+    priceWasHeldLabel: `${possessive(row.retailer)} price from ${formatSydneyDay(from)} to ${formatSydneyDay(to)}`,
   };
 }
 

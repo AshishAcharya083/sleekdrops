@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatIsoDay, formatMedium, formatSydneyDay, formatSydneyTime, plural } from './format.ts';
+import { formatIsoDay, formatMedium, formatSydneyDay, formatSydneyTime, plural, possessive } from './format.ts';
 
 test('a count of one takes the singular, and any other count the plural', () => {
   assert.equal(plural(1, 'review'), '1 review');
@@ -27,4 +27,10 @@ test('a moment prints in Sydney with AEDT in summer and AEST in winter', () => {
 
 test("a moment's day is the Sydney calendar day, even when it is still the day before in UTC", () => {
   assert.equal(formatSydneyDay(new Date('2026-12-27T20:05:00Z')), '28 Dec 2026');
+});
+
+test('a possessive adds a bare apostrophe after a final s and apostrophe s otherwise', () => {
+  assert.equal(possessive('JB Hi-Fi'), "JB Hi-Fi's");
+  assert.equal(possessive('Sample Electronics'), "Sample Electronics'");
+  assert.equal(possessive('BIG W'), "BIG W's");
 });
