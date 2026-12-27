@@ -63,11 +63,27 @@ export function liveDealPageUrl(platform: Pick<PlatformInfo, 'site_url'>, deal: 
 // tests pin the same literal list, so a reason the agent adds fails those
 // tests until it has a label here. The panel itself shows it as stored.
 /** Why a deal was taken down. */
-export const DEAL_TAKE_DOWN_REASONS = ['operator'] as const;
+export const DEAL_TAKE_DOWN_REASONS = [
+  'operator',
+  'price_rose',
+  'out_of_stock',
+  'sale_ended',
+  'page_gone',
+  'page_refused',
+  'retailer_not_allowed',
+  'category_not_allowed',
+] as const;
 export type DealTakeDownReason = (typeof DEAL_TAKE_DOWN_REASONS)[number];
 
 export const TAKE_DOWN_REASON_LABELS: Readonly<Record<DealTakeDownReason, string>> = {
   operator: 'By an operator',
+  price_rose: 'Automatically: the price rose',
+  out_of_stock: 'Automatically: out of stock',
+  sale_ended: 'Automatically: the sale ended',
+  page_gone: 'Automatically: the product page is gone',
+  page_refused: 'Automatically: the retailer refused the page',
+  retailer_not_allowed: 'Automatically: retailer not allowed',
+  category_not_allowed: 'Automatically: category not allowed',
 };
 
 const isDealTakeDownReason = (value: string): value is DealTakeDownReason =>
