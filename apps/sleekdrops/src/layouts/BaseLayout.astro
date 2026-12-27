@@ -74,5 +74,10 @@ const pageView = screen
     <script>
       import '../scripts/chrome';
     </script>
+    <script>
+      import { markEndedDeals } from '../scripts/deal-expiry';
+
+      markEndedDeals(document, new Date());
+    </script>
   </body>
 </html>

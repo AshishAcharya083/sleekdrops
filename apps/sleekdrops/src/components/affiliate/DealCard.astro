@@ -9,6 +9,9 @@ import type { Deal } from '@data/deals';
  * page, not the external retailer (so we can show the disclosure + terms
  * before the click-out).
  *
+ * The card carries its deal's expiry and stale-after times, so a page built
+ * before either hides the card in the browser (scripts/deal-expiry.ts).
+ *
  * `listId` and `position` are required rather than optional: the click-through
  * rate of a card is only meaningful against the list it was rendered in and the
  * slot it occupied, so a card that cannot say where it sat is a card whose
@@ -26,6 +29,10 @@ const { deal, listId, position } = Astro.props;
 <a
   class="deal-mini"
   href={`/deals/${deal.slug}`}
+  data-deal-card
+  data-deal-slug={deal.slug}
+  data-deal-expires-at={deal.expiresAt}
+  data-deal-stale-after={deal.staleAfter}
   data-track={EVENTS.dealCardClick}
   data-track-props={JSON.stringify(
     cardClickProps({ listId, slug: deal.slug, brand: deal.brand, placement: 'deal-card', position }),
@@ -35,13 +42,17 @@ const { deal, listId, position } = Astro.props;
     <div class="logo" aria-hidden="true">{deal.brandMark}</div>
     <div class="brand-row">
       <span class="brand-name">{deal.brand}</span>
-      <span class="disc">{deal.discountLabel}</span>
+      {deal.discountLabel && <span class="disc">{deal.discountLabel}</span>}
     </div>
   </div>
   <div class="title">{deal.title}</div>
   <div class="prices">
     <span class="now">{deal.priceNow}</span>
-    <span class="was">{deal.priceWas}</span>
+    {deal.priceWas && <span class="was"><span class="visually-hidden">Was </span>{deal.priceWas}</span>}
+  </div>
+  <div class="proof">
+    {deal.priceWasHeldLabel && <span>{deal.priceWasHeldLabel}</span>}
+    <span>{deal.priceCheckedLabel}</span>
   </div>
   <span class="ends">{deal.ends}</span>
 </a>
@@ -59,6 +70,7 @@ const { deal, listId, position } = Astro.props;
     color: inherit;
     transition: all var(--dur-base) var(--ease-out);
   }
+  .deal-mini[hidden] { display: none; }
   .deal-mini:hover {
     border-color: var(--hairline-strong);
     box-shadow: var(--shadow-md);
@@ -118,6 +130,14 @@ const { deal, listId, position } = Astro.props;
     font-size: 12px;
     color: var(--muted);
     text-decoration: line-through;
+  }
+  .proof {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
   }
   .ends {
     font-size: 11px;

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
   SLEEKDROPS_PLATFORM_ID,
   affiliateLinksFilter,
+  dealsFilter,
   filtersBeforeSharedTables,
+  isTableNotCreatedYet,
   postsFilter,
 } from './content-source.mjs';
 
@@ -18,6 +20,28 @@ test('the posts read asks for published SleekDrops posts only', () => {
 
 test('the affiliate links read asks for SleekDrops links only', () => {
   assert.equal(affiliateLinksFilter(), 'platform_id=eq.sleekdrops');
+});
+
+test('the deals read asks for live SleekDrops deals only', () => {
+  assert.equal(dealsFilter(), 'status=eq.live&platform_id=eq.sleekdrops');
+});
+
+test('a deals table the Data API does not know yet reads as not created', () => {
+  const schemaCache =
+    '{"code":"PGRST205","details":null,"hint":"Perhaps you meant the table \'public.posts\'","message":"Could not find the table \'public.deals\' in the schema cache"}';
+  const postgres = '{"code":"42P01","details":null,"hint":null,"message":"relation \\"public.deals\\" does not exist"}';
+  assert.equal(isTableNotCreatedYet('deals', 404, schemaCache), true);
+  assert.equal(isTableNotCreatedYet('deals', 404, postgres), true);
+});
+
+test('any other failed deals read is not mistaken for a table not created yet', () => {
+  const otherTable =
+    '{"code":"PGRST205","details":null,"hint":null,"message":"Could not find the table \'public.deal_watch_items\' in the schema cache"}';
+  const missing = '{"code":"PGRST205","details":null,"hint":null,"message":"Could not find the table \'public.deals\' in the schema cache"}';
+  assert.equal(isTableNotCreatedYet('deals', 404, otherTable), false);
+  assert.equal(isTableNotCreatedYet('deals', 401, missing), false);
+  assert.equal(isTableNotCreatedYet('deals', 500, missing), false);
+  assert.equal(isTableNotCreatedYet('deals', 404, '<html>Not Found</html>'), false);
 });
 
 const MISSING_COLUMN_BODY =
