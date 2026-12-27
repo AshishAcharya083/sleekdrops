@@ -51,7 +51,8 @@ The build runs in these steps:
    It also writes the site's share image, the logo mark on cream, to `dist/share/puntergang.png` for every other page.
    The images are drawn by `src/lib/share-image.ts` in the `tokens.css` colours and rendered to PNG with `sharp`.
    Each page's `og:image` and `twitter:image` tags name its image.
-5. `scripts/check-built-site.mjs` reads `dist/` and checks that every calculator page in `src/data/calculators.ts` was built on each of its editions, is listed in the sitemap, and carries the robots tag `isIndexable` decides.
+5. `scripts/check-built-site.mjs` first fails a production build whose `PEAKODDS_SITE_URL` is a `pages.dev` address, because `public/_headers` noindexes every `pages.dev` host (below).
+   It then reads `dist/` and checks that every calculator page in `src/data/calculators.ts` was built on each of its editions, is listed in the sitemap, and carries the robots tag `isIndexable` decides.
    It also checks every page in the sitemap: a `lastmod`, its edition's `<html lang>`, a title, meta description and canonical URL, its Open Graph and X card tags with an `og:image` on the site's origin whose file is in `dist/`, valid JSON-LD with a `BreadcrumbList` (`WebSite` and `Organization` on an edition home), and hreflang links with an `x-default` wherever the other edition has a page at the same path.
    The rule is `src/lib/built-site-check.ts`.
 
@@ -63,6 +64,7 @@ The build stops with a message naming the problem when:
 - a published post links `/go/<slug>` and PeakOdds has no `affiliate_links` row with that slug (the message names the post and the slug; a SleekDrops row with the same slug does not count);
 - a file not written by the scripts sits at `functions/_data/affiliate-links.mjs` or `functions/_data/analytics-config.mjs`;
 - `PEAKODDS_SITE_URL` is not set;
+- a production build's `PEAKODDS_SITE_URL` is a `pages.dev` address, which the `pages.dev` noindex rule would de-list;
 - `PUBLIC_DEVTEAM_ANALYTICS_HOST` (with the ingest key set) or `PUBLIC_DEVTEAM_FLAGS_HOST` is set but is not an absolute URL (the message names the variable).
 - a post's slug is a calculator page's on its edition, so both would have one address (the message names the slug);
 - a calculator page is missing from `dist/` or the sitemap, or has the wrong robots tag (the message names each page and what is wrong).
@@ -161,7 +163,7 @@ A person with access to Cloudflare and the GitHub repository does this once.
    After each production upload, `.github/actions/pages-domains/provision.mjs` attaches the apex and www to Pages and creates missing proxied CNAMEs to `puntergang.pages.dev`.
    It adds only what the project and the zone lack, so a repeat run changes nothing, and it logs each domain's Pages status (such as `pending` or `active`) without waiting for the certificate.
    A record already on either host that is not a proxied CNAME to `puntergang.pages.dev` stops the job, naming the record, without replacing it.
-   While `PEAKODDS_SITE_URL` is a pages.dev address, the step attaches nothing.
+   While `PEAKODDS_SITE_URL` is a pages.dev address, the step attaches nothing; a production build on such an address now fails its built-site check, since every `pages.dev` host is noindexed.
    One refusal does not fail the deploy: when `CLOUDFLARE_API_TOKEN` cannot read DNS and `PUNTERGANG_DNS_TOKEN` is not set, the deploy verifies the existing routes instead.
    Both domains must then already be active on the project and serve the build's exact sitemap over HTTPS without redirects.
    Otherwise a refused zone, DNS or Pages call fails the deploy, naming the permissions above, as does a missing route, which still needs DNS Edit.
