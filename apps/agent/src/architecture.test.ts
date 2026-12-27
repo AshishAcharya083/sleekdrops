@@ -1689,3 +1689,49 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
     `[repo.post-graphics] apps/sleekdrops has no apps/sleekdrops/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
   ]);
 });
+
+// [agent.deal-store] ----------------------------------------------------------
+
+const DEAL_STORE_MODULE = 'db/deals.ts';
+
+/** A SQL keyword that names a table, followed by one of the deals tables. */
+const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items)\b/g;
+
+function dealTableStatements({ path, source }: RepoFile): string[] {
+  if (path === DEAL_STORE_MODULE) return [];
+  return [...source.matchAll(DEAL_TABLE_SQL)].map(
+    (match) =>
+      `[agent.deal-store] ${path} names the ${match[1]} table in SQL (${JSON.stringify(match[0])})` +
+      ` - read and write deals only through ${DEAL_STORE_MODULE}`,
+  );
+}
+
+test('only the deal store has SQL on the deals tables', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === DEAL_STORE_MODULE), `[agent.deal-store] found no ${DEAL_STORE_MODULE} to exempt`);
+  assert.deepEqual(sources.flatMap(dealTableStatements), []);
+});
+
+test('SQL on a deals table is caught outside the deal store however it is written, and prose is not', () => {
+  const caught = dealTableStatements({
+    path: 'api/server.ts',
+    source: [
+      "await q('SELECT slug FROM deals WHERE platform_id = $1', [id]);",
+      'await q(`INSERT INTO deal_price_checks (platform_id) VALUES ($1)`);',
+      "await q('UPDATE public.deal_watch_items SET retailer = $2');",
+      'const sql = `SELECT a.id FROM articles a\n  JOIN deals d ON d.slug = a.slug`;',
+      "await q('DELETE FROM ONLY deals');",
+    ].join('\n'),
+  });
+  assert.equal(caught.length, 5);
+  assert.match(caught[0], /^\[agent\.deal-store\] api\/server\.ts names the deals table/);
+
+  assert.deepEqual(
+    dealTableStatements({
+      path: 'pipeline/scheduler.ts',
+      source: "// Apart from deals, the scheduler picks topics.\nconst dealsSettingKey = 'deals';",
+    }),
+    [],
+  );
+  assert.deepEqual(dealTableStatements({ path: DEAL_STORE_MODULE, source: 'SELECT slug FROM deals' }), []);
+});

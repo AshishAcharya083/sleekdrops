@@ -12,6 +12,7 @@ import { slugify as siteSlugify } from './format.ts';
 import {
   MIN_TAG_POSTS,
   createSitemapPolicy,
+  isIndexableDeals,
   isIndexableTag,
   latestChange,
   parseFrontmatter,
@@ -150,4 +151,9 @@ test('serialize adds lastmod only when one is known, and keeps the entry otherwi
   // A trailing slash on the way in must not defeat the match: the site's canonical
   // form has none, but the hook is fed whatever the integration produces.
   assert.equal(policy.serialize({ url: 'https://sleekdrops.com/blog/luna-2/' }).lastmod, '2026-05-30');
+});
+
+test('the deals index is indexed only while it lists a live deal', () => {
+  assert.equal(isIndexableDeals(0), false);
+  assert.equal(isIndexableDeals(1), true);
 });

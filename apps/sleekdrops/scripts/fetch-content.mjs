@@ -1,11 +1,13 @@
 // Fetch editorial content from Supabase at build time. Published posts →
 // src/content/blog/*.md, affiliate links → .content-cache/affiliate-links.json
-// where generate-redirects.mjs reads them.
+// where generate-redirects.mjs reads them, live deals →
+// .content-cache/deals.json where src/data/deals.ts reads them.
 //
-// Content lives in two Supabase tables, written by the agent platform's
-// publisher (schema in apps/agent/src/db/migrations/):
+// Content lives in three Supabase tables, written by the agent platform
+// (schema in apps/agent/src/db/migrations/):
 //   posts(platform_id, slug, status, …, frontmatter_json, body_md)   — status='published' is live
 //   affiliate_links(platform_id, slug, default_url, regions_json, note, expires_at)
+//   deals(platform_id, slug, status, …, price_checked_at, expires_at) — status='live' may be listed
 // The tables are shared across sites and keyed by (platform_id, slug), so the
 // build reads only SleekDrops rows (filters in src/lib/content-source.mjs).
 // Until the agent's shared-content migration has run on the Supabase project,
@@ -14,8 +16,9 @@
 // They were Cloudflare D1 tables until October 2026.
 //
 // Read through Supabase's Data API with the project's publishable key. That
-// key is public by design - row-level security lets it read published posts
-// and the affiliate links and nothing else - so the build needs no secret.
+// key is public by design - row-level security lets it read published posts,
+// the affiliate links and live deals and nothing else - so the build needs no
+// secret.
 //
 // Run by prebuild and dev scripts; idempotent and safe to re-run.
 //
@@ -34,7 +37,10 @@ import { fileURLToPath } from 'node:url';
 import { normalizeArticleBody } from '../src/lib/content-normalize.mjs';
 import {
   affiliateLinksFilter,
+  dealsFilter,
   filtersBeforeSharedTables,
+  isTableNotCreatedYet,
+  listableDeals,
   postsFilter,
 } from '../src/lib/content-source.mjs';
 import { scriptEnv } from '../src/lib/script-env.mjs';
@@ -69,9 +75,10 @@ const PAGE = 1000;
 
 /**
  * Every row of `table` the publishable key may read, in `order`, a page at a
- * time. `filters` is the Data API query string (`status=eq.published`).
+ * time. `filters` is the Data API query string (`status=eq.published`). With
+ * `emptyWhenNotCreated`, a table the project does not have yet reads as empty.
  */
-async function selectAll(table, columns, order, filters = '') {
+async function selectAll(table, columns, order, filters = '', { emptyWhenNotCreated = false } = {}) {
   const rows = [];
   for (let offset = 0; ; offset += PAGE) {
     const query = [`select=${columns}`, filters, `order=${order}`, `limit=${PAGE}`, `offset=${offset}`]
@@ -86,10 +93,14 @@ async function selectAll(table, columns, order, filters = '') {
       fail(`Supabase unreachable reading ${table}: ${err.message}`);
     }
     const body = await res.text();
+    if (emptyWhenNotCreated && isTableNotCreatedYet(table, res.status, body)) {
+      log(`warning: ${table} does not exist yet; reading it as empty.`);
+      return [];
+    }
     const filtersBeforeShared = res.ok ? null : filtersBeforeSharedTables(res.status, body, filters);
     if (filtersBeforeShared !== null) {
       log(`warning: ${table} has no platform_id column yet; reading it without the site filter.`);
-      return selectAll(table, columns, order, filtersBeforeShared);
+      return selectAll(table, columns, order, filtersBeforeShared, { emptyWhenNotCreated });
     }
     if (!res.ok) fail(`Supabase query on ${table} failed (HTTP ${res.status}): ${body}`);
     const page = JSON.parse(body);
@@ -129,6 +140,14 @@ const GO_LINK = /\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)/g;
 
 const posts = await selectAll('posts', 'slug,frontmatter_json,body_md', 'slug.asc', postsFilter());
 const links = await selectAll('affiliate_links', 'slug,default_url,regions_json,note', 'slug.asc', affiliateLinksFilter());
+const deals = await selectAll(
+  'deals',
+  'slug,status,title,description,brand,brand_mark,retailer,category_slug,go_slug,price_now_cents,was_price_cents,' +
+    'was_price_from,was_price_to,price_checked_at,checked_url,expires_at,featured,created_at',
+  'created_at.desc,slug.asc',
+  dealsFilter(),
+  { emptyWhenNotCreated: true },
+);
 
 const linkSlugs = new Set(links.map((l) => l.slug));
 const errors = [];
@@ -173,5 +192,12 @@ writeFileSync(
   'utf8',
 );
 
+const { listed: listedDeals, unlinked: unlinkedDeals } = listableDeals(deals, linkSlugs);
+for (const deal of unlinkedDeals) {
+  log(`warning: deal ${deal.slug} left out - /go/${deal.go_slug} has no matching row in affiliate_links.`);
+}
+writeFileSync(resolve(CACHE, 'deals.json'), JSON.stringify({ deals: listedDeals }, null, 2), 'utf8');
+
 log(`wrote ${posts.length} published post(s) → src/content/blog/`);
 log(`wrote ${links.length} affiliate link(s) → .content-cache/affiliate-links.json`);
+log(`wrote ${listedDeals.length} live deal(s) → .content-cache/deals.json`);

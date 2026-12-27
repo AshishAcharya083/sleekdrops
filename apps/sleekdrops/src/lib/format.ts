@@ -40,6 +40,25 @@ const monthYear = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
 });
 
+/** The publication's own zone: times a reader in Australia acts on are printed in it. */
+const SITE_TIME_ZONE = 'Australia/Sydney';
+
+const sydneyTime = new Intl.DateTimeFormat('en-AU', {
+  day: 'numeric',
+  month: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: SITE_TIME_ZONE,
+  timeZoneName: 'short',
+});
+
+const sydneyDay = new Intl.DateTimeFormat('en-AU', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: SITE_TIME_ZONE,
+});
+
 export function formatLong(date: Date): string {
   return longDate.format(date);
 }
@@ -60,6 +79,16 @@ export function formatIsoDay(date: Date): string {
 
 export function formatMonth(date: Date): string {
   return monthYear.format(date);
+}
+
+/** A moment in Sydney with its zone: "27 Dec, 5:05 pm AEDT", or "AEST" outside daylight saving. */
+export function formatSydneyTime(date: Date): string {
+  return sydneyTime.format(date);
+}
+
+/** The calendar day a moment falls on in Sydney: "27 Dec 2026". */
+export function formatSydneyDay(date: Date): string {
+  return sydneyDay.format(date);
 }
 
 export function isoDate(date: Date): string {
@@ -84,6 +113,11 @@ export function formatPrice(amount: number, currency: string): string {
 export function currencyName(currency: string): string {
   const parts = new Intl.NumberFormat('en-AU', { style: 'currency', currency, currencyDisplay: 'name' }).formatToParts(2);
   return parts.find((part) => part.type === 'currency')?.value ?? currency;
+}
+
+/** A name's possessive: "JB Hi-Fi's", and "Sample Electronics'" for a name ending in s. */
+export function possessive(name: string): string {
+  return /s$/i.test(name) ? `${name}'` : `${name}'s`;
 }
 
 /** "1 review", "3 reviews"; `many` defaults to `one` + "s" and covers irregular plurals. */

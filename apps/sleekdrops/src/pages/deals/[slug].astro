@@ -5,13 +5,15 @@ import Breadcrumbs from '@components/seo/Breadcrumbs.astro';
 import Eyebrow from '@components/ui/Eyebrow.astro';
 import Button from '@components/ui/Button.astro';
 import AffiliateDisclosure from '@components/affiliate/AffiliateDisclosure.astro';
-import { dailyDeals, type Deal } from '@data/deals';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
+import { getActiveDeals, type Deal } from '@data/deals';
 import { getCategoryBySlug } from '@data/categories';
 import { buildMeta, buildOfferSchema } from '@lib/seo';
 import { EVENTS } from '@lib/analytics';
+import { possessive } from '@lib/format';
 
 export const getStaticPaths = (async () => {
-  return dailyDeals.map((deal) => ({
+  return getActiveDeals().map((deal) => ({
     params: { slug: deal.slug },
     props: { deal },
   }));
@@ -53,28 +55,31 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
       <p class="dek">{deal.description}</p>
     </header>
 
-    <section class="card">
-      <div class="prices">
-        <span class="now">{deal.priceNow}</span>
-        <span class="was">{deal.priceWas}</span>
-        <span class="save">{deal.discountLabel}</span>
+    <section
+      class="card"
+      data-deal-slug={deal.slug}
+      data-deal-expires-at={deal.expiresAt}
+      data-deal-stale-after={deal.staleAfter}
+    >
+      <DealPriceProof
+        deal={deal}
+        size="large"
+        note={`Prices can change: the price at ${possessive(deal.retailer)} checkout is the one that applies.`}
+      />
+      <div class="buy" data-deal-buy>
+        <Button
+          href={deal.href}
+          variant="accent"
+          arrow
+          rel="sponsored nofollow"
+          data={{ track: EVENTS.affiliateClick, 'track-props': JSON.stringify({ slug: deal.slug, brand: deal.brand, placement: 'deal-detail' }) }}
+        >
+          View deal at {deal.retailer}
+        </Button>
       </div>
-      {deal.code && (
-        <div class="code-row">
-          <span class="code-label">Use code at checkout</span>
-          <code>{deal.code}</code>
-        </div>
-      )}
-      <Button
-        href={deal.href}
-        variant="accent"
-        arrow
-        rel="sponsored nofollow"
-        data={{ track: EVENTS.affiliateClick, 'track-props': JSON.stringify({ slug: deal.slug, brand: deal.brand, placement: 'deal-detail' }) }}
-      >
-        View deal at {deal.brand}
-      </Button>
-      <p class="ends">{deal.ends}</p>
+      <p class="ended-notice" data-deal-ended-notice hidden>
+        This deal has ended. <a href="/deals">See today's deals</a>
+      </p>
     </section>
 
     <AffiliateDisclosure />
@@ -124,60 +129,24 @@ const schema = buildOfferSchema(deal, `/deals/${deal.slug}`, deal.title);
     flex-direction: column;
     gap: 20px;
   }
-  .prices {
-    display: flex;
-    align-items: baseline;
-    gap: 16px;
-  }
-  .now {
-    font-family: var(--font-display);
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: -0.03em;
-    color: var(--ink);
-  }
-  .was {
-    font-size: 18px;
-    color: var(--muted);
-    text-decoration: line-through;
-  }
-  .save {
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    background: var(--accent);
-    color: white;
-    padding: 6px 12px;
-    border-radius: 999px;
-  }
-  .code-row {
+  .buy {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 14px 18px;
-    background: var(--surface-2);
-    border-radius: var(--r-md);
+    align-items: flex-start;
+    gap: var(--s-3);
   }
-  .code-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  code {
-    font-family: var(--font-mono);
-    font-size: 18px;
+  .buy[hidden] { display: none; }
+  .ended-notice {
+    font-size: var(--t-body);
     font-weight: 600;
-    background: transparent;
-    padding: 0;
     color: var(--ink);
-  }
-  .ends {
-    font-size: 13px;
-    color: var(--muted);
     margin: 0;
-    letter-spacing: 0.04em;
+  }
+  .ended-notice a {
+    color: var(--ink);
+    text-decoration: none;
+    padding-bottom: var(--s-1);
+    border-bottom: 1.5px solid var(--accent);
+    margin-left: var(--s-2);
   }
 </style>

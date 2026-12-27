@@ -1,6 +1,7 @@
 ---
 import Eyebrow from '@components/ui/Eyebrow.astro';
 import Button from '@components/ui/Button.astro';
+import DealPriceProof from '@components/affiliate/DealPriceProof.astro';
 import { todaysDrop } from '@data/deals';
 import { DROP_PANEL_ID, type DropPanelAction } from '@lib/hero-cta';
 import { EVENTS } from '@lib/analytics';
@@ -13,7 +14,9 @@ import { EVENTS } from '@lib/analytics';
  * styling instead of leaving a hole in the hero grid. It emits
  * `id="today"` only in the active-drop state, because that id is the target of
  * the hero's anchor CTA (see src/lib/hero-cta.ts) and an id on an empty state
- * would resurrect the dead anchor this component exists to prevent.
+ * would resurrect the dead anchor this component exists to prevent. The
+ * no-drop state is built hidden beside a drop, so when the drop ends after the
+ * build the browser swaps one for the other (scripts/deal-expiry.ts).
  *
  * No countdown or ETA in the no-drop state: nothing in this codebase schedules
  * drops, so a promised time would be a claim we cannot keep.
@@ -31,20 +34,25 @@ export interface Props {
 const { emptyAction } = Astro.props;
 const d = todaysDrop;
 ---
-{d ? (
-<aside class="drop-panel" id={DROP_PANEL_ID}>
+<div class="drop-slot" data-deal-list>
+{d && (
+<aside
+  class="drop-panel"
+  id={DROP_PANEL_ID}
+  data-deal-card
+  data-deal-slug={d.slug}
+  data-deal-expires-at={d.expiresAt}
+  data-deal-stale-after={d.staleAfter}
+>
   <div>
     <Eyebrow dot>Today's drop · {d.brand}</Eyebrow>
     <h3>{d.title.replace(/\.$/, '')}</h3>
     <p class="desc">{d.description}</p>
-    <div class="price-row">
-      <span class="price-now">{d.priceNow}</span>
-      <span class="price-was">{d.priceWas}</span>
-      <span class="save">{d.discountLabel.toUpperCase()}</span>
+    <div class="price-block">
+      <DealPriceProof deal={d} size="large" tone="inverse" />
     </div>
   </div>
   <div class="drop-cta">
-    <span class="ends">{d.ends}</span>
     <Button
       href={`/deals/${d.slug}`}
       variant="accent"
@@ -53,8 +61,8 @@ const d = todaysDrop;
     >View deal</Button>
   </div>
 </aside>
-) : (
-<aside class="drop-panel drop-panel--empty">
+)}
+<aside class="drop-panel drop-panel--empty" data-deal-list-empty hidden={d !== undefined}>
   <div>
     <Eyebrow>No drop live</Eyebrow>
     <h3>No live drop right now.</h3>
@@ -69,9 +77,12 @@ const d = todaysDrop;
   </div>
   )}
 </aside>
-)}
+</div>
 
 <style>
+  /* The slot only groups the two states for the expiry script; the panel stays
+     the grid item it always was. */
+  .drop-slot { display: contents; }
   .drop-panel {
     background: var(--ink);
     color: var(--paper);
@@ -83,6 +94,7 @@ const d = todaysDrop;
     position: relative;
     overflow: hidden;
   }
+  .drop-panel[hidden] { display: none; }
   .drop-panel::after {
     content: "";
     position: absolute;
@@ -117,45 +129,19 @@ const d = todaysDrop;
     opacity: 0.7;
     max-width: 32ch;
   }
-  .price-row {
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    margin: 16px 0 0;
-  }
-  .price-now {
-    font-family: var(--font-display);
-    font-size: 56px;
-    line-height: 1;
-    letter-spacing: -0.03em;
-  }
-  .price-was {
-    font-size: 16px;
-    text-decoration: line-through;
-    opacity: 0.5;
-  }
-  .save {
-    font-size: 11px;
-    font-weight: 700;
-    background: var(--accent);
-    color: white;
-    padding: 4px 10px;
-    border-radius: 999px;
-    letter-spacing: 0.1em;
+  .price-block {
+    position: relative;
+    z-index: 1;
+    margin-top: var(--s-4);
   }
   .drop-cta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin-top: 24px;
     position: relative;
     z-index: 1;
-  }
-  .ends {
-    font-size: 11px;
-    opacity: 0.6;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
   }
 </style>
