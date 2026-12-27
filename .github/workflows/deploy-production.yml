@@ -11,7 +11,15 @@ on:
   # The apps/agent publisher calls this after its content writes.
   repository_dispatch:
     types: [content-updated]
+  # promote-release.yml starts this run on main after it promotes a release,
+  # passing the release's tag so the build reports exactly that release.
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: The release this deploy reports, like v0.61.0. Empty names it from the nearest tag.
+        required: false
+        default: ''
+        type: string
 
 # Cancel any in-flight production deploy when a newer commit lands on main
 # OR when a fresh content-updated dispatch arrives.
@@ -68,6 +76,7 @@ jobs:
         uses: ./.github/actions/release-values
         with:
           environment: production
+          version: ${{ inputs.release_version }}
 
       # With the switch on this deploy reports to the Production analytics
       # environment, so a missing key or host fails it here rather than
