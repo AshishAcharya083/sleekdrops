@@ -133,6 +133,7 @@ test('an engine that hangs or falls over is transient', () => {
     'Gemini engine did not answer within 10 minutes',
     'Claude engine failed (error_during_execution)',
     'Claude engine hit its 30-turn budget before answering',
+    'Claude engine had its answer cut off at its output limit',
     'Claude engine ended without a result message',
   ]) {
     const verdict = classifyFailure(new Error(message));
