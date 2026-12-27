@@ -15,7 +15,7 @@ if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(reachable ? { DATABASE_URL: scratch.url } : {}, () => import('./pool.js'));
 const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { asAnon, checkConstraintValues, ensureDataApiRoles, sqlState } = await import('./testFixtures.js');
+const { asAnon, checkConstraintValues, ensureDataApiRoles, insertDeal, sqlState } = await import('./testFixtures.js');
 const deals = await import('./deals.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
@@ -48,9 +48,9 @@ function newDeal(slug: string, fields: Partial<NewDeal> = {}): NewDeal {
     product_url: `https://www.jbhifi.com.au/products/${slug}`,
     go_slug: `${slug}-jb`,
     price_now_cents: 49_900,
-    price_was_cents: null,
-    price_was_from: null,
-    price_was_to: null,
+    was_price_cents: null,
+    was_price_from: null,
+    was_price_to: null,
     checked_url: `https://www.jbhifi.com.au/products/${slug}`,
     expires_at: new Date('2099-01-01T00:00:00Z'),
     featured: false,
@@ -70,6 +70,12 @@ test('the database allows exactly the deal statuses the agent knows', { skip }, 
   assert.deepEqual(await checkConstraintValues('deals', 'deals_status_check'), [...deals.DEAL_STATUSES]);
 });
 
+test('the database allows exactly the take-down reasons the agent knows', { skip }, async () => {
+  assert.deepEqual(await checkConstraintValues('deals', 'deals_taken_down_reason_check'), [
+    ...deals.DEAL_TAKE_DOWN_REASONS,
+  ]);
+});
+
 test('a deal is one row per platform and slug, and writing it again updates that row', { skip }, async () => {
   const first = await deals.upsertDeal(SLEEKDROPS, newDeal('upsert-once'));
   const again = await deals.upsertDeal(SLEEKDROPS, newDeal('upsert-once', { price_now_cents: 44_900 }));
@@ -78,31 +84,39 @@ test('a deal is one row per platform and slug, and writing it again updates that
   assert.equal(again.id, first.id);
   assert.equal(again.price_now_cents, 44_900);
   assert.notEqual(elsewhere.id, first.id);
-  assert.equal((await deals.getDeal(SLEEKDROPS, 'upsert-once'))?.price_now_cents, 44_900);
-  assert.equal((await deals.getDeal(PEAKODDS, 'upsert-once'))?.price_now_cents, 49_900);
+  assert.equal((await deals.getDeal(SLEEKDROPS, first.id))?.price_now_cents, 44_900);
+  assert.equal((await deals.getDeal(PEAKODDS, elsewhere.id))?.price_now_cents, 49_900);
+});
+
+test("a deal is found by its id on its own platform only, and a malformed id finds nothing", { skip }, async () => {
+  const deal = await deals.upsertDeal(SLEEKDROPS, newDeal('found-by-id'));
+  assert.equal((await deals.getDeal(SLEEKDROPS, deal.id))?.slug, 'found-by-id');
+  assert.equal(await deals.getDeal(PEAKODDS, deal.id), null);
+  assert.equal(await deals.getDeal(SLEEKDROPS, '00000000-0000-4000-8000-000000000000'), null);
+  assert.equal(await deals.getDeal(SLEEKDROPS, 'found-by-id'), null);
 });
 
 test('a was-price needs both dates and must be above the price now', { skip }, async () => {
   const backed = await deals.upsertDeal(
     SLEEKDROPS,
     newDeal('backed-was', {
-      price_was_cents: 59_900,
-      price_was_from: new Date('2026-11-01T00:00:00Z'),
-      price_was_to: new Date('2026-12-20T00:00:00Z'),
+      was_price_cents: 59_900,
+      was_price_from: new Date('2026-11-01T00:00:00Z'),
+      was_price_to: new Date('2026-12-20T00:00:00Z'),
     }),
   );
-  assert.equal(backed.price_was_cents, 59_900);
+  assert.equal(backed.was_price_cents, 59_900);
 
-  await assert.rejects(deals.upsertDeal(SLEEKDROPS, newDeal('was-no-dates', { price_was_cents: 59_900 })), {
+  await assert.rejects(deals.upsertDeal(SLEEKDROPS, newDeal('was-no-dates', { was_price_cents: 59_900 })), {
     code: '23514',
   });
   await assert.rejects(
     deals.upsertDeal(
       SLEEKDROPS,
       newDeal('was-below-now', {
-        price_was_cents: 39_900,
-        price_was_from: new Date('2026-11-01T00:00:00Z'),
-        price_was_to: new Date('2026-12-20T00:00:00Z'),
+        was_price_cents: 39_900,
+        was_price_from: new Date('2026-11-01T00:00:00Z'),
+        was_price_to: new Date('2026-12-20T00:00:00Z'),
       }),
     ),
     { code: '23514' },
@@ -112,6 +126,9 @@ test('a was-price needs both dates and must be above the price now', { skip }, a
 /** One deal for each way a deal is or is not live, slugs prefixed with `prefix`. */
 async function seedLivenessCases(prefix: string): Promise<void> {
   await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-fresh`));
+  await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-no-end`, { expires_at: null }));
+  await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-no-end-stale`, { expires_at: null }));
+  await checkedHoursAgo(`${prefix}-no-end-stale`, 25);
   await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-checked-23h`));
   await checkedHoursAgo(`${prefix}-checked-23h`, 23);
   await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-checked-25h`));
@@ -119,41 +136,117 @@ async function seedLivenessCases(prefix: string): Promise<void> {
   await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-expired`, { expires_at: new Date('2020-01-01T00:00:00Z') }));
   await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-ended`));
   await deals.endDeal(SLEEKDROPS, `${prefix}-ended`);
-  await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-taken-down`));
-  await deals.takeDownDeal(SLEEKDROPS, `${prefix}-taken-down`, 'Retailer page lists a different model');
+  const down = await deals.upsertDeal(SLEEKDROPS, newDeal(`${prefix}-taken-down`));
+  await deals.takeDownDeal(SLEEKDROPS, down.id, 'operator');
 }
 
 test('only live, unexpired deals checked within 24 hours are listed live', { skip }, async () => {
   await seedLivenessCases('listed');
   const live = (await deals.listLiveDeals(SLEEKDROPS)).map((deal) => deal.slug).filter((slug) => slug.startsWith('listed-'));
-  assert.deepEqual(live.sort(), ['listed-checked-23h', 'listed-fresh']);
+  assert.deepEqual(live.sort(), ['listed-checked-23h', 'listed-fresh', 'listed-no-end']);
 });
 
 test('the live-deal SQL fragment and its TypeScript twin agree on every deal', { skip }, async () => {
   await seedLivenessCases('twin');
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
-  const listed = (await deals.listDeals(SLEEKDROPS)).deals.filter((deal) => deal.slug.startsWith('twin-'));
-  assert.equal(listed.length, 6);
-  assert.equal(listed.filter((deal) => deal.live).length, 2);
-  for (const deal of listed) assert.equal(deal.live, deals.isDealLive(deal, now), deal.slug);
+  const listed = (await deals.listDeals(SLEEKDROPS, { limit: 500 })).deals.filter((deal) => deal.slug.startsWith('twin-'));
+  assert.equal(listed.length, 8);
+  assert.equal(listed.filter((deal) => deal.is_live).length, 3);
+  for (const deal of listed) assert.equal(deal.is_live, deals.isDealLive(deal, now), deal.slug);
+});
+
+test('a deal list is capped at its limit and says when there are more', { skip }, async () => {
+  await deals.upsertDeal(PEAKODDS, newDeal('capped-a'));
+  await deals.upsertDeal(PEAKODDS, newDeal('capped-b'));
+  const all = await deals.listDeals(PEAKODDS, { limit: 500 });
+  const capped = await deals.listDeals(PEAKODDS, { limit: all.deals.length - 1 });
+  assert.equal(all.has_more, false);
+  assert.equal(capped.has_more, true);
+  assert.deepEqual(
+    capped.deals.map((deal) => deal.id),
+    all.deals.slice(0, -1).map((deal) => deal.id),
+  );
+});
+
+test('ending lapsed deals ends the expired and stale live deals of that platform only', { skip }, async () => {
+  const hourMs = HOUR_SECONDS * 1000;
+  const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
+  const fresh = await insertDeal(SLEEKDROPS);
+  const stale = await insertDeal(SLEEKDROPS, { price_checked_at: new Date(now.getTime() - 25 * hourMs) });
+  const expired = await insertDeal(SLEEKDROPS, { expires_at: new Date(now.getTime() - hourMs) });
+  const otherSiteStale = await insertDeal(PEAKODDS, { price_checked_at: new Date(now.getTime() - 25 * hourMs) });
+  const down = await insertDeal(SLEEKDROPS, { status: 'taken_down', expires_at: new Date(now.getTime() - hourMs) });
+
+  const ended = (await deals.endLapsedDeals(SLEEKDROPS)).map((deal) => deal.id);
+  assert.ok(ended.includes(stale.id) && ended.includes(expired.id));
+  assert.ok(!ended.includes(fresh.id) && !ended.includes(down.id) && !ended.includes(otherSiteStale.id));
+
+  assert.equal((await deals.getDeal(SLEEKDROPS, stale.id))?.status, 'ended');
+  assert.equal((await deals.getDeal(SLEEKDROPS, expired.id))?.status, 'ended');
+  assert.equal((await deals.getDeal(SLEEKDROPS, fresh.id))?.status, 'live');
+  assert.equal((await deals.getDeal(SLEEKDROPS, down.id))?.status, 'taken_down');
+  assert.equal((await deals.getDeal(PEAKODDS, otherSiteStale.id))?.status, 'live');
+  assert.deepEqual(await deals.endLapsedDeals(SLEEKDROPS), []);
+});
+
+test('the deal fixture stores a stale or expired live deal as given, which is not listed live', { skip }, async () => {
+  const hourMs = HOUR_SECONDS * 1000;
+  const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
+  const checkedAt = new Date(now.getTime() - 30 * hourMs);
+  const expiresAt = new Date(now.getTime() - hourMs);
+  const stale = await insertDeal(PEAKODDS, { price_checked_at: checkedAt });
+  const expired = await insertDeal(PEAKODDS, { expires_at: expiresAt, was_price_cents: 59_900 });
+
+  assert.equal(stale.status, 'live');
+  assert.equal(stale.price_checked_at.getTime(), checkedAt.getTime());
+  assert.equal(stale.expires_at, null);
+  assert.equal(expired.status, 'live');
+  assert.equal(expired.expires_at?.getTime(), expiresAt.getTime());
+  assert.equal(expired.was_price_cents, 59_900);
+  const live = (await deals.listLiveDeals(PEAKODDS)).map((deal) => deal.id);
+  assert.ok(!live.includes(stale.id) && !live.includes(expired.id));
 });
 
 test('a deal taken down keeps its reason and stays down when it is written again', { skip }, async () => {
-  await deals.upsertDeal(SLEEKDROPS, newDeal('stays-down'));
-  const down = await deals.takeDownDeal(SLEEKDROPS, 'stays-down', 'Wrong price on the retailer page');
-  assert.equal(down?.status, 'taken-down');
-  assert.equal(down?.taken_down_reason, 'Wrong price on the retailer page');
+  const deal = await deals.upsertDeal(SLEEKDROPS, newDeal('stays-down'));
+  const down = await deals.takeDownDeal(SLEEKDROPS, deal.id, 'operator');
+  assert.equal(down?.status, 'taken_down');
+  assert.equal(down?.taken_down_reason, 'operator');
 
   const rewritten = await deals.upsertDeal(SLEEKDROPS, newDeal('stays-down'));
-  assert.equal(rewritten.status, 'taken-down');
-  assert.equal(await deals.takeDownDeal(PEAKODDS, 'stays-down', 'Not this site'), null);
+  assert.equal(rewritten.status, 'taken_down');
   assert.equal(
-    await sqlState(`UPDATE deals SET taken_down_reason = '  ' WHERE platform_id = $1 AND slug = $2`, [
+    await sqlState(`UPDATE deals SET taken_down_reason = 'bored' WHERE platform_id = $1 AND id = $2`, [
       SLEEKDROPS,
-      'stays-down',
+      deal.id,
     ]),
     '23514',
   );
+  assert.equal(
+    await sqlState(`UPDATE deals SET status = 'live' WHERE platform_id = $1 AND id = $2`, [SLEEKDROPS, deal.id]),
+    '23514',
+  );
+});
+
+test("taking down another platform's deal or a malformed id finds nothing", { skip }, async () => {
+  const deal = await deals.upsertDeal(SLEEKDROPS, newDeal('not-yours'));
+  assert.equal(await deals.takeDownDeal(PEAKODDS, deal.id, 'operator'), null);
+  assert.equal(await deals.takeDownDeal(SLEEKDROPS, 'not-yours', 'operator'), null);
+  assert.equal((await deals.getDeal(SLEEKDROPS, deal.id))?.status, 'live');
+});
+
+test('taking down a deal already taken down or ended returns it unchanged', { skip }, async () => {
+  const deal = await deals.upsertDeal(SLEEKDROPS, newDeal('down-twice'));
+  const first = await deals.takeDownDeal(SLEEKDROPS, deal.id, 'operator');
+  const again = await deals.takeDownDeal(SLEEKDROPS, deal.id, 'operator');
+  assert.deepEqual(again, first);
+
+  const finished = await deals.upsertDeal(SLEEKDROPS, newDeal('ended-then-down'));
+  const ended = await deals.endDeal(SLEEKDROPS, 'ended-then-down');
+  const afterTakeDown = await deals.takeDownDeal(SLEEKDROPS, finished.id, 'operator');
+  assert.equal(afterTakeDown?.status, 'ended');
+  assert.equal(afterTakeDown?.taken_down_reason, null);
+  assert.equal(afterTakeDown?.updated_at.getTime(), ended?.updated_at.getTime());
 });
 
 test('a fresh check moves the check time and the price, and an ended deal comes back live when written again', { skip }, async () => {
@@ -161,9 +254,9 @@ test('a fresh check moves the check time and the price, and an ended deal comes 
   await checkedHoursAgo('rechecked', 30);
   const checked = await deals.recordDealCheck(SLEEKDROPS, 'rechecked', {
     price_now_cents: 47_900,
-    price_was_cents: null,
-    price_was_from: null,
-    price_was_to: null,
+    was_price_cents: null,
+    was_price_from: null,
+    was_price_to: null,
     checked_url: 'https://www.jbhifi.com.au/products/rechecked?colour=black',
   });
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
@@ -213,15 +306,25 @@ test('the watch list refuses a new page once it holds its cap, and still renews 
 
 test('deals are on with a daily target of 5 for SleekDrops and off for PunterGang', { skip }, async () => {
   assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: true, dailyTarget: 5 });
-  assert.deepEqual(await deals.dealsSettings(peakoddsSeed.platform), { enabled: false, dailyTarget: 5 });
+  assert.deepEqual(await deals.dealsSettings(peakoddsSeed.platform), { enabled: false, dailyTarget: 0 });
 
-  await setSetting(PEAKODDS, deals.DEALS_SETTING, { enabled: true });
-  assert.equal((await deals.dealsSettings(peakoddsSeed.platform)).enabled, false);
+  await setSetting(PEAKODDS, deals.DEALS_SETTING, { enabled: true, daily_target: 8 });
+  assert.deepEqual(await deals.dealsSettings(peakoddsSeed.platform), { enabled: false, dailyTarget: 0 });
 
   await setSetting(SLEEKDROPS, deals.DEALS_SETTING, { enabled: false, daily_target: 3 });
   assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: false, dailyTarget: 3 });
-  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, { daily_target: 'many' });
-  await assert.rejects(deals.dealsSettings(sleekdropsSeed.platform), /deals setting/);
+  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, {});
+});
+
+test('a missing or invalid deals setting field falls back to its default alone', { skip }, async () => {
+  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, { enabled: false, daily_target: 'many', note: 'kept' });
+  assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: false, dailyTarget: 5 });
+  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, { enabled: 'yes', daily_target: 99 });
+  assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: true, dailyTarget: 5 });
+  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, { daily_target: 7 });
+  assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: true, dailyTarget: 7 });
+  await setSetting(SLEEKDROPS, deals.DEALS_SETTING, 'on');
+  assert.deepEqual(await deals.dealsSettings(sleekdropsSeed.platform), { enabled: true, dailyTarget: 5 });
   await setSetting(SLEEKDROPS, deals.DEALS_SETTING, {});
 });
 
@@ -231,8 +334,8 @@ const isInsufficientPrivilege = (err: unknown): boolean =>
 
 test("the site's publishable key reads live deals only and cannot change them", { skip }, async () => {
   await deals.upsertDeal(SLEEKDROPS, newDeal('anon-live'));
-  await deals.upsertDeal(SLEEKDROPS, newDeal('anon-down'));
-  await deals.takeDownDeal(SLEEKDROPS, 'anon-down', 'Out of stock');
+  const anonDown = await deals.upsertDeal(SLEEKDROPS, newDeal('anon-down'));
+  await deals.takeDownDeal(SLEEKDROPS, anonDown.id, 'operator');
   await deals.upsertDeal(SLEEKDROPS, newDeal('anon-ended'));
   await deals.endDeal(SLEEKDROPS, 'anon-ended');
 

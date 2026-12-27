@@ -27,12 +27,12 @@ CREATE TABLE IF NOT EXISTS deals (
   product_url       TEXT NOT NULL,
   go_slug           TEXT NOT NULL,
   price_now_cents   INTEGER NOT NULL,
-  price_was_cents   INTEGER,
-  price_was_from    TIMESTAMPTZ,
-  price_was_to      TIMESTAMPTZ,
+  was_price_cents   INTEGER,
+  was_price_from    TIMESTAMPTZ,
+  was_price_to      TIMESTAMPTZ,
   price_checked_at  TIMESTAMPTZ NOT NULL,
   checked_url       TEXT NOT NULL,
-  expires_at        TIMESTAMPTZ NOT NULL,
+  expires_at        TIMESTAMPTZ,
   featured          BOOLEAN NOT NULL DEFAULT false,
   status            TEXT NOT NULL DEFAULT 'live',
   taken_down_reason TEXT,
@@ -48,17 +48,15 @@ CREATE TABLE IF NOT EXISTS deals (
   CONSTRAINT deals_product_url_check CHECK (product_url ~ '^https://'),
   CONSTRAINT deals_checked_url_check CHECK (checked_url ~ '^https://'),
   CONSTRAINT deals_price_now_cents_check CHECK (price_now_cents > 0),
-  CONSTRAINT deals_price_was_cents_check CHECK (price_was_cents IS NULL OR price_was_cents > price_now_cents),
-  CONSTRAINT deals_price_was_dates_check CHECK (
-    (price_was_cents IS NULL AND price_was_from IS NULL AND price_was_to IS NULL)
-    OR (price_was_cents IS NOT NULL AND price_was_from IS NOT NULL AND price_was_to IS NOT NULL
-        AND price_was_from <= price_was_to)
+  CONSTRAINT deals_was_price_cents_check CHECK (was_price_cents IS NULL OR was_price_cents > price_now_cents),
+  CONSTRAINT deals_was_price_dates_check CHECK (
+    (was_price_cents IS NULL AND was_price_from IS NULL AND was_price_to IS NULL)
+    OR (was_price_cents IS NOT NULL AND was_price_from IS NOT NULL AND was_price_to IS NOT NULL
+        AND was_price_from <= was_price_to)
   ),
-  CONSTRAINT deals_status_check CHECK (status IN ('live', 'taken-down', 'ended')),
-  CONSTRAINT deals_taken_down_reason_check CHECK (
-    (status = 'taken-down' AND coalesce(btrim(taken_down_reason), '') <> '')
-    OR (status <> 'taken-down' AND taken_down_reason IS NULL)
-  )
+  CONSTRAINT deals_status_check CHECK (status IN ('live', 'taken_down', 'ended')),
+  CONSTRAINT deals_taken_down_reason_check CHECK (taken_down_reason IN ('operator')),
+  CONSTRAINT deals_taken_down_reason_status_check CHECK ((status = 'taken_down') = (taken_down_reason IS NOT NULL))
 );
 
 DROP TRIGGER IF EXISTS deals_touch_updated_at ON deals;
@@ -67,7 +65,7 @@ CREATE TRIGGER deals_touch_updated_at
   FOR EACH ROW EXECUTE FUNCTION content_touch_updated_at();
 
 COMMENT ON TABLE deals IS
-  'Deals a site offers, one row per product deal, keyed by (platform_id, slug). The site lists a deal while it is live: status live, expires_at in the future and price_checked_at within the last 24 hours (src/db/deals.ts).';
+  'Deals a site offers, one row per product deal, keyed by (platform_id, slug). The site lists a deal while it is live: status live, expires_at NULL or in the future and price_checked_at within the last 24 hours (src/db/deals.ts).';
 COMMENT ON COLUMN deals.id IS
   'The deal''s id.';
 COMMENT ON COLUMN deals.platform_id IS
@@ -92,24 +90,24 @@ COMMENT ON COLUMN deals.go_slug IS
   'The slug of the /go/<slug> link the deal''s buy button uses; resolved through the platform''s affiliate_links row of that slug.';
 COMMENT ON COLUMN deals.price_now_cents IS
   'The price now, in Australian cents, as last read on the retailer''s page.';
-COMMENT ON COLUMN deals.price_was_cents IS
+COMMENT ON COLUMN deals.was_price_cents IS
   'The was-price, in Australian cents, backed by our own price checks; NULL when no check backs one, and then no was-price or discount is shown.';
-COMMENT ON COLUMN deals.price_was_from IS
-  'When the retailer''s price was first seen at price_was_cents in our checks; NULL exactly when price_was_cents is.';
-COMMENT ON COLUMN deals.price_was_to IS
-  'When the retailer''s price was last seen at price_was_cents in our checks; NULL exactly when price_was_cents is.';
+COMMENT ON COLUMN deals.was_price_from IS
+  'When the retailer''s price was first seen at was_price_cents in our checks; NULL exactly when was_price_cents is.';
+COMMENT ON COLUMN deals.was_price_to IS
+  'When the retailer''s price was last seen at was_price_cents in our checks; NULL exactly when was_price_cents is.';
 COMMENT ON COLUMN deals.price_checked_at IS
   'When price_now_cents was last read on the retailer''s page, on the database clock. A deal not checked within 24 hours is stale and not listed.';
 COMMENT ON COLUMN deals.checked_url IS
   'The https address the last price check read, shown as the checked-on page.';
 COMMENT ON COLUMN deals.expires_at IS
-  'When the deal ends; the site stops listing it from then on.';
+  'When the deal ends; the site stops listing it from then on. NULL when the deal has no end date and stays listed while it is checked.';
 COMMENT ON COLUMN deals.featured IS
   'Whether the site may put the deal first, as today''s drop.';
 COMMENT ON COLUMN deals.status IS
-  'live (offered while not expired and checked within 24 hours), taken-down (removed by an operator, with taken_down_reason) or ended (its price or stock no longer holds).';
+  'live (offered while not expired and checked within 24 hours), taken_down (removed, with taken_down_reason) or ended (expired, gone stale, or its price or stock no longer holds). The values are DEAL_STATUSES in src/db/deals.ts.';
 COMMENT ON COLUMN deals.taken_down_reason IS
-  'Why an operator took the deal down; set exactly when status is taken-down.';
+  'Why the deal was taken down: operator (an operator took it down in the admin panel). Set exactly when status is taken_down, NULL otherwise. The values are DEAL_TAKE_DOWN_REASONS in src/db/deals.ts.';
 COMMENT ON COLUMN deals.created_at IS
   'When the deal was first written, on the database clock.';
 COMMENT ON COLUMN deals.updated_at IS

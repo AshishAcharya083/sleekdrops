@@ -35,7 +35,12 @@ test('a deal is not live from the moment it expires', () => {
   assert.equal(isDealLive(deal({ expires_at: new Date('2026-12-27T06:00:01Z') }), NOW), true);
 });
 
+test('a deal with no end date never expires, but still goes stale', () => {
+  assert.equal(isDealLive(deal({ expires_at: null }), NOW), true);
+  assert.equal(isDealLive(deal({ expires_at: null, price_checked_at: new Date('2026-12-26T06:00:00Z') }), NOW), false);
+});
+
 test('a deal taken down or ended is not live however fresh its check', () => {
-  assert.equal(isDealLive(deal({ status: 'taken-down' }), NOW), false);
+  assert.equal(isDealLive(deal({ status: 'taken_down' }), NOW), false);
   assert.equal(isDealLive(deal({ status: 'ended' }), NOW), false);
 });
