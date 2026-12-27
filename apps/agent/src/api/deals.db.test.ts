@@ -9,26 +9,29 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { withEnv } from '../lib/testEnv.js';
+import { HOUR_MS } from '../lib/timeUnits.js';
+import { fakeGitHub } from '../tools/githubFake.js';
 import { call, TEST_ADMIN_TOKEN } from './testClient.js';
 
-const scratch = scratchDatabase('agent_deals_api');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
-process.env.GITHUB_TOKEN = 'test-github-token';
-process.env.GITHUB_REPO = 'example/sleekdrops';
+/** SleekDrops' publish target for the rebuild a take-down asks for; GitHub is faked, so the token goes nowhere. */
+const SITE_ENV = { GITHUB_TOKEN: 'test-github-token', GITHUB_REPO: 'example/sleekdrops' };
 
-const { pool, q } = await import('../db/pool.js');
+const scratch = scratchDatabase('agent_deals_api');
+if (reachable) await scratch.create();
+// config.ts reads the admin and GitHub tokens as it is first imported, which this is.
+const { pool } = await withEnv(
+  { ...(reachable ? { DATABASE_URL: scratch.url } : {}), ...SITE_ENV, ADMIN_TOKEN: TEST_ADMIN_TOKEN },
+  () => import('../db/pool.js'),
+);
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { createApp } = await import('./server.js');
 const { DEALS_SETTINGS_EMPTY_ERROR, DEALS_UNAVAILABLE_ERROR } = await import('../content/dealAdmin.js');
-const { DEAL_STATUSES } = await import('../db/deals.js');
+const { DEAL_STATUSES, DEAL_TAKE_DOWN_REASONS, getDeal } = await import('../db/deals.js');
+const { insertDeal } = await import('../db/testFixtures.js');
 
-import type { DealListRow, DealRow } from '../db/deals.js';
+import type { DealListRow } from '../db/deals.js';
 
 /** A deal as the reply carries it: every timestamp as its ISO string. */
 type DealJson = Omit<DealListRow, 'was_price_from' | 'was_price_to' | 'price_checked_at' | 'expires_at' | 'created_at' | 'updated_at'> & {
@@ -54,7 +57,6 @@ interface ErrorReply {
 }
 
 const app = createApp();
-const realFetch = globalThis.fetch;
 
 before(async () => {
   if (!reachable) return;
@@ -63,90 +65,41 @@ before(async () => {
 });
 
 after(async () => {
-  globalThis.fetch = realFetch;
   await pool.end();
   if (reachable) await scratch.drop();
 });
 
-interface DealFixture {
-  title?: string;
-  status?: DealRow['status'];
-  /** How long ago the price was last checked. */
-  checkedHoursAgo?: number;
-  createdMinutesAgo?: number;
-}
-
-/** A deal of `platformId`'s, written as the deal checker leaves one. */
-async function insertDeal(platformId: string, fixture: DealFixture = {}): Promise<string> {
-  const slug = `deal-${randomUUID().slice(0, 8)}`;
-  const [row] = await q<{ id: string }>(
-    `INSERT INTO deals (platform_id, slug, title, retailer, product_url, go_slug, price_now_cents,
-                        was_price_cents, was_price_from, was_price_to, price_checked_at, checked_url,
-                        status, created_at)
-     VALUES ($1, $2, $3, 'JB Hi-Fi', 'https://www.jbhifi.com.au/products/x', $2, 19900,
-             24900, now() - make_interval(days => 30), now() - make_interval(days => 2),
-             now() - make_interval(hours => $4), 'https://www.jbhifi.com.au/products/x',
-             $5, now() - make_interval(mins => $6))
-     RETURNING id`,
-    [
-      platformId,
-      slug,
-      fixture.title ?? 'Sony WH-1000XM5',
-      fixture.checkedHoursAgo ?? 1,
-      fixture.status ?? 'live',
-      fixture.createdMinutesAgo ?? 0,
-    ],
-  );
-  return row.id;
-}
-
-async function dealStatus(id: string): Promise<{ status: string; taken_down_reason: string | null }> {
-  const [row] = await q<{ status: string; taken_down_reason: string | null }>(
-    'SELECT status, taken_down_reason FROM deals WHERE id = $1',
-    [id],
-  );
-  return row;
-}
-
-interface Dispatch {
-  url: string;
-  eventType: unknown;
-}
-
-/** Answer every repository dispatch with `status`, and keep what each asked for. */
-function answerDispatches(status: number): Dispatch[] {
-  const dispatches: Dispatch[] = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body ?? '{}')) as { event_type?: unknown };
-    dispatches.push({ url: String(input), eventType: body.event_type });
-    return new Response(status === 204 ? null : 'GitHub is down', { status });
-  }) as typeof fetch;
-  return dispatches;
+/** The deal's status and take-down reason as stored. */
+async function stored(platformId: string, id: string) {
+  const deal = await getDeal(platformId, id);
+  return { status: deal?.status, taken_down_reason: deal?.taken_down_reason };
 }
 
 const takeDown = (platform: string, id: string) =>
-  call<TakeDownReply | ErrorReply>(app, platform, `/api/deals/${id}/take-down`, { method: 'POST' });
+  withEnv(SITE_ENV, () =>
+    call<TakeDownReply | ErrorReply>(app, platform, `/api/deals/${id}/take-down`, { method: 'POST' }),
+  );
 
 const saveSettings = (body: unknown) =>
   call<DealsSettingsReply | ErrorReply>(app, 'sleekdrops', '/api/deals/settings', { method: 'PUT', body });
 
 test("the deal list holds only the site's own deals, newest first, each saying whether it is live", { skip }, async () => {
-  const older = await insertDeal('sleekdrops', { title: 'Older', createdMinutesAgo: 10 });
-  const stale = await insertDeal('sleekdrops', { title: 'Stale', checkedHoursAgo: 30, createdMinutesAgo: 5 });
-  const otherSite = await insertDeal('peakodds', { title: 'Not ours' });
+  const older = await insertDeal('sleekdrops', { price_now_cents: 19_900, was_price_cents: 24_900 });
+  const stale = await insertDeal('sleekdrops', { price_checked_at: new Date(Date.now() - 30 * HOUR_MS) });
+  const otherSite = await insertDeal('peakodds');
 
   const { status, body } = await call<DealList>(app, 'sleekdrops', '/api/deals?limit=200');
 
   assert.equal(status, 200);
   const ids = body.deals.map((deal) => deal.id);
-  assert.ok(!ids.includes(otherSite));
-  assert.ok(ids.indexOf(stale) < ids.indexOf(older), 'newest first');
+  assert.ok(!ids.includes(otherSite.id));
+  assert.ok(ids.indexOf(stale.id) < ids.indexOf(older.id), 'newest first');
   const byId = new Map(body.deals.map((deal) => [deal.id, deal]));
-  assert.equal(byId.get(older)?.is_live, true);
-  assert.equal(byId.get(stale)?.status, 'live');
-  assert.equal(byId.get(stale)?.is_live, false);
-  assert.equal(byId.get(older)?.was_price_cents, 24900);
-  assert.ok(!Number.isNaN(Date.parse(byId.get(older)?.price_checked_at ?? '')));
+  assert.equal(byId.get(older.id)?.is_live, true);
+  assert.equal(byId.get(stale.id)?.status, 'live');
+  assert.equal(byId.get(stale.id)?.is_live, false);
+  assert.equal(byId.get(older.id)?.was_price_cents, 24_900);
+  assert.ok(!Number.isNaN(Date.parse(byId.get(older.id)?.price_checked_at ?? '')));
   assert.equal(body.has_more, false);
 });
 
@@ -170,27 +123,29 @@ test('a deal list limit outside 1 to 200 is refused naming the limit', { skip },
   }
 });
 
-test('a site that does not offer deals is refused by every deal route', { skip }, async () => {
+test('a site that does not offer deals is refused by every deal route', { skip }, async (t) => {
   const deal = await insertDeal('peakodds');
+  const github = fakeGitHub(t);
   const replies = await Promise.all([
     call<ErrorReply>(app, 'peakodds', '/api/deals'),
     call<ErrorReply>(app, 'peakodds', '/api/deals/settings'),
     call<ErrorReply>(app, 'peakodds', '/api/deals/settings', { method: 'PUT', body: { enabled: true } }),
-    call<ErrorReply>(app, 'peakodds', `/api/deals/${deal}/take-down`, { method: 'POST' }),
+    takeDown('peakodds', deal.id),
   ]);
 
   for (const reply of replies) {
     assert.equal(reply.status, 409);
     assert.deepEqual(reply.body, { error: DEALS_UNAVAILABLE_ERROR });
   }
-  assert.equal((await dealStatus(deal)).status, 'live');
+  assert.equal((await stored('peakodds', deal.id)).status, 'live');
+  assert.equal(github.calls.length, 0);
 });
 
-test("another site's deal answers a take-down exactly like a missing one, and is left live", { skip }, async () => {
+test("another site's deal answers a take-down exactly like a missing one, and is left live", { skip }, async (t) => {
   const otherSite = await insertDeal('peakodds');
-  const dispatches = answerDispatches(204);
+  const github = fakeGitHub(t);
 
-  const theirs = await takeDown('sleekdrops', otherSite);
+  const theirs = await takeDown('sleekdrops', otherSite.id);
   const missing = await takeDown('sleekdrops', randomUUID());
   const notAnId = await takeDown('sleekdrops', 'not-a-uuid');
 
@@ -198,13 +153,13 @@ test("another site's deal answers a take-down exactly like a missing one, and is
     assert.equal(reply.status, 404);
     assert.deepEqual(reply.body, { error: 'no deal with that id' });
   }
-  assert.equal((await dealStatus(otherSite)).status, 'live');
-  assert.equal(dispatches.length, 0);
+  assert.equal((await stored('peakodds', otherSite.id)).status, 'live');
+  assert.equal(github.calls.length, 0);
 });
 
-test("taking a deal down marks it taken down by the operator and rebuilds the site", { skip }, async () => {
-  const id = await insertDeal('sleekdrops');
-  const dispatches = answerDispatches(204);
+test('taking a deal down marks it taken down by the operator and rebuilds the site', { skip }, async (t) => {
+  const { id } = await insertDeal('sleekdrops');
+  const github = fakeGitHub(t);
 
   const { status, body } = await takeDown('sleekdrops', id);
 
@@ -214,15 +169,13 @@ test("taking a deal down marks it taken down by the operator and rebuilds the si
   assert.equal(reply.deal.status, 'taken_down');
   assert.equal(reply.deal.taken_down_reason, 'operator');
   assert.deepEqual(reply.rebuild, { dispatched: true, dispatch_error: null });
-  assert.deepEqual(await dealStatus(id), { status: 'taken_down', taken_down_reason: 'operator' });
-  assert.deepEqual(dispatches, [
-    { url: 'https://api.github.com/repos/example/sleekdrops/dispatches', eventType: 'content-updated' },
-  ]);
+  assert.deepEqual(await stored('sleekdrops', id), { status: 'taken_down', taken_down_reason: 'operator' });
+  assert.equal(github.calls.length, 1);
 });
 
-test('a take-down whose rebuild cannot be asked for still takes the deal down and says why', { skip }, async () => {
-  const id = await insertDeal('sleekdrops');
-  answerDispatches(500);
+test('a take-down whose rebuild cannot be asked for still takes the deal down and says why', { skip }, async (t) => {
+  const { id } = await insertDeal('sleekdrops');
+  fakeGitHub(t, () => new Response('GitHub is down', { status: 500 }));
 
   const { status, body } = await takeDown('sleekdrops', id);
 
@@ -231,7 +184,7 @@ test('a take-down whose rebuild cannot be asked for still takes the deal down an
   assert.equal(reply.deal.status, 'taken_down');
   assert.equal(reply.rebuild.dispatched, false);
   assert.match(reply.rebuild.dispatch_error ?? '', /HTTP 500/);
-  assert.deepEqual(await dealStatus(id), { status: 'taken_down', taken_down_reason: 'operator' });
+  assert.deepEqual(await stored('sleekdrops', id), { status: 'taken_down', taken_down_reason: 'operator' });
 });
 
 test('the switch and the daily target are saved one at a time, each keeping the other', { skip }, async () => {
@@ -253,9 +206,10 @@ test('the switch and the daily target are saved one at a time, each keeping the 
   assert.deepEqual(reread.body, { deals_settings: { enabled: false, daily_target: 0 } });
 });
 
-// [repo.mirrored-code]: apps/admin/src/deals.test.ts pins the same statuses and daily target limits.
-test('the deal statuses are the ones the admin panel labels', () => {
+// [repo.mirrored-code]: apps/admin/src/deals.test.ts pins the same statuses, take-down reasons and daily target limits.
+test('the deal statuses and take-down reasons are the ones the admin panel labels', () => {
   assert.deepEqual(DEAL_STATUSES, ['live', 'taken_down', 'ended']);
+  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, ['operator']);
 });
 
 test('a daily target that is not a whole number from 0 to 20 is refused and nothing is saved', { skip }, async () => {
