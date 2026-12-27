@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import { drawsOwnArtwork } from '../agents/imageAgent.js';
 import { config } from '../config.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { q } from '../db/pool.js';
 import type { UsageGateOptions } from '../llm/claudeUsage.js';
@@ -340,7 +341,16 @@ async function tick(): Promise<void> {
     if (!(await admitClaimed(article))) return;
     active += 1;
     void runStage(article)
-      .catch((err) => console.error('[worker] runStage crashed:', err))
+      .catch((err: unknown) =>
+        log.error('stage run crashed', {
+          operation: 'run_stage',
+          outcome: 'failed',
+          article_id: article.id,
+          stage: article.stage,
+          platform_id: article.platform_id,
+          ...errorLogFields(err),
+        }),
+      )
       .finally(() => {
         active -= 1;
       });
@@ -349,10 +359,16 @@ async function tick(): Promise<void> {
 
 export function startWorker(): void {
   stopped = false;
-  console.log(`[worker] ${workerId} polling every ${config.pollMs}ms (concurrency ${config.workerConcurrency})`);
+  log.info('pipeline worker started', {
+    worker_id: workerId,
+    poll_ms: config.pollMs,
+    concurrency: config.workerConcurrency,
+  });
   poller = setInterval(() => {
     const running: Promise<void> = tick()
-      .catch((err) => console.error('[worker] tick failed:', err))
+      .catch((err: unknown) =>
+        log.error('worker tick failed', { operation: 'worker_tick', outcome: 'failed', worker_id: workerId, ...errorLogFields(err) }),
+      )
       .finally(() => inFlightTicks.delete(running));
     inFlightTicks.add(running);
   }, config.pollMs);
@@ -412,7 +428,7 @@ export async function releaseHeldClaims(holder: string = workerId): Promise<numb
  */
 export async function recoverStranded(): Promise<void> {
   const recovered = await reapExpiredLeases();
-  if (recovered > 0) console.log(`[worker] recovered ${recovered} stranded article(s)`);
+  if (recovered > 0) log.info('stranded articles recovered', { operation: 'recover_stranded', outcome: 'ok', articles: recovered });
   // A session left open on an article that is no longer running - reaped,
   // cancelled, or recovered by another instance - can never be closed by the
   // process that opened it, so it would show as a live run forever.

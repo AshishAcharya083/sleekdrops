@@ -17,6 +17,10 @@ export interface WebUse {
   emptySearches: number;
   pagesRead: number;
   pagesUnread: number;
+  /** Queries searched within the recent period they name. */
+  periodSearches: number;
+  /** Of those, the ones asked again without the period because it found nothing or failed. */
+  periodFallbacks: number;
 }
 
 const currentRun = new AsyncLocalStorage<WebUse>();
@@ -29,6 +33,8 @@ export function newWebUse(): WebUse {
     emptySearches: 0,
     pagesRead: 0,
     pagesUnread: 0,
+    periodSearches: 0,
+    periodFallbacks: 0,
   };
 }
 
@@ -60,6 +66,14 @@ export function notePage(read: boolean): void {
   if (!use) return;
   if (read) use.pagesRead += 1;
   else use.pagesUnread += 1;
+}
+
+/** Count one query searched within its period, and whether it was asked again without it. No-op outside a run. */
+export function notePeriodSearch(askedAgain: boolean): void {
+  const use = currentRun.getStore();
+  if (!use) return;
+  use.periodSearches += 1;
+  if (askedAgain) use.periodFallbacks += 1;
 }
 
 /** `summary` and, for a run that used the web, who answered its searches and how many of its pages could be read. */

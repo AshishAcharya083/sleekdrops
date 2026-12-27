@@ -20,6 +20,7 @@ import {
   workerId,
 } from './pipeline/worker.js';
 import { startServer } from './api/server.js';
+import { errorLogFields } from './lib/errorText.js';
 import { createLogger } from './lib/log.js';
 import { saveRefreshedCodexLogins, sweepStaleCodexRuns } from './llm/codex.js';
 import { beginTelemetryCheck, confirmTelemetryDelivery, shutdownTelemetry } from './lib/telemetry.js';
@@ -51,12 +52,17 @@ let working = false;
 let stopScheduler: (() => void) | undefined;
 
 async function releaseClaims(): Promise<void> {
+  // releaseHeldClaims reports what it handed back.
   try {
-    const released = await releaseHeldClaims();
-    console.log(`[agent] released ${released} claimed article(s) back to the queue`);
+    await releaseHeldClaims();
   } catch (err) {
     // The leases still lapse on their own, and the next reaper re-queues them.
-    console.error('[agent] could not release claims at shutdown:', err);
+    log.error('could not release claims at shutdown', {
+      operation: 'release_claims',
+      outcome: 'failed',
+      worker_id: workerId,
+      ...errorLogFields(err),
+    });
   }
 }
 
@@ -73,9 +79,15 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   // Still booting: main() starts nothing once shuttingDown is set, so nothing
   // is claimed and there is nothing to hand back.
   if (!working) await exitAfterFlush(128 + constants.signals[signal], BOOT_SHUTDOWN_FLUSH_MS);
-  console.log(`[agent] ${signal} received: ${workerId} is releasing its claims and exiting`);
+  log.info('shutting down: releasing claims and exiting', { signal, worker_id: workerId });
   setTimeout(() => {
-    console.error('[agent] shutdown did not finish inside its deadline; exiting anyway');
+    log.error('shutdown did not finish inside its deadline; exiting anyway', {
+      operation: 'shutdown',
+      outcome: 'timeout',
+      signal,
+      worker_id: workerId,
+      timeout_ms: SHUTDOWN_DEADLINE_MS,
+    });
     process.exit(1);
   }, SHUTDOWN_DEADLINE_MS).unref();
 
@@ -151,8 +163,12 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => void shutdown(signal));
 }
 
-main().catch((err) => {
-  if (isDatabaseConnectionError(err)) console.error(`[agent] ${databaseConnectionHint(err)}`);
-  console.error('[agent] fatal:', err);
+main().catch((err: unknown) => {
+  log.error('agent could not start', {
+    operation: 'boot',
+    outcome: 'failed',
+    hint: isDatabaseConnectionError(err) ? databaseConnectionHint(err) : undefined,
+    ...errorLogFields(err),
+  });
   void exitAfterFlush(1, SHUTDOWN_DEADLINE_MS - EXIT_MARGIN_MS);
 });

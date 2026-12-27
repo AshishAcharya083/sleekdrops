@@ -329,6 +329,8 @@ export interface TopicRow {
   /** Hero image attached at brief time — copied onto the article on approval. */
   hero_image_url: string | null;
   hero_alt: string | null;
+  /** The scout run that found it; null for a manual topic, or once that run is deleted. */
+  scout_run_id: string | null;
   created_at: Date;
 }
 
