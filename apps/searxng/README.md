@@ -1,7 +1,7 @@
 # SearXNG search service
 
 The agent's private web and image search, hosted on Hera Cloud as the `searxng` service in `.devteam/app.yml`.
-It is upstream SearXNG, unmodified, pinned by digest in `Dockerfile`, with `settings.yml` turning on JSON output, turning off the public-instance limiter and keeping only Google, Bing, DuckDuckGo and Brave for web results and Google Images, Bing Images and DuckDuckGo Images for images.
+It is upstream SearXNG, unmodified, pinned by digest in `Dockerfile`, with `settings.yml` turning on JSON output, turning off the public-instance limiter and keeping only Google, Bing, DuckDuckGo and Brave for web results, Google Images, Bing Images, DuckDuckGo Images and Brave Images for images, and the free photo libraries Unsplash and Pexels, each through its own search.
 
 Only the agent calls it, through `apps/agent/src/tools/webSearch.ts`, at the address in the agent's `SEARXNG_URL`.
 Its health path, `/healthz`, answers without calling any search engine.

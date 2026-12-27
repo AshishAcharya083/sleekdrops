@@ -1,14 +1,16 @@
 import { z } from 'zod';
 import { config } from '../config.js';
-import { todayIn } from '../content/contract.js';
+import { isWebUrl, todayIn } from '../content/contract.js';
 import { normaliseDate } from '../content/evidence.js';
 import { withDeadline } from '../lib/deadline.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
+import { isTimeout } from '../lib/isTimeout.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { isThisMachine } from '../lib/thisMachine.js';
 import { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from '../lib/timeUnits.js';
+import { unreachableError } from '../lib/unreachableError.js';
 
 const SERVICE = 'web access';
 const SEARCH_TIMEOUT_MS = 30 * SECOND_MS;
@@ -57,6 +59,10 @@ const pageBody = z.object({
     .catch(undefined),
 });
 
+const productBody = z.object({
+  product: z.object({ name: z.string(), images: z.array(z.string()), price: z.string().nullish() }),
+});
+
 export const SEARCH_CATEGORIES = ['general', 'images'] as const;
 export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
 
@@ -98,12 +104,29 @@ export interface ServicePage {
 
 export type PageAnswer = { page: ServicePage } | { unreadable: string };
 
+/** The product a page is about, as the page itself describes it to machines. */
+export interface ServiceProduct {
+  name: string;
+  /** Its pictures at full size, in the page's own order: the main one comes first. */
+  images: string[];
+  /** Whether the page gives a price for it, as a shop's does and a review does not. */
+  sold: boolean;
+}
+
 export interface WebAccess {
   readonly configured: boolean;
   ready(): boolean;
-  /** `within` keeps the results to that long before now. */
-  search(query: string, category: SearchCategory, limit: number, within?: SearchPeriod): Promise<SearchAnswer>;
+  /** `within` keeps the results to that long before now, and `sites` to those domains. */
+  search(
+    query: string,
+    category: SearchCategory,
+    limit: number,
+    within?: SearchPeriod,
+    sites?: readonly string[],
+  ): Promise<SearchAnswer>;
   readPage(url: string, maxChars: number): Promise<PageAnswer>;
+  /** The product a page is about, or null when it is about none. */
+  readProduct(url: string): Promise<ServiceProduct | null>;
 }
 
 export interface WebAccessDeps {
@@ -197,7 +220,7 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
     // on time even when the abort never reaches the body read.
     return withDeadline(
       timeoutMs,
-      () => exchange().catch((err: unknown) => Promise.reject(isTimeout(err) ? timedOut() : unreachable(err))),
+      () => exchange().catch((err: unknown) => Promise.reject(isTimeout(err) ? timedOut() : unreachableError(SERVICE, err))),
       timedOut,
     );
   }
@@ -207,9 +230,16 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
 
     ready: () => configured && now() >= setAsideUntil,
 
-    async search(query, category, limit, within) {
+    async search(query, category, limit, within, sites = []) {
       const operation = `${category} search`;
-      const body = { query, limit, category, scope: 'web', ...(within ? { freshness: within } : {}) };
+      const body = {
+        query,
+        limit,
+        category,
+        scope: 'web',
+        ...(within ? { freshness: within } : {}),
+        ...(sites.length > 0 ? { include_domains: sites } : {}),
+      };
       const reply = await post(operation, '/v1/search', body, SEARCH_TIMEOUT_MS);
       if (reply.ok) {
         const parsed = searchBody.safeParse(reply.body);
@@ -248,6 +278,19 @@ export function createWebAccess(deps: WebAccessDeps = {}): WebAccess {
         },
       };
     },
+
+    async readProduct(pageUrl) {
+      const operation = 'product read';
+      const reply = await post(operation, '/v1/product', { url: pageUrl }, PAGE_TIMEOUT_MS);
+      if (!reply.ok) {
+        if (reply.kind === 'empty') return null;
+        throw httpStatusErrorOf(SERVICE, operation, reply.status, reply.message);
+      }
+      const parsed = productBody.safeParse(reply.body);
+      if (!parsed.success) throw new Error(`${SERVICE} ${operation} answered without a product`);
+      const { name, images, price } = parsed.data.product;
+      return { name, images: images.filter(isWebUrl), sold: Boolean(price) };
+    },
   };
 }
 
@@ -278,10 +321,6 @@ function unreadableReason(reason: string): string {
   return `${SERVICE} could not read the page: ${excerpt(reason, UNREADABLE_REASON_CHARS)}`;
 }
 
-function isTimeout(err: unknown): boolean {
-  return err instanceof Error && err.name === 'TimeoutError';
-}
-
 /**
  * Why nothing may be sent with these settings, or null when it may. The address
  * is parsed, because fetch also reads "http:/host" as plain http to that host.
@@ -299,11 +338,4 @@ function settingsProblem(address: string, token: string): string | null {
     return 'WEB_ACCESS_URL is a plain http address, and WEB_ACCESS_TOKEN is sent only over https or to this machine';
   }
   return null;
-}
-
-function unreachable(err: unknown): Error {
-  const cause = err instanceof Error && err.cause instanceof Error ? err.cause : err;
-  const code = cause instanceof Error && 'code' in cause ? String(cause.code) : '';
-  const reason = cause instanceof Error ? cause.message || code || cause.name : String(cause);
-  return new Error(`${SERVICE} could not be reached: ${reason}`, { cause: err });
 }

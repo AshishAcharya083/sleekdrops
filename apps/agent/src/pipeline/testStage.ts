@@ -105,7 +105,7 @@ const callAgent: StageCall = async function (
       return assembled;
     }
     case 'image':
-      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
+      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);
     case 'approve':
       // The decision and any edits, on a copy: nothing is stored and nothing moves on.
       return (await decideApproval(ctx, article, await topicFor(article), await offersForArticle(article.id), model!, tracker))

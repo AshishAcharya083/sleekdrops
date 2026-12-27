@@ -13,7 +13,7 @@
 // would cost the same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
-import { MONETISED_INTENTS } from '../content/contract.js';
+import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { isSitePage } from '../content/sitePages.js';
@@ -41,7 +41,7 @@ import { runAngleEditor } from '../agents/angleEditor.js';
 import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { runEditor } from '../agents/editor.js';
-import { runImageAgent } from '../agents/imageAgent.js';
+import { drawsOwnArtwork, runImageAgent } from '../agents/imageAgent.js';
 import { runKeywordStrategist } from '../agents/keywordStrategist.js';
 import { runOutliner } from '../agents/outliner.js';
 import { runPublisher } from '../agents/publisher.js';
@@ -111,6 +111,15 @@ export { STAGE_TIMEOUT_SECONDS } from './budgets.js';
 /** Stages that run deterministic code — no LLM chat, no model to pick. */
 export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
 
+/** Whether an article has its hero already: the operator's, or one an earlier pass stored. The image stage keeps it. */
+const hasHero = (article: ArticleRow): boolean => Boolean(article.hero_image_url || storedHeroImage(article.frontmatter));
+
+/** Whether this run needs a model. The image stage asks none about an article that has its hero, or on a site that draws its own artwork. */
+function needsModel(article: ArticleRow, stage: Exclude<Stage, 'done'>): boolean {
+  if (stage === 'image' && (hasHero(article) || drawsOwnArtwork(article.platform_id))) return false;
+  return !NO_LLM_AGENTS.has(STAGE_AGENT[stage]);
+}
+
 /** The agent whose model assemble rewords compliance breaches on. */
 export const ASSEMBLE_REPAIR_AGENT = 'editor';
 
@@ -132,6 +141,11 @@ export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string
  * stage is only as good as the one feeding it. A weaker scout picks the topics
  * everything downstream then spends its budget on, so leaving it on the cheap
  * model saved the least valuable tokens in the pipeline.
+ *
+ * The image agent was pinned to Gemini until every engine could be shown a
+ * photo: with no Gemini key each candidate failed its check, and articles went
+ * out with no hero. Only the picture it generates when no photo will do still
+ * needs that key, on the platform's image model.
  */
 export const ENGINE_AGENTS = new Set([
   'topic_scout',
@@ -144,15 +158,8 @@ export const ENGINE_AGENTS = new Set([
   'writer',
   'seo_reviewer',
   'editor',
+  'image_agent',
 ]);
-
-/**
- * Pinned to Gemini whatever the toggle says. The image agent vision-checks
- * candidate photos and generates a hero when none is usable — that is a
- * capability boundary, not a preference, so it is not offered as a choice in
- * the admin panel either.
- */
-const GEMINI_ONLY_AGENTS = new Set(['image_agent']);
 
 /**
  * The model each of these agents runs on for this platform, without asking
@@ -166,9 +173,7 @@ export async function agentModels(platformId: string, agents: readonly string[])
   return new Map(
     agents.map((agent) => [
       agent,
-      GEMINI_ONLY_AGENTS.has(agent)
-        ? defaultGeminiModel(settings)
-        : overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings)),
+      overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings)),
     ]),
   );
 }
@@ -176,7 +181,6 @@ export async function agentModels(platformId: string, agents: readonly string[])
 export async function modelFor(agent: string, platformId: string): Promise<string> {
   const settings = await llmSettings(platformId);
   const pick = (await agentModels(platformId, [agent])).get(agent)!;
-  if (GEMINI_ONLY_AGENTS.has(agent)) return pick;
 
   // A Claude pick without a credential used to degrade to Gemini and log a
   // warning nobody reads — so the panel said Opus 5 while every session row
@@ -490,10 +494,10 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         // already stamped it into frontmatter. Searching would be waste.
         await updateArticle(article, { hero_image_source: 'operator' });
         summary = 'operator-supplied hero image — image search skipped';
-      } else if (existing.heroImage) {
+      } else if (hasHero(article)) {
         summary = 'hero image already set — keeping it';
       } else {
-        const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
+        const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);
         if (image.heroImage) {
           await updateArticle(article, {
             frontmatter: JSON.stringify({
@@ -779,7 +783,7 @@ async function runStageAttempts(
   let ctx: PromptContext;
   try {
     ctx = await resolvePromptContext(article.platform_id, article.edition_id);
-    model = NO_LLM_AGENTS.has(agent) ? null : await modelFor(agent, article.platform_id);
+    model = needsModel(article, stage) ? await modelFor(agent, article.platform_id) : null;
   } catch (err) {
     const message = scrubSecrets(err instanceof Error ? err.message : String(err));
     await q(

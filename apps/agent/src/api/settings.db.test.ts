@@ -27,7 +27,7 @@ delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { visionJson } = await import('../llm/genai.js');
+const { generateImage } = await import('../llm/genai.js');
 const { llmCredentials, platformImageModel, replaceStoredCodexLogin } = await import('../llm/index.js');
 const { createApp } = await import('./server.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
@@ -303,20 +303,23 @@ test('a save that names one key never puts back another one a Codex run changed 
 });
 
 test('a changed Gemini key reaches image work without a restart', { skip }, async () => {
+  const PICTURE = Buffer.from('png').toString('base64');
   const keysUsed: Array<string | undefined> = [];
   const createClient = ({ apiKey }: { apiKey?: string }): GenaiClient => {
     keysUsed.push(apiKey);
-    return { models: { generateContent: async () => ({ text: '{"usable": true}' }) } };
+    return {
+      models: {
+        generateContent: async () => ({ candidates: [{ content: { parts: [{ inlineData: { data: PICTURE, mimeType: 'image/png' } }] } }] }),
+        generateImages: async () => assert.fail('Nano Banana answers generateContent'),
+      },
+    };
   };
-  const vet = () =>
-    visionJson('gemini-2.5-flash', { data: Buffer.from('jpeg'), mimeType: 'image/jpeg' }, 'Usable?', {
-      createClient,
-    });
+  const draw = () => generateImage('a kettle on a gas stove', 'gemini-2.5-flash-image', { createClient });
 
   await saveSettings('sleekdrops', { llm: { gemini_api_key: 'AIza-first' } });
-  assert.deepEqual(await vet(), { usable: true });
+  assert.equal((await draw()).data.toString('base64'), PICTURE);
   await saveSettings('peakodds', { llm: { gemini_api_key: 'AIza-second' } });
-  await vet();
+  await draw();
 
   assert.deepEqual(keysUsed, ['AIza-first', 'AIza-second']);
 });
