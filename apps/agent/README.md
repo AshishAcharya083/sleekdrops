@@ -20,7 +20,7 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 9 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the article is turned down |
 | 11 | `image_agent` | image | Hero image: a real photo from the web, see [Hero photos](#hero-photos) → else, with a Gemini key, one generated with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself for PunterGang, whose pages draw their own artwork, and when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
-| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. No web search |
+| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. Searches only to check: a fact stays only on the research |
 | 13 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → approve → publish`, with `assemble → edit` when assembly sends a draft back. Only a site on `publish_mode = auto` runs `approve`.
@@ -450,38 +450,37 @@ the same rule, and both name the kind of credential their platform chose: an
 API key that is missing is not excused by a token that is set. A login or key
 the provider refuses reads the same way, so the pipeline does not retry it.
 
-## Verification: the stages that may open the web
+## Verification: every stage opens the web
 
-Three stages get live web access, and they are the three whose job is to be
-right rather than to be readable:
-
-| Stage | What it checks |
-| --- | --- |
-| `topic_scout` | that a trend is current and the product is still sold here, before the pipeline spends a run on it |
-| `researcher` | every price, model number, headline spec and availability claim, against a primary source, before it enters the dossier |
-| `seo_reviewer` | the three or four claims in the draft that would do the most damage if wrong — a contradiction is a high-severity issue with the right figure in the fix |
+Every stage that asks a model something gets live web access, with the same rules (`verificationRules`) and the same budget: at most 8 searches and 5 page reads.
+A stale price or spec can then be caught wherever it turns up, not only by going back to research.
+The topic picker and the image agent are the exceptions: they choose among what they were handed and write no fact into a page.
 
 On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
 `web_search` over the same search the sweeps use, and `read_page` to read a
-source rather than a snippet. On Gemini it is Google Search grounding, which
+source rather than a snippet. Claude's own hosted WebSearch and WebFetch stay
+off. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
 and lean on `extractJson`, which already handles a fenced reply. On Codex it is
 the CLI's own web search: these tools are in-process, and the Codex CLI
 cannot be handed them.
 
-**The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
-They work from the dossier the research and review stages verified. A writer
-that could search would pull in sources nobody reviewed and reach for the
-competing articles sitting at the top of every result page — the pages the
-piece has to beat, not echo. Every agent that gathers, writes or reviews also
-carries `SOURCE_DISCIPLINE`: competing articles are competitive intelligence,
-never source material, and never get named, quoted, linked or paraphrased in
-the body. The topic picker and the approver have no web access either: they
-judge what the other agents gathered.
+**A specific still reaches a page only from the research.**
+The reviewer and the approver fail any fact the research does not carry, and the Sources list is numbered from it.
+So the outliner, the writer and the editor get a third tool on Claude, `record_fact`.
+It takes the fact, the page, the publisher, the page's date and the source tier, and accepts the fact only when that page was opened with `read_page` in the same run: a search snippet is not a source.
+It takes at most 5 facts a run and replies with the citation number to use, numbered after every existing source, or on a site that cites in plain words, asks for the source by name.
+After the stage, what it recorded is added to the end of `research.facts` (`withFoundFacts` in `src/content/foundFacts.ts`), marked with the stage that found it, in the same write as the outline, draft or edit.
+`dossierSources` numbers those facts after every other source, so the markers already in a draft keep their meaning.
+Each run logs one `found facts recorded` line with what it recorded and what it was refused, and why.
+Gemini and Codex cannot say which pages a run read, so on those engines the writing stages are told to use only facts the research already carries, and nothing is added.
 
-`searchPolicy.test.ts` asserts that split against the agent sources, in both
-directions — no prose stage searches, and no verifying stage has quietly
-stopped.
+The keyword strategist, the angle editor, the approver and the two sub-editors (compliance and graphics) search only to check.
+They are told never to add a fact the research does not carry, and the approver still settles every claim against the research alone.
+
+Every agent that gathers, writes or reviews also carries the source rules (`sourceDiscipline`): competing articles are competitive intelligence, never source material, and never get named, quoted, linked or paraphrased in the body.
+
+`searchPolicy.test.ts` asserts the rule against the agent sources: every stage that asks a model searches and carries the rules and the source discipline, and only the outliner, the writer and the editor are offered `record_fact`.
 
 ## Web access: search and page reading
 

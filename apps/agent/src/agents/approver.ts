@@ -5,9 +5,10 @@
 // calls settled, and what its last cuts were for, it is asked about a second
 // time, on those points alone.
 //
-// It has no web access and it never writes: whether its answer comes to an
-// approval is worked out in pipeline/approval.ts, which looks up every quote it
-// gives, and its edits are held to content/cuts.ts.
+// It may search to check a fact, but it judges the page against the research
+// alone and it never writes: whether its answer comes to an approval is worked
+// out in pipeline/approval.ts, which looks up every quote it gives in the
+// research, and its edits are held to content/cuts.ts.
 import { z } from 'zod';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
@@ -19,7 +20,7 @@ import { GRAPHIC_FENCE } from '../content/graphics.js';
 import type { OfferEvidence } from '../content/offers.js';
 import { KEY_TAKEAWAYS } from '../content/readability.js';
 import type { MonetisationMode } from '../platform/types.js';
-import { type PromptContext, siteContext, sourceDiscipline } from './context.js';
+import { CHECK_ONLY_SEARCH, type PromptContext, siteContext, sourceDiscipline, verificationRules } from './context.js';
 
 /** The agent id its sessions and its model override carry. */
 export const APPROVER_AGENT = 'approver';
@@ -195,8 +196,9 @@ before it goes out.`;
 const NO_EDITS = `EDITS. This page is already live, or a person has worked on it, so nothing in it
 may change. Return an empty "edits" list.`;
 
-const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is. You
-have no web access, and what you remember is not evidence.`;
+const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is.
+A page you find by search can show a fact has gone stale, but it never lets a
+fact stay, and what you remember is not evidence.`;
 
 const MAY_STAY = `- The research carries it. Loose wording and sensible rounding are fine.
 - The page works it out from figures the research carries, and the sum is right.
@@ -244,7 +246,9 @@ ${researchShown(evidence)}`;
 type Request = Pick<ChatOptions, 'system' | 'temperature' | 'prompt'>;
 
 const systemFor = (ctx: PromptContext): string =>
-  `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}`;
+  [siteContext(ctx), sourceDiscipline(ctx.platform), verificationRules(ctx.edition, ctx.platform), CHECK_ONLY_SEARCH].join(
+    '\n\n',
+  );
 
 /** The approver's request to the model, without the model and the platform id. Pure, for the tests. */
 export function approverRequest(
@@ -369,7 +373,7 @@ async function ask<T>(
   // Parsed again for the defaults: the check only says whether the reply parses.
   return schema.parse(
     await chatJson<unknown>(
-      { platformId: ctx.platform.id, model, ...request },
+      { platformId: ctx.platform.id, model, search: true, ...request },
       tracker,
       schemaCheck(schema as z.ZodType<unknown, z.ZodTypeDef, unknown>),
     ),

@@ -38,6 +38,11 @@
 // grounding, Claude uses the in-process tools in ./searchTools.ts, and Codex
 // uses its own web search.
 //
+// A stage that may add what it finds to the research passes a ledger
+// (`recordFacts`). Only the Claude engine offers record_fact to file into it,
+// because only its tools see which pages a run read; on Gemini and Codex the
+// ledger stays empty, and recordsFoundFacts tells the stage so beforehand.
+//
 // On the Claude subscription token, calls also respect its usage hold
 // (./claudeUsage.ts): a call made while the token is held throws a
 // ClaudeUsageHoldError instead of running, and a run that meets the usage
@@ -45,6 +50,7 @@
 // for the reset rather than failing.
 import { z } from 'zod';
 import { config } from '../config.js';
+import type { FoundFactLedger } from '../content/foundFacts.js';
 import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
@@ -567,13 +573,18 @@ export interface ChatOptions {
   maxTokens?: number;
   /** Ask the engine for a JSON object response (best effort). */
   jsonMode?: boolean;
-  /**
-   * Give the model live web search so it can verify what it is about to say.
-   * Only the stages that check facts turn this on — the writer and the editor
-   * work from the dossier alone, so a draft can never quietly acquire a source
-   * nobody reviewed.
-   */
+  /** Give the model live web search so it can verify what it is about to say. */
   search?: boolean;
+  /**
+   * With search on, also offer record_fact, which files a fact from a page the
+   * run read into this ledger. Only the Claude engine offers it.
+   */
+  recordFacts?: FoundFactLedger;
+}
+
+/** Whether a call on this model can file found facts: only Claude's tools see the pages a run read. */
+export function recordsFoundFacts(model: string): boolean {
+  return engineOf(model) === 'claude';
 }
 
 /** Accumulates usage across the several LLM calls one agent run makes. */
@@ -625,6 +636,7 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
       maxTokens: opts.maxTokens,
       jsonMode: opts.jsonMode,
       search: opts.search,
+      recordFacts: opts.recordFacts,
     });
     return { text, usage: { tokensInput: 0, tokensOutput: 0, costUsd: 0 }, model: opts.model };
   }

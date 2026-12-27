@@ -20,6 +20,7 @@ const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { deleteInsertedArticles, insertArticle } = await import('../db/testFixtures.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
+const { captureConsole } = await import('../lib/captureConsole.js');
 const { withModelStub } = await import('../llm/modelStub.js');
 const { publishStage, runStage } = await import('./runner.js');
 const { claimNext } = await import('./worker.js');
@@ -115,13 +116,28 @@ const publishedAs =
 
 const idsOf = (row: ArticleRow) => ({ article_id: row.id, platform_id: row.platform_id, edition_id: 'au', post_type: 'article' });
 
-test('a PunterGang draft is reported as written once it is committed', { skip }, async () => {
-  const { row, events } = await runQueued(PUNTERGANG, { stage: 'write' }, withStubbedModels);
+test('a PunterGang draft is reported as written once it is committed, beside the facts it found', { skip }, async () => {
+  const logged = captureConsole(['log']);
+  let written: Awaited<ReturnType<typeof runQueued>>;
+  try {
+    written = await runQueued(PUNTERGANG, { stage: 'write' }, withStubbedModels);
+  } finally {
+    logged.restore();
+  }
+  const { row, events } = written;
 
   assert.deepEqual([row.stage, row.draft_md], ['seo_review', DRAFT]);
   assert.deepEqual(events, [
     { name: AGENT_EVENTS.puntergangArticleWritten, distinctId: row.id, properties: { ...idsOf(row), words: DRAFT_WORDS } },
   ]);
+  const foundFactsLine = logged.lines
+    .map((text) => JSON.parse(text) as Record<string, unknown>)
+    .find(({ message }) => message === 'found facts recorded');
+  assert.deepEqual(
+    [foundFactsLine?.article_id, foundFactsLine?.stage, foundFactsLine?.recorded],
+    [row.id, 'write', 0],
+    'the writer still logs what it found',
+  );
 });
 
 test('an edit round and another platform’s draft are never reported as written', { skip }, async () => {

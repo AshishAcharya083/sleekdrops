@@ -12,15 +12,21 @@
 // Everything downstream is built against the result, which is why it runs
 // before the outliner instead of leaving keyword choice as a side effect of
 // writing a brief.
+//
+// The plan call may search too, to check a fact its snippet answer rests on.
+// It never adds one: the answer is grounded in the dossier.
 import { chatJson, requireKeys, UsageTracker } from '../llm/index.js';
 import { BETTING_TERM_LIMITS, BETTING_TERMS } from '../content/bettingTerms.js';
 import { formatSerps, webSearchMany } from '../tools/webSearch.js';
 import {
+  CHECK_ONLY_SEARCH,
   editionMarket,
   GEO_RULES,
   operatorBrief,
   type PromptContext,
   siteContext,
+  sourceDiscipline,
+  verificationRules,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, KeywordPlan, TopicRow } from '../pipeline/types.js';
@@ -125,7 +131,18 @@ Return JSON {"candidates": string[]} — ${CANDIDATES_TO_CHECK + 3} to ${CANDIDA
     {
       platformId: ctx.platform.id,
       model,
-      system: withAgentGoal(ctx, 'keyword', `${siteContext(ctx)}\n\n${GEO_RULES}`),
+      search: true,
+      system: withAgentGoal(
+        ctx,
+        'keyword',
+        [
+          siteContext(ctx),
+          sourceDiscipline(ctx.platform),
+          verificationRules(ctx.edition, ctx.platform),
+          CHECK_ONLY_SEARCH,
+          GEO_RULES,
+        ].join('\n\n'),
+      ),
       temperature: 0.3,
       maxTokens: 8000,
       prompt: `You are a senior SEO strategist. Pick the ONE keyword this piece is built to

@@ -185,6 +185,18 @@ test('a tester the facts never quoted is appended, never inserted', () => {
   assert.equal(sources[1].date, '2026-09-16');
 });
 
+test('only a fact a writing stage found is listed after the testers; any other stored foundBy keeps its place', () => {
+  const sources = articleSources(
+    [
+      { fact: 'Sony rates 30 hours.', sourceUrl: 'https://www.sony.com.au/xm6', publisher: 'Sony', foundBy: 'write' },
+      { fact: 'Apple states 3,000 nits.', sourceUrl: 'https://www.apple.com/au/iphone', publisher: 'Apple',
+        foundBy: 'hand-edited' },
+    ],
+    [measuredClaim],
+  );
+  assert.deepEqual(sources.map((s) => s.publisher), ['Apple', 'Notebookcheck', 'Sony']);
+});
+
 test('a claim nobody measured adds no source row', () => {
   const sources = articleSources([], [{ ...measuredClaim, measuredValue: null, measuredSourceUrl: null }]);
   assert.deepEqual(sources, []);

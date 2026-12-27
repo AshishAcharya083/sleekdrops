@@ -15,6 +15,7 @@
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
+import { FACT_REFUSALS, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
@@ -83,7 +84,7 @@ import {
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
 import { type PublishMode, publishModeOf } from './publishMode.js';
 import { hasBeenLive, StageTimeoutError } from './types.js';
-import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
+import type { ArticleRow, FactFindingStage, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
 
@@ -411,7 +412,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'outline': {
-      const brief = await runOutliner(ctx, article, model!, tracker);
+      const { brief, found } = await runOutliner(ctx, article, model!, tracker);
       brief.slug = await uniqueSlug(article, brief.slug);
       // The shape goes in its own column as well as inside the brief: the
       // brief is what carries it into the writer and reviewer prompts, the
@@ -423,25 +424,31 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         structure_shape: shape ? JSON.stringify(shape) : null,
         slug: brief.slug,
         title: brief.seoTitle,
+        ...researchWithFoundFacts(article, found),
       });
+      onCommitted = reportFoundFacts(article, 'outline', model!, found);
       summary = `"${brief.seoTitle}" — ${shape ? `${describeShapeSelection(shape)}, ` : ''}${brief.sections?.length ?? 0} sections, target ${brief.wordCountTarget} words`;
       next = { stage: 'write', status: 'queued' };
       break;
     }
     case 'write': {
       const topic = await topicFor(article);
-      const draft = await runWriter(ctx, article, topic, model!, tracker);
-      await updateArticle(article, { draft_md: draft });
+      const { body: draft, found } = await runWriter(ctx, article, topic, model!, tracker);
+      await updateArticle(article, { draft_md: draft, ...researchWithFoundFacts(article, found) });
+      const reportFound = reportFoundFacts(article, 'write', model!, found);
+      onCommitted = reportFound;
       summary = `draft written (${draft.split(/\s+/).length} words)`;
       next = { stage: 'seo_review', status: 'queued' };
       if (PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
         const words = countWords(proseLines(draft));
-        onCommitted = (trackEvent) =>
+        onCommitted = (trackEvent) => {
+          reportFound(trackEvent);
           trackEvent({
             name: AGENT_EVENTS.puntergangArticleWritten,
             distinctId: article.id,
             properties: { ...articleEventIds(article), words },
           });
+        };
       }
       break;
     }
@@ -480,12 +487,14 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         {
           draft_md: revised.body,
           ...briefChanges,
+          ...researchWithFoundFacts(article, revised.found),
           revision_round: article.revision_round + 1,
           // Admin feedback is consumed by exactly one edit pass.
           feedback: null,
         },
         article.feedback ? ['feedback_applied_at'] : [],
       );
+      onCommitted = reportFoundFacts(article, 'edit', model!, revised.found);
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
         retitled ? `, SEO title now "${retitled}"` : ''
       }${redescribed ? ', meta description revised' : ''}`;
@@ -622,6 +631,34 @@ export async function publishStage(article: ArticleRow, deps: PublishStageDeps =
 function stageStartedEvent(article: ArticleRow, stage: Exclude<Stage, 'done'>): AgentEvent | null {
   if (stage !== 'research') return null;
   return { name: AGENT_EVENTS.researchStarted, distinctId: article.id, properties: articleEventIds(article) };
+}
+
+/**
+ * The research column with the facts a writing stage found added to its end,
+ * written in the same update as the stage's own output. Nothing when it found
+ * none.
+ */
+function researchWithFoundFacts(article: ArticleRow, { facts }: FoundFactsOutcome): { research?: string } {
+  if (facts.length === 0 || !article.research) return {};
+  return { research: JSON.stringify(withFoundFacts(article.research, facts)) };
+}
+
+/** The line a writing stage logs once its move has landed: the facts it found, and those it was refused by why. */
+function reportFoundFacts(
+  article: ArticleRow,
+  stage: FactFindingStage,
+  model: string,
+  { facts, refused }: FoundFactsOutcome,
+): NonNullable<StageOutcome['onCommitted']> {
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    stage,
+    engine: engineOf(model),
+    recorded: facts.length,
+    ...Object.fromEntries(FACT_REFUSALS.map((refusal) => [`refused_${refusal}`, refused[refusal]])),
+  };
+  return () => log.info('found facts recorded', reported);
 }
 
 /**
