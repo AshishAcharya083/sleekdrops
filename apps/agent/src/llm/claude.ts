@@ -13,8 +13,10 @@
 //                  evidence and answers from it.
 //   verifying    — `search: true`. The model gets live web search and a page
 //                  reader (llm/searchTools.ts) and several turns to use them
-//                  before it answers. Only the stages that check facts ask for
-//                  this; the writer and editor never do.
+//                  before it answers. Every stage agent asks for this; the
+//                  outliner, writer and editor also get record_fact
+//                  (`recordFacts`), which adds a fact from a page they read to
+//                  the research.
 //
 // Isolation is deliberate in both shapes: no built-in tools, no filesystem
 // settings, no MCP config beyond the one server we pass, and a cwd outside any
@@ -31,7 +33,7 @@ import {
   resetFromLimitText,
   type RateLimitInfo,
 } from './claudeUsage.js';
-import { VERIFY_TOOLS, verificationServer } from './searchTools.js';
+import { FACT_FINDING_TOOLS, VERIFY_TOOLS, verificationServer } from './searchTools.js';
 import type { AuthMode, ChatImage, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
 
 /**
@@ -138,7 +140,7 @@ export const CLAUDE_NOT_CONFIGURED =
  * when the caller actually asked to verify something.
  */
 export function queryOptions(
-  opts: Pick<ChatOptions, 'system' | 'search'>,
+  opts: Pick<ChatOptions, 'system' | 'search' | 'recordFacts'>,
   model: string,
   env: Record<string, string>,
 ) {
@@ -150,7 +152,10 @@ export function queryOptions(
     // beyond the search server below.
     tools: [],
     ...(opts.search
-      ? { mcpServers: { verify: verificationServer() }, allowedTools: VERIFY_TOOLS }
+      ? {
+          mcpServers: { verify: verificationServer({}, { recordFacts: opts.recordFacts }) },
+          allowedTools: opts.recordFacts ? FACT_FINDING_TOOLS : VERIFY_TOOLS,
+        }
       : { allowedTools: [] }),
     strictMcpConfig: true,
     settingSources: [], // ignore ~/.claude and any project settings

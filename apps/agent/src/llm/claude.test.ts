@@ -13,7 +13,8 @@ import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
 import { claudePrompt, EngineAnswerCutError, queryOptions, readClaudeRun } from './claude.js';
 import { isUsageLimitError } from './claudeUsage.js';
-import { READ_PAGE_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
+import { FoundFactLedger } from '../content/foundFacts.js';
+import { READ_PAGE_TOOL, RECORD_FACT_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
 
 const env = { PATH: '/usr/bin' };
 
@@ -42,10 +43,18 @@ test('a verifying stage gets the search tools and room to use them', () => {
   assert.ok('mcpServers' in options, 'the search server has to be attached');
 });
 
+const recordFacts = new FoundFactLedger(null, { id: 'sleekdrops', monetisation: 'amazon' }, 'write');
+
+test('a writing stage that may add what it finds is also allowed record_fact, and nothing hosted', () => {
+  const options = queryOptions({ search: true, recordFacts }, 'claude-opus-5', env);
+  assert.deepEqual(options.allowedTools, [WEB_SEARCH_TOOL, READ_PAGE_TOOL, RECORD_FACT_TOOL]);
+  assert.ok(options.allowedTools.every((tool) => tool.startsWith('mcp__verify__')), 'no hosted WebSearch or WebFetch');
+});
+
 test('search adds tools without opening the built-in set', () => {
   // The MCP server is the complete list of what an agent can do. If the
   // built-in preset ever leaked in, a stage could read files and run commands.
-  for (const opts of [{}, { search: true }]) {
+  for (const opts of [{}, { search: true }, { search: true, recordFacts }]) {
     assert.deepEqual(queryOptions(opts, 'claude-opus-5', env).tools, []);
   }
 });

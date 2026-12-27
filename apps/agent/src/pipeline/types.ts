@@ -3,6 +3,7 @@
 // `StructureShape` is the shape recorded on an article (content/shapes.ts):
 // the structure behind one of the catalogue's shape ids.
 import { z } from 'zod';
+import type { FactFindingStage } from '../content/foundFacts.js';
 import type { ShapeRecord as StructureShape } from '../content/shapes.js';
 import type { HeroImageSource } from '../distribution/types.js';
 
@@ -368,6 +369,8 @@ export interface DossierFact {
   date: string | null;
   /** Who said it, in a reader's words ("Choice", "Rtings", "Sony"); null when unnamed. */
   publisher: string | null;
+  /** The writing stage that found it by live search; absent on a fact research gathered. */
+  foundBy?: FactFindingStage;
 }
 
 /** How much of the owner corpus a complaint speaks for. */
