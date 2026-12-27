@@ -103,12 +103,10 @@ export interface AgentEventProperties {
     /** Of those, how many were asked again without the period, because it found nothing or failed. */
     recent_period_fallbacks: number;
   };
-  [AGENT_EVENTS.topicApproved]: {
+  [AGENT_EVENTS.topicApproved]: Pick<ArticleRow, 'edition_id' | 'post_type'> & {
     topic_id: string;
     article_id: string;
     platform_id: string;
-    edition_id: string;
-    post_type: string;
     /** The scout run that found the topic; null for a topic a person wrote. */
     scout_run_id: string | null;
     approved_by: TopicApprovedBy;
@@ -118,10 +116,22 @@ export interface AgentEventProperties {
 }
 
 /** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
-export type TopicApprovedBy = 'person' | 'autopilot';
+export const TOPIC_APPROVED_BY = ['person', 'autopilot'] as const;
+
+export type TopicApprovedBy = (typeof TOPIC_APPROVED_BY)[number];
+
+export function isTopicApprovedBy(value: unknown): value is TopicApprovedBy {
+  return TOPIC_APPROVED_BY.some((by) => by === value);
+}
 
 /** The topic statuses an article can be started from. */
-export type TopicApprovedFrom = 'suggested' | 'draft';
+export const TOPIC_APPROVED_FROM = ['suggested', 'draft'] as const;
+
+export type TopicApprovedFrom = (typeof TOPIC_APPROVED_FROM)[number];
+
+export function isTopicApprovedFrom(value: unknown): value is TopicApprovedFrom {
+  return TOPIC_APPROVED_FROM.some((from) => from === value);
+}
 
 /** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */
 export const TOPIC_PICKED_BY = ['agent', 'order'] as const;

@@ -2,15 +2,14 @@
 // site picks it for itself.
 import { pool, type Queryable } from '../db/pool.js';
 import { AGENT_EVENTS, type AgentEvent, type TopicApprovedBy, type TopicApprovedFrom } from '../lib/productEvents.js';
-import type { ArticleRow } from './types.js';
+import type { ArticleRow, TopicRow } from './types.js';
 
 /**
  * The queued article, as far as whoever started it reports on it, and the
  * scout run that found its topic (null for a topic a person wrote).
  */
-export type StartedArticle = Pick<ArticleRow, 'id' | 'title' | 'stage' | 'status' | 'edition_id' | 'post_type'> & {
-  scout_run_id: string | null;
-};
+export type StartedArticle = Pick<ArticleRow, 'id' | 'title' | 'stage' | 'status' | 'edition_id' | 'post_type'> &
+  Pick<TopicRow, 'scout_run_id'>;
 
 export interface TopicApproval {
   platformId: string;
