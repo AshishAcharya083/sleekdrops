@@ -1,9 +1,10 @@
-// What the deal scout and the price checker keep in the deal store (migration
-// 039 and db/deals.ts): publishing a deal with its /go/ link, the day's count,
+// What the deal scout and the price checker keep in the deal store (migrations
+// 039 and 040, and db/deals.ts): publishing a deal with its /go/ link, the day's count,
 // earlier deals on a page, and the leases that share the work between agent
 // copies - against a database of this file's own.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 import type { DealToPublish } from './deals.js';
@@ -13,7 +14,7 @@ if (reachable) await scratch.create();
 const { pool, q, withTransaction } = await withEnv(reachable ? { DATABASE_URL: scratch.url } : {}, () => import('./pool.js'));
 const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { ensureDataApiRoles, insertDeal } = await import('./testFixtures.js');
+const { asAnon, ensureDataApiRoles, insertDeal } = await import('./testFixtures.js');
 const deals = await import('./deals.js');
 
 const SLEEKDROPS = 'sleekdrops';
@@ -224,6 +225,29 @@ test("every live deal's page is watched, and a page is no longer watched once un
   assert.ok((await deals.listWatchItems(SLEEKDROPS)).some((item) => item.page_url === deal.product_url));
   await deals.unwatchProductPage(SLEEKDROPS, deal.product_url);
   assert.ok(!(await deals.listWatchItems(SLEEKDROPS)).some((item) => item.page_url === deal.product_url));
+});
+
+test("a page the scout looked at stays noted after it is unwatched, until it is older than the scout's window", { skip }, async () => {
+  const page = (name: string): string => `https://www.kogan.com/au/buy/scouted-${name}`;
+  await deals.watchProductPage(SLEEKDROPS, { page_url: page('gone'), retailer: 'Kogan' });
+  await deals.recordPageScouted(SLEEKDROPS, page('gone'), 24);
+  await deals.unwatchProductPage(SLEEKDROPS, page('gone'));
+  await deals.recordPageScouted(SLEEKDROPS, page('old'), 24);
+  await q(`UPDATE deal_scouted_pages SET scouted_at = now() - interval '25 hours' WHERE page_url = $1`, [page('old')]);
+
+  const pages = [page('gone'), page('old'), page('never')];
+  assert.deepEqual(await deals.pagesScoutedWithin(SLEEKDROPS, pages, 24), new Set([page('gone')]));
+  assert.deepEqual(await deals.pagesScoutedWithin('peakodds', pages, 24), new Set());
+
+  await deals.recordPageScouted(SLEEKDROPS, page('new'), 24);
+  assert.deepEqual(await q(`SELECT 1 FROM deal_scouted_pages WHERE page_url = $1`, [page('old')]), [], 'forgotten once past the window');
+});
+
+test("the site's publishable key cannot read or write the pages the scout looked at", { skip }, async () => {
+  const isInsufficientPrivilege = (err: unknown): boolean => err instanceof pg.DatabaseError && err.code === '42501';
+  await assert.rejects(asAnon(`SELECT 1 FROM deal_scouted_pages`), isInsufficientPrivilege);
+  await assert.rejects(asAnon(`DELETE FROM deal_scouted_pages`), isInsufficientPrivilege);
+  assert.deepEqual(await q(`SELECT relrowsecurity FROM pg_class WHERE relname = 'deal_scouted_pages'`), [{ relrowsecurity: true }]);
 });
 
 test('one copy scouts a platform at a time, and a new run waits its interval after the last started', { skip }, async () => {

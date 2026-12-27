@@ -401,8 +401,8 @@ test('every column of the deals tables is described', { skip }, async () => {
   const columns = await q<{ table_name: string; column_name: string; comment: string | null }>(
     `SELECT table_name, column_name, col_description((table_name)::regclass, ordinal_position) comment
        FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name IN ('deals', 'deal_price_checks', 'deal_watch_items')`,
+      WHERE table_schema = 'public' AND table_name IN ('deals', 'deal_price_checks', 'deal_watch_items', 'deal_scouted_pages')`,
   );
-  assert.equal(columns.length, 23 + 8 + 11);
+  assert.equal(columns.length, 23 + 8 + 10 + 3);
   for (const column of columns) assert.ok(column.comment, `${column.table_name}.${column.column_name} has no comment`);
 });

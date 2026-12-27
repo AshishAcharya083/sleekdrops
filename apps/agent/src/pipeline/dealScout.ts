@@ -42,6 +42,7 @@ import {
   pagesScoutedWithin,
   publishDeal,
   priceChecksFor,
+  recordPageScouted,
   recordPriceCheck,
   releaseDealScout,
   renewDealScout,
@@ -83,8 +84,9 @@ const MAX_PAGES_PER_RUN = 12;
 /**
  * How long the scout passes a page by after it last looked at it, whatever
  * came of that, so the pages it refused or could not read do not take every
- * run's reads from the candidates after them. The price checker reads a
- * watched page meanwhile, so a drop that would make a deal is still seen.
+ * run's reads from the candidates after them, even once the price checker
+ * stops watching them. The price checker reads a page still watched
+ * meanwhile, so a drop that would make a deal is still seen.
  */
 export const RESCOUT_AFTER_HOURS = 24;
 
@@ -261,6 +263,7 @@ class ScoutRun {
     const earlierDeals = await earlierDealsOn(this.platform.id, productUrl, REPEAT_WINDOW_DAYS);
     if (earlierDeals.some((earlier) => earlier.is_live)) return null;
     await watchProductPage(this.platform.id, { page_url: productUrl, retailer: retailer.name });
+    await recordPageScouted(this.platform.id, productUrl, RESCOUT_AFTER_HOURS);
     if (await this.repeatsAtLastCheckedPrice(productUrl, earlierDeals)) {
       this.log.info('deal candidate repeats a recent deal at its last checked price', fields);
       return null;

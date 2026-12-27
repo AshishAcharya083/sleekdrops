@@ -1,6 +1,5 @@
 // Deals, the price checks behind them and the product pages being watched for
-// them - the only module with SQL on the deals, deal_price_checks and
-// deal_watch_items tables ([agent.deal-store]).
+// them - the only module with SQL on the deals tables ([agent.deal-store]).
 //
 // A deal is live while its status is live, it has not expired and its price
 // was checked within the last DEAL_STALE_AFTER_HOURS. liveDealSql and
@@ -511,8 +510,8 @@ export async function priceChecksFor(platformId: string, pageUrl: string, limit:
 
 /**
  * Watch a product page the deal scout is looking at now for the next
- * WATCH_ITEM_DAYS, or watch one already on the list for that long again, and
- * stamp it scouted. Past WATCH_LIST_CAP pages, the platform stops watching
+ * WATCH_ITEM_DAYS, or watch one already on the list for that long again. Past
+ * WATCH_LIST_CAP pages, the platform stops watching
  * those added longest ago, never a page one of its live deals is on; pages
  * whose watch has run out go first.
  */
@@ -523,10 +522,10 @@ export async function watchProductPage(
   const row = await withTransaction(async (client) => {
     await lockAdvisoryXact(client, 'deal-watch-list', platformId);
     const { rows } = await client.query<DealWatchItemRow>(
-      `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until, last_scouted_at)
-       VALUES ($1, $2, $3, now() + make_interval(days => $4), now())
+      `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until)
+       VALUES ($1, $2, $3, now() + make_interval(days => $4))
        ON CONFLICT (platform_id, page_url) DO UPDATE
-         SET retailer = EXCLUDED.retailer, watch_until = EXCLUDED.watch_until, last_scouted_at = EXCLUDED.last_scouted_at
+         SET retailer = EXCLUDED.retailer, watch_until = EXCLUDED.watch_until
        RETURNING ${DEAL_WATCH_ITEM_COLUMNS}`,
       [platformId, item.page_url, item.retailer, WATCH_ITEM_DAYS],
     );
@@ -545,21 +544,6 @@ export async function watchProductPage(
   });
   log.info('product page watched', { platform_id: platformId, page_url: row.page_url });
   return row;
-}
-
-/** Of `pageUrls`, the pages the platform's deal scout looked at within the last `withinHours`. */
-export async function pagesScoutedWithin(
-  platformId: string,
-  pageUrls: readonly string[],
-  withinHours: number,
-): Promise<Set<string>> {
-  const rows = await q<{ page_url: string }>(
-    `SELECT page_url FROM deal_watch_items
-      WHERE platform_id = $1 AND page_url = ANY($2::text[])
-        AND last_scouted_at > now() - make_interval(hours => $3)`,
-    [platformId, pageUrls, withinHours],
-  );
-  return new Set(rows.map((row) => row.page_url));
 }
 
 /** Keep every page one of the platform's live deals is on watched, for WATCH_ITEM_DAYS from now. */
@@ -676,6 +660,40 @@ export async function listWatchItems(platformId: string): Promise<DealWatchItemR
       LIMIT $2`,
     [platformId, WATCH_LIST_CAP],
   );
+}
+
+// ---------------------------------------------------------------------------
+// Pages the scout looked at
+
+/**
+ * Note that the platform's deal scout looked at the page now, whether or not
+ * the page is watched, and forget the pages it looked at over `keepHours` ago.
+ */
+export async function recordPageScouted(platformId: string, pageUrl: string, keepHours: number): Promise<void> {
+  await q(
+    `WITH forgotten AS (
+       DELETE FROM deal_scouted_pages
+        WHERE platform_id = $1 AND scouted_at <= now() - make_interval(hours => $3)
+     )
+     INSERT INTO deal_scouted_pages (platform_id, page_url) VALUES ($1, $2)
+     ON CONFLICT (platform_id, page_url) DO UPDATE SET scouted_at = now()`,
+    [platformId, pageUrl, keepHours],
+  );
+}
+
+/** Of `pageUrls`, the pages the platform's deal scout looked at within the last `withinHours`. */
+export async function pagesScoutedWithin(
+  platformId: string,
+  pageUrls: readonly string[],
+  withinHours: number,
+): Promise<Set<string>> {
+  const rows = await q<{ page_url: string }>(
+    `SELECT page_url FROM deal_scouted_pages
+      WHERE platform_id = $1 AND page_url = ANY($2::text[])
+        AND scouted_at > now() - make_interval(hours => $3)`,
+    [platformId, pageUrls, withinHours],
+  );
+  return new Set(rows.map((row) => row.page_url));
 }
 
 // ---------------------------------------------------------------------------

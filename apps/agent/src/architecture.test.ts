@@ -1755,7 +1755,7 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
 const DEAL_STORE_MODULE = 'db/deals.ts';
 
 /** A SQL keyword that names a table, followed by one of the deals tables. */
-const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items|deal_scout_leases|deal_retailer_reads)\b/g;
+const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items|deal_scout_leases|deal_retailer_reads|deal_scouted_pages)\b/g;
 
 function dealTableStatements({ path, source }: RepoFile): string[] {
   if (path === DEAL_STORE_MODULE) return [];

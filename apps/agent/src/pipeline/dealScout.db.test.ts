@@ -26,6 +26,7 @@ const { dayStartsAt, todayIn } = await import('../content/contract.js');
 const { ClaudeUsageHoldError, USAGE_HOLD_MESSAGE } = await import('../llm/claudeUsage.js');
 const { fakeOffer: offer, fakeRead, fakeRetailerPages } = await import('../tools/retailerPagesFake.js');
 const { brandMark, DEAL_SCOUT_EVERY_MINUTES, dealScoutTick, dealSlug, scoutDeals } = await import('./dealScout.js');
+const { checkDealPrices } = await import('./dealPriceChecks.js');
 
 import type { DealDraft } from '../agents/dealScout.js';
 import type { AgentEvent } from '../lib/productEvents.js';
@@ -55,6 +56,7 @@ beforeEach(async () => {
   await q(`DELETE FROM deal_watch_items`);
   await q(`DELETE FROM deal_price_checks`);
   await q(`DELETE FROM deal_scout_leases`);
+  await q(`DELETE FROM deal_scouted_pages`);
   await q(`DELETE FROM affiliate_links WHERE slug LIKE 'deal-%'`);
   await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 2 });
 });
@@ -261,11 +263,30 @@ test('a page the scout passed by is not read again for a day, so the run reads t
   assert.deepEqual(next.reads, [page('thirteenth-kettle')]);
   assert.deepEqual((await liveDeals()).map((deal) => deal.product_url), [page('thirteenth-kettle')]);
 
-  await q(`UPDATE deal_watch_items SET last_scouted_at = now() - interval '25 hours' WHERE page_url = $1`, [page('sold-out-1')]);
+  await q(`UPDATE deal_scouted_pages SET scouted_at = now() - interval '25 hours' WHERE page_url = $1`, [page('sold-out-1')]);
   await q(`UPDATE deal_scout_leases SET last_started_at = now() - interval '2 hours' WHERE platform_id = $1`, [SITE]);
   const nextDay = harness({ ...refused, 'thirteenth-kettle': {} });
   assert.equal(await scoutDeals(platform, nextDay.deps), 'ran');
   assert.deepEqual(nextDay.reads, [page('sold-out-1')], 'a day later the page is looked at again');
+});
+
+test('a page the price checker stops watching is still passed by on the next run', { skip }, async () => {
+  await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 5 });
+  const passedBy: Record<string, FakePage> = {
+    'category-page': { offers: [], draft: { is_product: false } },
+    'gone-page': { read: 'gone' },
+  };
+  const first = harness(passedBy);
+  assert.equal(await scoutDeals(platform, first.deps), 'ran');
+  assert.deepEqual(first.reads.toSorted(), [page('category-page'), page('gone-page')]);
+
+  assert.equal(await checkDealPrices(platform, first.deps), 2);
+  assert.deepEqual(await deals.listWatchItems(SITE), [], 'neither page shows a price, so neither stays watched');
+
+  await q(`UPDATE deal_scout_leases SET last_started_at = now() - interval '2 hours' WHERE platform_id = $1`, [SITE]);
+  const next = harness({ ...passedBy, 'fresh-kettle': {} });
+  assert.equal(await scoutDeals(platform, next.deps), 'ran');
+  assert.deepEqual(next.reads, [page('fresh-kettle')]);
 });
 
 test('the scout does not run while deals are off, at night, once the target is met, or while another copy scouts', { skip }, async () => {
