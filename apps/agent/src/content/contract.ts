@@ -58,6 +58,36 @@ export function todayIn(timeZone: string, now: Date = new Date()): string {
   }).format(now);
 }
 
+/** The hour of the day (0 to 23) the clocks in `timeZone` show at `now`. */
+export function hourIn(timeZone: string, now: Date = new Date()): number {
+  return Number(new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', hour: '2-digit' }).format(now));
+}
+
+/** How far ahead of UTC the clocks in `timeZone` are at `at`, in milliseconds. */
+function zoneOffsetMs(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
+  return wall - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The moment a calendar day (YYYY-MM-DD) begins in `timeZone`, as todayIn tells days apart. */
+export function dayStartsAt(day: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const midnightUtc = Date.UTC(year, month - 1, date);
+  const guess = midnightUtc - zoneOffsetMs(timeZone, new Date(midnightUtc));
+  return new Date(midnightUtc - zoneOffsetMs(timeZone, new Date(guess)));
+}
+
 /** Today in Australia/Sydney: SleekDrops' day, for the callers that are not yet platform-aware. */
 export function todayInSydney(): string {
   return todayIn('Australia/Sydney');

@@ -19,7 +19,9 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
+import type { DealCheck } from '../content/dealChecks.js';
 import type { FactRefusal } from '../content/foundFacts.js';
+import type { DealTakeDownReason } from '../db/deals.js';
 import type { ProseEngine } from '../llm/index.js';
 import type { ApprovalDecision, ArticleRow, FactFindingStage } from '../pipeline/types.js';
 
@@ -40,6 +42,9 @@ export const AGENT_EVENTS = {
   puntergangArticlePublished: 'puntergang_article_published',
   researchFactsFound: 'research_facts_found',
   dealRebuildDispatched: 'deal_rebuild_dispatched',
+  dealPublished: 'deal_published',
+  dealRefused: 'deal_refused',
+  dealTakenDown: 'deal_taken_down',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -174,6 +179,28 @@ export interface AgentEventProperties {
   [AGENT_EVENTS.dealRebuildDispatched]: {
     platform_id: string;
     reason: DealRebuildReason;
+  };
+  [AGENT_EVENTS.dealPublished]: {
+    platform_id: string;
+    deal_id: string;
+    /** The allowed retailer's id, from the platform's deal sources. */
+    retailer_id: string;
+    category_slug: string;
+    /** Whether the deal shows a was-price our own checks back. */
+    has_was_price: boolean;
+  };
+  [AGENT_EVENTS.dealRefused]: {
+    platform_id: string;
+    retailer_id: string;
+    /** The first check the candidate failed, in DEAL_CHECKS order. */
+    check: DealCheck;
+    /** Every check it failed, in DEAL_CHECKS order. */
+    failed_checks: DealCheck[];
+  };
+  [AGENT_EVENTS.dealTakenDown]: {
+    platform_id: string;
+    deal_id: string;
+    reason: DealTakeDownReason;
   };
 }
 

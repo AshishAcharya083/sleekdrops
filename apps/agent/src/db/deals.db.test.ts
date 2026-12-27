@@ -250,13 +250,15 @@ test('taking down a deal already taken down or ended returns it unchanged', { sk
 test('a fresh check moves the check time and the price, and an ended deal comes back live when written again', { skip }, async () => {
   await deals.upsertDeal(SLEEKDROPS, newDeal('rechecked'));
   await checkedHoursAgo('rechecked', 30);
-  const checked = await deals.recordDealCheck(SLEEKDROPS, 'rechecked', {
+  const check = {
     price_now_cents: 47_900,
     was_price_cents: null,
     was_price_from: null,
     was_price_to: null,
     checked_url: 'https://www.jbhifi.com.au/products/rechecked?colour=black',
-  });
+    expires_at: null,
+  };
+  const checked = await deals.recordDealCheck(SLEEKDROPS, 'rechecked', check, 'Australia/Sydney');
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
   assert.ok(checked && deals.isDealLive(checked, now));
   assert.equal(checked.price_now_cents, 47_900);
@@ -268,7 +270,7 @@ test('a fresh check moves the check time and the price, and an ended deal comes 
 test('a price check is kept with its evidence and marks the watched page checked', { skip }, async () => {
   const page = 'https://www.thegoodguys.com.au/fixture-air-purifier';
   const watched = await deals.watchProductPage(SLEEKDROPS, { page_url: page, retailer: 'The Good Guys' });
-  assert.equal(watched?.last_checked_at, null);
+  assert.equal(watched.last_checked_at, null);
 
   const check = await deals.recordPriceCheck(SLEEKDROPS, {
     page_url: page,
@@ -289,17 +291,47 @@ test('a price check is kept with its evidence and marks the watched page checked
   assert.equal(days, deals.WATCH_ITEM_DAYS);
 });
 
-test('the watch list refuses a new page once it holds its cap, and still renews a page on it', { skip }, async () => {
-  const first = 'https://www.bigw.com.au/product/cap-0';
+test('past its cap the watch list drops the pages added longest ago, never a live deal\'s page', { skip }, async () => {
+  // Page n was added n minutes ago, so cap-300 is the oldest and cap-1 the newest.
+  const page = (n: number | string): string => `https://www.bigw.com.au/product/cap-${n}`;
   await q(
     `INSERT INTO deal_watch_items (platform_id, page_url, retailer, watch_until)
-     SELECT $1, 'https://www.bigw.com.au/product/cap-' || n, 'BIG W', now() + make_interval(days => 1)
-       FROM generate_series(0, $2 - 1) AS n`,
+     SELECT $1, 'https://www.bigw.com.au/product/cap-' || n, 'BIG W', now() + make_interval(days => 90, mins => -n)
+       FROM generate_series(1, $2) AS n`,
     [PEAKODDS, deals.WATCH_LIST_CAP],
   );
-  assert.equal(await deals.watchProductPage(PEAKODDS, { page_url: 'https://www.bigw.com.au/product/over', retailer: 'BIG W' }), null);
-  const renewed = await deals.watchProductPage(PEAKODDS, { page_url: first, retailer: 'BIG W' });
-  assert.ok(renewed && renewed.watch_until.getTime() - renewed.first_seen_at.getTime() > 80 * DAY_MS);
+  const oldest = page(deals.WATCH_LIST_CAP);
+  const live = await insertDeal(PEAKODDS);
+  await q(`UPDATE deals SET product_url = $2 WHERE id = $1`, [live.id, oldest]);
+
+  const added = await deals.watchProductPage(PEAKODDS, { page_url: page('new'), retailer: 'BIG W' });
+  assert.equal(added.page_url, page('new'));
+  const watched = new Set((await deals.listWatchItems(PEAKODDS)).map((item) => item.page_url));
+  assert.equal(watched.size, deals.WATCH_LIST_CAP);
+  assert.ok(watched.has(oldest), "the live deal's page is kept");
+  assert.ok(!watched.has(page(deals.WATCH_LIST_CAP - 1)), 'the oldest page without a live deal is dropped');
+  assert.ok(watched.has(page(deals.WATCH_LIST_CAP - 2)));
+
+  const renewed = await deals.watchProductPage(PEAKODDS, { page_url: page(1), retailer: 'BIG W' });
+  assert.ok(renewed.watch_until.getTime() - Date.now() > 89 * DAY_MS);
+  assert.equal((await deals.listWatchItems(PEAKODDS)).length, deals.WATCH_LIST_CAP);
+  await q(`DELETE FROM deal_watch_items WHERE platform_id = $1`, [PEAKODDS]);
+  await q(`DELETE FROM deals WHERE id = $1`, [live.id]);
+});
+
+test('a watched page whose watch has run out is dropped when another page is watched', { skip }, async () => {
+  const lapsed = 'https://www.bigw.com.au/product/lapsed';
+  await q(
+    `INSERT INTO deal_watch_items (platform_id, page_url, retailer, first_seen_at, watch_until)
+     VALUES ($1, $2, 'BIG W', now() - interval '91 days', now() - interval '1 day')`,
+    [PEAKODDS, lapsed],
+  );
+  await deals.watchProductPage(PEAKODDS, { page_url: 'https://www.bigw.com.au/product/fresh', retailer: 'BIG W' });
+  assert.deepEqual(
+    (await deals.listWatchItems(PEAKODDS)).map((item) => item.page_url),
+    ['https://www.bigw.com.au/product/fresh'],
+  );
+  await q(`DELETE FROM deal_watch_items WHERE platform_id = $1`, [PEAKODDS]);
 });
 
 test('deals are on with a daily target of 5 for SleekDrops and off for PunterGang', { skip }, async () => {
@@ -369,8 +401,8 @@ test('every column of the deals tables is described', { skip }, async () => {
   const columns = await q<{ table_name: string; column_name: string; comment: string | null }>(
     `SELECT table_name, column_name, col_description((table_name)::regclass, ordinal_position) comment
        FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name IN ('deals', 'deal_price_checks', 'deal_watch_items')`,
+      WHERE table_schema = 'public' AND table_name IN ('deals', 'deal_price_checks', 'deal_watch_items', 'deal_scouted_pages')`,
   );
-  assert.equal(columns.length, 23 + 8 + 7);
+  assert.equal(columns.length, 23 + 8 + 10 + 3);
   for (const column of columns) assert.ok(column.comment, `${column.table_name}.${column.column_name} has no comment`);
 });

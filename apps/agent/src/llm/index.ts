@@ -505,6 +505,20 @@ export async function claudeMayStart(platformId: string, options: UsageGateOptio
   return (await claudeHeldUntil(platformId, options)) === null;
 }
 
+/**
+ * Whether work on `model` for this platform has to wait for the Claude usage
+ * hold before it is claimed: it runs on Claude, on the subscription token,
+ * and the hold is on.
+ */
+export async function waitsForUsageHold(
+  platformId: string,
+  model: string,
+  options: UsageGateOptions = {},
+): Promise<boolean> {
+  if (engineOf(model) !== 'claude') return false;
+  return !(await claudeMayStart(platformId, options));
+}
+
 /** claudeMayStart, as when the hold keeping this platform's Claude runs from starting ends; null when they may start. */
 export async function claudeHeldUntil(platformId: string, options: UsageGateOptions = {}): Promise<Date | null> {
   const token = claudeUsageToken(await llmSettings(platformId));

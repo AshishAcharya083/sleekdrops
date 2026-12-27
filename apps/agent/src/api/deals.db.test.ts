@@ -237,7 +237,16 @@ test('the switch and the daily target are saved one at a time, each keeping the 
 // [repo.mirrored-code]: apps/admin/src/deals.test.ts pins the same statuses, take-down reasons and daily target limits.
 test('the deal statuses and take-down reasons are the ones the admin panel labels', () => {
   assert.deepEqual(DEAL_STATUSES, ['live', 'taken_down', 'ended']);
-  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, ['operator']);
+  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, [
+    'operator',
+    'price_rose',
+    'out_of_stock',
+    'sale_ended',
+    'page_gone',
+    'page_refused',
+    'retailer_not_allowed',
+    'category_not_allowed',
+  ]);
 });
 
 test('a daily target that is not a whole number from 0 to 20 is refused and nothing is saved', { skip }, async () => {

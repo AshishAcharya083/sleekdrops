@@ -1755,7 +1755,7 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
 const DEAL_STORE_MODULE = 'db/deals.ts';
 
 /** A SQL keyword that names a table, followed by one of the deals tables. */
-const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items)\b/g;
+const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items|deal_scout_leases|deal_retailer_reads|deal_scouted_pages)\b/g;
 
 function dealTableStatements({ path, source }: RepoFile): string[] {
   if (path === DEAL_STORE_MODULE) return [];
@@ -1781,9 +1781,11 @@ test('SQL on a deals table is caught outside the deal store however it is writte
       "await q('UPDATE public.deal_watch_items SET retailer = $2');",
       'const sql = `SELECT a.id FROM articles a\n  JOIN deals d ON d.slug = a.slug`;',
       "await q('DELETE FROM ONLY deals');",
+      "await q('UPDATE deal_scout_leases SET claimed_by = NULL');",
+      "await q('INSERT INTO deal_retailer_reads (retailer_id) VALUES ($1)');",
     ].join('\n'),
   });
-  assert.equal(caught.length, 5);
+  assert.equal(caught.length, 7);
   assert.match(caught[0], /^\[agent\.deal-store\] api\/server\.ts names the deals table/);
 
   assert.deepEqual(
@@ -1794,4 +1796,49 @@ test('SQL on a deals table is caught outside the deal store however it is writte
     [],
   );
   assert.deepEqual(dealTableStatements({ path: DEAL_STORE_MODULE, source: 'SELECT slug FROM deals' }), []);
+});
+
+// [agent.deal-checks] ---------------------------------------------------------
+
+/** The deal store's calls that put a deal live or keep one live with a fresh price. */
+const DEAL_GO_LIVE_CALL = /\b(publishDeal|upsertDeal|recordDealCheck)\s*\(/g;
+
+/** What a module putting a deal live must also call: the one checks function and the one was-price rule. */
+const DEAL_CHECK_CALLS = ['dealGoLiveProblems', 'backedWasPrice'] as const;
+
+function dealCheckProblems({ path, source }: RepoFile): string[] {
+  if (path === DEAL_STORE_MODULE) return [];
+  const writes = [...new Set([...source.matchAll(DEAL_GO_LIVE_CALL)].map((match) => match[1]))];
+  if (writes.length === 0) return [];
+  return DEAL_CHECK_CALLS.filter((check) => !new RegExp(`\\b${check}\\s*\\(`).test(source)).map(
+    (check) =>
+      `[agent.deal-checks] ${path} calls ${writes.join(', ')} but never ${check}` +
+      ' - decide a deal and its was-price through content/dealChecks.ts',
+  );
+}
+
+test('every module that puts a deal live decides it through the deal checks and the was-price rule', async () => {
+  const sources = await productionSources();
+  const writers = sources.filter(({ source }) => source.match(DEAL_GO_LIVE_CALL) !== null).map(({ path }) => path);
+  assert.ok(writers.includes('pipeline/dealScout.ts'), '[agent.deal-checks] the deal scout no longer publishes deals');
+  assert.deepEqual(sources.flatMap(dealCheckProblems), []);
+});
+
+test('a module that publishes a deal without the deal checks is caught, and one that only reads deals is not', () => {
+  assert.deepEqual(
+    dealCheckProblems({
+      path: 'pipeline/dealShortcut.ts',
+      source: 'const wasPrice = backedWasPrice(checks, cents, zone);\nawait publishDeal(id, deal, zone, client);',
+    }),
+    [
+      '[agent.deal-checks] pipeline/dealShortcut.ts calls publishDeal but never dealGoLiveProblems' +
+        ' - decide a deal and its was-price through content/dealChecks.ts',
+    ],
+  );
+  assert.equal(
+    dealCheckProblems({ path: 'api/deals.ts', source: 'await recordDealCheck(id, slug, check);' }).length,
+    2,
+  );
+  assert.deepEqual(dealCheckProblems({ path: 'api/deals.ts', source: 'await listLiveDeals(id);' }), []);
+  assert.deepEqual(dealCheckProblems({ path: DEAL_STORE_MODULE, source: 'await upsertDeal(id, deal);' }), []);
 });

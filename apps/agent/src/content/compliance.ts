@@ -11,6 +11,7 @@
 import { type AffiliateLink, isWebUrl, parseOffsetTimestamp } from './contract.js';
 import type { PriceObservation } from '../pipeline/types.js';
 import { excerpt } from '../lib/excerpt.js';
+import { isOnDomain } from '../lib/hostLabel.js';
 import { MINUTE_MS } from '../lib/timeUnits.js';
 import { OFFSHORE_BOOKMAKER_DOMAINS, PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { PICKS_TABLE_COLUMNS } from '../platform/peakodds/formats.js';
@@ -70,7 +71,7 @@ const HOSTNAME = /\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[
 
 function isBlockedHost(host: string, blocked: readonly string[]): string | null {
   const bare = host.toLowerCase().replace(/^www\./, '');
-  return blocked.find((domain) => bare === domain || bare.endsWith(`.${domain}`)) ?? null;
+  return blocked.find((domain) => isOnDomain(bare, domain)) ?? null;
 }
 
 /** Every blocked domain the text links or names, each once, in order of appearance. */

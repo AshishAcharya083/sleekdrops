@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { config } from '../config.js';
 import { getSharedSetting, withTransaction } from '../db/pool.js';
-import { createLogger } from '../lib/log.js';
+import { createLogger, type Logger } from '../lib/log.js';
 
 const log = createLogger('claude-usage');
 
@@ -267,6 +267,32 @@ export class ClaudeUsageHoldError extends Error {
 /** Checked by name as well, like the stage runner's other error classes, in case it crosses a second copy of this module. */
 export function isClaudeUsageHold(err: unknown): err is ClaudeUsageHoldError {
   return err instanceof ClaudeUsageHoldError || (err instanceof Error && err.name === 'ClaudeUsageHoldError');
+}
+
+/** The line a loop logs when the Claude usage hold hands its work back. */
+export const USAGE_HOLD_MESSAGE = 'claude work handed back for the usage hold';
+
+/** How a loop hands its work back when the Claude usage hold stops it. */
+export interface UsageHoldHandBack {
+  /** Puts the work back where it waits, unspent: no attempt counted, nothing failed. */
+  release: () => Promise<void>;
+  log: Logger;
+  /** The ids of the work, for the hold line. */
+  fields: Record<string, unknown>;
+  /** The job span the work ran in, if any. */
+  span?: { setAttributes(attributes: Record<string, string>): void };
+}
+
+/**
+ * The one reaction to a Claude usage hold met mid-work: the work goes back
+ * unspent, its span carries claude_usage_hold_until, and one warn line says
+ * until when.
+ */
+export async function handBackForUsageHold(err: ClaudeUsageHoldError, handBack: UsageHoldHandBack): Promise<void> {
+  await handBack.release();
+  const holdUntil = err.until.toISOString();
+  handBack.span?.setAttributes({ claude_usage_hold_until: holdUntil });
+  handBack.log.warn(USAGE_HOLD_MESSAGE, { ...handBack.fields, hold_until: holdUntil });
 }
 
 /** Why and until when the token should be held, by one reading. */

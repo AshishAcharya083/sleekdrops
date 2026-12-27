@@ -69,11 +69,24 @@ test('only a deal the site shows links to its live page; any other shows its slu
 
 test('the take-down reasons are the ones the agent stores', () => {
   // The same literal list is pinned in apps/agent/src/api/deals.db.test.ts.
-  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, ['operator']);
+  assert.deepEqual(DEAL_TAKE_DOWN_REASONS, [
+    'operator',
+    'price_rose',
+    'out_of_stock',
+    'sale_ended',
+    'page_gone',
+    'page_refused',
+    'retailer_not_allowed',
+    'category_not_allowed',
+  ]);
 });
 
 test('a taken-down deal says who took it down and why, and no other deal names a reason', () => {
   assert.equal(takeDownReasonText({ status: 'taken_down', taken_down_reason: 'operator' }), 'By an operator');
+  assert.equal(
+    takeDownReasonText({ status: 'taken_down', taken_down_reason: 'price_rose' }),
+    'Automatically: the price rose',
+  );
   assert.equal(
     takeDownReasonText({ status: 'taken_down', taken_down_reason: 'price_changed' }),
     'Reason: price_changed',
