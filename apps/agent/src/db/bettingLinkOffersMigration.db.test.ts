@@ -1,6 +1,6 @@
 // Migration 030 against a database of this file's own: built up to 029 with
 // PunterGang's platform row and a betting, a pipeline-authored and an Amazon
-// link already in affiliate_links, then migrated. The Data API roles exist
+// link already in affiliate_links, then migrated through 030. The Data API roles exist
 // first, so the publishable key's grant and read policy run as on Supabase.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,8 @@ import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 
 const BETTING_LINK_OFFERS_MIGRATION = '030_betting_link_offers.sql';
+// 038 later replaces the address 030 seeds, so this file stops after 030.
+const MIGRATION_AFTER_BETTING_LINK_OFFERS = '031_channel_sign_ins.sql';
 
 const scratch = scratchDatabase('agent_betting_link_offers');
 if (reachable) await scratch.create();
@@ -49,7 +51,7 @@ before(async () => {
              '{"network": "amazon", "search": "Sony WH-1000XM6"}', 'Sony WH-1000XM6, used by best-anc-headphones')`,
   );
   linksBefore = await q(LINKS_BEFORE_SQL);
-  await migrate();
+  await migrate({ before: MIGRATION_AFTER_BETTING_LINK_OFFERS });
 });
 
 after(async () => {
