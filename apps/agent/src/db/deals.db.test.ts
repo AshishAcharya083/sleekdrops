@@ -250,13 +250,15 @@ test('taking down a deal already taken down or ended returns it unchanged', { sk
 test('a fresh check moves the check time and the price, and an ended deal comes back live when written again', { skip }, async () => {
   await deals.upsertDeal(SLEEKDROPS, newDeal('rechecked'));
   await checkedHoursAgo('rechecked', 30);
-  const checked = await deals.recordDealCheck(SLEEKDROPS, 'rechecked', {
+  const check = {
     price_now_cents: 47_900,
     was_price_cents: null,
     was_price_from: null,
     was_price_to: null,
     checked_url: 'https://www.jbhifi.com.au/products/rechecked?colour=black',
-  });
+    expires_at: null,
+  };
+  const checked = await deals.recordDealCheck(SLEEKDROPS, 'rechecked', check, 'Australia/Sydney');
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
   assert.ok(checked && deals.isDealLive(checked, now));
   assert.equal(checked.price_now_cents, 47_900);

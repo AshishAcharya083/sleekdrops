@@ -235,10 +235,10 @@ export type NewDeal = Pick<
   | 'featured'
 >;
 
-/** The price a fresh check of a deal's page found, with the was-price our checks back, if any. */
+/** The price a fresh check of a deal's page found, with the was-price our checks back, if any, and when the deal ends. */
 export type DealCheck = Pick<
   DealRow,
-  'price_now_cents' | 'was_price_cents' | 'was_price_from' | 'was_price_to' | 'checked_url'
+  'price_now_cents' | 'was_price_cents' | 'was_price_from' | 'was_price_to' | 'checked_url' | 'expires_at'
 >;
 
 export interface DealListRow extends DealRow {
@@ -381,14 +381,32 @@ function newDealValues(deal: NewDeal): unknown[] {
   ];
 }
 
-/** Record a fresh check of a deal's price, stamped now; null when the platform has no deal of that slug. */
-export async function recordDealCheck(platformId: string, slug: string, check: DealCheck): Promise<DealRow | null> {
+/**
+ * Record a fresh check of a deal's price, stamped now, with its /go/ link
+ * ending on the deal's day in `timeZone`; null when the platform has no deal
+ * of that slug.
+ */
+export async function recordDealCheck(
+  platformId: string,
+  slug: string,
+  check: DealCheck,
+  timeZone: string,
+): Promise<DealRow | null> {
   const [row] = await q<DealRow>(
-    `UPDATE deals
-        SET price_now_cents = $3, was_price_cents = $4, was_price_from = $5, was_price_to = $6,
-            checked_url = $7, price_checked_at = now()
-      WHERE platform_id = $1 AND slug = $2
-      RETURNING ${DEAL_COLUMNS}`,
+    `WITH checked AS (
+       UPDATE deals
+          SET price_now_cents = $3, was_price_cents = $4, was_price_from = $5, was_price_to = $6,
+              checked_url = $7, expires_at = $8, price_checked_at = now()
+        WHERE platform_id = $1 AND slug = $2
+        RETURNING ${DEAL_COLUMNS}
+     ), link AS (
+       UPDATE affiliate_links l
+          SET expires_at = (checked.expires_at AT TIME ZONE $9)::date, updated_at = now()
+         FROM checked
+        WHERE l.platform_id = $1 AND l.slug = checked.go_slug
+          AND l.expires_at IS DISTINCT FROM (checked.expires_at AT TIME ZONE $9)::date
+     )
+     SELECT ${DEAL_COLUMNS} FROM checked`,
     [
       platformId,
       slug,
@@ -397,6 +415,8 @@ export async function recordDealCheck(platformId: string, slug: string, check: D
       check.was_price_from,
       check.was_price_to,
       check.checked_url,
+      check.expires_at,
+      timeZone,
     ],
   );
   if (row) log.info('deal price checked', { platform_id: platformId, slug });

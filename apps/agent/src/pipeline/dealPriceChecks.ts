@@ -241,13 +241,16 @@ export async function checkWatchedPage(
     priceRead.priceCents,
     ctx.timeZone,
   );
-  await recordDealCheck(platform.id, deal.slug, {
+  const check = {
     price_now_cents: priceRead.priceCents,
     was_price_cents: wasPrice?.was_price_cents ?? null,
     was_price_from: wasPrice?.was_price_from ?? null,
     was_price_to: wasPrice?.was_price_to ?? null,
     checked_url: page.url,
-  });
+    // A sale end the page states now is the deal's end; one it no longer states leaves the end the deal had.
+    expires_at: priceRead.saleEndsAt ?? deal.expires_at,
+  };
+  await recordDealCheck(platform.id, deal.slug, check, ctx.timeZone);
   if (priceRead.priceCents < deal.price_now_cents) {
     log.info('deal price dropped', { ...fields, deal_id: deal.id, from_cents: deal.price_now_cents, to_cents: priceRead.priceCents });
   }

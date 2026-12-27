@@ -267,6 +267,29 @@ test("a deal priced from the page's text comes down when the price the model quo
   assert.equal((await deals.getDeal(SITE, soldOut.id))?.taken_down_reason, 'out_of_stock');
 });
 
+test('a sale end the page now states becomes the deal\'s end and its /go/ link\'s', { skip }, async () => {
+  const deal = await watchedDeal();
+  await q(
+    `INSERT INTO affiliate_links (platform_id, slug, default_url, note, expires_at, created_at, updated_at)
+     VALUES ($1, $2, $3, 'fixture', NULL, now(), now())`,
+    [SITE, deal.go_slug, deal.product_url],
+  );
+  const { deps } = harness((url) => readOf(url, [offer({ priceValidUntil: '2099-01-31' })]));
+  assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, deps), 'deal_kept');
+  // The end of 31 January in Sydney.
+  assert.equal((await deals.getDeal(SITE, deal.id))?.expires_at?.toISOString(), '2099-01-31T13:00:00.000Z');
+  const [link] = await q<{ expires_at: string }>(
+    `SELECT expires_at::text AS expires_at FROM affiliate_links WHERE platform_id = $1 AND slug = $2`,
+    [SITE, deal.go_slug],
+  );
+  // The day the link stops resolving.
+  assert.equal(link.expires_at, '2099-02-01');
+
+  const { deps: undated } = harness((url) => readOf(url, [offer()]));
+  assert.equal(await checkWatchedPage(PLATFORM, { page_url: deal.product_url }, CTX, undated), 'deal_kept');
+  assert.equal((await deals.getDeal(SITE, deal.id))?.expires_at?.toISOString(), '2099-01-31T13:00:00.000Z');
+});
+
 test('a watched page without a deal gets its price recorded, and one that never showed a price is dropped', { skip }, async () => {
   const page = 'https://www.kogan.com/au/buy/fixture-tv-55';
   await deals.watchProductPage(SITE, { page_url: page, retailer: 'Kogan' });
