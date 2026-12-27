@@ -176,7 +176,7 @@ test('platform_id and edition_id are required, with no default to fall back on',
   const columns = await q<{ table_name: string; column_name: string; is_nullable: string; column_default: string | null }>(
     `SELECT table_name, column_name, is_nullable, column_default FROM information_schema.columns
       WHERE table_schema = 'public' AND column_name IN ('platform_id', 'edition_id')
-      ORDER BY table_name, column_name`,
+      ORDER BY table_name COLLATE "C", column_name COLLATE "C"`,
   );
   const tagged = columns.filter((c) => !['editions', 'platform_profile_versions'].includes(c.table_name));
   assert.deepEqual(
@@ -189,6 +189,9 @@ test('platform_id and edition_id are required, with no default to fall back on',
       'articles.platform_id',
       'channel_connections.platform_id',
       'channel_sign_ins.platform_id',
+      'deal_price_checks.platform_id',
+      'deal_watch_items.platform_id',
+      'deals.platform_id',
       'posts.edition_id',
       'posts.platform_id',
       'product_offers.platform_id',
