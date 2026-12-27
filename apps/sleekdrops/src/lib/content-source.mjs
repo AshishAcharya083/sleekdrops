@@ -29,6 +29,18 @@ export function dealsFilter() {
 }
 
 /**
+ * Splits the fetched deals into those the site can list and those whose /go/
+ * link has no affiliate_links row. A deal's buy button goes through its /go/
+ * link, so an unlinked deal is left out rather than shown with a dead button.
+ */
+export function listableDeals(deals, linkSlugs) {
+  const listed = [];
+  const unlinked = [];
+  for (const deal of deals) (linkSlugs.has(deal.go_slug) ? listed : unlinked).push(deal);
+  return { listed, unlinked };
+}
+
+/**
  * Whether the Data API answered a read of `table` with "no such table". Until
  * the agent's deals migration (apps/agent/src/db/migrations/036_deals.sql) has
  * run on the Supabase project the deals table does not exist, and the site has

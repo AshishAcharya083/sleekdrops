@@ -7,6 +7,7 @@ import {
   dealsFilter,
   filtersBeforeSharedTables,
   isTableNotCreatedYet,
+  listableDeals,
   postsFilter,
 } from './content-source.mjs';
 
@@ -24,6 +25,19 @@ test('the affiliate links read asks for SleekDrops links only', () => {
 
 test('the deals read asks for live SleekDrops deals only', () => {
   assert.equal(dealsFilter(), 'status=eq.live&platform_id=eq.sleekdrops');
+});
+
+test('a deal is listed only when its /go/ link has an affiliate_links row', () => {
+  const linked = { slug: 'kettle-drop', go_slug: 'jb-kettle' };
+  const unlinked = { slug: 'toaster-drop', go_slug: 'missing-link' };
+  assert.deepEqual(listableDeals([linked, unlinked], new Set(['jb-kettle'])), {
+    listed: [linked],
+    unlinked: [unlinked],
+  });
+});
+
+test('no deals list nothing and leave nothing out', () => {
+  assert.deepEqual(listableDeals([], new Set(['jb-kettle'])), { listed: [], unlinked: [] });
 });
 
 test('a deals table the Data API does not know yet reads as not created', () => {

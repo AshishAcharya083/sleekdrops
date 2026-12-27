@@ -40,6 +40,7 @@ import {
   dealsFilter,
   filtersBeforeSharedTables,
   isTableNotCreatedYet,
+  listableDeals,
   postsFilter,
 } from '../src/lib/content-source.mjs';
 import { scriptEnv } from '../src/lib/script-env.mjs';
@@ -191,15 +192,12 @@ writeFileSync(
   'utf8',
 );
 
-// A deal's buy button goes through its /go/ link, so a deal whose link has no
-// affiliate_links row is left out rather than shown with a dead button.
-const listableDeals = deals.filter((deal) => {
-  if (linkSlugs.has(deal.go_slug)) return true;
+const { listed: listedDeals, unlinked: unlinkedDeals } = listableDeals(deals, linkSlugs);
+for (const deal of unlinkedDeals) {
   log(`warning: deal ${deal.slug} left out - /go/${deal.go_slug} has no matching row in affiliate_links.`);
-  return false;
-});
-writeFileSync(resolve(CACHE, 'deals.json'), JSON.stringify({ deals: listableDeals }, null, 2), 'utf8');
+}
+writeFileSync(resolve(CACHE, 'deals.json'), JSON.stringify({ deals: listedDeals }, null, 2), 'utf8');
 
 log(`wrote ${posts.length} published post(s) → src/content/blog/`);
 log(`wrote ${links.length} affiliate link(s) → .content-cache/affiliate-links.json`);
-log(`wrote ${listableDeals.length} live deal(s) → .content-cache/deals.json`);
+log(`wrote ${listedDeals.length} live deal(s) → .content-cache/deals.json`);
