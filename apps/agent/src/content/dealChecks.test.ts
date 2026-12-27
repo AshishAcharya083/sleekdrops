@@ -155,7 +155,7 @@ const offer = (fields: Partial<ProductOffer> = {}): ProductOffer => ({
 
 test("a page's AUD offer is its price before any other offer or anything the model quoted", () => {
   const page = { text: 'Now $199', offers: [offer({ currency: 'USD', priceCents: 15_000 }), offer()] };
-  assert.deepEqual(acceptedPrice(page, { quoted: '$199' }), {
+  assert.deepEqual(acceptedPrice(page, '$199'), {
     priceCents: 24_900,
     currency: 'AUD',
     source: 'offer',
@@ -167,24 +167,16 @@ test("a page's AUD offer is its price before any other offer or anything the mod
 
 test('without offer data, a quoted price is accepted only where it stands word for word in the page', () => {
   const page = { text: 'Fixture vacuum. Was $1,499 now $1,299.00 while stocks last.', offers: [] };
-  assert.deepEqual(acceptedPrice(page, { quoted: '$1,299.00' }), {
+  assert.deepEqual(acceptedPrice(page, '$1,299.00'), {
     priceCents: 129_900,
     currency: 'AUD',
     source: 'page_text',
     offer: null,
   });
-  assert.equal(acceptedPrice(page, { quoted: '$1,299' }), null, 'the start of a longer price');
-  assert.equal(acceptedPrice(page, { quoted: '$1,199.00' }), null, 'not on the page');
-  assert.equal(acceptedPrice(page, { quoted: 'about 1299 dollars' }), null, 'not a price as a page shows one');
+  assert.equal(acceptedPrice(page, '$1,299'), null, 'the start of a longer price');
+  assert.equal(acceptedPrice(page, '$1,199.00'), null, 'not on the page');
+  assert.equal(acceptedPrice(page, 'about 1299 dollars'), null, 'not a price as a page shows one');
   assert.equal(acceptedPrice(page, null), null);
-});
-
-test("a deal's known price is accepted again in any of the ways a page shows it", () => {
-  for (const text of ['Now $1,299', 'Now $1299 only', 'Now $1,299.00.', 'Now $1299.00']) {
-    assert.equal(acceptedPrice({ text, offers: [] }, { cents: 129_900 })?.priceCents, 129_900, text);
-  }
-  assert.equal(acceptedPrice({ text: 'Now $79.95', offers: [] }, { cents: 7_995 })?.priceCents, 7_995);
-  assert.equal(acceptedPrice({ text: 'Now $1,399', offers: [] }, { cents: 129_900 }), null);
 });
 
 test('a price as a page shows it reads in cents', () => {

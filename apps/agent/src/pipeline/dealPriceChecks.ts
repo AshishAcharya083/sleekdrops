@@ -6,10 +6,11 @@
 // that cannot be read leaves its deal as it is, so the deal lapses once its
 // last good check is DEAL_STALE_AFTER_HOURS old.
 //
-// A page with no offer data proves its price in its text. While the price it
-// was known at still stands there, that is its price; once it does not, the
-// scout's model quotes the price the page shows now, and the quote has to
-// stand in the text word for word, as when the deal went live.
+// A page with no offer data proves its price in its text: the scout's model
+// quotes the price the page asks on that read, and the quote has to stand in
+// the text word for word, as when the deal went live. The price a deal stood
+// at is never taken as proof, since a page that dropped its price often still
+// shows the old one as its was-price.
 //
 // Due pages are claimed one at a time under a lease, so agent copies share the
 // list. The checker never asks for a rebuild: the deal rebuild tick
@@ -19,7 +20,6 @@ import {
   type AcceptedPrice,
   acceptedPrice,
   backedWasPrice,
-  type ClaimedPrice,
   type DealCheck,
   dealGoLiveProblems,
   PRICE_HISTORY_CHECKS,
@@ -27,6 +27,7 @@ import {
   retailerOf,
   retailerProblems,
   saleEndOf,
+  sellsNow,
 } from '../content/dealChecks.js';
 import {
   type ClaimedWatchItem,
@@ -97,7 +98,7 @@ export interface DealPriceCheckDeps {
   /** Every platform; the tick visits those that offer deals. */
   platforms?: () => Promise<Platform[]>;
   pages?: RetailerPageReader;
-  /** Reads the price off a page with no offer data once the price it was known at is gone from its text. */
+  /** Reads the price off a page with no offer data. */
   draft?: typeof draftDeal;
   model?: (platformId: string) => Promise<string>;
   claimedBy?: () => string;
@@ -199,9 +200,7 @@ export async function checkWatchedPage(
   }
 
   const { page } = read;
-  const proven =
-    pricedAsKnown(page, await knownPrice(platform.id, pageUrl, deal)) ??
-    (await pricedByModel(platform, retailer, page, ctx, deps));
+  const proven = pricedByOffer(page) ?? (await pricedByModel(platform, retailer, page, ctx, deps));
   if (proven === 'not_read') return 'not_read';
   if (proven === null) {
     log.info('watched page shows no price', { ...fields, has_live_deal: deal !== null });
@@ -263,16 +262,18 @@ interface ProvenPrice {
   inStock: boolean;
 }
 
-/** The page's offer data, else the price it was known at standing word for word in its text; null when neither. */
-function pricedAsKnown(page: OfferPage, known: ClaimedPrice | null): ProvenPrice | null {
-  const accepted = acceptedPrice(page, known);
-  // A price stated in the page's text, without an offer, says nothing of stock; the page selling it is taken as in stock.
-  return accepted && { accepted, inStock: accepted.offer?.inStock ?? true };
+/** The price and stock the page's offer data states, with no model call; null when it states neither. */
+function pricedByOffer(page: OfferPage): ProvenPrice | null {
+  const accepted = acceptedPrice(page, null);
+  // An offer silent on stock leaves stock to the model, as when the deal went live.
+  const inStock = accepted?.offer?.inStock ?? null;
+  return accepted && inStock !== null ? { accepted, inStock } : null;
 }
 
 /**
- * The price the model quotes from a page with no offer data, where the quote
- * stands word for word in the page's text; null when the page shows none.
+ * The page's offer price, else the price the model quotes where it stands word
+ * for word in the page's text, with the stock the model reads there; null when
+ * the page shows no price.
  * 'not_read' when the model gave no answer in time, so the page is tried again
  * later. A Claude usage hold is thrown for the caller to hand the page back.
  */
@@ -285,10 +286,9 @@ async function pricedByModel(
 ): Promise<ProvenPrice | 'not_read' | null> {
   const quote = await modelQuote(platform, retailer, page, ctx.sources.categorySlugs, deps);
   if (quote === 'not_read') return 'not_read';
-  if (!quote.is_product || quote.price_text === null) return null;
-  const accepted = acceptedPrice(page, { quoted: quote.price_text });
-  // As for a price the page was known at, a page that does not say it is sold out is taken as selling it.
-  return accepted && { accepted, inStock: quote.in_stock !== false };
+  if (!quote.is_product) return null;
+  const accepted = acceptedPrice(page, quote.price_text);
+  return accepted && { accepted, inStock: sellsNow(accepted, quote.in_stock) };
 }
 
 /** The scout's draft of the page, for the price and stock it reads there; its model calls are recorded as one session. */
@@ -335,13 +335,6 @@ async function modelQuote(
       );
     }
   }
-}
-
-/** The price the page is expected to show in its text: its live deal's, else its latest check's. */
-async function knownPrice(platformId: string, pageUrl: string, deal: DealRow | null): Promise<ClaimedPrice | null> {
-  if (deal) return { cents: deal.price_now_cents };
-  const [latest] = await priceChecksFor(platformId, pageUrl, 1);
-  return latest ? { cents: latest.price_cents } : null;
 }
 
 /**

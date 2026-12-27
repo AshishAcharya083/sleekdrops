@@ -158,9 +158,14 @@ export function dealGoLiveProblems(candidate: GoLiveCandidate, ctx: DealCheckCon
   if (read.saleEndsAt !== null && read.saleEndsAt.getTime() <= ctx.now.getTime()) failed.add('sale_end');
   if (newDeal) {
     if (copiesPageText(newDeal.description, newDeal.pageText)) failed.add('original_copy');
-    if (newDeal.earlierDeals.some((earlier) => isRepeatOf(earlier, read.priceCents, ctx.now))) failed.add('repeat');
+    if (repeatsEarlierDeal(newDeal.earlierDeals, read.priceCents, ctx.now)) failed.add('repeat');
   }
   return DEAL_CHECKS.filter((check) => failed.has(check));
+}
+
+/** Whether a new deal at `priceCents` would repeat one of the page's earlier deals. */
+export function repeatsEarlierDeal(earlierDeals: readonly EarlierDealOnPage[], priceCents: number, now: Date): boolean {
+  return earlierDeals.some((earlier) => isRepeatOf(earlier, priceCents, now));
 }
 
 function isRepeatOf(earlier: EarlierDealOnPage, priceCents: number, now: Date): boolean {
@@ -202,9 +207,6 @@ export interface ReadPage {
   offers: readonly ProductOffer[];
 }
 
-/** The price claimed for the page without its offer data: as the model quoted it, or as the deal last stood. */
-export type ClaimedPrice = { quoted: string } | { cents: number };
-
 /** A price as a page shows it to people, such as "$1,299", "$1,299.00" or "A$79.95", in cents; null otherwise. */
 export function shownPriceCents(text: string): number | null {
   const match = /^(?:A\$|AU\$|\$)\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.exec(text.trim());
@@ -219,30 +221,30 @@ function standsIn(text: string, shown: string): boolean {
   return new RegExp(`(?<![\\d.,])${escaped}(?![\\d]|[.,]\\d)`).test(text);
 }
 
-/** The ways a page may show a price of `cents` dollars to people. */
-function shownForms(cents: number): string[] {
-  const dollars = Math.floor(cents / 100);
-  const rest = String(cents % 100).padStart(2, '0');
-  const grouped = dollars.toLocaleString('en-AU');
-  const forms = [`$${grouped}.${rest}`, `$${dollars}.${rest}`];
-  return cents % 100 === 0 ? [`$${grouped}`, `$${dollars}`, ...forms] : forms;
+/**
+ * The price a page read today proves: its offer data in AUD, else an offer in
+ * another currency (which the price check then refuses), else the price the
+ * model quoted from that same read, where it stands word for word in the
+ * page's text. Never a price the deal stood at before: a page that dropped its
+ * price often still shows the old one as its was-price. Null when the page
+ * proves no price.
+ */
+export function acceptedPrice(page: ReadPage, quotedPrice: string | null): AcceptedPrice | null {
+  const offer = page.offers.find((each) => each.currency === DEAL_CURRENCY) ?? page.offers[0];
+  if (offer) return { priceCents: offer.priceCents, currency: offer.currency, source: 'offer', offer };
+  if (quotedPrice === null) return null;
+  const cents = shownPriceCents(quotedPrice);
+  if (cents === null || !standsIn(page.text, quotedPrice.trim())) return null;
+  return { priceCents: cents, currency: DEAL_CURRENCY, source: 'page_text', offer: null };
 }
 
 /**
- * The price a page read today proves: its offer data in AUD, else an offer in
- * another currency (which the price check then refuses), else the claimed
- * price where it stands word for word in the page's text. Null when the page
- * proves no price.
+ * Whether the page sells the accepted price now: what its offer says, else
+ * what the model read on the page. A page that says neither is not taken as
+ * selling it, at publish and on every re-check alike.
  */
-export function acceptedPrice(page: ReadPage, claimed: ClaimedPrice | null): AcceptedPrice | null {
-  const offer = page.offers.find((each) => each.currency === DEAL_CURRENCY) ?? page.offers[0];
-  if (offer) return { priceCents: offer.priceCents, currency: offer.currency, source: 'offer', offer };
-  if (claimed === null) return null;
-  const cents = 'quoted' in claimed ? shownPriceCents(claimed.quoted) : claimed.cents;
-  if (cents === null) return null;
-  const shown = 'quoted' in claimed ? [claimed.quoted.trim()] : shownForms(cents);
-  if (!shown.some((form) => standsIn(page.text, form))) return null;
-  return { priceCents: cents, currency: DEAL_CURRENCY, source: 'page_text', offer: null };
+export function sellsNow(accepted: AcceptedPrice, statedInStock: boolean | null): boolean {
+  return accepted.offer?.inStock ?? statedInStock ?? false;
 }
 
 /**
