@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { PLATFORM_NAME } from './api';
-import { BusyButton } from './components';
+import { ApiErrorBanner, BusyButton } from './components';
 import { SIGN_IN_NOT_CONFIGURED, type OperatorScreen } from './sign-in';
 
 /** Every screen before the panel: one card, nothing behind it. */
@@ -112,12 +112,7 @@ export function OperatorGate({
       return (
         <GateCard title="Your sign-in could not be checked">
           <SignedInAs email={screen.email} />
-          <div className="error-banner" role="alert">
-            {screen.message}
-          </div>
-          <button type="button" className="btn" onClick={onRetry}>
-            Try again
-          </button>
+          <ApiErrorBanner error={screen.error} onRetry={onRetry} />
           <button type="button" className="btn secondary" onClick={onSignOut}>
             Sign out
           </button>

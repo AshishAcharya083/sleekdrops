@@ -27,7 +27,7 @@ import {
   type PlatformInfo,
   type PlatformList,
 } from './api';
-import { describeApiError, toApiError, type ApiError } from './api-error';
+import { toApiError, type ApiError } from './api-error';
 import { operatorSession, type OperatorIdentity } from './auth';
 import { readMetaCallback, readOAuthCallback, type MetaCallback, type OAuthCallback } from './channels';
 import { ApiErrorBanner, EmptyState } from './components';
@@ -174,7 +174,7 @@ export function App() {
           setCheck({ kind: 'not_allowed' });
           return;
         }
-        setCheck({ kind: 'failed', message: describeApiError(error) });
+        setCheck({ kind: 'failed', error });
       });
     return () => {
       live = false;

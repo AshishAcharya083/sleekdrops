@@ -8,6 +8,8 @@
  * wires the two together.
  */
 
+import type { ApiError } from './api-error';
+
 /** Where Supabase sends the operator back to after Google, on the panel's own origin. */
 export const SIGN_IN_CALLBACK_PATH = '/auth/callback';
 
@@ -19,7 +21,7 @@ export type OperatorCheck =
   | { kind: 'pending' }
   | { kind: 'allowed'; email: string }
   | { kind: 'not_allowed' }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; error: ApiError };
 
 /** Everything the panel knows about who is signed in. */
 export interface OperatorAuthState {
@@ -38,7 +40,7 @@ export type OperatorScreen =
   | { kind: 'loading' }
   | { kind: 'sign_in'; error: string | null }
   | { kind: 'not_allowed'; email: string }
-  | { kind: 'check_failed'; email: string; message: string }
+  | { kind: 'check_failed'; email: string; error: ApiError }
   | { kind: 'panel'; email: string };
 
 export function operatorScreen(state: OperatorAuthState): OperatorScreen {
@@ -52,7 +54,7 @@ export function operatorScreen(state: OperatorAuthState): OperatorScreen {
     case 'not_allowed':
       return { kind: 'not_allowed', email };
     case 'failed':
-      return { kind: 'check_failed', email, message: state.check.message };
+      return { kind: 'check_failed', email, error: state.check.error };
     case 'allowed':
       return { kind: 'panel', email: state.check.email };
   }

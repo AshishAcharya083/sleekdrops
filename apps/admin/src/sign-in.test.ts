@@ -8,6 +8,7 @@ import {
   signInFailureText,
   type OperatorAuthState,
 } from './sign-in.ts';
+import { ApiError } from './api-error.ts';
 
 const EMAIL = 'operator@example.test';
 
@@ -53,10 +54,11 @@ test('an account the agent refuses sees the not-allowed screen naming its Google
 });
 
 test('a check that could not finish says so for the signed-in email, without opening the panel', () => {
-  assert.deepEqual(operatorScreen(state({ check: { kind: 'failed', message: 'API unreachable' } })), {
+  const error = new ApiError('Failed to fetch', { kind: 'unreachable' });
+  assert.deepEqual(operatorScreen(state({ check: { kind: 'failed', error } })), {
     kind: 'check_failed',
     email: EMAIL,
-    message: 'API unreachable',
+    error,
   });
 });
 
