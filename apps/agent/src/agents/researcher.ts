@@ -476,15 +476,21 @@ export async function sweepUntilSufficient(
   article: ArticleRow,
   resweep: (shortfalls: EvidenceShortfall[]) => Promise<Partial<ResearchDossier>>,
   sports?: SportsEvidence,
-): Promise<ResearchDossier> {
+): Promise<Research> {
   const first = checkEvidence(dossier, article.post_type, article.category, new Date(), sports);
   if (first.pass) {
     dossier.sufficiency = first;
-    return dossier;
+    return { dossier, secondSweep: false };
   }
   const addition = await resweep(first.shortfalls);
   const widened = mergeDossier(dossier, normaliseDossier(addition, sports), first.shortfalls);
-  return assertEvidenceSufficient(widened, article.post_type, article.category, sports);
+  return { dossier: assertEvidenceSufficient(widened, article.post_type, article.category, sports), secondSweep: true };
+}
+
+/** A dossier that cleared the evidence gate, and whether it took the targeted second sweep to clear it. */
+export interface Research {
+  dossier: ResearchDossier;
+  secondSweep: boolean;
 }
 
 // Every piece on a betting site uses the sports dossier, a guide included: it
@@ -500,7 +506,7 @@ export async function runResearcher(
   model: string,
   tracker: UsageTracker,
   deps: SweepDeps = {},
-): Promise<ResearchDossier> {
+): Promise<Research> {
   const keywords = topic?.keywords?.length ? topic.keywords.join(', ') : article.title;
   const brief = operatorBrief(topic);
   const eventStartsAt = eventStartOf(article);
