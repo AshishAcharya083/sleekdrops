@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
+import { DAY_MS, HOUR_MS } from '../lib/timeUnits.js';
 import type { NewDeal } from './deals.js';
 
 const scratch = scratchDatabase('agent_deals');
@@ -22,7 +23,6 @@ const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 
 const SLEEKDROPS = 'sleekdrops';
 const PEAKODDS = 'peakodds';
-const HOUR_SECONDS = 3600;
 
 before(async () => {
   if (!reachable) return;
@@ -61,8 +61,8 @@ function newDeal(slug: string, fields: Partial<NewDeal> = {}): NewDeal {
 /** Move a deal's last check back by `hours` on the database clock. */
 async function checkedHoursAgo(slug: string, hours: number): Promise<void> {
   await q(
-    `UPDATE deals SET price_checked_at = now() - make_interval(secs => $2) WHERE platform_id = $1 AND slug = $3`,
-    [SLEEKDROPS, hours * HOUR_SECONDS, slug],
+    `UPDATE deals SET price_checked_at = now() - make_interval(hours => $2) WHERE platform_id = $1 AND slug = $3`,
+    [SLEEKDROPS, hours, slug],
   );
 }
 
@@ -169,13 +169,12 @@ test('a deal list is capped at its limit and says when there are more', { skip }
 });
 
 test('ending lapsed deals ends the expired and stale live deals of that platform only', { skip }, async () => {
-  const hourMs = HOUR_SECONDS * 1000;
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
   const fresh = await insertDeal(SLEEKDROPS);
-  const stale = await insertDeal(SLEEKDROPS, { price_checked_at: new Date(now.getTime() - 25 * hourMs) });
-  const expired = await insertDeal(SLEEKDROPS, { expires_at: new Date(now.getTime() - hourMs) });
-  const otherSiteStale = await insertDeal(PEAKODDS, { price_checked_at: new Date(now.getTime() - 25 * hourMs) });
-  const down = await insertDeal(SLEEKDROPS, { status: 'taken_down', expires_at: new Date(now.getTime() - hourMs) });
+  const stale = await insertDeal(SLEEKDROPS, { price_checked_at: new Date(now.getTime() - 25 * HOUR_MS) });
+  const expired = await insertDeal(SLEEKDROPS, { expires_at: new Date(now.getTime() - HOUR_MS) });
+  const otherSiteStale = await insertDeal(PEAKODDS, { price_checked_at: new Date(now.getTime() - 25 * HOUR_MS) });
+  const down = await insertDeal(SLEEKDROPS, { status: 'taken_down', expires_at: new Date(now.getTime() - HOUR_MS) });
 
   const ended = (await deals.endLapsedDeals(SLEEKDROPS)).map((deal) => deal.id);
   assert.ok(ended.includes(stale.id) && ended.includes(expired.id));
@@ -190,10 +189,9 @@ test('ending lapsed deals ends the expired and stale live deals of that platform
 });
 
 test('the deal fixture stores a stale or expired live deal as given, which is not listed live', { skip }, async () => {
-  const hourMs = HOUR_SECONDS * 1000;
   const [{ now }] = await q<{ now: Date }>('SELECT now() AS now');
-  const checkedAt = new Date(now.getTime() - 30 * hourMs);
-  const expiresAt = new Date(now.getTime() - hourMs);
+  const checkedAt = new Date(now.getTime() - 30 * HOUR_MS);
+  const expiresAt = new Date(now.getTime() - HOUR_MS);
   const stale = await insertDeal(PEAKODDS, { price_checked_at: checkedAt });
   const expired = await insertDeal(PEAKODDS, { expires_at: expiresAt, was_price_cents: 59_900 });
 
@@ -301,7 +299,7 @@ test('the watch list refuses a new page once it holds its cap, and still renews 
   );
   assert.equal(await deals.watchProductPage(PEAKODDS, { page_url: 'https://www.bigw.com.au/product/over', retailer: 'BIG W' }), null);
   const renewed = await deals.watchProductPage(PEAKODDS, { page_url: first, retailer: 'BIG W' });
-  assert.ok(renewed && renewed.watch_until.getTime() - renewed.first_seen_at.getTime() > 80 * 24 * HOUR_SECONDS * 1000);
+  assert.ok(renewed && renewed.watch_until.getTime() - renewed.first_seen_at.getTime() > 80 * DAY_MS);
 });
 
 test('deals are on with a daily target of 5 for SleekDrops and off for PunterGang', { skip }, async () => {
