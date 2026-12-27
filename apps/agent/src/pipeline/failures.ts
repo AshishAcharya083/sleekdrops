@@ -169,6 +169,12 @@ export function classifyFailure(err: unknown): FailureVerdict {
     return { failureClass: 'transient', signal: (err as UnusableJsonError).reason };
   }
 
+  // The engine's answer lost all but its last part, which says nothing about
+  // the article: asked again, it can well come whole.
+  if (err instanceof Error && err.name === 'EngineAnswerCutError') {
+    return { failureClass: 'transient', signal: 'engine' };
+  }
+
   // Nothing has been said about the topic yet. It is not retried at once: the
   // search stays down for hours, and every retry would pay for the same
   // research again.

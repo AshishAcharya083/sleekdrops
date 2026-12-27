@@ -55,6 +55,13 @@ const SEARCH_MAX_TURNS = 24;
 const SINGLE_SHOT_MAX_TURNS = 6;
 
 /**
+ * The most one reply may run to, its thinking included. Left to itself the CLI
+ * stops a reply at 32,000, and the edit of a long article with graphics gets
+ * there.
+ */
+const MAX_OUTPUT_TOKENS = 64_000;
+
+/**
  * Wall-clock allowance for one call.
  *
  * This used to be `setTimeout(() => abort.abort(), TIMEOUT_MS)` and nothing
@@ -147,7 +154,7 @@ export function queryOptions(
       : { allowedTools: [] }),
     strictMcpConfig: true,
     settingSources: [], // ignore ~/.claude and any project settings
-    env,
+    env: { ...env, CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(MAX_OUTPUT_TOKENS) },
     cwd: tmpdir(), // keep the CLI away from any repo's CLAUDE.md/settings
   };
 }
@@ -203,6 +210,14 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
   return new ClaudeUsageLimitError(resetAt);
 }
 
+/** An answer that came in more than one message, of which a run's result has only the last. */
+export class EngineAnswerCutError extends Error {
+  override readonly name = 'EngineAnswerCutError';
+  constructor() {
+    super('Claude engine had its answer cut off at its output limit');
+  }
+}
+
 /**
  * Read one run's messages to its answer. Split out of claudeChat so the
  * stream's handling, the usage limit above all, can be driven by a test
@@ -214,6 +229,11 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
  * subscription's usage limit - the run's last rate-limit reading said
  * rejected, or the text says the limit was hit - it is a ClaudeUsageLimitError
  * carrying the reset, so the work can wait for it rather than fail.
+ *
+ * A reply that meets the output limit is finished by the CLI in a second
+ * message, and the run's `result` is then that message alone: an edit once put
+ * the last nine tokens of an article in place of the article. An answer in more
+ * than one message is therefore an EngineAnswerCutError, and chat() asks again.
  */
 export async function readClaudeRun(
   messages: AsyncIterable<SDKMessage>,
@@ -221,11 +241,19 @@ export async function readClaudeRun(
 ): Promise<LlmResult> {
   let limit: RateLimitInfo | null = null;
   const limitMet = () => isAtLimit(limit?.status);
+  /** The messages the answer is in: those with text since the last tool call. */
+  const answeredIn = new Set<string>();
   try {
     for await (const message of messages) {
       if (message.type === 'rate_limit_event') {
         limit = message.rate_limit_info;
         run.hooks?.onRateLimit?.(message.rate_limit_info);
+        continue;
+      }
+      if (message.type === 'assistant') {
+        const { id, content } = message.message;
+        if (content.some((block) => block.type === 'tool_use')) answeredIn.clear();
+        else if (content.some((block) => block.type === 'text')) answeredIn.add(id);
         continue;
       }
       if (message.type !== 'result') continue;
@@ -243,6 +271,7 @@ export async function readClaudeRun(
         throw new Error(`Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`);
       }
       if (!message.result) throw new Error('Claude engine returned an empty completion');
+      if (answeredIn.size > 1) throw new EngineAnswerCutError();
       const usage = message.usage;
       return {
         text: message.result,
@@ -287,7 +316,7 @@ export async function claudeChat(
   env[credential.envName] = credential.value;
 
   // Note: opts.maxTokens has no effect here. The Agent SDK exposes no output
-  // budget, so the model's own default cap (64K on Opus 5) applies. It is a
+  // budget per call, so MAX_OUTPUT_TOKENS applies to every one. It is a
   // Gemini-engine hint only — don't rely on it to bound a Claude reply.
   const model = opts.model.replace(/^anthropic\//, '');
   const prompt = opts.jsonMode
