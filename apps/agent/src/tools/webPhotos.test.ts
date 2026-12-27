@@ -255,7 +255,7 @@ test('a product page that fails costs only its own pictures, and the outcome say
     'https://shop.example/acme-cooler': picturesAt('shop.example', 2),
   });
 
-  const { photos, outcome } = await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
+  const { photos, outcome, failures } = await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
 
   assert.deepEqual(urlsOf(photos), picturesAt('shop.example', 2));
   assert.equal(
@@ -263,6 +263,7 @@ test('a product page that fails costs only its own pictures, and the outcome say
     '2 images found, 2 good enough to look at; ' +
       'reading https://www.acme.example/cooler failed: web access product read answered 502: the site did not answer',
   );
+  assert.deepEqual(failures, [{ step: 'page_read', error: 'web access product read answered 502: the site did not answer' }]);
 });
 
 test('once product pages can no longer be read the rest are left, and an image search takes over', async () => {
@@ -408,13 +409,19 @@ test('a photo that is too small, gone, too large or not a photo is left out, and
     },
   );
 
-  const { photos, outcome } = await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
+  const { photos, outcome, failures } = await findWebPhotos([PRODUCT], NOT_TAKEN, deps);
 
   assert.deepEqual(urlsOf(photos), [good.url]);
   assert.equal(
     outcome,
     '5 images found, 1 good enough to look at; 3 images could not be used, the first because: cdn.acme.example photo download failed (HTTP 404)',
   );
+  assert.deepEqual(
+    failures.map(({ step }) => step),
+    ['photo_download', 'photo_download', 'photo_download'],
+    'each download that could not be used, so a log can count them',
+  );
+  assert.equal(failures[0].error, 'cdn.acme.example photo download failed (HTTP 404)');
 });
 
 test('a photo that cannot be downloaded says which site failed and why, but nothing that the site wrote', async () => {

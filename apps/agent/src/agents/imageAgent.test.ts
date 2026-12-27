@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { promptContextFromSeed, type PromptContext } from './context.js';
 import { runImageAgent, type ImageAgentDeps, type ImageResult } from './imageAgent.js';
-import { captureConsole } from '../lib/captureConsole.js';
+import { recordingLogger, type LoggedLine } from '../lib/recordingLogger.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UsageTracker, type ImageModel } from '../llm/index.js';
 import { withModelStub, type StubbedCall } from '../llm/modelStub.js';
@@ -23,6 +23,7 @@ const MODEL = 'claude-opus-5';
 
 const article = {
   id: '22222222-3333-4444-5555-666666666666',
+  platform_id: 'sleekdrops',
   title: 'Stubby holders',
   slug: 'best-stubby-holders',
   category: 'Home',
@@ -56,16 +57,21 @@ interface World {
   uploaded: Array<{ name: string; data: Buffer; mimeType: string }>;
   /** The queries searched for, each once however many places it was looked for in. */
   searched: string[];
+  /** What the agent logged. */
+  lines: LoggedLine[];
 }
 
 /** Everything outside the agent but the model, as a web with two photos and a site with no posts. */
 function fakeWorld(over: ImageAgentDeps = {}): World {
   const uploaded: World['uploaded'] = [];
   const searched: string[] = [];
+  const { log, lines } = recordingLogger();
   return {
     uploaded,
     searched,
+    lines,
     deps: {
+      log,
       storageConfigured: () => true,
       listPosts: async () => [],
       searchImages: async (query, options) => {
@@ -123,8 +129,10 @@ for (const ctx of [sleekdrops, anotherSite]) {
       summary:
         'found web image (https://cdn.huski.example/cooler.jpg on https://www.huski.example/beer-cooler) → ' +
         `https://storage.example/${name}. The maker's own picture of the top pick.`,
+      webSearch: { searches: 2, photosConsidered: 2 },
     });
     assert.equal(tracker.llmCalls, 2, 'both calls are counted against the article');
+    assert.deepEqual(world.lines, [], 'a search with nothing failing logs nothing');
   });
 }
 
@@ -181,15 +189,13 @@ test('a photo is still found while the photos of the other articles cannot be re
       throw new Error('the connection was closed');
     },
   });
-  const output = captureConsole(['warn']);
-  try {
-    const { result } = await runWith([PLAN, PICK], world);
-    assert.equal(result.source, 'found');
-  } finally {
-    output.restore();
-  }
-  assert.equal(output.lines.length, 1);
-  assert.match(output.lines[0], /photos other articles have could not be read.*the connection was closed/);
+  const { result } = await runWith([PLAN, PICK], world);
+
+  assert.equal(result.source, 'found');
+  assert.deepEqual(
+    world.lines.map(({ level, message, fields }) => [level, message, fields.error]),
+    [['warn', 'the photos other articles have could not be read', 'the connection was closed']],
+  );
 });
 
 test('when none will do, the next searches are told what was tried and why, and only new photos are shown', async () => {
@@ -201,6 +207,7 @@ test('when none will do, the next searches are told what was tried and why, and 
   const { result, calls } = await runWith([PLAN, NONE, { searches: [{ query: 'Alcoholder StubZero', of: 'product' }] }, PICK], world);
 
   assert.match(result.summary, /^found web image \(https:\/\/cdn\.alcoholder\.example\/stubzero\.jpg/);
+  assert.deepEqual(result.webSearch, { searches: 3, photosConsidered: 3 }, 'counted over both rounds');
   assert.deepEqual(calls.map(({ images }) => images?.length ?? 0), [0, 2, 0, 1]);
   assert.match(
     calls[2].prompt,
@@ -257,6 +264,7 @@ test('a site that draws its own artwork is left alone', async () => {
     heroAlt: null,
     source: null,
     summary: `skipped — ${peakoddsSeed.platform.name} draws its own artwork for every article`,
+    webSearch: null,
   });
   assert.deepEqual([calls.length, world.searched.length, world.uploaded.length], [0, 0, 0]);
 });
@@ -266,6 +274,7 @@ test('with nowhere to store a photo none is looked for', async () => {
   const { result, calls } = await runWith([], world);
 
   assert.match(result.summary, /^skipped — Supabase Storage not configured/);
+  assert.equal(result.webSearch, null);
   assert.deepEqual([calls.length, world.searched.length], [0, 0]);
 });
 
@@ -276,6 +285,7 @@ test('the Claude usage hold is passed on, for the stage to wait out', async () =
   await assert.rejects(runWith([hold], world), hold);
   await assert.rejects(runWith([PLAN, hold], world), hold);
   assert.deepEqual(world.uploaded, []);
+  assert.deepEqual(world.lines, [], 'a hold is not a failure to log');
 });
 
 test('an article left without a hero says why, in its summary and in the log', async () => {
@@ -284,23 +294,75 @@ test('an article left without a hero says why, in its summary and in the log', a
       throw new Error('Gemini engine not configured');
     },
   });
-  const output = captureConsole(['warn']);
-  try {
-    const { result } = await runWith([PLAN, new Error('the model could not look')], world);
+  const { result } = await runWith([PLAN, new Error('the model could not look')], world);
 
-    assert.deepEqual(result, {
-      heroImage: null,
-      heroAlt: null,
-      source: null,
-      summary:
-        'no hero image: the search for a web photo failed (the model could not look), ' +
-        'and generation failed (Gemini engine not configured)',
-    });
-  } finally {
-    output.restore();
-  }
-  assert.equal(output.lines.length, 1);
-  assert.match(output.lines[0], /article is going out without a hero image.*best-stubby-holders.*the model could not look/);
+  assert.deepEqual(result, {
+    heroImage: null,
+    heroAlt: null,
+    source: null,
+    summary:
+      'no hero image: the search for a web photo failed (the model could not look), ' +
+      'and generation failed (Gemini engine not configured)',
+    webSearch: { searches: 2, photosConsidered: 2 },
+  });
+  const [, withoutHero] = world.lines;
+  assert.equal(withoutHero.message, 'article is going out without a hero image');
+  assert.equal(withoutHero.fields.slug, 'best-stubby-holders');
+  assert.match(String(withoutHero.fields.reason), /the model could not look/);
+});
+
+test('a failed web photo pick leaves one warn line with the step and the error, before the hero is generated', async () => {
+  const world = fakeWorld();
+  const { result } = await runWith([PLAN, new Error('the model could not look')], world);
+
+  assert.equal(result.source, 'generated');
+  assert.equal(world.lines.length, 1);
+  const [{ level, message, fields }] = world.lines;
+  assert.deepEqual([level, message], ['warn', 'web photo pick failed']);
+  assert.deepEqual(
+    { ...fields, stack: typeof fields.stack },
+    {
+      operation: 'pick_web_photo',
+      outcome: 'failed',
+      step: 'web_photo_pick',
+      article_id: article.id,
+      platform_id: article.platform_id,
+      error: 'the model could not look',
+      error_class: 'Error',
+      stack: 'string',
+    },
+  );
+});
+
+test('a sweep in which searches or downloads fail leaves one warn line, with the steps, the count and the first error', async () => {
+  const world = fakeWorld({
+    searchImages: async (query, options) => {
+      if (query === 'cold beer on deck') throw new Error('image search answered 503:   the engine is busy');
+      return options?.sites ? [] : HITS;
+    },
+    fetch: async (input) =>
+      String(input) === HITS[1].url ? new Response('gone', { status: 404 }) : new Response(new Uint8Array(await picture(10))),
+  });
+  const { result } = await runWith([PLAN, PICK], world);
+
+  assert.equal(result.source, 'found');
+  assert.deepEqual(result.webSearch, { searches: 2, photosConsidered: 1 });
+  assert.deepEqual(world.lines, [
+    {
+      level: 'warn',
+      message: 'web photo search steps failed',
+      fields: {
+        operation: 'find_web_photos',
+        outcome: 'failed',
+        article_id: article.id,
+        platform_id: article.platform_id,
+        failed_steps: ['image_search', 'photo_download'],
+        failure_count: 2,
+        photos_considered: 1,
+        first_error: 'image search answered 503: the engine is busy',
+      },
+    },
+  ]);
 });
 
 test("with no photo that will do, the hero is generated with the platform's image model", async () => {

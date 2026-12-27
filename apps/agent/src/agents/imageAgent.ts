@@ -13,7 +13,8 @@
 //
 // This stage degrades, never blocks: any failure but the Claude usage hold,
 // which the stage waits out, returns heroImage null and the site keeps
-// rendering its cover-fill fallback. The summary says what went wrong.
+// rendering its cover-fill fallback. The summary says what went wrong, and a
+// warn line says which search, download or pick failed.
 import { z } from 'zod';
 import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
@@ -21,10 +22,10 @@ import { generateImageWithFallback, imageMadeBy, type ImageGenerator } from '../
 import { chatJson, schemaCheck, type ImageModel, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
 import { KIB_BYTES } from '../lib/byteUnits.js';
-import { errorText } from '../lib/errorText.js';
+import { errorLogFields, errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
 import { hostLabel } from '../lib/hostLabel.js';
-import { createLogger } from '../lib/log.js';
+import { createLogger, type Logger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
 import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { productSearchTerm } from '../tools/amazon.js';
@@ -36,6 +37,7 @@ import {
   PHOTO_SUBJECTS,
   type PhotoSearch,
   type PhotoSubject,
+  type PhotoSweep,
   type WebPhoto,
   type WebPhotoDeps,
 } from '../tools/webPhotos.js';
@@ -43,7 +45,7 @@ import { agentGoalBlock, withAgentGoal, type PromptContext } from './context.js'
 import type { HeroImageSource } from '../distribution/types.js';
 import type { ArticleRow } from '../pipeline/types.js';
 
-const log = createLogger('image-agent');
+const defaultLog = createLogger('image-agent');
 
 export interface ImageResult {
   heroImage: string | null;
@@ -57,6 +59,16 @@ export interface ImageResult {
    * what it is given - so it must not be inferred from prose.
    */
   source: HeroImageSource | null;
+  /** What the search for a web photo came to, as counts; null when the stage skipped it. */
+  webSearch: WebPhotoSearchCounts | null;
+}
+
+/** How far the search for a web photo got, over every round it ran. */
+export interface WebPhotoSearchCounts {
+  /** Image searches run. */
+  searches: number;
+  /** Photos that were good enough to show the model. */
+  photosConsidered: number;
 }
 
 /** The outside world the image stage reaches, each defaulting to the real call. */
@@ -65,6 +77,7 @@ export interface ImageAgentDeps extends WebPhotoDeps {
   uploadImage?: typeof uploadPublicImage;
   listPosts?: typeof listPosts;
   generateImage?: ImageGenerator;
+  log?: Logger;
 }
 
 /**
@@ -89,6 +102,8 @@ const MAX_REASON_CHARS = 240;
 const MAX_ALT_CHARS = 125;
 const MAX_ADDRESS_CHARS = 140;
 const MAX_CAPTION_CHARS = 200;
+/** How much of a sweep's first failure its warn line quotes. */
+const SWEEP_ERROR_CHARS = 300;
 
 /** What the model is shown of each photo: enough to read a watermark by, at a fraction of the tokens. */
 const PREVIEW: JpegFit = { minAspect: 1.7, maxAspect: 1.8, maxWidth: 768, maxBytes: 200 * KIB_BYTES };
@@ -134,9 +149,16 @@ interface ModelRun {
   article: ArticleRow;
   model: string;
   tracker: UsageTracker;
+  log: Logger;
 }
 
-const noHero = (summary: string): ImageResult => ({ heroImage: null, heroAlt: null, summary, source: null });
+const noHero = (summary: string, webSearch: WebPhotoSearchCounts | null = null): ImageResult => ({
+  heroImage: null,
+  heroAlt: null,
+  summary,
+  source: null,
+  webSearch,
+});
 
 const headline = (article: ArticleRow): string => article.outline?.seoTitle ?? article.title;
 
@@ -266,7 +288,7 @@ A wrong photo is worse than none, so do not settle for one that breaks a rule.`,
 }
 
 /** The site's other posts, or none when they cannot be read: a photo used twice is better than no photo. */
-async function otherPosts({ ctx, article }: ModelRun, readPosts = listPosts): Promise<PublishedPostRow[]> {
+async function otherPosts({ ctx, article, log }: ModelRun, readPosts = listPosts): Promise<PublishedPostRow[]> {
   try {
     return (await readPosts(ctx.platform.id)).filter((post) => post.slug !== article.slug);
   } catch (err) {
@@ -277,7 +299,24 @@ async function otherPosts({ ctx, article }: ModelRun, readPosts = listPosts): Pr
 
 type WebPick = { photo: WebPhoto; alt: string; reason: string } | { noPhoto: string };
 
-async function pickWebPhoto(run: ModelRun, deps: ImageAgentDeps): Promise<WebPick> {
+/** One warn line for a sweep in which any search or download failed, so a fallback to a generated hero can be explained. */
+function logSweepFailures({ article, log }: ModelRun, { photos, failures }: PhotoSweep): void {
+  const [first] = failures;
+  if (!first) return;
+  log.warn('web photo search steps failed', {
+    operation: 'find_web_photos',
+    outcome: 'failed',
+    article_id: article.id,
+    platform_id: article.platform_id,
+    failed_steps: [...new Set(failures.map(({ step }) => step))].sort(),
+    failure_count: failures.length,
+    photos_considered: photos.length,
+    first_error: excerpt(first.error, SWEEP_ERROR_CHARS),
+  });
+}
+
+/** Look for a web photo and have the model pick one, counting into `counts` as each round runs. */
+async function pickWebPhoto(run: ModelRun, deps: ImageAgentDeps, counts: WebPhotoSearchCounts): Promise<WebPick> {
   const { article } = run;
   const others = await otherPosts(run, deps.listPosts);
   const recentHeroes = others.flatMap((post) => post.hero_alt ?? []).slice(0, RECENT_HEROES);
@@ -288,7 +327,11 @@ async function pickWebPhoto(run: ModelRun, deps: ImageAgentDeps): Promise<WebPic
   const tried: string[] = [];
   while (tried.length < ROUNDS) {
     const searches = await planSearches(run, recentHeroes, tried);
-    const { photos, outcome } = await findWebPhotos(searches, isTaken, deps);
+    const sweep = await findWebPhotos(searches, isTaken, deps);
+    const { photos, outcome } = sweep;
+    counts.searches += searches.length;
+    counts.photosConsidered += photos.length;
+    logSweepFailures(run, sweep);
     const choice = photos.length > 0 ? await choosePhoto(run, photos) : null;
     const reason = choice ? excerpt(choice.reason, MAX_REASON_CHARS) : '';
     if (choice?.pick) {
@@ -309,6 +352,7 @@ export async function runImageAgent(
   tracker: UsageTracker,
   deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
+  const log = deps.log ?? defaultLog;
   if (drawsOwnArtwork(ctx.platform.id)) {
     return noHero(`skipped — ${ctx.platform.name} draws its own artwork for every article`);
   }
@@ -323,9 +367,10 @@ export async function runImageAgent(
   const store = ({ data, mimeType }: { data: Buffer; mimeType: string }) =>
     uploadImage(pipelineHeroObjectName(ctx.platform.id, slug, mimeType, data), data, mimeType);
 
+  const webSearch: WebPhotoSearchCounts = { searches: 0, photosConsidered: 0 };
   let noPhoto: string;
   try {
-    const picked = await pickWebPhoto({ ctx, article, model, tracker }, deps);
+    const picked = await pickWebPhoto({ ctx, article, model, tracker, log }, deps, webSearch);
     if ('photo' in picked) {
       const { photo, alt, reason } = picked;
       const url = await store({ data: photo.jpeg, mimeType: 'image/jpeg' });
@@ -334,11 +379,20 @@ export async function runImageAgent(
         heroAlt: alt,
         summary: `found web image (${photo.url} on ${photo.page}) → ${url}. ${reason}`,
         source: 'found',
+        webSearch,
       };
     }
     noPhoto = picked.noPhoto;
   } catch (err) {
     if (isClaudeUsageHold(err)) throw err;
+    log.warn('web photo pick failed', {
+      operation: 'pick_web_photo',
+      outcome: 'failed',
+      step: 'web_photo_pick',
+      article_id: article.id,
+      platform_id: article.platform_id,
+      ...errorLogFields(err),
+    });
     noPhoto = `the search for a web photo failed (${errorText(err)})`;
   }
 
@@ -359,10 +413,11 @@ Absolutely NO text, NO logos, NO watermarks, NO people's faces.${goal ? `\n\n${a
       heroAlt: `Illustrative image: ${headline(article)}`,
       summary: `${noPhoto} — generated one with ${imageMadeBy(generated)} → ${url}`,
       source: 'generated',
+      webSearch,
     };
   } catch (err) {
     const summary = `no hero image: ${noPhoto}, and generation failed (${errorText(err)})`;
     log.warn('article is going out without a hero image', { article_id: article.id, slug, reason: summary });
-    return noHero(summary);
+    return noHero(summary, webSearch);
   }
 }
