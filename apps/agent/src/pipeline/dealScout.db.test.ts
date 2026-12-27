@@ -227,11 +227,31 @@ test('a price without offer data is accepted where the drafted price stands word
   assert.equal(deal?.price_now_cents, 4_995);
 });
 
-test('a page with a live deal is not read again, and a page not read, not a product or not drafted is passed by', { skip }, async () => {
+test('a page with a live deal, or whose last checked price repeats a recent deal, is not read again', { skip }, async () => {
   const live = await insertDeal(SITE);
-  const livePage = live.product_url.slice(live.product_url.lastIndexOf('/') + 1);
-  const { deps, reads, events, lines } = harness({
-    [livePage]: {},
+  const nameOf = (url: string): string => url.slice(url.lastIndexOf('/') + 1);
+  const rose = await insertDeal(SITE, { status: 'taken_down', price_now_cents: 19_900 });
+  const dropped = await insertDeal(SITE, { status: 'taken_down', price_now_cents: 19_900 });
+  const checked = (url: string, price_cents: number) =>
+    deals.recordPriceCheck(SITE, { page_url: url, price_cents, currency: 'AUD', in_stock: true, stated_was_cents: null });
+  await checked(rose.product_url, 21_900);
+  await checked(dropped.product_url, 17_900);
+  const { deps, reads } = harness({
+    [nameOf(live.product_url)]: {},
+    [nameOf(rose.product_url)]: {},
+    [nameOf(dropped.product_url)]: { offers: [offer({ priceCents: 17_900 })] },
+  });
+  await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 10 });
+  assert.equal(await scoutDeals(platform, deps), 'ran');
+  assert.deepEqual(reads, [dropped.product_url]);
+  const watchedPages = (await deals.listWatchItems(SITE)).map((item) => item.page_url);
+  assert.ok(watchedPages.includes(rose.product_url), 'a skipped page stays watched, so a later drop is seen');
+  assert.ok((await liveDeals()).some((deal) => deal.product_url === dropped.product_url && deal.price_now_cents === 17_900));
+});
+
+test('a page not read, not a product or not drafted is passed by', { skip }, async () => {
+  const live = await insertDeal(SITE);
+  const { deps, events, lines } = harness({
     'gone-page': { read: 'gone' },
     'refused-page': { read: 'refused' },
     'category-page': { draft: { is_product: false } },
@@ -239,7 +259,6 @@ test('a page with a live deal is not read again, and a page not read, not a prod
   });
   await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 10 });
   assert.equal(await scoutDeals(platform, deps), 'ran');
-  assert.ok(!reads.includes(live.product_url));
   assert.deepEqual(events, []);
   assert.equal((await liveDeals()).length, 1);
   assert.ok(lines.some((line) => line.message === 'deal draft failed'));

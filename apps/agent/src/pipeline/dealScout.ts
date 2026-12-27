@@ -25,7 +25,9 @@ import {
   PRICE_HISTORY_CHECKS,
   type PriceRead,
   REPEAT_WINDOW_DAYS,
+  repeatsEarlierDeal,
   saleEndOf,
+  sellsNow,
 } from '../content/dealChecks.js';
 import { hourIn, slugify, todayIn } from '../content/contract.js';
 import {
@@ -33,8 +35,8 @@ import {
   DealGoSlugTakenError,
   type DealRow,
   dealsSettings,
+  type EarlierDeal,
   earlierDealsOn,
-  liveDealOn,
   newLiveDealsToday,
   publishDeal,
   priceChecksFor,
@@ -231,8 +233,13 @@ class ScoutRun {
     const fields = { ...this.fields, retailer_id: retailer.id, page_url: productUrl };
     // Checked again under the publish lock; here it saves the read and the model call.
     if ((await newLiveDealsToday(this.platform.id, this.home.timeZone)) >= this.dailyTarget) return { kind: 'target_met' };
-    if (await liveDealOn(this.platform.id, productUrl)) return null;
+    const earlierDeals = await earlierDealsOn(this.platform.id, productUrl, REPEAT_WINDOW_DAYS);
+    if (earlierDeals.some((earlier) => earlier.is_live)) return null;
     await watchProductPage(this.platform.id, { page_url: productUrl, retailer: retailer.name });
+    if (await this.repeatsAtLastCheckedPrice(productUrl, earlierDeals)) {
+      this.log.info('deal candidate repeats a recent deal at its last checked price', fields);
+      return null;
+    }
 
     this.pagesRead += 1;
     const read = await (this.deps.pages ?? retailerPages).read(retailer, productUrl);
@@ -262,6 +269,18 @@ class ScoutRun {
     return outcome;
   }
 
+  /**
+   * Whether a deal at the price our checks last recorded on the page would
+   * repeat one of its recent deals. The page is watched, so the price checker
+   * records a drop that would make a new deal before the scout spends a read
+   * and a model call on it.
+   */
+  private async repeatsAtLastCheckedPrice(productUrl: string, earlierDeals: readonly EarlierDeal[]): Promise<boolean> {
+    if (earlierDeals.length === 0) return false;
+    const [lastCheck] = await priceChecksFor(this.platform.id, productUrl, 1);
+    return lastCheck !== undefined && repeatsEarlierDeal(earlierDeals, lastCheck.price_cents, this.now());
+  }
+
   /** The model's draft of the page's deal; null, logged, when it could not give one in time. */
   private async draft(candidate: DealCandidate, page: OfferPage): Promise<DealDraft | null> {
     const draft = this.deps.draft ?? draftDeal;
@@ -288,13 +307,13 @@ class ScoutRun {
   private async publish(candidate: DealCandidate, page: OfferPage, draft: DealDraft): Promise<CandidateOutcome> {
     const { productUrl, retailer } = candidate;
     const timeZone = this.home.timeZone;
-    const accepted = acceptedPrice(page, draft.price_text === null ? null : { quoted: draft.price_text });
+    const accepted = acceptedPrice(page, draft.price_text);
     if (accepted === null) return { kind: 'refused', checks: ['price'] };
     const read: PriceRead = {
       pageUrl: page.url,
       priceCents: accepted.priceCents,
       currency: accepted.currency,
-      inStock: accepted.offer?.inStock ?? draft.in_stock ?? false,
+      inStock: sellsNow(accepted, draft.in_stock),
       saleEndsAt: saleEndOf(accepted.offer?.priceValidUntil ?? null, timeZone),
       readAt: new Date(page.readAt),
     };
