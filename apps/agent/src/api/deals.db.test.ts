@@ -15,7 +15,11 @@ import { fakeGitHub } from '../tools/githubFake.js';
 import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 /** SleekDrops' publish target for the rebuild a take-down asks for; GitHub is faked, so the token goes nowhere. */
-const SITE_ENV = { GITHUB_TOKEN: 'test-github-token', GITHUB_REPO: 'example/sleekdrops' };
+const SITE_ENV = {
+  GITHUB_TOKEN: 'test-github-token',
+  GITHUB_REPO: 'example/sleekdrops',
+  SITE_URL: 'https://sleekdrops.example',
+};
 
 const scratch = scratchDatabase('agent_deals_api');
 if (reachable) await scratch.create();
