@@ -208,6 +208,29 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.scoutRunCompleted]: [
+    'scout_run_id',
+    'platform_id',
+    'edition_id',
+    'topics_found',
+    'duration_ms',
+    'searches_web_access',
+    'searches_searxng',
+    'recent_period_searches',
+    'recent_period_fallbacks',
+    'app_source',
+  ],
+  [AGENT_EVENTS.topicApproved]: [
+    'topic_id',
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'scout_run_id',
+    'approved_by',
+    'from',
+    'app_source',
+  ],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */

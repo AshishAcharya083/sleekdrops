@@ -132,7 +132,7 @@ import {
 } from '../pipeline/scout.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { parseTestStageParam, runTestStage } from '../pipeline/testStage.js';
-import { createArticleFromTopic } from '../pipeline/topicArticle.js';
+import { createArticleFromTopic, topicApprovedEvent } from '../pipeline/topicArticle.js';
 import {
   ASSEMBLED_STAGES,
   STAGE_ORDER,
@@ -781,12 +781,14 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const created: unknown[] = [];
     for (const id of ids) {
-      const article = await createArticleFromTopic({ platformId, topicId: id, from: 'suggested' });
+      const approval = { platformId, topicId: id, from: 'suggested' } as const;
+      const article = await createArticleFromTopic(approval);
       if (!article) continue;
       // Pipeline work is picked up later by the worker's database poll, so the
       // entity ids logged here are what join those [pipeline] lines back to
       // this request's trace id.
       log.info('article queued from topic approval', { topic_id: id, article_id: article.id });
+      trackEvent(topicApprovedEvent(approval, article, 'person'));
       created.push(article);
     }
     return c.json({ created });
@@ -910,9 +912,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const id = c.req.param('id');
     if (!(await topicBelongs(platformId, id))) return c.json({ error: 'topic not found' }, 404);
-    const article = await createArticleFromTopic({ platformId, topicId: id, from: 'draft' });
+    const approval = { platformId, topicId: id, from: 'draft' } as const;
+    const article = await createArticleFromTopic(approval);
     if (!article) return c.json({ error: 'draft topic not found or already approved' }, 409);
     log.info('article queued from manual topic approval', { topic_id: id, article_id: article.id });
+    trackEvent(topicApprovedEvent(approval, article, 'person'));
     return c.json({ article });
   });
 

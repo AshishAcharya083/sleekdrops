@@ -28,6 +28,8 @@ export const AGENT_EVENTS = {
   dailyAutoTopicEnabled: 'daily_auto_topic_enabled',
   dailyArticleScheduled: 'daily_article_scheduled',
   dailyArticlePublished: 'daily_article_published',
+  scoutRunCompleted: 'scout_run_completed',
+  topicApproved: 'topic_approved',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -86,7 +88,40 @@ export interface AgentEventProperties {
   };
   [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties & { picked_by: TopicPickedBy };
   [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
+  [AGENT_EVENTS.scoutRunCompleted]: {
+    scout_run_id: string;
+    platform_id: string;
+    edition_id: string;
+    topics_found: number;
+    duration_ms: number;
+    /** Searches web access answered. */
+    searches_web_access: number;
+    /** Searches SearXNG answered. */
+    searches_searxng: number;
+    /** Queries searched within the recent period they name ("this week", "this month"). */
+    recent_period_searches: number;
+    /** Of those, how many were asked again without the period, because it found nothing or failed. */
+    recent_period_fallbacks: number;
+  };
+  [AGENT_EVENTS.topicApproved]: {
+    topic_id: string;
+    article_id: string;
+    platform_id: string;
+    edition_id: string;
+    post_type: string;
+    /** The scout run that found the topic; null for a topic a person wrote. */
+    scout_run_id: string | null;
+    approved_by: TopicApprovedBy;
+    /** What the topic was before: a scout's suggestion or a person's draft. */
+    from: TopicApprovedFrom;
+  };
 }
+
+/** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
+export type TopicApprovedBy = 'person' | 'autopilot';
+
+/** The topic statuses an article can be started from. */
+export type TopicApprovedFrom = 'suggested' | 'draft';
 
 /** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */
 export const TOPIC_PICKED_BY = ['agent', 'order'] as const;

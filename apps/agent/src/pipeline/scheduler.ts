@@ -27,7 +27,7 @@ import { activePlatforms } from './platforms.js';
 import { requeueInPlace } from './retry.js';
 import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
-import { createArticleFromTopic } from './topicArticle.js';
+import { createArticleFromTopic, topicApprovedEvent } from './topicArticle.js';
 
 // Don't pile up suggestions nobody has triaged yet. Counted per platform, since
 // each platform's suggestions are triaged on their own; a platform's
@@ -175,16 +175,15 @@ async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDep
  */
 async function commissionArticle(platform: Platform, choice: TopicChoice, deps: SchedulerDeps): Promise<string | null> {
   const settings = await dailySettings(platform.id);
+  const approval = { platformId: platform.id, topicId: choice.topic.id, from: 'suggested', dailyAuto: true } as const;
   const article = await withTransaction(async (client) => {
     await lockAdvisoryXact(client, 'daily-topic', platform.id);
     const day = await daySoFar(platform, client);
     if (day.retryId !== null || dailyPlan(settings, day).state !== 'due') return null;
-    return createArticleFromTopic(
-      { platformId: platform.id, topicId: choice.topic.id, from: 'suggested', dailyAuto: true },
-      client,
-    );
+    return createArticleFromTopic(approval, client);
   });
   if (article) {
+    const trackEvent = deps.trackEvent ?? sendEvent;
     const properties = {
       platform_id: platform.id,
       article_id: article.id,
@@ -193,7 +192,8 @@ async function commissionArticle(platform: Platform, choice: TopicChoice, deps: 
       picked_by: choice.pickedBy,
     };
     (deps.log ?? defaultLog).info('daily article scheduled', properties);
-    (deps.trackEvent ?? sendEvent)({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: platform.id, properties });
+    trackEvent({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: platform.id, properties });
+    trackEvent(topicApprovedEvent(approval, article, 'autopilot'));
   }
   // Recorded either way: the picker was paid for.
   if (choice.session) await insertFinishedSession({ ...choice.session, article_id: article?.id ?? null });

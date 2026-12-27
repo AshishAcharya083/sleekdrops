@@ -210,6 +210,20 @@ test('the article carries its topic, and the topic is spent', { skip }, async ()
       distinctId: SITE,
       properties: { platform_id: SITE, article_id: row.id, edition_id: EDITION, post_type: 'guide', picked_by: 'order' },
     },
+    {
+      name: AGENT_EVENTS.topicApproved,
+      distinctId: SITE,
+      properties: {
+        topic_id: topic,
+        article_id: row.id,
+        platform_id: SITE,
+        edition_id: EDITION,
+        post_type: 'guide',
+        scout_run_id: search,
+        approved_by: 'autopilot',
+        from: 'suggested',
+      },
+    },
   ]);
   assert.deepEqual(await q('SELECT 1 FROM agent_sessions'), [], 'with one topic there is nothing to ask');
 });
@@ -218,7 +232,11 @@ test('looks that overlap start one article between them', { skip }, async () => 
   for (const title of ['Stick vacuums', 'Air fryers', 'Dash cams']) await suggest(title);
   const looks = await Promise.all([tick(picking('Air fryers')), tick(picking('Dash cams')), tick(picking('Stick vacuums'))]);
   assert.equal(looks.filter((look) => look.article !== null).length, 1);
-  assert.equal(looks.flatMap((look) => look.events).length, 1);
+  assert.deepEqual(
+    looks.flatMap((look) => look.events).map((event) => event.name),
+    [AGENT_EVENTS.dailyArticleScheduled, AGENT_EVENTS.topicApproved],
+    'one topic approved, once',
+  );
   assert.equal((await q("SELECT 1 FROM topics WHERE status = 'approved'")).length, 1);
 });
 
