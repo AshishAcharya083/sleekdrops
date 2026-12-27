@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
+import { clearSettingsCaches } from '../lib/settingsCache.js';
 
 const log = createLogger('db');
 
@@ -243,6 +244,31 @@ export async function setSetting(platformId: string, key: string, value: unknown
      ON CONFLICT (platform_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [requirePlatformId(platformId), key, JSON.stringify(value)],
   );
+}
+
+/**
+ * Write the fields in `set` of one platform's JSONB object setting, and delete
+ * the fields named in `remove`, in one statement, then drop every
+ * settings-derived cache. Every other field stays as the row holds it when the
+ * write lands, so a writer changing one field never puts back another field
+ * someone changed in between. A stored value that is not an object is
+ * replaced by the fields given.
+ */
+export async function mergeSetting(
+  platformId: string,
+  key: string,
+  set: Record<string, unknown>,
+  remove: string[],
+): Promise<void> {
+  await q(
+    `INSERT INTO settings (platform_id, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (platform_id, key) DO UPDATE
+       SET value = (CASE WHEN jsonb_typeof(settings.value) = 'object' THEN settings.value ELSE '{}'::jsonb END
+                    || $3::jsonb) - $4::text[],
+           updated_at = now()`,
+    [requirePlatformId(platformId), key, JSON.stringify(set), remove],
+  );
+  clearSettingsCaches();
 }
 
 /** Get a JSONB setting that applies to every platform at once, such as the AI engine credentials. */
