@@ -8,15 +8,10 @@
 // to the end of research.facts in the same write that saves the stage's work.
 import { z } from 'zod';
 import { isCalendarDate } from '../lib/calendarDate.js';
-import type { DossierFact, ResearchDossier } from '../pipeline/types.js';
+import type { DossierFact, FactFindingStage, ResearchDossier } from '../pipeline/types.js';
 import type { Platform } from '../platform/types.js';
 import { type CitationStyle, citationStyleFor } from './citations.js';
 import { dossierSources, parseSourceUrl, SOURCE_TIERS } from './sources.js';
-
-/** The stages that may add a fact they found to the research. */
-export const FACT_FINDING_STAGES = ['outline', 'write', 'edit'] as const;
-
-export type FactFindingStage = (typeof FACT_FINDING_STAGES)[number];
 
 /** The most facts one stage run may add, one for each page it may read. */
 export const MAX_FOUND_FACTS = 5;
@@ -25,6 +20,10 @@ export const MAX_FOUND_FACTS = 5;
 export const FACT_REFUSALS = ['unread_source', 'limit_reached'] as const;
 
 export type FactRefusal = (typeof FACT_REFUSALS)[number];
+
+export function isFactRefusal(value: unknown): value is FactRefusal {
+  return typeof value === 'string' && (FACT_REFUSALS as readonly string[]).includes(value);
+}
 
 /** What record_fact is called with. */
 export const foundFactSchema = z.object({
@@ -76,7 +75,10 @@ export class FoundFactLedger {
   private readonly listed: readonly string[];
   private readonly citations: CitationStyle;
   private readonly found: FoundDossierFact[] = [];
-  private readonly refusals: Record<FactRefusal, number> = { unread_source: 0, limit_reached: 0 };
+  private readonly refusals = Object.fromEntries(FACT_REFUSALS.map((refusal) => [refusal, 0])) as Record<
+    FactRefusal,
+    number
+  >;
 
   constructor(
     dossier: ResearchDossier | null,

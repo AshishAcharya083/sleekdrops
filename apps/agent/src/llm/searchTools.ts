@@ -40,7 +40,11 @@ export const VERIFY_TOOLS = [WEB_SEARCH_TOOL, READ_PAGE_TOOL];
 /** The tools of a stage that may add what it finds to the research. */
 export const FACT_FINDING_TOOLS = [...VERIFY_TOOLS, RECORD_FACT_TOOL];
 
-/** What the model is told about the two tools, beside the prompt of every stage that may search. */
+/**
+ * What the model is told about web_search and read_page, beside the prompt of
+ * every stage that may search. record_fact, where offered, explains itself in
+ * its own description.
+ */
 export const VERIFICATION_INSTRUCTIONS = `
 Live web access for checking facts. Search returns ranked results with
 snippets; read_page returns the text of one page so you can see the claim in

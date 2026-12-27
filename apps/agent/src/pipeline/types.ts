@@ -3,7 +3,6 @@
 // `StructureShape` is the shape recorded on an article (content/shapes.ts):
 // the structure behind one of the catalogue's shape ids.
 import { z } from 'zod';
-import type { FactFindingStage } from '../content/foundFacts.js';
 import type { ShapeRecord as StructureShape } from '../content/shapes.js';
 import type { HeroImageSource } from '../distribution/types.js';
 
@@ -62,6 +61,15 @@ export type ArticleStatus =
 
 /** From assembly on: the stages of an article that has a built page, or is getting one. */
 export const ASSEMBLED_STAGES: readonly Stage[] = STAGE_ORDER.slice(STAGE_ORDER.indexOf('assemble'));
+
+/** The stages that may add a fact they found by live search to the research. */
+export const FACT_FINDING_STAGES = ['outline', 'write', 'edit'] as const satisfies readonly Stage[];
+
+export type FactFindingStage = (typeof FACT_FINDING_STAGES)[number];
+
+export function isFactFindingStage(value: unknown): value is FactFindingStage {
+  return typeof value === 'string' && (FACT_FINDING_STAGES as readonly string[]).includes(value);
+}
 
 /** The pipeline still has work to do on the article by itself. */
 export const ACTIVE_ARTICLE_STATUSES: readonly ArticleStatus[] = ['queued', 'running'];

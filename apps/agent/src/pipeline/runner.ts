@@ -15,7 +15,7 @@
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
 import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
-import { FACT_REFUSALS, type FactFindingStage, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
+import { FACT_REFUSALS, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
@@ -82,7 +82,7 @@ import {
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
 import { type PublishMode, publishModeOf } from './publishMode.js';
 import { hasBeenLive, StageTimeoutError } from './types.js';
-import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
+import type { ArticleRow, FactFindingStage, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
 
