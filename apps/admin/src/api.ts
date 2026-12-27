@@ -29,6 +29,7 @@ export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
 import type { DailyPlan } from './daily-plan';
+import { DEALS_LIST_LIMIT, type DealStatus } from './deals';
 import type { ImageModel } from './image-models';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
@@ -593,6 +594,71 @@ export interface AdSlot {
 export interface AdSlotList {
   ad_slots: AdSlot[];
 }
+
+/** One of the selected site's deals with its price proof, as GET /api/deals replies it. */
+export interface Deal {
+  id: string;
+  slug: string;
+  title: string;
+  retailer: string;
+  /** The retailer's own product page. */
+  product_url: string;
+  /** AUD cents. */
+  price_now_cents: number;
+  /** A was-price the agent's own price checks back; null when none is shown. */
+  was_price_cents: number | null;
+  /** When the backed was-price held, as ISO instants. */
+  was_price_from: string | null;
+  was_price_to: string | null;
+  price_checked_at: string;
+  /** When the deal ends, as an ISO instant; null when it runs until taken down or ended. */
+  expires_at: string | null;
+  status: DealStatus;
+  /** Who or what took the deal down; null unless it is taken down. */
+  taken_down_reason: string | null;
+  /** Whether the site shows it: live, not past its end and checked in the last 24 hours. */
+  is_live: boolean;
+}
+
+/** GET /api/deals: newest first, at most the limit asked for. */
+export interface DealList {
+  deals: Deal[];
+  has_more: boolean;
+}
+
+/** The site rebuild a write asked for. A failed request never fails the write it follows. */
+export interface RebuildReport {
+  dispatched: boolean;
+  dispatch_error: string | null;
+}
+
+/** POST /api/deals/:id/take-down */
+export interface DealTakeDownReply {
+  deal: Omit<Deal, 'is_live'>;
+  rebuild: RebuildReport;
+}
+
+/** The selected site's automatic deals switch and daily target. */
+export interface DealsSettings {
+  enabled: boolean;
+  daily_target: number;
+}
+
+/** GET and PUT /api/deals/settings; a PUT may send either field alone. */
+export interface DealsSettingsReply {
+  deals_settings: DealsSettings;
+}
+
+export const DEALS_PATH = '/api/deals';
+
+/** GET: the selected site's deals, newest first. */
+export const DEALS_LIST_PATH = `${DEALS_PATH}?limit=${DEALS_LIST_LIMIT}`;
+
+/** GET and PUT: the automatic deals switch and daily target. */
+export const DEALS_SETTINGS_PATH = `${DEALS_PATH}/settings`;
+
+/** POST takes one deal off the site. */
+export const dealTakeDownPath = (id: string): string => `${DEALS_PATH}/${encodeURIComponent(id)}/take-down`;
 
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {

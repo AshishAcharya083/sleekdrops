@@ -19,7 +19,10 @@ import { getSetting, pool, q } from './pool.js';
 
 const log = createLogger('deals');
 
-/** What a deal's status may be. Mirrors deals_status_check in migration 036. */
+/**
+ * What a deal's status may be. Mirrors deals_status_check in migration 036,
+ * and apps/admin/src/deals.ts (DEAL_STATUSES).
+ */
 export const DEAL_STATUSES = ['live', 'taken_down', 'ended'] as const;
 
 export type DealStatus = (typeof DEAL_STATUSES)[number];
@@ -28,7 +31,10 @@ export function isDealStatus(value: unknown): value is DealStatus {
   return typeof value === 'string' && (DEAL_STATUSES as readonly string[]).includes(value);
 }
 
-/** Why a deal was taken down. Mirrors deals_taken_down_reason_check in migration 036. */
+/**
+ * Why a deal was taken down. Mirrors deals_taken_down_reason_check in migration
+ * 036, and apps/admin/src/deals.ts (DEAL_TAKE_DOWN_REASONS).
+ */
 export const DEAL_TAKE_DOWN_REASONS = ['operator'] as const;
 
 export type DealTakeDownReason = (typeof DEAL_TAKE_DOWN_REASONS)[number];
@@ -148,7 +154,10 @@ export function isDealLive(deal: Pick<DealRow, 'status' | 'expires_at' | 'price_
 /** The per-platform setting holding whether automatic deals are on and how many a day the site aims for. */
 export const DEALS_SETTING = 'deals';
 
-/** How many deals a day an operator may ask the site to aim for. */
+/**
+ * How many deals a day an operator may ask the site to aim for. Mirrors
+ * apps/admin/src/deals.ts (MIN_DEALS_DAILY_TARGET, MAX_DEALS_DAILY_TARGET).
+ */
 export const dealsDailyTargetSchema = z.number().int().min(0).max(20);
 
 /**

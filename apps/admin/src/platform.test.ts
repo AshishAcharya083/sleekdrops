@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import {
   bettingLinksEnabled,
   createPlatformSelection,
+  dealsEnabled,
   editionToday,
   fmtCalendarDay,
   fmtEventTime,
@@ -24,6 +25,7 @@ import {
   scoutQueriesHint,
   siteAdvertiseUrl,
   siteArticleUrl,
+  siteDealUrl,
   visibleTabs,
   zonedInputToIso,
   type KeyValueStore,
@@ -47,6 +49,7 @@ function platform(overrides: Partial<PlatformInfo> = {}): PlatformInfo {
     name: 'SleekDrops',
     monetisation: 'amazon',
     distribution_enabled: true,
+    deals_enabled: true,
     site_url: 'https://sleekdrops.example',
     // The reply shape apps/agent/src/api/platform.db.test.ts pins on the agent side.
     links: {
@@ -65,6 +68,7 @@ const peakodds = platform({
   name: 'PeakOdds',
   monetisation: 'betting',
   distribution_enabled: false,
+  deals_enabled: false,
   editions: [
     { id: 'au', name: 'Australia', time_zone: 'Australia/Sydney', locale: 'en-AU', currency: 'AUD' },
     { id: 'global', name: 'Global', time_zone: 'UTC', locale: 'en-GB', currency: null },
@@ -255,6 +259,19 @@ test('Betting links shows only on a platform that earns through betting links', 
     'Settings',
   ]);
   assert.deepEqual(visibleTabs(tabs, platform({ monetisation: 'none' })), ['Overview', 'Published', 'Channels', 'Settings']);
+});
+
+test('Deals shows only on a platform the agent offers deals on', () => {
+  const tabs = ['Overview', 'Published', 'Deals', 'Settings'] as const;
+  assert.equal(dealsEnabled(platform()), true);
+  assert.equal(dealsEnabled(peakodds), false);
+  assert.deepEqual(visibleTabs(tabs, platform()), ['Overview', 'Published', 'Deals', 'Settings']);
+  assert.deepEqual(visibleTabs(tabs, peakodds), ['Overview', 'Published', 'Settings']);
+});
+
+test("a deal links to its page on the site's live address, and to nothing without one", () => {
+  assert.equal(siteDealUrl(platform(), 'sony-wh-1000xm5-jb-hi-fi'), 'https://sleekdrops.example/deals/sony-wh-1000xm5-jb-hi-fi');
+  assert.equal(siteDealUrl({ site_url: null }, 'sony-wh-1000xm5-jb-hi-fi'), null);
 });
 
 // [repo.mirrored-code]: the words and periods apps/agent/src/tools/webSearch.test.ts (periodNamedIn) pins, on the

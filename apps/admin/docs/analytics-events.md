@@ -414,19 +414,19 @@ Owning screen: `pages/BettingLinks.tsx`.
 
 ### Live Link Opened
 
-The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, one of the site's two deployed copies from the Overview's site card, or the site's Advertise page from the Betting links tab.
+The operator followed a link out of the panel to something live: a published article on the site, the social post a channel published, one of the site's two deployed copies from the Overview's site card, the site's Advertise page from the Betting links tab, or a deal's page on the site or at its retailer from the Deals tab.
 A copy with no address configured is not a link and reports nothing, and neither is the Advertise page of a site with no live address.
 Each `target` is named from the `LIVE_LINK_TARGETS` map in `src/analytics.ts`.
 
 | Property | Type | Notes |
 |---|---|---|
-| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy), `site_development` (its development copy) or `site_advertise` (the live site's Advertise page). |
-| `slug` | string | `site_article` only: the article's slug. |
+| `target` | string | `site_article`, `social_post`, `site_production` (the site's live copy), `site_development` (its development copy), `site_advertise` (the live site's Advertise page), `site_deal` (a deal's page on the live site) or `retailer_page` (a deal's product page at its retailer). |
+| `slug` | string | `site_article`, `site_deal` and `retailer_page` only: the article's or deal's slug. Never the retailer's address. |
 | `provider` | string | `social_post` only: the network, e.g. `facebook`. Never the post's URL. |
 | `platform_id` | string | `site_production`, `site_development` and `site_advertise` only: the site whose page was opened. Never its address. |
-| `surface` | string | `published`, `channels`, `overview-site-card` or `betting-links`. |
+| `surface` | string | `published`, `channels`, `overview-site-card`, `betting-links` or `deals`. |
 
-Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`, `pages/BettingLinks.tsx`.
+Owning screens: `pages/Published.tsx`, `pages/Channels.tsx`, `pages/Overview.tsx`, `pages/BettingLinks.tsx`, `pages/Deals.tsx`.
 
 ### Betting Link Removed
 
@@ -438,6 +438,31 @@ A betting-app link was removed. A link a published post still uses is refused by
 | `edition_id` | string | The edition it was for. |
 
 Owning screen: `pages/BettingLinks.tsx`.
+
+### Deal Taken Down
+
+An operator took a deal off the site from the Deals tab.
+The take-down holds even when the site rebuild could not be asked for.
+
+| Property | Type | Notes |
+|---|---|---|
+| `slug` | string | The deal's slug. Never its title, retailer, price or address. |
+| `status` | string | `rebuild_dispatched` or `rebuild_failed` - whether the site was asked to rebuild, named from the `REBUILD_STATUSES` map in `src/analytics.ts`. |
+| `surface` | string | `deals`. |
+
+Owning screen: `pages/Deals.tsx`.
+
+### Deals Settings Saved
+
+A site's automatic deals switch or daily target was saved from the Deals tab.
+
+| Property | Type | Notes |
+|---|---|---|
+| `enabled` | boolean | Whether the agent finds and checks deals on its own. |
+| `daily_target` | number | How many deals a day it aims for, 0 to 20. |
+| `surface` | string | `deals`. |
+
+Owning screen: `pages/Deals.tsx`.
 
 ### Claude Usage Checked
 
@@ -495,6 +520,7 @@ Every event and failure report that says where in the panel it happened names it
 - `published` - the Published tab.
 - `channels` - the Channels tab and its distribution queue.
 - `betting-links` - the Betting links tab and its Ad slots.
+- `deals` - the Deals tab and its automatic deals settings.
 - `settings` - the Settings tab and the platform profile.
 - `sign-in` - the screens shown before the agent lets the operator in: sign-in, not allowed, check failed.
 - `top-bar` - the panel's header bar, with the signed-in account and Sign out.
@@ -544,6 +570,8 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `betting_link_add` - adding a betting-app link.
 - `betting_link_edit` - editing a betting-app link.
 - `betting_link_remove` - removing a betting-app link.
+- `deal_take_down` - taking a deal off the site.
+- `deals_settings_save` - saving the automatic deals switch and daily target.
 - `operator_identify` - a signature reply from the agent that carries no signature.
 - `meta_sign_in_start` - starting a Continue with Facebook sign-in.
 - `meta_sign_in_exchange` - handing the agent the code Meta sent the operator back with.
