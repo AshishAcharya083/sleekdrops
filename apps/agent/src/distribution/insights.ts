@@ -33,6 +33,7 @@
 // distribution_metrics comment in 014_distribution.sql.
 import { config } from '../config.js';
 import { q } from '../db/pool.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { getConnection, redactToken, resolveCredential } from './channels.js';
@@ -407,16 +408,18 @@ export function startInsightsCollector(): void {
     if (ticking) return;
     ticking = true;
     void insightsTick()
-      .catch((err) => console.error('[distribution] insights tick failed:', err))
+      .catch((err: unknown) =>
+        distributionLog.error('insights tick failed', { operation: 'insights_tick', outcome: 'failed', ...errorLogFields(err) }),
+      )
       .finally(() => {
         ticking = false;
       });
   }, config.distribution.insightsPollMs);
   interval.unref();
-  console.log(
-    `[distribution] post insights polling every ${config.distribution.insightsPollMs}ms ` +
-      `(checkpoints at ${INSIGHT_CHECKPOINT_SECONDS.map((s) => `${s / 3_600}h`).join(', ')} after a post)`,
-  );
+  distributionLog.info('insights collector started', {
+    poll_ms: config.distribution.insightsPollMs,
+    checkpoint_seconds: INSIGHT_CHECKPOINT_SECONDS,
+  });
 }
 
 /** Claim no more readings - the shutdown path. A reading in flight finishes on its own lease. */
