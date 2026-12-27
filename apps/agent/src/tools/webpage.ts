@@ -10,7 +10,7 @@
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
-import { HttpStatusError } from '../lib/httpStatusError.js';
+import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
 import { productOffers, type ProductOffer } from './productOffer.js';
 import { checkPublicAddress, checkRedirectedTo, fetchPublic, type PublicAddressDeps } from './publicAddress.js';
@@ -261,7 +261,7 @@ async function readHtml(parsed: URL, deps: PublicAddressDeps): Promise<{ url: UR
   );
   if (!res.ok) {
     await res.body?.cancel();
-    throw new HttpStatusError(`HTTP ${res.status} fetching ${parsed.hostname}`, res.status);
+    throw httpStatusErrorOf(parsed.hostname, 'page read', res.status, '');
   }
 
   const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
