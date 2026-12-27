@@ -12,6 +12,7 @@
 // The two hard rules at the foot are coded rather than prompted, because a
 // rule a model is asked to follow is a rule that fails silently.
 import { isCalendarDate } from '../lib/calendarDate.js';
+import { isOnDomain } from '../lib/hostLabel.js';
 import { siteUrl } from '../lib/siteUrl.js';
 import type { MeasuredClaim } from '../pipeline/types.js';
 
@@ -112,7 +113,7 @@ function namesRater(named: string, rater: string): boolean {
 }
 
 function hostsRater(hostname: string, hosts: readonly string[]): boolean {
-  return hostname !== '' && hosts.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  return hostname !== '' && hosts.some((h) => isOnDomain(hostname, h));
 }
 
 /**

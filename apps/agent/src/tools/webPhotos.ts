@@ -7,7 +7,7 @@ import { toJpeg, type JpegFit } from '../distribution/render/jpeg.js';
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { KIB_BYTES } from '../lib/byteUnits.js';
 import { errorText } from '../lib/errorText.js';
-import { hostLabel } from '../lib/hostLabel.js';
+import { hostLabel, isOnDomain } from '../lib/hostLabel.js';
 import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { isTimeout } from '../lib/isTimeout.js';
 import { plural } from '../lib/plural.js';
@@ -164,8 +164,6 @@ const NEVER_USED: ReadonlySet<string> = new Set([
   'ytimg',
 ]);
 
-const isOn = (url: URL, site: string): boolean => url.hostname === site || url.hostname.endsWith(`.${site}`);
-
 /** The names an address's host is made of, such as "shop", "acme" and "com". */
 const hostNames = (address: string): string[] => hostLabel(new URL(address)).split('.');
 
@@ -177,7 +175,7 @@ function usable(hit: ImageHit, of: PhotoSubject): ImageHit[] {
   const image = new URL(hit.url);
   // A page can give any address as its picture's, even one inside the agent's own network.
   if (!hasPublicHost(image)) return [];
-  const library = PHOTO_LIBRARIES.find(({ site }) => isOn(image, site));
+  const library = PHOTO_LIBRARIES.find(({ site }) => isOnDomain(image.hostname, site));
   // Not every engine keeps to the sites it is asked for.
   if (!library) return of === 'scene' ? [] : [hit];
   return library.freePhoto.test(hit.url) ? [{ ...hit, url: `${image.origin}${image.pathname}?${library.atHeroWidth}` }] : [];
