@@ -351,6 +351,23 @@ test('a page web access says it ended up inside the network at is refused', asyn
   }
 });
 
+test('a page web access ended up at under a public name that resolves inside the network is refused', async () => {
+  for (const inside of ['127.0.0.1', '169.254.169.254']) {
+    const { deps } = pageDeps({
+      body: { final_url: 'https://moved.example/admin', metadata: { title: 'Admin' }, content: 'INTERNAL-ONLY admin data', next_offset: null },
+    });
+    const resolve = resolving({ 'moved.example': [inside] });
+    const output = captureConsole(['log', 'warn']);
+    try {
+      await assert.rejects(fetchPageText('https://example.com/spec', { ...deps, resolve }), {
+        message: `moved.example ${NOT_PUBLIC_ADDRESS_ERROR} (redirect to a refused address), so it was not read`,
+      });
+    } finally {
+      output.restore();
+    }
+  }
+});
+
 test('the product on an internal page is never asked of web access', async () => {
   const { deps, service } = pageDeps({ body: { product: { name: 'Acme Cooler 2', images: [] } } });
   const output = captureConsole(['log', 'warn']);

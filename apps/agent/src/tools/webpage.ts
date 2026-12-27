@@ -155,7 +155,7 @@ async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps)
   await checkPublicAddress(parsed, deps);
 
   const client = deps.webAccess ?? webAccess;
-  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars) : null;
+  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars, deps) : null;
   const page = fromService ?? (await readDirectly(parsed, maxChars, deps));
   return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
@@ -178,7 +178,12 @@ type ReadText = Omit<WholePage, 'readAt'> & Partial<Pick<WholePage, 'readAt'>>;
 
 const cutAt = (maxChars: number) => `truncated at ${maxChars} characters`;
 
-async function readThroughWebAccess(client: WebAccess, url: URL, maxChars: number): Promise<ReadText | null> {
+async function readThroughWebAccess(
+  client: WebAccess,
+  url: URL,
+  maxChars: number,
+  deps: PublicAddressDeps,
+): Promise<ReadText | null> {
   const answer = await client.readPage(url.toString(), maxChars).catch((err: unknown) => {
     log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
     return null;
@@ -187,7 +192,7 @@ async function readThroughWebAccess(client: WebAccess, url: URL, maxChars: numbe
   if ('unreadable' in answer) throw new Error(answer.unreadable);
   const { content, truncated, warnings, ...page } = answer.page;
   // Web access follows a page's redirects on its own, so where it ended up is checked after.
-  if (URL.canParse(page.url)) checkRedirectedTo(new URL(page.url));
+  if (URL.canParse(page.url)) await checkRedirectedTo(new URL(page.url), deps);
   return { ...page, text: content, notes: truncated ? [...warnings, cutAt(maxChars)] : warnings };
 }
 

@@ -155,9 +155,12 @@ export function hasPublicHost(url: URL): boolean {
   return refusal === null;
 }
 
-/** Refuses an address a redirect led to that its name or IP literal shows to be internal. */
-export function checkRedirectedTo(url: URL): void {
-  if (refusalOfHost(url.hostname)) throw refuse(url.hostname, 'redirect to a refused address');
+/**
+ * Refuses an address a redirect followed elsewhere led to, such as the page web
+ * access ended up at, when it is internal by name, IP literal or what it resolves to.
+ */
+export async function checkRedirectedTo(url: URL, deps: PublicAddressDeps = {}): Promise<void> {
+  await addressToConnectTo(url, deps, () => 'redirect to a refused address');
 }
 
 async function resolveAll(hostname: string, resolve: NonNullable<PublicAddressDeps['resolve']>): Promise<readonly ResolvedAddress[]> {
