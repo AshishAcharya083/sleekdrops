@@ -25,10 +25,10 @@ test('a server fault and a refused request are told apart', () => {
   assert.equal(failureKindForStatus(404), 'request');
 });
 
-test('a 401 prompts for the admin token instead of blaming the network', async () => {
-  // Exactly what the agent's bearer-auth middleware answers with, echoed trace
-  // id and all (see apps/agent/src/api/server.test.ts).
-  const res = new Response(JSON.stringify({ error: 'unauthorized' }), {
+test('a 401 asks the operator to sign in again instead of blaming the network', async () => {
+  // What the agent's sign-in check answers with, echoed trace id and all (see
+  // apps/agent/src/api/operatorAuth.test.ts).
+  const res = new Response(JSON.stringify({ error: 'sign in with Google to use the admin' }), {
     status: 401,
     headers: { 'Content-Type': 'application/json', [TRACE_HEADER]: TRACE_ID },
   });
@@ -36,7 +36,8 @@ test('a 401 prompts for the admin token instead of blaming the network', async (
 
   assert.equal(error.kind, 'unauthorized');
   const message = describeApiError(error);
-  assert.match(message, /admin token/i);
+  assert.match(message, /sign in again/i);
+  assert.doesNotMatch(message, /admin token/i);
   assert.doesNotMatch(message, /unreachable/i);
 });
 

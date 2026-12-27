@@ -44,9 +44,9 @@ const app = readSource('./App.tsx');
 const api = readSource('./api.ts');
 const main = readSource('./main.tsx');
 
-test('the header keeps the admin token field and has no API base field', () => {
-  assert.match(app, /aria-label="Admin token"/);
-  assert.match(app, /type="password"/, 'the token is never shown');
+test('the header shows the signed-in account and has no token or API base field', () => {
+  assert.match(app, /<span className="account-email">\{email\}<\/span>/);
+  assert.doesNotMatch(app, /<input/, 'the header holds no connection setting');
   assert.doesNotMatch(app, /API base/i);
   assert.doesNotMatch(app, /api_base/);
 });

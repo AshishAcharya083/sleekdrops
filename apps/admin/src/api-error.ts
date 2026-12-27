@@ -2,7 +2,7 @@
  * Request failures, classified so the panel can say what actually went wrong.
  *
  * Every tab used to render the same "API unreachable" banner for every
- * failure, which told the operator nothing: a missing admin token, a stopped
+ * failure, which told the operator nothing: a refused sign-in, a stopped
  * agent server and a failing query all read the same. api.ts (the panel's one
  * fetch chokepoint) raises an ApiError instead, carrying the kind of failure,
  * the HTTP status and the trace id the agent returned, and describeApiError()
@@ -109,13 +109,13 @@ function serverDetail(error: ApiError): string | null {
 
 /**
  * The banner sentence for a failure. Each kind names the thing the operator can
- * act on: the token field in the header bar, the agent process, or the trace id
+ * act on: their sign-in, the agent process, or the trace id
  * that finds the server-side log lines.
  */
 export function describeApiError(error: ApiError): string {
   switch (error.kind) {
     case 'unauthorized':
-      return 'Not authorized - check the admin token in the header bar above.';
+      return 'Not authorized - sign in again.';
     case 'unreachable':
       return `API unreachable - the agent server is not responding (${error.message}).`;
     case 'server': {

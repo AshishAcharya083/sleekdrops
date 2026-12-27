@@ -11,10 +11,10 @@ Event names live as constants in [`src/analytics.ts`](../src/analytics.ts) (the 
 All tracking goes through the single wrapper in [`src/analytics.ts`](../src/analytics.ts) - no component imports the DevTeam SDK directly, mirroring how `apps/sleekdrops/src/lib/analytics.ts` is the website's sole entry point.
 It is a deliberate simplification of the website's wrapper: same chokepoint and same allowlist discipline, minus GA4 and minus the consent banner.
 
-- **No consent banner.** The panel is an internal, token-gated staff tool rather than a public visitor surface, so there is nothing to prompt for.
+- **No consent banner.** The panel is an internal staff tool behind a Google sign-in rather than a public visitor surface, so there is nothing to prompt for.
   It does collect operator telemetry - see [Identity](#identity) - which is a privacy-notice question, not a code question.
-- **Pseudonymous identity.** The panel has no user accounts: authentication is one shared `ADMIN_TOKEN`.
-  There is therefore no user id to identify with, and the token is a secret that must never be sent.
+- **Pseudonymous identity.** Operators sign in with Google through Supabase, but their Google email, Supabase user id and access token are never sent.
+  The panel identifies a device-bound pseudonym instead - see [Identity](#identity).
 - **Explicit page views.** The panel is a tabbed SPA with no router, so the SDK runs with `trackPageviews: false` and `App.tsx` emits `Page Viewed` on boot and on every tab change.
 - **One scrub chokepoint.** Every event property, log attribute and error attribute passes through `scrubProps()` in [`src/scrub.ts`](../src/scrub.ts) first, and every error message and stack through `sanitizeError()`.
 
@@ -31,8 +31,10 @@ The agent that serves it writes them into `index.html` at request time, from its
 | `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` | `release.version`; when empty, the commit's first 7 characters. |
 | `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` | `release.commit`, the full SHA. |
 | `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` | `feedbackControl.host`. |
+| `SUPABASE_URL` | `config.supabase.url` | The Supabase project operators sign in through (`auth.ts`); never sent to analytics. |
+| `SUPABASE_PUBLISHABLE_KEY` | `config.supabase.publishableKey` | That project's public key; never sent to analytics. |
 
-Every value is a string, empty when unset, and the page never carries the agent's server key, the feedback identity secret or the admin token.
+Every value is a string, empty when unset, and the page never carries the agent's server key, the feedback identity secret or the Supabase service-role key.
 
 - **Off when unconfigured.** An empty key or host disables analytics after one `console.warn` - the panel keeps working and never throws.
   No key, host or fallback value is hardcoded in source.
@@ -46,7 +48,7 @@ To watch events locally, set `DEVTEAM_ANALYTICS_INGEST_KEY` and `DEVTEAM_ANALYTI
 ## No secrets, no operator prose
 
 `scrubProps()` is allowlist-based, not blocklist-based: only known-structural dimensions survive, so anything a caller forgets about is dropped by default.
-That is what keeps the admin bearer token, the Gemini API key, the Claude OAuth token and every piece of operator-authored text - topic titles, agent instructions, editor feedback, reference-material bodies - out of every payload.
+That is what keeps the operator's Supabase access token and Google email, the Gemini API key, the Claude OAuth token and every piece of operator-authored text - topic titles, agent instructions, editor feedback, reference-material bodies - out of every payload.
 Credential fields are reported as set/not-set booleans and prose as a length or a count, never as a value.
 Surviving strings still have emails redacted and query strings stripped, so an id or token smuggled onto a URL cannot escape either.
 `scrub.test.ts` asserts exactly this.
@@ -55,7 +57,7 @@ Surviving strings still have emails redacted and query strings stripped, so an i
 
 Every event, log line and caught error the panel sends carries `app_source` = `admin`, `$session_start` included, so the panel's reports can be told apart from SleekDrops' (`sleekdrops`) and PunterGang's (`puntergang`) in one Hera environment (`[repo.analytics-app-source]`).
 The value is the one exported `APP_SOURCE` constant in [`src/analytics.ts`](../src/analytics.ts), set with the SDK's `setGlobalProperties()` as soon as the client is created, before anything is sent; no call site writes it.
-The SDK's `reset()` clears every global property, so clearing the admin token resets the client through `resetKeepingSource` in [`src/app-source.ts`](../src/app-source.ts), which sets the label again before the next event.
+The SDK's `reset()` clears every global property, so signing out resets the client through `resetKeepingSource` in [`src/app-source.ts`](../src/app-source.ts), which sets the label again before the next event.
 `platform_id` stays as it is: it names the product the operator selected, not the app that reported, so it is never used to tell apps apart.
 `app_source` is allowlisted in [`src/scrub.ts`](../src/scrub.ts).
 `architecture.test.ts` fails if the constant or the global property goes missing, a value is written inline or the client is reset any other way, and `taxonomy.test.ts` fails if this section goes missing.
@@ -69,15 +71,16 @@ SDK limits: `@getdevteam/analytics-web` 0.13 adds global properties to neither `
 
 ## Identity
 
-On boot the panel resolves a pseudonymous, device-bound operator id - a random UUID persisted in `localStorage` under `sleekdrops_operator_id`.
-It asks the agent to sign it (`POST /api/operator-signature`, behind the admin token) and calls `identify(operatorId, undefined, { userSignature })`.
+Once the agent lets the signed-in operator in (`GET /api/me`), the panel resolves a pseudonymous, device-bound operator id - a random UUID persisted in `localStorage` under `sleekdrops_operator_id`.
+It asks the agent to sign it (`POST /api/operator-signature`, behind the sign-in) and calls `identify(operatorId, undefined, { userSignature })`.
+Nothing is identified before that: the sign-in screens send no `identify`.
 The signature is the lowercase hex HMAC-SHA256 of the id, keyed with the agent's `DEVTEAM_FEEDBACK_IDENTITY_SECRET`, which never leaves the agent.
-The panel identifies the same way when an admin token is entered, and again when the agent answers after failing to (a restored connection) while the identity carries no signature.
-When the signature request fails - no secret on the agent (503), a rejected token, an unreachable agent - the panel identifies without a signature.
+The panel identifies again when the agent answers after failing to (a restored connection) while the identity carries no signature.
+When the signature request fails - no secret on the agent (503), a refused sign-in, an unreachable agent - the panel identifies without a signature.
 That request writes its own `api request` line and `$error` with its `route` and `method`, like every request through `api()`, and the panel adds one warn line (`operator identified without a signature`, see [Logs](#logs)).
 Only a 200 reply without a signature is reported as an `$error` under `operator_identify`.
-Clearing the admin token calls `reset()` and drops the stored id, so the next session starts a fresh pseudonym; a signature that arrives after the reset identifies no one.
-The shared `ADMIN_TOKEN`, and any hash, prefix or derivative of it, is never used as the identity and never sent.
+Signing out, or a sign-in the agent ends with a 401, calls `reset()` and drops the stored id, so the next session starts a fresh pseudonym; a signature that arrives after the reset identifies no one.
+The operator's Google email, Supabase user id and access token, and any hash, prefix or derivative of them, are never used as the identity and never sent.
 
 ## Events
 
@@ -308,6 +311,37 @@ The operator came back from Meta's dialog: the agent listed the Pages they can c
 
 Owning screen: `pages/Channels.tsx`.
 
+### Operator Sign-In Started
+
+The operator pressed Continue with Google on the sign-in screen.
+**No identity** - never the Google email, the Supabase user id, the code or a token.
+
+No properties beyond the shared context.
+
+Owning screen: `App.tsx` (the sign-in card in `OperatorGate.tsx`).
+
+### Operator Sign-In Completed
+
+The operator came back from Google: the agent let them in, refused the account, Google reported the sign-in cancelled, or it failed (an error from Google or Supabase, or a code Supabase would not exchange).
+It fires once per return from Google, not when a kept session is restored.
+
+| Property | Type | Notes |
+|---|---|---|
+| `outcome` | string | `allowed`, `not_allowed`, `cancelled` or `failed`, from `OPERATOR_SIGN_IN_OUTCOMES`. |
+
+Owning screen: `App.tsx`.
+
+### Operator Signed Out
+
+The operator pressed Sign out, in the top bar or on the not-allowed screen.
+A sign-in the agent ends with a 401 signs the panel out without this event.
+
+| Property | Type | Notes |
+|---|---|---|
+| `surface` | string | `top-bar` or `sign-in`, from `SURFACES`. |
+
+Owning screen: `App.tsx`.
+
 ### Meta Accounts Connected
 
 The operator connected the accounts they ticked after a Meta sign-in.
@@ -331,19 +365,6 @@ An operator moved a queue item: a manual retry of a failed item, a manual releas
 | `placement` | string | `placement` only: the placement chosen. |
 
 Owning screen: `pages/Channels.tsx`.
-
-### Connection Setting Changed
-
-The header-bar admin token gained or lost a value.
-It fires on the transition only, not per keystroke, and **never carries the entered value** - only whether one is now present.
-The token is the only connection setting: the panel always calls the agent that serves it, so there is no API base field.
-
-| Property | Type | Notes |
-|---|---|---|
-| `field` | string | `admin_token`. |
-| `value_present` | boolean | Whether the field now holds a value. |
-
-Owning screen: `App.tsx`.
 
 ### Platform Switched
 
@@ -475,6 +496,8 @@ Every event and failure report that says where in the panel it happened names it
 - `channels` - the Channels tab and its distribution queue.
 - `betting-links` - the Betting links tab and its Ad slots.
 - `settings` - the Settings tab and the platform profile.
+- `sign-in` - the screens shown before the agent lets the operator in: sign-in, not allowed, check failed.
+- `top-bar` - the panel's header bar, with the signed-in account and Sign out.
 
 ## Error actions
 
@@ -525,6 +548,10 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `meta_sign_in_start` - starting a Continue with Facebook sign-in.
 - `meta_sign_in_exchange` - handing the agent the code Meta sent the operator back with.
 - `meta_accounts_connect` - connecting the accounts ticked after a Meta sign-in.
+- `operator_sign_in_start` - leaving for Google from Continue with Google.
+- `operator_sign_in_exchange` - trading the code Google sent the operator back with for a Supabase session.
+- `operator_check` - restoring the kept session, or asking the agent whether the signed-in operator may use the panel (`GET /api/me`).
+- `operator_sign_out` - ending the Supabase session from Sign out.
 
 ## Logs
 
@@ -575,11 +602,11 @@ Last verified: 2026-12-13.
 ### Automated
 
 - `pnpm --filter @hulaki/admin test` - the property scrub (secrets and prose dropped, allowlisted dimensions kept, URLs path-reduced, errors redacted but always carrying a stack) and the error de-duplication.
-- `pnpm --filter @hulaki/agent test` - the log-line formatter, the trace-id resolution (including hostile headers), and `src/api/server.test.ts`, which drives the real Hono app with the panel's own verbs and headers to assert the header echo, the traced request line, the traced 401, the `{ error, traceId }` shape and the CORS preflight.
+- `pnpm --filter @hulaki/agent test` - the log-line formatter, the trace-id resolution (including hostile headers), and `src/api/server.test.ts`, which drives the real Hono app with the panel's own verbs and headers to assert the header echo, the traced request line, the traced 401 for a missing sign-in, the `{ error, traceId }` shape and the CORS preflight.
 - `pnpm --filter @hulaki/admin build` (`tsc --noEmit && vite build`) and `pnpm --filter @hulaki/agent check`.
 
 ### End to end
 
 Run `./up.sh`, open the panel, and confirm in the browser console (`[analytics]` prefix) that each instrumented action emits exactly one event.
-Then force a failure (wrong admin token, or stop the API) and confirm a single `[analytics] error captured` line with a stack, and that `.run/agent.log` holds a line with the identical `trace_id`.
+Then force a failure (stop the API, or sign in with an account missing from `admin_operators`) and confirm a single `[analytics] error captured` line with a stack, and that `.run/agent.log` holds a line with the identical `trace_id`.
 Finally, restart the agent with an empty `DEVTEAM_ANALYTICS_INGEST_KEY` and confirm the panel still works, warns once, and sends no `X-Devteam-Trace-Id`.
