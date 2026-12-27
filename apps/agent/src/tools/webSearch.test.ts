@@ -15,9 +15,11 @@ import {
   formatSerps,
   imageSearch,
   isSearchService,
+  isWebAccessTrouble,
   periodNamedIn,
   recentWebSearchMany,
   SEARCH_SERVICES,
+  WEB_ACCESS_TROUBLES,
   webSearch,
   webSearchMany,
 } from './webSearch.js';
@@ -401,9 +403,11 @@ test('with the service switched off SearXNG answers every search, and the servic
   assert.equal(lines.filter(({ message }) => message === 'web access set aside after repeated failures').length, 1);
 });
 
-test('a search service is one of the listed ones', () => {
+test('a search service is one of the listed ones, and so is what kept web access from a search', () => {
   assert.ok(SEARCH_SERVICES.every(isSearchService));
   assert.ok(!['google', '', null].some(isSearchService));
+  assert.ok(WEB_ACCESS_TROUBLES.every(isWebAccessTrouble));
+  assert.ok(!['asleep', '', null].some(isWebAccessTrouble));
 });
 
 test('the log says how many searches each service answered', async () => {

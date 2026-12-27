@@ -10,6 +10,7 @@
 // rather than failing.
 import { config } from '../config.js';
 import { pool, q } from '../db/pool.js';
+import { excerpt } from '../lib/excerpt.js';
 import { createLogger } from '../lib/log.js';
 import { withJobSpan, type JobSpan } from '../lib/telemetry.js';
 import { isClaudeUsageHold, type UsageGateOptions } from '../llm/claudeUsage.js';
@@ -26,6 +27,8 @@ const log = createLogger('scout');
 /** How long a sweep's heartbeat may go quiet before it stops holding the lock. */
 const STALE_MINUTES = 30;
 const HEARTBEAT_MS = 60_000;
+/** How much of the titles found a session's summary carries. */
+const SUMMARY_TITLES_CHARS = 400;
 const FRESH_RUN = `heartbeat_at > now() - interval '${STALE_MINUTES} minutes'`;
 
 /** Platforms with a scout running in this process. */
@@ -201,6 +204,24 @@ async function runScout(
   heartbeat.unref();
 
   let session: { id: string } | undefined;
+  /** Close the attempt's session with what it spent and what it got from the web. */
+  const endSession = async (sessionId: string, status: 'done' | 'failed', summary: string, error: string | null) => {
+    await q(
+      `UPDATE agent_sessions SET status = $2, summary = $3, error = $4, tokens_input = $5,
+         tokens_output = $6, cost_usd = $7, llm_calls = $8, ended_at = now()
+       WHERE id = $1`,
+      [
+        sessionId,
+        status,
+        summaryWithWebUse(summary, webUse),
+        error,
+        tracker.tokensInput,
+        tracker.tokensOutput,
+        tracker.costUsd,
+        tracker.llmCalls,
+      ],
+    );
+  };
   try {
     const model = await modelFor('topic_scout', platformId);
     [session] = await q<{ id: string }>(
@@ -210,24 +231,12 @@ async function runScout(
     );
     const ctx = await resolvePromptContext(platformId, editionId);
     const topics = await withWebUse(webUse, () => runTopicScout(ctx, model, tracker, id));
-    const titles = topics.map((t) => t.title).join(' | ').slice(0, 400);
+    const titles = excerpt(topics.map((t) => t.title).join(' | '), SUMMARY_TITLES_CHARS);
     await q(
       `UPDATE scout_runs SET status = 'done', topics_found = $2, ended_at = now() WHERE id = $1`,
       [id, topics.length],
     );
-    await q(
-      `UPDATE agent_sessions SET status = 'done', summary = $2, tokens_input = $3,
-         tokens_output = $4, cost_usd = $5, llm_calls = $6, ended_at = now()
-       WHERE id = $1`,
-      [
-        session.id,
-        summaryWithWebUse(`found ${topics.length} new topic(s)${titles && `: ${titles}`}`, webUse),
-        tracker.tokensInput,
-        tracker.tokensOutput,
-        tracker.costUsd,
-        tracker.llmCalls,
-      ],
-    );
+    await endSession(session.id, 'done', `found ${topics.length} new topic(s)${titles && `: ${titles}`}`, null);
     console.log(`[scout] run ${id} found ${topics.length} topic(s)`);
   } catch (err) {
     if (isClaudeUsageHold(err)) {
@@ -239,14 +248,7 @@ async function runScout(
          WHERE id = $1 AND status = 'running'`,
         [id],
       );
-      if (session) {
-        await q(
-          `UPDATE agent_sessions SET status = 'failed', summary = 'scout paused for the Claude usage hold',
-             error = $2, tokens_input = $3, tokens_output = $4, cost_usd = $5, llm_calls = $6, ended_at = now()
-           WHERE id = $1`,
-          [session.id, err.message, tracker.tokensInput, tracker.tokensOutput, tracker.costUsd, tracker.llmCalls],
-        );
-      }
+      if (session) await endSession(session.id, 'failed', 'scout paused for the Claude usage hold', err.message);
       span.setAttributes({ claude_usage_hold_until: err.until.toISOString() });
       log.warn('topic search re-queued: claude usage hold', {
         scout_run_id: id,
@@ -261,20 +263,7 @@ async function runScout(
       message,
     ]);
     if (session) {
-      await q(
-        `UPDATE agent_sessions SET status = 'failed', error = $2, tokens_input = $3,
-           tokens_output = $4, cost_usd = $5, llm_calls = $6, summary = $7, ended_at = now()
-         WHERE id = $1`,
-        [
-          session.id,
-          message,
-          tracker.tokensInput,
-          tracker.tokensOutput,
-          tracker.costUsd,
-          tracker.llmCalls,
-          summaryWithWebUse('scout failed', webUse),
-        ],
-      );
+      await endSession(session.id, 'failed', 'scout failed', message);
     } else {
       await q(
         `INSERT INTO agent_sessions (scout_run_id, platform_id, agent, status, summary, error, ended_at)

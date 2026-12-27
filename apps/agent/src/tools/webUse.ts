@@ -10,7 +10,7 @@ import type { Answered, SearchService, WebAccessTrouble } from './webSearch.js';
 
 export interface WebUse {
   answered: Record<SearchService, number>;
-  /** What kept web access from the searches SearXNG answered, each reason once. */
+  /** What kept web access from the searches it did not answer, each reason once. */
   webAccessWas: Set<WebAccessTrouble>;
   failedSearches: number;
   /** Answered, but without a result. */
@@ -46,8 +46,12 @@ export function noteSearch(answer: Answered<unknown> | null): void {
     return;
   }
   use.answered[answer.answeredBy] += 1;
-  if (answer.webAccessWas) use.webAccessWas.add(answer.webAccessWas);
   if (answer.hits.length === 0) use.emptySearches += 1;
+}
+
+/** Keep why web access does not answer a search, whether or not another service then does. No-op outside a run. */
+export function noteWebAccessTrouble(trouble: WebAccessTrouble): void {
+  currentRun.getStore()?.webAccessWas.add(trouble);
 }
 
 /** Count one page a run asked for. No-op outside a run. */
@@ -60,15 +64,16 @@ export function notePage(read: boolean): void {
 
 /** `summary` and, for a run that used the web, who answered its searches and how many of its pages could be read. */
 export function summaryWithWebUse(summary: string, use: WebUse): string {
-  const reasons = use.webAccessWas.size > 0 ? ` (web access ${[...use.webAccessWas].join(', ')})` : '';
   const searches = [
     [use.answered.web_access, 'by web access'],
-    [use.answered.searxng, `by SearXNG${reasons}`],
+    [use.answered.searxng, 'by SearXNG'],
     [use.failedSearches, 'failed'],
   ].flatMap(([count, what]) => (count === 0 ? [] : [`${count} ${what}`]));
+  const missed = use.answered.searxng + use.failedSearches > 0 && use.webAccessWas.size > 0;
+  const reasons = missed ? ` (web access ${[...use.webAccessWas].join(', ')})` : '';
   const pages = use.pagesRead + use.pagesUnread;
   const used = [
-    ...(searches.length > 0 ? [`searches: ${searches.join(', ')}`] : []),
+    ...(searches.length > 0 ? [`searches: ${searches.join(', ')}${reasons}`] : []),
     ...(use.emptySearches > 0 ? [`without results: ${use.emptySearches}`] : []),
     ...(pages > 0 ? [`pages: ${use.pagesRead} of ${pages} read`] : []),
   ];

@@ -276,7 +276,8 @@ test('the scout does not start while held; one that meets the hold mid-run goes 
     'SELECT status, summary FROM agent_sessions WHERE scout_run_id = $1',
     [id],
   );
-  assert.deepEqual(session, { status: 'failed', summary: 'scout paused for the Claude usage hold' });
+  assert.equal(session.status, 'failed');
+  assert.match(session.summary, /^scout paused for the Claude usage hold; searches: \d+ failed \(web access not set up\)$/);
 });
 
 // ── Social copy ─────────────────────────────────────────────────────────────

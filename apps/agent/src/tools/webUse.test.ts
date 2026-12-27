@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { captureConsole } from '../lib/captureConsole.js';
 import { createWebAccess } from './webAccess.js';
 import { fakeWebAccess, found, paceReached, unreachable, type WebAccessReply } from './webAccessFake.js';
-import { imageSearch, webSearch, webSearchMany } from './webSearch.js';
+import { imageSearch, recentWebSearchMany, webSearch, webSearchMany } from './webSearch.js';
 import { type FakeSearchAnswer, fakeSearchService } from './webSearchFake.js';
 import { fetchPageText } from './webpage.js';
-import { newWebUse, summaryWithWebUse, withWebUse } from './webUse.js';
+import { newWebUse, noteSearch, summaryWithWebUse, withWebUse } from './webUse.js';
 
 const RESULT = { title: 'Air fryers', url: 'https://lab.example/air-fryers', snippet: 'Eleven models tested.', content: 'Eleven models tested.' };
 const FOUND: FakeSearchAnswer = { results: [RESULT] };
@@ -18,7 +18,7 @@ const FOUND: FakeSearchAnswer = { results: [RESULT] };
 async function summaryOf(
   work: (deps: ReturnType<typeof services>) => Promise<unknown>,
   webAccessAnswers?: (path: string) => WebAccessReply,
-  searxngAnswers: Record<string, FakeSearchAnswer> = {},
+  searxngAnswers?: Record<string, FakeSearchAnswer> | null,
 ): Promise<string> {
   const use = newWebUse();
   const output = captureConsole(['log', 'warn']);
@@ -30,12 +30,13 @@ async function summaryOf(
   return summaryWithWebUse('research failed', use);
 }
 
-function services(webAccessAnswers?: (path: string) => WebAccessReply, searxngAnswers: Record<string, FakeSearchAnswer> = {}) {
+/** Both search services, SearXNG not set up when its answers are null. */
+function services(webAccessAnswers?: (path: string) => WebAccessReply, searxngAnswers: Record<string, FakeSearchAnswer> | null = {}) {
   const service = fakeWebAccess(({ path }) => webAccessAnswers?.(path) ?? unreachable());
   return {
     webAccess: createWebAccess({ url: webAccessAnswers ? 'https://web-access.example' : '', token: '', fetch: service.fetch }),
-    searxngUrl: 'http://searxng:8080',
-    fetch: fakeSearchService(searxngAnswers).fetch,
+    searxngUrl: searxngAnswers ? 'http://searxng:8080' : '',
+    fetch: fakeSearchService(searxngAnswers ?? {}).fetch,
   };
 }
 
@@ -71,6 +72,11 @@ test('a search SearXNG had to answer says what kept web access from it', async (
     ),
     'research failed; searches: 3 by SearXNG (web access failing, set aside)',
   );
+  assert.equal(
+    await summaryOf(sweep, () => found([{ ...RESULT, url: 'http:///url?q=x' }]), searxng),
+    'research failed; searches: 3 by SearXNG (web access without a usable result)',
+    'the service did answer, so it is not said to fail',
+  );
 });
 
 test('searches nobody answered and searches without results are counted as well', async () => {
@@ -83,7 +89,37 @@ test('searches nobody answered and searches without results are counted as well'
     { fryer: FOUND, refused: { status: 503, body: 'engines are rate limited' } },
   );
 
-  assert.equal(summary, 'research failed; searches: 2 by SearXNG (web access not set up), 2 failed; without results: 1');
+  assert.equal(summary, 'research failed; searches: 2 by SearXNG, 2 failed (web access not set up); without results: 1');
+});
+
+test('a search nobody answered says what kept web access from it, with SearXNG down or not set up', async () => {
+  const sweep = (deps: ReturnType<typeof services>) => webSearchMany(['fryer', 'oven'], 5, deps);
+  const down = { status: 503, body: 'engines are rate limited' };
+
+  assert.equal(await summaryOf(sweep, undefined, { fryer: down, oven: down }), 'research failed; searches: 2 failed (web access not set up)');
+  assert.equal(await summaryOf(sweep, unreachable, null), 'research failed; searches: 2 failed (web access failing)');
+  assert.equal(await summaryOf(sweep, () => paceReached('40 minutes'), null), 'research failed; searches: 2 failed (web access at its pace limit)');
+});
+
+test('a search given up on before any service was heard from has no reason to give', () => {
+  const use = newWebUse();
+  withWebUse(use, () => noteSearch(null));
+
+  assert.equal(summaryWithWebUse('research failed', use), 'research failed; searches: 1 failed');
+});
+
+test('what kept web access from a search goes unsaid when it answered in the end', async () => {
+  let asked = 0;
+  const summary = await summaryOf(
+    (deps) => recentWebSearchMany(['best fryers this week'], 5, deps),
+    () => {
+      asked += 1;
+      return asked === 1 ? unreachable() : found([RESULT]);
+    },
+  );
+
+  assert.equal(asked, 2, 'asked for the week, then without it');
+  assert.equal(summary, 'research failed; searches: 1 by web access');
 });
 
 test('a page counts as read only when it gave some text', async () => {
@@ -102,12 +138,20 @@ test('a page counts as read only when it gave some text', async () => {
   assert.equal(summary, 'research failed; pages: 1 of 3 read');
 });
 
-test('two runs at the same time each count their own', async () => {
-  const [one, other] = await Promise.all([
-    summaryOf((deps) => webSearchMany(['fryer', 'oven'], 5, deps), () => found([RESULT])),
-    summaryOf((deps) => webSearchMany(['kettle'], 5, deps), () => found([])),
+test('runs at the same time each count their own, also when their searches wait for one another', async () => {
+  const kettles = ['A', 'B', 'C', 'D', 'E'].map((model) => `kettle ${model}`);
+  const searxng = Object.fromEntries(kettles.map((query) => [query, FOUND]));
+  const sweep = (deps: ReturnType<typeof services>) => webSearchMany(kettles, 5, deps);
+
+  const summaries = await Promise.all([
+    summaryOf(sweep, () => found([])),
+    summaryOf(sweep, () => paceReached('40 minutes'), searxng),
+    summaryOf(sweep, undefined, searxng),
   ]);
 
-  assert.equal(one, 'research failed; searches: 2 by web access');
-  assert.equal(other, 'research failed; searches: 1 by web access; without results: 1');
+  assert.deepEqual(summaries, [
+    'research failed; searches: 5 by web access; without results: 5',
+    'research failed; searches: 5 by SearXNG (web access at its pace limit)',
+    'research failed; searches: 5 by SearXNG (web access not set up)',
+  ]);
 });

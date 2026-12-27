@@ -41,7 +41,7 @@ const search = (...queries: string[]) => webSearchMany(queries, 5, { webAccess }
 
 async function sessionsOf(column: 'article_id' | 'scout_run_id', id: string) {
   return q<{ status: string; summary: string }>(
-    `SELECT status, summary FROM agent_sessions WHERE ${column} = $1 ORDER BY started_at`,
+    `SELECT status, summary FROM agent_sessions WHERE ${column} = $1 ORDER BY ended_at`,
     [id],
   );
 }
@@ -99,11 +99,23 @@ test('so does a topic search, finished or failed', { skip }, async () => {
 
   const finished = await summaryWhen(async () => JSON.stringify({ topics: [] }));
   assert.equal(finished.status, 'done');
-  assert.match(finished.summary, /^found 0 new topic\(s\); searches: \d+ failed$/);
+  assert.match(finished.summary, /^found 0 new topic\(s\); searches: \d+ failed \(web access not set up\)$/);
 
   const failed = await summaryWhen(async () => {
     throw new Error('the model answered with an error');
   });
   assert.equal(failed.status, 'failed');
-  assert.match(failed.summary, /^scout failed; searches: \d+ failed$/);
+  assert.match(failed.summary, /^scout failed; searches: \d+ failed \(web access not set up\)$/);
+
+  const topics = Array.from({ length: 8 }, (_, i) => ({
+    title: `Best walking pads for a home office under ${i + 3}00 dollars in Australia (2027)`,
+    category: 'Home',
+    postType: 'guide',
+    angle: 'a',
+    keywords: ['k'],
+    whyTrending: 'w',
+    sources: ['https://lab.example/pads'],
+  }));
+  const cut = await summaryWhen(async () => JSON.stringify({ topics }));
+  assert.match(cut.summary, /^found 8 new topic\(s\): Best walking pads .+…; searches: /, 'a list of titles that was cut says so');
 });

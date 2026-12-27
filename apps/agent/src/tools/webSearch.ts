@@ -18,7 +18,7 @@ import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
 import type { PageRead } from './webpage.js';
-import { noteSearch } from './webUse.js';
+import { noteSearch, noteWebAccessTrouble } from './webUse.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -105,13 +105,16 @@ interface Search<T> {
 }
 
 /** What can keep web access from answering a search, in the words a session's summary uses. */
-export type WebAccessTrouble = 'not set up' | 'set aside' | 'at its pace limit' | 'failing';
+export const WEB_ACCESS_TROUBLES = ['not set up', 'set aside', 'at its pace limit', 'failing', 'without a usable result'] as const;
+export type WebAccessTrouble = (typeof WEB_ACCESS_TROUBLES)[number];
+
+export function isWebAccessTrouble(value: unknown): value is WebAccessTrouble {
+  return typeof value === 'string' && (WEB_ACCESS_TROUBLES as readonly string[]).includes(value);
+}
 
 export interface Answered<T> {
   hits: T[];
   answeredBy: SearchService;
-  /** Why it was not web access that answered. */
-  webAccessWas?: WebAccessTrouble;
 }
 
 const siteAddress = z.string().trim().refine((address) => siteUrl(address) !== null);
@@ -282,12 +285,14 @@ async function askOnce<T>(
   deps: WebSearchDeps,
 ): Promise<Answered<T> | { retryInMs: number }> {
   const client = deps.webAccess ?? webAccess;
+  if (!client.ready()) noteWebAccessTrouble(client.configured ? 'set aside' : 'not set up');
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
-  let webAccessWas: WebAccessTrouble = client.configured ? 'set aside' : 'not set up';
   if (client.ready() || (client.configured && !hasFallback)) {
+    let trouble: WebAccessTrouble = 'failing';
     try {
       const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within);
       if ('results' in answer) {
+        trouble = 'without a usable result';
         const hits = read.web_access(answer.results);
         if (hits.length === 0 && answer.results.length > 0) {
           throw new Error(`web access ${category} search found ${nothingUsableIn(answer.results)}`);
@@ -295,15 +300,18 @@ async function askOnce<T>(
         return { hits, answeredBy: 'web_access' };
       }
       if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
+      trouble = 'at its pace limit';
       if (!hasFallback) throw new Error(answer.problem);
-      webAccessWas = 'at its pace limit';
     } catch (err) {
-      if (!hasFallback) throw err;
-      webAccessWas = 'failing';
+      if (!hasFallback) {
+        noteWebAccessTrouble(trouble);
+        throw err;
+      }
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
+    noteWebAccessTrouble(trouble);
   }
-  return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng', webAccessWas };
+  return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
 }
 
 function recordOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
