@@ -10,7 +10,9 @@
 import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
 import { excerpt } from '../lib/excerpt.js';
+import { HttpStatusError } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
+import { productOffers, type ProductOffer } from './productOffer.js';
 import { checkPublicAddress, checkRedirectedTo, fetchPublic, type PublicAddressDeps } from './publicAddress.js';
 import { type WebAccess, webAccess } from './webAccess.js';
 import { notePage } from './webUse.js';
@@ -42,6 +44,11 @@ export interface PageRead {
 export interface WholePage extends PageRead {
   /** What to say of the page whichever parts are picked: that it was cut, or may be incomplete. */
   notes?: string[];
+}
+
+/** A product page with the offers its markup states beside its text. */
+export interface OfferPage extends PageRead {
+  offers: ProductOffer[];
 }
 
 export interface PageReadDeps extends PublicAddressDeps {
@@ -125,6 +132,32 @@ export async function fetchWholePage(url: string, deps: PageReadDeps = {}): Prom
   return fetchPage(url, WHOLE_PAGE_CHARS, deps);
 }
 
+/**
+ * Read a product page for its price: its text and the offers its markup
+ * states. Always read directly, by the agent itself, now: the offers are in
+ * the markup web access does not return, and web access answers from pages it
+ * keeps for hours, where a price has to be read today. A page that answers
+ * with an HTTP error throws HttpStatusError carrying its status.
+ */
+export async function fetchOfferPage(url: string, deps: PageReadDeps = {}): Promise<OfferPage> {
+  let hasText = false;
+  try {
+    const parsed = await checkedPageUrl(url, deps);
+    const { url: readUrl, html } = await readHtml(parsed, deps);
+    const { title, text } = htmlToText(html);
+    hasText = text.trim() !== '';
+    return {
+      url: readUrl.toString(),
+      title,
+      text: text.slice(0, WHOLE_PAGE_CHARS),
+      readAt: new Date((deps.now ?? Date.now)()).toISOString(),
+      offers: productOffers(html),
+    };
+  } finally {
+    notePage(hasText);
+  }
+}
+
 /** A page's notes as they are shown behind its text. */
 export function inBrackets(notes: WholePage['notes'] = []): string[] {
   return notes.map((note) => `[${excerpt(note, NOTE_CHARS)}]`);
@@ -141,7 +174,8 @@ async function fetchPage(url: string, maxChars: number, deps: PageReadDeps): Pro
   }
 }
 
-async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
+/** The address of a page that may be read: a web URL whose host is public. */
+async function checkedPageUrl(url: string, deps: PublicAddressDeps): Promise<URL> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -151,8 +185,13 @@ async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps)
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`only http(s) URLs can be read, got ${parsed.protocol}`);
   }
-  // Before either reader: web access would read an internal address on its own network.
   await checkPublicAddress(parsed, deps);
+  return parsed;
+}
+
+async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
+  // Before either reader: web access would read an internal address on its own network.
+  const parsed = await checkedPageUrl(url, deps);
 
   const client = deps.webAccess ?? webAccess;
   const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars, deps) : null;
@@ -197,6 +236,18 @@ async function readThroughWebAccess(
 }
 
 async function readDirectly(parsed: URL, maxChars: number, deps: PublicAddressDeps): Promise<ReadText> {
+  const { url, html } = await readHtml(parsed, deps);
+  const { title, text } = htmlToText(html);
+  return {
+    url: url.toString(),
+    title,
+    text: text.slice(0, maxChars),
+    notes: text.length > maxChars ? [cutAt(maxChars)] : [],
+  };
+}
+
+/** A page's markup, read by the agent itself through the public-address guard, and where it came from. */
+async function readHtml(parsed: URL, deps: PublicAddressDeps): Promise<{ url: URL; html: string }> {
   const { response: res, url } = await fetchPublic(
     parsed,
     {
@@ -208,7 +259,10 @@ async function readDirectly(parsed: URL, maxChars: number, deps: PublicAddressDe
     },
     deps,
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${parsed.hostname}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new HttpStatusError(`HTTP ${res.status} fetching ${parsed.hostname}`, res.status);
+  }
 
   const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
   if (contentType && !/^text\/|\+xml$|^application\/(xhtml|xml|json)$/.test(contentType)) {
@@ -218,11 +272,5 @@ async function readDirectly(parsed: URL, maxChars: number, deps: PublicAddressDe
   const body = await res.arrayBuffer();
   const html = Buffer.from(body.byteLength > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body)
     .toString('utf8');
-  const { title, text } = htmlToText(html);
-  return {
-    url: url.toString(),
-    title,
-    text: text.slice(0, maxChars),
-    notes: text.length > maxChars ? [cutAt(maxChars)] : [],
-  };
+  return { url, html };
 }
