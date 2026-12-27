@@ -90,6 +90,11 @@ Run `pnpm --filter @hulaki/peakodds fetch-content` to refresh the content withou
 - A preview build (any `PUBLIC_SITE_ENV` but `production`) marks every page `noindex, nofollow`, and its `robots.txt` allows crawling and names no sitemap.
   Crawling is left open on purpose: a page `robots.txt` blocks cannot be fetched, so its `noindex` is never seen and a copy already indexed stays listed.
   The rules are `src/lib/site-env.ts` and `src/lib/robots.ts`.
+- Every response from a `pages.dev` host carries `X-Robots-Tag: noindex, nofollow`, set in `public/_headers` on `https://:project.pages.dev/*` and `https://:version.:project.pages.dev/*`.
+  That covers `develop.puntergang.pages.dev`, each per-deploy `<hash>.puntergang.pages.dev`, and the bare `puntergang.pages.dev`, which serves the production build.
+  It covers every file, images and `robots.txt` included, not only pages.
+  `puntergang.com` matches neither pattern, so the live site sends no `X-Robots-Tag`; `src/lib/site-env.test.ts` fails if a rule sets it on any other host.
+  After a release, `curl -sI https://develop.puntergang.pages.dev/au` and `curl -sI https://develop.puntergang.pages.dev/share/puntergang.png` show the header, and the same paths on `https://puntergang.com` do not.
 - `404.html` is served, with a 404 status, for any address the build has no page for.
 
 To try the redirects and the headers locally, build the site and serve it with the Pages runtime:
