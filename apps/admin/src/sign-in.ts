@@ -80,5 +80,5 @@ export function signInFailureText(failure: unknown): string {
   return detail ? `Sign-in did not finish: ${detail}` : 'Sign-in did not finish. Try again.';
 }
 
-export const SIGN_IN_NOT_CONFIGURED = 'Sign-in is not configured on this server.';
+export const SIGN_IN_NOT_CONFIGURED = 'Admin sign-in is not configured on this server.';
 export const SESSION_ENDED_MESSAGE = 'Your sign-in ended. Sign in again.';
