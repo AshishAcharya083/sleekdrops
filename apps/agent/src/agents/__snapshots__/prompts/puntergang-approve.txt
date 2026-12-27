@@ -97,19 +97,37 @@ cuts words or says the same thing shorter without the part that is wrong.
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
   research or a suggested fix has the right one.
-- Never take out a "not" or a "never" and leave the words it was about. That
-  turns the sentence round.
-- Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
-  FAQ. That is one edit for each place.
+- Never take out a "not", a "no" or a "never" and leave the words it was about.
+  That turns the sentence round.
+- Take a claim out everywhere it appears: title, dek, takeaways, body, tables,
+  graphics and FAQ. That is one edit for each place.
 - To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every link with its words as they are, and enough of each
-  sentence to read well. A heading, the title and the dek can be reworded, never
-  emptied.
-- A block that starts with ``` cannot be edited.
-Edit only what you called open or listed as a problem. When cutting would leave
-the page without its point, make no edit and leave the problem standing. A page
-with an edit is read again before it goes out.
+  sentence to read well. A heading, and the page's own title and dek, can be
+  reworded, never emptied.
+- A block that starts with ```graphic is what the site draws a graphic from. Its
+  words are edited with the field "graphic" and the rules above. Copy "original"
+  from between two quotation marks of its title, alt or data: all that stands
+  there, or a part. The alt says again what the data shows, so a claim in one is
+  nearly always in the other. The same words are edited in both at once, other
+  words need an edit of their own. But what is quoted whole and has no full stop
+  is edited there alone: to reach the alt as well, quote it there with the word
+  or the mark beside it.
+- The bare numbers in a graphic, their "unit", its "date", its "assumptions" and
+  its "sources" cannot be changed. When one is wrong, cut the label beside it,
+  quoted whole, even when other text has the same words: the tile, row, step or
+  price goes with it. A unit cut whole takes its tile, or the whole chart. Words
+  that point to what is gone, or count it ("Five prices"), then have to go as
+  well.
+- A graphic goes when its title is cut whole, and also when its alt is: say a
+  wrong alt shorter instead. The key takeaways never go and keep at least
+  2 points, and a graphic that is all there is under a heading stays.
+Edit only what you called open or listed as a problem. The tags, the image
+description, the sources and the facts printed beside the body cannot be edited:
+list what is wrong there. When cutting would leave the page without its point,
+make no edit and leave the problem standing. A page with an edit is read again
+before it goes out.
 
 Issues to settle:
 1. Unsupported specific - [number] "31 league goals" - The dossier has 31 goals in 17 matches.
@@ -159,6 +177,6 @@ THE RESEARCH
 }
 
 Return JSON:
-{"issues": [{"number": number, "verdict": "removed" | "supported" | "derived" | "cosmetic" | "open", "quotes": [text, ...], "why": text}, ...], "problems": [{"quote": text, "why": text}, ...], "edits": [{"field": "title" | "dek" | "body", "original": text, "replacement": text}, ...], "canGoOut": true | false (true when the page can go out exactly as it stands; when it cannot, the lists above say why), "summary": text (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
+{"issues": [{"number": number, "verdict": "removed" | "supported" | "derived" | "cosmetic" | "open", "quotes": [text, ...], "why": text}, ...], "problems": [{"quote": text, "why": text}, ...], "edits": [{"field": "title" | "dek" | "body" | "graphic", "original": text, "replacement": text}, ...], "canGoOut": true | false (true when the page can go out exactly as it stands; when it cannot, the lists above say why), "summary": text (one or two plain sentences: whether the page can go out as it stands and, if not, the main reason)}
 
 === outcome: ok

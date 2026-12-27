@@ -9,12 +9,21 @@ import { AssemblyValidationError, runAssembler } from '../agents/assembler.js';
 import type { ApproverInput, ApproverReply, ClosingInput, ClosingReply } from '../agents/approver.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
+import { EDIT_REFUSED } from '../content/cuts.js';
+import { graphicBlockMarkdown, graphicBlocks } from '../content/graphics.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { decideApproval, describeApproval } from './approval.js';
+import {
+  CHANGE_NAMED_MESSAGE,
+  CUT_NAMED_MESSAGE,
+  decideApproval,
+  describeApproval,
+  EDIT_REFUSED_MESSAGE,
+  EDITS_BREAK_PAGE_MESSAGE,
+} from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import type { ArticleRow, ContentBrief, ProductOffer, ResearchDossier, SeoReview, TopicRow } from './types.js';
 
@@ -894,7 +903,7 @@ test('the closing check holds the page unless it clears every line it was given'
   assert.equal(inTheChart.edits.length, 1, 'the cut it could make is made');
 
   const leans = await closed(clears({ number: 2, why: 'The next sentence says "that rise".' }));
-  assert.deepEqual(leans.reasons, [`The edit of "${cutPrize.original}" - The next sentence says "that rise".`]);
+  assert.deepEqual(leans.reasons, [`${CUT_NAMED_MESSAGE} "${cutPrize.original}" - The next sentence says "that rise".`]);
 
   for (const [name, closing] of Object.entries({
     'a line it left out': all(cleared(1)),
@@ -971,16 +980,40 @@ test('a last cut that is refused holds the page, even when another one changed t
   const refused = await lastReading([place, day]);
   assert.equal(refused.decision, 'held');
   assert.deepEqual(refused.edits.map(({ before }) => before), [place.original]);
-  assert.match(refused.reasons.join('\n'), /^The edit of "on 7 January" was refused: it adds a figure/);
-  assert.match(refused.summary, /^1 point left after the last reading\. The edit of /);
+  const swapped = `${CHANGE_NAMED_MESSAGE} "${day.original}" to "${day.replacement}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.figure}.`;
+  assert.ok(refused.reasons.includes(swapped), refused.reasons.join('\n'));
+  assert.equal(refused.summary, `1 point left after the last reading. ${swapped}`);
   // With the day taken out instead of swapped, nothing is left to hold it for.
   assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
-test('an edit that breaks the assembled page holds it, with what broke', async () => {
+test('a last graphic edit that is refused holds the page, even when another one changed the graphic', async () => {
+  const callout = {
+    type: 'callout',
+    title: 'The first event',
+    alt: 'Who the first event suits.',
+    sources: [{ label: 'PGA Tour', url: SCHEDULE_URL }],
+    assumptions: [],
+    data: { tone: 'note', text: 'Hawaii favours long hitters in the wind.' },
+  };
+  const wind = { field: 'graphic' as const, original: ' in the wind', replacement: '' };
+  const hitters = { ...wind, original: 'favours long hitters in the wind' };
+  const last = reply({ problems: [{ quote: hitters.original, why: 'The research does not say so.' }], edits: [wind, hitters] });
+  const { approval } = await decideThen(await pageWith(graphicBlockMarkdown(callout), [DEK_ISSUE]), [reply(), reply(), last], clears());
+  assert.equal(approval.decision, 'held');
+  assert.deepEqual(approval.edits.map(({ before }) => before), [wind.original]);
+  const notThere = `${CUT_NAMED_MESSAGE} "${hitters.original}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.notInGraphic}.`;
+  assert.ok(approval.reasons.includes(notThere), approval.reasons.join('\n'));
+});
+
+test('edits that keep breaking the assembled page hold it, with what broke', async () => {
   const row = await article();
+  const notes: string[][] = [];
   const { approval, edited } = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
-    read: async () => reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
+    read: async (_ctx, input) => {
+      notes.push([...input.notes]);
+      return reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] });
+    },
     assemble: async () => {
       throw new AssemblyValidationError(
         [{ message: 'the title is too long', rule: 'contract', field: 'title', repairable: false, hits: [] }],
@@ -988,18 +1021,64 @@ test('an edit that breaks the assembled page holds it, with what broke', async (
       );
     },
   });
+  const why = `${EDITS_BREAK_PAGE_MESSAGE} the title is too long.`;
+  assert.deepEqual(notes, [[], [why], [why]]);
   assert.equal(approval.decision, 'held');
-  assert.match(approval.summary, / An edit it asked for breaks the page: the title is too long\.$/);
-  assert.equal(approval.reasons.length, 1);
+  assert.deepEqual(approval.reasons, [`Not in the research: "${PRIZE}" - Not in the research.`, why]);
   assert.deepEqual([approval.edits, edited], [[], null], 'the page stays as it was');
 });
 
-test('a cut that leaves words the site may not print holds the page, and nothing is reworded to get past that', async () => {
+test('a cut that leaves words the site may not print is not made, and nothing is reworded to get past that', async () => {
   const row = await pageWith('It is a sure but small thing that he wins.');
   const edits = [{ field: 'body' as const, original: 'a sure but small thing', replacement: 'a sure thing' }];
   const { approval, edited } = await decide(row, reply({ edits }));
-  assert.match(approval.summary, /^An edit it asked for breaks the page: .*sure thing/i);
+  const [broke] = approval.reasons;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
+  assert.match(broke, /sure thing/i);
   assert.deepEqual([approval.decision, edited], ['held', null]);
+});
+
+test('a price cut from a graphic has to go from its text version too, and the approver is told when it did not', async () => {
+  const seenAt = '2026-12-24T19:30:00+11:00';
+  const url = 'https://odds.example.com/golf/winner';
+  const [first, second, third] = [
+    { label: 'Player A', decimalOdds: 4.5 },
+    { label: 'Player B', decimalOdds: 9.5 },
+    { label: 'Player C', decimalOdds: 11.5 },
+  ];
+  const odds = {
+    type: 'implied-chance-bar',
+    title: 'The shortest prices',
+    alt: 'Player A 4.50, Player B 9.50, Player C 11.50.',
+    sources: [{ label: 'Odds Example', url }],
+    assumptions: [],
+    data: { seenAt, timeZone: 'Australia/Sydney', selections: [first, second, third] },
+  };
+  const priceObservations = [first, second, third].map(({ label, decimalOdds }) => (
+    { product: label, value: decimalOdds, currency: 'unknown', retailer: 'Odds Example', dateChecked: '2026-12-24', sourceUrl: url, observedAt: seenAt }
+  ));
+  const row = { ...(await pageWith(graphicBlockMarkdown(odds), [claim('Player B 9.50', 'price')])), research: { ...research, priceObservations } };
+  const cut = (original: string) => ({ field: 'graphic' as const, original, replacement: '' });
+  const labels = [cut('Player B'), cut('Player C')];
+  const all = [...labels, cut(', Player B 9.50, Player C 11.50')];
+  const open = verdict({ verdict: 'open', why: 'Those prices are for another event.' });
+
+  const { approval, edited, readings } = await decideThen(
+    row,
+    [reply({ issues: [open], edits: labels }), reply({ issues: [open], edits: all }), reply({ issues: [verdict()] })],
+    clears(),
+  );
+  assert.equal(readings[1].page.body, readings[0].page.body, 'the first cuts were not kept');
+  const [broke] = readings[1].notes;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
+  assert.match(
+    broke.slice(EDITS_BREAK_PAGE_MESSAGE.length),
+    /^ graphic 1 \(line \d+\): alt quotes 9\.5, .*; graphic 1 \(line \d+\): alt quotes 11\.5, /,
+  );
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(approval.edits, all.map(({ field, original }) => ({ field, before: original, after: '' })));
+  const [block] = graphicBlocks(edited?.article.draft_md ?? '');
+  assert.deepEqual(JSON.parse(block.json ?? ''), { ...odds, alt: 'Player A 4.50.', data: { ...odds.data, selections: [first] } });
 });
 
 test('a picture described by the headline is described by the new one once a cut changes it', async () => {

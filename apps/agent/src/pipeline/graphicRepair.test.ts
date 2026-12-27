@@ -157,6 +157,25 @@ test('graphics past the five an article carries besides its key takeaways are dr
   assert.deepEqual(checked.dropped, [{ block: 7, problems: ['is past the 5 graphics an article carries besides its key takeaways'] }]);
 });
 
+test('a price seen later than the moment of the check fails its graphic', async () => {
+  const seenAt = '2026-12-24T19:30:00+11:00';
+  const chance = {
+    type: 'implied-chance-bar',
+    title: 'Arsenal to win the league',
+    alt: 'Arsenal 1.85.',
+    sources,
+    assumptions: [],
+    data: { seenAt, timeZone: 'Australia/Sydney', selections: [{ label: 'Arsenal', decimalOdds: 1.85 }] },
+  };
+  const seen = { product: 'Arsenal', value: 1.85, currency: 'AUD', retailer: 'Odds Example', dateChecked: '2026-12-24', sourceUrl: STATS_URL, observedAt: seenAt };
+  const priced = { ...article(body(chance)), research: { ...research, priceObservations: [seen] } };
+  const keptAt = async (now: string): Promise<number> =>
+    (await checkGraphicsWithRepair(ctx, priced, new UsageTracker(), async () => 'repair-model', { fix: fixer({}).fix, now: new Date(now) })).kept;
+
+  assert.equal(await keptAt('2026-12-24T19:31:00+11:00'), 1);
+  assert.equal(await keptAt('2026-12-24T17:00:00+11:00'), 0);
+});
+
 test('a sport graphic in an article about another sport is repaired or dropped like any failing graphic', async () => {
   const worm = {
     type: 'progression-chart',

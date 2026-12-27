@@ -163,6 +163,22 @@ interface Refusal {
 
 const reasonsOf = (refusals: readonly Refusal[]): string[] => refusals.map(({ reason }) => reason);
 
+/** How a reason names a cut, and a change, before the words it was asked for. */
+export const CUT_NAMED_MESSAGE = 'The cut of';
+export const CHANGE_NAMED_MESSAGE = 'The change of';
+/** What follows an edit's name when it was refused, before why. */
+export const EDIT_REFUSED_MESSAGE = 'was refused:';
+/** What stands before the problems when the edits of one reading broke the assembled page. */
+export const EDITS_BREAK_PAGE_MESSAGE = 'The edits break the page together, so none of them was made:';
+
+/** An edit in a reason: whoever reads it, a person or the next reading, has not seen what was asked for. */
+function named({ before, after }: ApprovalEdit): string {
+  const quoted = (words: string): string => `"${excerpt(words, REASON_CHARS)}"`;
+  return after.trim() === ''
+    ? `${CUT_NAMED_MESSAGE} ${quoted(before)}`
+    : `${CHANGE_NAMED_MESSAGE} ${quoted(before)} to ${quoted(after)}`;
+}
+
 function notCleared({ checks }: ClosingReply, lines: readonly Refusal[]): Refusal[] {
   return lines.flatMap(({ issue, reason }, index) => {
     const given = checks.filter(({ number }) => number === index + 1);
@@ -238,7 +254,7 @@ export async function decideApproval(
     const closing = await usable(close(ctx, input, model, tracker));
     return closing && notCleared(closing, [
       ...points.map((point) => ({ issue: point.issue, reason: reasonOf(point) })),
-      ...changes.map((edit) => ({ issue: null, reason: `The edit of "${excerpt(edit.before, REASON_CHARS)}"` })),
+      ...changes.map((edit) => ({ issue: null, reason: named(edit) })),
     ]);
   };
 
@@ -272,26 +288,24 @@ export async function decideApproval(
 
     const proposed = reply.edits.map(({ field, original, replacement }) => ({ field, before: original, after: replacement }));
     const cut = applyCuts(page, mayEdit ? proposed : [], fullBody);
-    const changed = cut.applied.length > 0;
-    if (changed) {
+    const refusals = cut.refused.map((edit) => `${named(edit)} ${EDIT_REFUSED_MESSAGE} ${edit.reason}.`);
+    let changed = false;
+    if (cut.applied.length > 0) {
       const candidate = withEdits(current, cut.page);
       try {
         const assembled = await assemble(ctx, candidate, offers);
         current = { ...candidate, draft_md: assembled.body, frontmatter: assembled.frontmatter };
         edited = { article: current, assembled };
+        edits.push(...cut.applied);
+        page = printedPage(current, ctx);
+        changed = true;
+        changedSince = true;
       } catch (err) {
         if (!(err instanceof AssemblyValidationError)) throw err;
-        const [{ message }] = err.problems;
-        const why = blockers.length > 0 ? `${heldBecause(reply, blockers)} ` : '';
-        return decided('held', `${why}An edit it asked for breaks the page: ${message}.`, blockers.map(reasonOf));
+        const broken = err.problems.map(({ message }) => message).join('; ');
+        refusals.push(`${EDITS_BREAK_PAGE_MESSAGE} ${broken}.`);
       }
-      edits.push(...cut.applied);
-      page = printedPage(current, ctx);
-      changedSince = true;
     }
-    const refusals = cut.refused.map(
-      (edit) => `The edit of "${excerpt(edit.before, REASON_CHARS)}" was refused: ${edit.reason}.`,
-    );
 
     if (reading === MAX_READINGS) {
       if (!changed && blockers.length > 0) {

@@ -11,11 +11,13 @@
 import { z } from 'zod';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
-import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import { APPROVAL_FIELDS, type ApprovalEdit, GRAPHIC_APPROVAL_FIELD, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
 import { type CitationStyle, citationStyleFor } from '../content/citations.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
+import { GRAPHIC_FENCE } from '../content/graphics.js';
 import type { OfferEvidence } from '../content/offers.js';
+import { KEY_TAKEAWAYS } from '../content/readability.js';
 import type { MonetisationMode } from '../platform/types.js';
 import { type PromptContext, siteContext, sourceDiscipline } from './context.js';
 
@@ -155,21 +157,39 @@ cuts words or says the same thing shorter without the part that is wrong.
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
   research or a suggested fix has the right one.
-- Never take out a "not" or a "never" and leave the words it was about. That
-  turns the sentence round.
-- Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
-  FAQ. That is one edit for each place.
+- Never take out a "not", a "no" or a "never" and leave the words it was about.
+  That turns the sentence round.
+- Take a claim out everywhere it appears: title, dek, takeaways, body, tables,
+  graphics and FAQ. That is one edit for each place.
 ${markers ? `- When a fact is right and only its citation marker is wrong, cut the marker and
   keep the fact.
 ` : ''}- To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every link with its words as they are, and enough of each
-  sentence to read well. A heading, the title and the dek can be reworded, never
-  emptied.
-- A block that starts with \`\`\` cannot be edited.
-Edit only what you called open or listed as a problem. When cutting would leave
-the page without its point, make no edit and leave the problem standing. A page
-with an edit is read again before it goes out.`;
+  sentence to read well. A heading, and the page's own title and dek, can be
+  reworded, never emptied.
+- A block that starts with \`\`\`${GRAPHIC_FENCE} is what the site draws a graphic from. Its
+  words are edited with the field "${GRAPHIC_APPROVAL_FIELD}" and the rules above. Copy "original"
+  from between two quotation marks of its title, alt or data: all that stands
+  there, or a part. The alt says again what the data shows, so a claim in one is
+  nearly always in the other. The same words are edited in both at once, other
+  words need an edit of their own. But what is quoted whole and has no full stop
+  is edited there alone: to reach the alt as well, quote it there with the word
+  or the mark beside it.
+- The bare numbers in a graphic, their "unit", its "date", its "assumptions" and
+  its "sources" cannot be changed. When one is wrong, cut the label beside it,
+  quoted whole, even when other text has the same words: the tile, row, step or
+  price goes with it. A unit cut whole takes its tile, or the whole chart. Words
+  that point to what is gone, or count it ("Five prices"), then have to go as
+  well.
+- A graphic goes when its title is cut whole, and also when its alt is: say a
+  wrong alt shorter instead. The key takeaways never go and keep at least
+  ${KEY_TAKEAWAYS.leastPoints} points, and a graphic that is all there is under a heading stays.
+Edit only what you called open or listed as a problem. The tags, the image
+description, the sources and the facts printed beside the body cannot be edited:
+list what is wrong there. When cutting would leave the page without its point,
+make no edit and leave the problem standing. A page with an edit is read again
+before it goes out.`;
 }
 
 const NO_EDITS = `EDITS. This page is already live, or a person has worked on it, so nothing in it
@@ -321,8 +341,8 @@ Answer every numbered line below and look for nothing else:
 - A "Point" is a fault an earlier reading found. It is ok when the page no longer
   has it anywhere, in any words, or when what the page still says of it may stay.
   One about how the page is written, or what it leaves out, is ok when no reader
-  would be misled. Look at the title, dek, takeaways, body, tables, charts, image
-  description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
+  would be misled. Look at the title, dek, takeaways, body, tables, graphics and
+  their alt, image description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
 A fact may stay when one of these is true of that very product, team or source:
 ${MAY_STAY}
 What a point says a live page has is newer than the research, which cannot
