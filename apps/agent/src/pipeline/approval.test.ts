@@ -39,11 +39,11 @@ const research = {
 } as unknown as ResearchDossier;
 
 const PRIZE = 'Prize money rises to $450 million.';
-const BODY = `The PGA Tour schedule for 2027 moves three events.[1]
+const BODY = `The PGA Tour schedule for 2027 moves three events.
 
 ## What changes
 
-The season opens in Hawaii on 7 January.[1] ${PRIZE}[1] It closes on 29 August.[1]
+The season opens in Hawaii on 7 January. ${PRIZE} It closes on 29 August.
 
 ## What it means for betting
 
@@ -123,7 +123,7 @@ const reply = ({ issues = [], problems = [], edits = [], ...fields }: Partial<Ap
   return { issues, problems, edits, canGoOut, summary: canGoOut ? 'Every fact on the page is in the research.' : '', ...fields };
 };
 const verdict = (fields: Partial<Verdict> = {}): Verdict => ({ number: 1, verdict: 'removed', quotes: [], why: '', ...fields });
-const cutPrize = { field: 'body' as const, original: `${PRIZE}[1]`, replacement: '' };
+const cutPrize = { field: 'body' as const, original: PRIZE, replacement: '' };
 
 /**
  * Decide with an approver that gives these answers in turn, the last one again
@@ -235,10 +235,10 @@ test('an unsupported sentence is cut with its marker, and the page is read again
     clears(),
   );
   assert.equal(approval.decision, 'approved');
-  assert.deepEqual(approval.edits, [{ field: 'body', before: `${PRIZE}[1]`, after: '' }]);
+  assert.deepEqual(approval.edits, [{ field: 'body', before: PRIZE, after: '' }]);
   assert.equal(readings.length, 2);
   assert.ok(!readings[1].page.body.includes('450'), 'the second reading is of the page without it');
-  assert.equal(edited?.article.draft_md, row.draft_md?.replace(` ${PRIZE}[1]`, ''), 'and nothing else moved');
+  assert.equal(edited?.article.draft_md, row.draft_md?.replace(` ${PRIZE}`, ''), 'and nothing else moved');
   assert.equal(edited?.assembled.body, edited?.article.draft_md);
   assert.match(describeApproval(approval), /^approved after 1 edit: /);
 });
@@ -385,7 +385,7 @@ test('what the reviewer called serious is not settled while the page still has t
       const { reasons } = await decision(issue, cutElsewhere, reply({ issues: [settled] }));
       assert.match(reasons.join(), new RegExp(`called ${name}, but .*the page still says "${quoted}`), issue);
     }
-    const cutThere = { field: 'body' as const, original: ` ${quoted}.[1]`, replacement: '' };
+    const cutThere = { field: 'body' as const, original: ` ${quoted}.`, replacement: '' };
     const { approval, closings } = await decideThen(
       await article({ seo_review: failed([issue]) }),
       [{ ...cutElsewhere, edits: [cutThere] }, reply({ issues: [wrong.removed] })],
@@ -411,10 +411,7 @@ test('what the reviewer called serious is not settled while the page still has t
     assert.equal(approval.decision, 'approved', said);
     assert.deepEqual(closings.map(({ points }) => points), [[said]], 'so the closing check looks');
   }
-  for (const [said, original, replacement, left] of [
-    ['The season opens in Hawaii on 7 January', ' on 7 January', '', 'the season opens in'],
-    ['Hawaii on 7 January.[1]', '7 January.[1]', '7 January.', 'hawaii on 7 january'],
-  ]) {
+  for (const [said, original, replacement, left] of [['The season opens in Hawaii on 7 January', ' on 7 January', '', 'the season opens in']]) {
     const trimmed = { ...cutElsewhere, edits: [{ field: 'body' as const, original, replacement }] };
     const { reasons } = await decision(`It says "${said}", and it opens in Florida.`, trimmed, cosmetic);
     assert.match(reasons.join(), new RegExp(`called cosmetic, but .*the page still says "${left}`));
@@ -431,7 +428,7 @@ test('a serious point whose words cannot be looked up is put to the closing chec
   const answers = [
     reply({
       issues: [verdict({ verdict: 'open', why: 'The live page has another date.' })],
-      edits: [{ field: 'body', original: ' It closes on 29 August.[1]', replacement: '' }],
+      edits: [{ field: 'body', original: ' It closes on 29 August.', replacement: '' }],
     }),
     reply({ issues: [verdict()] }),
   ];
@@ -478,7 +475,7 @@ test('what the closing check refuses stays refused until the page changes', asyn
   const later = await decideThen(row, [{ ...cut, issues: settled.issues }, settled], once());
   assert.deepEqual([later.approval.decision, later.closings.length], ['held', 1], 'a page changed before it was asked is the page it refused');
 
-  const shorter = { field: 'body' as const, original: `${said}.[1]`, replacement: 'It closes in August.[1]' };
+  const shorter = { field: 'body' as const, original: `${said}.`, replacement: 'It closes in August.' };
   const open = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does.' })], edits: [shorter] });
   const cuts = await decideThen(row, [settled, open, reply({ issues: [verdict()] })], once());
   assert.deepEqual([cuts.approval.decision, cuts.closings.length], ['approved', 2]);
@@ -784,7 +781,7 @@ test('an edit that would swap one figure for another is refused, and the claim h
 });
 
 test('what it may cut is counted over every reading, against the page it was first given', async () => {
-  const more = { field: 'body' as const, original: 'The season opens in Hawaii on 7 January.[1]', replacement: '' };
+  const more = { field: 'body' as const, original: 'The season opens in Hawaii on 7 January. It closes on 29 August.', replacement: '' };
   const open = [verdict({ verdict: 'open', why: 'Not in the research.' })];
   const { approval, readings } = await decide(
     await article(),
@@ -826,7 +823,7 @@ test('on the last reading the closing check is asked once about each thing it ha
   const nowhere = claim('The purse is worth more than ever');
   const elsewhere = reply({
     issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
-    edits: [{ field: 'body', original: ' It closes on 29 August.[1]', replacement: '' }],
+    edits: [{ field: 'body', original: ' It closes on 29 August.', replacement: '' }],
   });
   const last = reply({ issues: [verdict(), verdict({ number: 2, verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] });
   assert.deepEqual(await lastPoints([nowhere, PRIZE_ISSUE], elsewhere, reply(), last), [
@@ -859,7 +856,7 @@ test('what the last answer says of the page as a whole is put to the closing che
 test('a short claim cut on the last reading is for the closing check, when its words also stand elsewhere', async () => {
   const short = claim('29 August', 'date');
   const row = await article({ outline: { ...brief, dek: 'Three events move before 29 August.' }, seo_review: failed([short]) });
-  const date = { field: 'body' as const, original: ' It closes on 29 August.[1]', replacement: '' };
+  const date = { field: 'body' as const, original: ' It closes on 29 August.', replacement: '' };
   const last = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does, not the season.' })], edits: [date] });
   const { approval, closings } = await decideThen(row, [reply(), reply(), last], clears());
   assert.equal(approval.decision, 'approved');
@@ -877,7 +874,7 @@ test('the closing check is told when a figure cut in one place still stands in a
   assert.deepEqual(await pointsAfter(cutPrize, dek), [point]);
 
   // A figure the research has may stay wherever else it stands.
-  const date = { field: 'body' as const, original: ' It closes on 29 August.[1]', replacement: '' };
+  const date = { field: 'body' as const, original: ' It closes on 29 August.', replacement: '' };
   const dated = await article({ outline: { ...brief, dek: 'Three events move before 29 August.' }, seo_review: { ...failed([]), pass: true } });
   const last = reply({ problems: [{ quote: 'It closes on 29 August.', why: 'The tour does, not the season.' }], edits: [date] });
   const { closings } = await decideThen(dated, [reply({ issues: [verdict()] }), reply({ issues: [verdict()] }), last], clears());
@@ -1232,7 +1229,7 @@ test('the model is shown the page as it would be printed, beside the research', 
   );
   assert.ok(prompt.includes(`1. ${PRIZE_ISSUE}`));
   assert.ok(prompt.includes(`Title: ${brief.seoTitle}\nDek: ${brief.dek}\n`));
-  assert.ok(prompt.includes(`[1] PGA Tour, 2026-12-01: ${SCHEDULE_URL}`), 'the sources its markers number');
+  assert.ok(prompt.includes(`- PGA Tour, 2026-12-01: ${SCHEDULE_URL}`), 'the sources the page lists under the article');
   assert.ok(prompt.includes(PRIZE));
   assert.ok(prompt.includes('The Tour Championship finishes on 29 August 2027.'));
   const footer = ctx.edition.complianceFooter.trim();

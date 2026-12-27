@@ -32,7 +32,7 @@ import {
   type PromptContext,
   searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   withAgentGoal,
 } from './context.js';
 import { wordFloor } from './keywordStrategist.js';
@@ -94,7 +94,7 @@ export async function runOutliner(
       system: withAgentGoal(
         ctx,
         'outline',
-        `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}\n\n${searchOptimisationRules(ctx.platform)}`,
+        `${siteContext(ctx)}\n\n${sourceDiscipline(ctx.platform)}\n\n${searchOptimisationRules(ctx.platform)}`,
       ),
       temperature: 0.5,
       maxTokens: 8000,

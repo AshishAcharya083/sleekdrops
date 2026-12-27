@@ -1002,3 +1002,34 @@ test('a PeakOdds headline naming that bookmaker still fails assembly', async () 
     (error: Error) => error.message.includes(`title: ${BOOKMAKER_NAMED_MESSAGE}: "bet365" (bookmaker)`),
   );
 });
+
+test('a PeakOdds article publishes its sources list with every citation marker taken out of the body', async () => {
+  const research = {
+    summary: 'The Lions have lost their first-choice ruck.',
+    facts: [
+      {
+        fact: 'The Lions named a second-string ruck for Saturday.',
+        sourceUrl: 'https://www.afl.com.au/news/lions-teams',
+        tier: 'primary',
+        date: '2026-12',
+        publisher: 'AFL',
+      },
+    ],
+    products: [],
+    priceObservations: [],
+  };
+  const { frontmatter, body } = await runAssembler(
+    peakoddsCtx,
+    peakoddsArticle({
+      research: research as never,
+      draft_md: '## The line\n\nThe Lions have lost their first-choice ruck.[1] The prices are subject to change.[2]',
+    }),
+  );
+
+  assert.deepEqual(
+    (frontmatter.sources as Array<{ url: string }>).map(({ url }) => url),
+    ['https://www.afl.com.au/news/lions-teams'],
+  );
+  assert.deepEqual(citedSourceIndexes(body), []);
+  assert.match(body, /first-choice ruck\. The prices are subject to change\.\n/);
+});

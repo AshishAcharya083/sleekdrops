@@ -321,6 +321,11 @@ export function stripUnresolvedCitations(body: string, sourceCount: number): str
   });
 }
 
+/** Every citation marker in the text, in order, as written: "[3]". */
+export function citationMarkers(text: string): string[] {
+  return [...text.matchAll(CITATION_MARKER)].map(([marker]) => marker.trim());
+}
+
 /** Every source index the body actually cites, in ascending order. */
 export function citedSourceIndexes(body: string): number[] {
   const cited = new Set<number>();

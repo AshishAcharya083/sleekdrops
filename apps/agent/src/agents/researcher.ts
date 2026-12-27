@@ -45,7 +45,7 @@ import {
   type PromptContext,
   siteContext,
   SOURCE_DISCIPLINE,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -506,7 +506,7 @@ export async function runResearcher(
   const sports = sportsEvidence(ctx);
   const defaults = sports ? sportsSearchPlan(article.title) : undefined;
   const strata = defaults ?? strataFor(market);
-  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
+  const sources = sourceDiscipline(ctx.platform);
 
   // Pass 1: plan the searches, one set per stratum. Asking for a single list
   // is what produced a single kind of evidence.
@@ -860,7 +860,7 @@ export async function runTargetedResweep(
   deps: SweepDeps = {},
 ): Promise<Partial<ResearchDossier>> {
   const sports = sportsEvidence(ctx);
-  const sources = sports ? SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation] : SOURCE_DISCIPLINE;
+  const sources = sourceDiscipline(ctx.platform);
   const planned = sports
     ? sportsSearchPlan(article.title).filter((entry) => shortfalls.some((gap) => gap.stratum === entry.key))
     : resweepPlan(shortfalls, article.title, editionMarket(ctx.edition));

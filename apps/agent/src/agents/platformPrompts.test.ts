@@ -457,7 +457,12 @@ for (const [name, seedForMode, editionId] of [
       /Every specific still comes only from the dossier: numbers or measurements,\n  prices or price movements, specs, model numbers or standards, dates, years\n  or recency words \("latest", "new", "this year"\), statements attributed to\n  any source, and anything about whether a product is still sold\./,
     );
     assert.match(system, /never makes a claim about a specific named product, never ranks\n  or recommends one/);
-    assert.match(system, /carries no citation marker, and gives way to the dossier wherever\n  the two disagree\./);
+    assert.match(
+      system,
+      betting
+        ? /names no source, and gives way to the dossier wherever\n  the two disagree\./
+        : /carries no citation marker, and gives way to the dossier wherever\n  the two disagree\./,
+    );
     assert.match(system, /never to reach the\n  word count\./);
     assert.match(writer.prompt, /your only source of specifics/);
     assert.doesNotMatch(writer.prompt, /ONLY source of facts/);

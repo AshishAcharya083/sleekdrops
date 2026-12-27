@@ -814,6 +814,16 @@ test('puntergang edit', async () => {
                 issue: 'Readability - 6 paragraphs in a row from line 9 with no list, table or graphic between them.',
                 fix: 'Break the run so no more than 4 paragraphs follow each other.',
               },
+              {
+                severity: 'high',
+                issue: 'Betting term - the SEO title carries no betting term.',
+                fix: 'Work one of the betting terms into the SEO title where it reads naturally.',
+              },
+              {
+                severity: 'high',
+                issue: 'Citation marker - the draft carries 3 citation marker(s): [1] x2, [2].',
+                fix: 'Delete every bracketed number.',
+              },
             ],
           } as never,
         }),
@@ -822,6 +832,25 @@ test('puntergang edit', async () => {
       ),
     ),
   );
+});
+
+test('puntergang approve', async () => {
+  const input: ApproverInput = {
+    page: {
+      title: pgBrief.seoTitle,
+      dek: pgBrief.dek,
+      body: pgDraft,
+      tags: pgBrief.tags,
+      heroAlt: 'A football on a pitch.',
+      beside: {},
+      sources: [{ url: pgDossier.facts[0].sourceUrl, publisher: 'Premier League', date: '2026-11', tier: 'primary' }],
+    },
+    evidence: { summary: pgDossier.summary, facts: pgDossier.facts } as ApproverInput['evidence'],
+    issues: ['Unsupported specific - [number] "31 league goals" - The dossier has 31 goals in 17 matches.'],
+    mayEdit: true,
+    notes: [],
+  };
+  await capture('puntergang-approve', () => runApprover(puntergang, input, MODEL, tracker()));
 });
 
 test('puntergang scout', async () => {

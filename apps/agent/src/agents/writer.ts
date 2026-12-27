@@ -30,12 +30,14 @@ import { voiceFor } from '../content/contract.js';
 import { articleGraphicMenu, graphicWritingBrief } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
 import { structureBrief } from '../content/shapes.js';
+import { citationStyleFor } from '../content/citations.js';
 import { dossierSources, numberedSourceList } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import {
   antiSlopRules,
   authorVoiceBrief,
   backgroundKnowledgeRules,
+  betCallRule,
   editorialAngleBrief,
   keywordPlanBrief,
   operatorBrief,
@@ -44,7 +46,7 @@ import {
   READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, TopicRow } from '../pipeline/types.js';
@@ -103,6 +105,7 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
   // assembler derives it from the same dossier with the same function, so a
   // marker the writer puts in the body points at the entry the reader sees.
   const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
+  const citesWithMarkers = citationStyleFor(ctx.platform.id) === 'markers';
   const operator = operatorBrief(topic);
   const graphics = articleGraphicMenu(ctx.platform.id, article.category);
 
@@ -115,14 +118,17 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
       [
         siteContext(ctx, { backgroundKnowledge: true }),
         ctx.platform.editorialRules,
-        SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        backgroundKnowledgeRules(ctx.platform.monetisation),
+        sourceDiscipline(ctx.platform),
+        backgroundKnowledgeRules(ctx.platform),
         antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
+        betCallRule(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
         READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     ),
     temperature: 0.7,
     prompt: `Write the complete article in Markdown. Body only — NO frontmatter,
@@ -143,7 +149,11 @@ article gets named, quoted, linked or paraphrased in the body, and none of them
 decides your section order.
 
 ${productLinks}${
-  sources.length > 0
+  !citesWithMarkers
+    ? `Write no citation markers - no [1], [2] or other bracketed number - and no
+source URL in the body. The page lists the dossier's sources under the article
+by itself.`
+    : sources.length > 0
     ? `Sources, numbered exactly as the published page lists them:
 ${numberedSourceList(sources)}
 
