@@ -16,6 +16,7 @@ const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 const MAIN = 'refs/remotes/origin/main';
 const DEVELOP = 'refs/remotes/origin/develop';
 const PROTECTED = /GH006|GH013|protected branch/i;
+const WORKFLOWS_PERMISSION = /refusing to allow an? (?:GitHub|OAuth) App to create or update workflow `([^`]+)`/g;
 const MAIN_MOVED = /\[rejected\][^\n]*\((fetch first|non-fast-forward)\)/;
 
 /** A release this run will not promote, with the reason in words a person can act on. */
@@ -56,6 +57,8 @@ export async function promote({ tag, git, log = console.log }) {
       return { moved: true, how, commit: head };
     }
     if (PROTECTED.test(push.stderr)) throw new PromotionRefusedError(protectedMessage(tag));
+    const workflowFiles = [...push.stderr.matchAll(WORKFLOWS_PERMISSION)].map(([, file]) => file);
+    if (workflowFiles.length > 0) throw new PromotionRefusedError(workflowsPermissionMessage(tag, workflowFiles));
     if (!MAIN_MOVED.test(push.stderr)) throw new Error(`git push to main failed for ${tag}: ${push.stderr.trim()}`);
     log(`main moved while ${tag} was being promoted (attempt ${attempt} of ${PUSH_ATTEMPTS}); deciding again.`);
   }
@@ -95,6 +98,15 @@ function protectedMessage(tag) {
   );
 }
 
+function workflowsPermissionMessage(tag, files) {
+  return (
+    `GitHub refused the push of ${tag} to main because it changes ${files.join(', ')}, and the workflow token ` +
+    'may not push workflow files that no branch already holds, so nothing deploys. To finish, promote a newer ' +
+    "release whose workflow files match develop's, or push the tag's commit to main with a token that has the " +
+    'workflows permission.'
+  );
+}
+
 async function isAncestor(git, ancestor, descendant) {
   const result = await git(['merge-base', '--is-ancestor', ancestor, descendant]);
   if (result.code === 0) return true;
@@ -107,7 +119,6 @@ async function run(git, args) {
   if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
   return result.stdout;
 }
-
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {

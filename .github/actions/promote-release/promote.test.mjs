@@ -206,3 +206,22 @@ test('a push branch protection refuses says main must let GitHub Actions push an
   );
   assert.equal(repo.head('main'), repo.base);
 });
+
+test('a push the workflow token may not make for a workflow change names the files and how to finish', async (t) => {
+  const repo = fastForwardable(t);
+  const hook = join(repo.origin, 'hooks', 'pre-receive');
+  writeFileSync(
+    hook,
+    '#!/bin/sh\necho "refusing to allow a GitHub App to create or update workflow \\`.github/workflows/x.yml\\` without \\`workflows\\` permission" >&2\nexit 1\n',
+  );
+  chmodSync(hook, 0o755);
+  await assert.rejects(
+    promote({ tag: 'v1.0.0', git: gitIn(repo.checkout(), { env: quietEnv }), log: silent }),
+    (error) =>
+      error instanceof PromotionRefusedError &&
+      /refused the push of v1\.0\.0 to main because it changes \.github\/workflows\/x\.yml/.test(error.message) &&
+      /promote a newer release/.test(error.message) &&
+      /workflows permission/.test(error.message),
+  );
+  assert.equal(repo.head('main'), repo.base);
+});

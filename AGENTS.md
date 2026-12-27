@@ -20,6 +20,7 @@ One pnpm workspace for SleekDrops and PeakOdds. [README.md](README.md) explains 
   It then starts `deploy-production.yml` and `deploy-peakodds.yml` on `main` with the tag as `release_version`, so each reports exactly that release; a push made with the workflow token starts no push-triggered workflow, so a new production Pages deploy has to be added to that dispatch step.
   To promote a tag by hand, run "Promote a release to main" from `develop` with the tag.
   `main` must let GitHub Actions (github-actions[bot]) push to it: if `main` is protected, a repository admin adds it to the bypass list of `main`'s rule under Settings > Branches (or Settings > Rules > Rulesets) before the first release goes through.
+  The workflow token may not push workflow files that no branch already holds, so promoting a release older than a workflow change on `develop` can fail the run, naming the files; promote a newer release whose workflow files match `develop`'s, or push the tag's commit to `main` with a token that has the workflows permission.
 - The production sites deploy from `main`; `develop` only updates their preview copies.
 - Hera's Test environment follows `develop`: every merge into `develop` deploys the hosted agent, and it runs against the shared database.
   A migration therefore reaches production data on merge - write it to be safe for the live tables.

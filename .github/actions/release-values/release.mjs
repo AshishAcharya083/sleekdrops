@@ -47,7 +47,6 @@ function compareReleases(a, b) {
   return 0;
 }
 
-
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const git = gitIn(process.cwd());
   const commit = (await git(['rev-parse', 'HEAD'])).stdout.trim();
