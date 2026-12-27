@@ -286,3 +286,18 @@ No fact text, source address or publisher is ever a property.
 | `refused_unread_source` | Of those, how many named a page the run had not read with `read_page`. |
 | `refused_limit_reached` | Of those, how many came after the run had filed the most facts it may. |
 | `app_source` | `agent`. |
+
+### `deal_rebuild_dispatched`
+
+Fires when the deal rebuild check has started a deals site's rebuild ([`src/pipeline/dealRebuild.ts`](../src/pipeline/dealRebuild.ts), `rebuildForDeals`), once the dispatch has been accepted and what it covers has been recorded.
+The check runs every 10 minutes for each platform that offers deals, and starts a rebuild when the live deals the build would show have changed, or have been re-checked more than 12 hours after the check times the last build shows, at most once per platform every 30 minutes.
+It is sent beside one `deal rebuild dispatched` info line with the same ids, `reason` and the number of live deals.
+A dispatch that failed sends nothing (its `deal rebuild dispatch failed` error line reports it, and the next check tries again), and neither does a rebuild held back by the 30 minutes.
+It counts under the platform's id, so it says how often each site is rebuilt for its deals and why.
+No deal title, price or address is ever a property.
+
+| Property | Value |
+| --- | --- |
+| `platform_id` | The site rebuilt, also its `distinct_id`. |
+| `reason` | Why, checked in this order: `added` (a live deal the last build did not show), `removed` (a deal it showed that has ended, lapsed or been taken down), `repriced` (a deal shown with another price, was-price or expiry) or `check_refresh` (a live deal re-checked more than 12 hours after the check time the build shows). |
+| `app_source` | `agent`. |

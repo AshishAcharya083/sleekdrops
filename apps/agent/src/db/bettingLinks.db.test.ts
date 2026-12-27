@@ -6,10 +6,8 @@
 import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
-
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const scratch = scratchDatabase('agent_betting_links');
 if (reachable) {
@@ -39,7 +37,7 @@ const {
 const PEAKODDS = 'peakodds';
 const SLEEKDROPS = 'sleekdrops';
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 before(async () => {
   if (!reachable) return;

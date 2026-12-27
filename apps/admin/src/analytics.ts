@@ -5,12 +5,11 @@
  *
  * This is a deliberate simplification of the website's wrapper: same chokepoint
  * and same allowlist discipline, minus GA4 and minus the consent banner. The
- * panel is an internal, token-gated staff tool rather than a public visitor
- * surface, so there is nothing to prompt for - but there is also no user
- * account to identify, since authentication is one shared ADMIN_TOKEN. The
- * operator is therefore identified by a pseudonymous, device-bound UUID kept in
- * localStorage, signed by the agent (operator-identity.ts); the admin token (and
- * any derivative of it) is never sent.
+ * panel is an internal staff tool behind a Google sign-in rather than a public
+ * visitor surface, so there is nothing to prompt for. The operator's Google
+ * email, Supabase user id and access token never reach analytics: the operator
+ * is identified by a pseudonymous, device-bound UUID kept in localStorage,
+ * signed by the agent (operator-identity.ts).
  *
  * The key, host, release and feedback host come from the agent that served the
  * page, through runtime-env.ts, never from the build.
@@ -57,7 +56,6 @@ export const EVENTS = {
   advertisingSaved: 'Advertising Saved',
   channelActioned: 'Channel Actioned',
   distributionItemActioned: 'Distribution Item Actioned',
-  connectionSettingChanged: 'Connection Setting Changed',
   platformSwitched: 'Platform Switched',
   platformProfileSaved: 'Platform Profile Saved',
   bettingLinkAdded: 'Betting Link Added',
@@ -70,6 +68,9 @@ export const EVENTS = {
   metaSignInStarted: 'Meta Sign-In Started',
   metaSignInCompleted: 'Meta Sign-In Completed',
   metaAccountsConnected: 'Meta Accounts Connected',
+  operatorSignInStarted: 'Operator Sign-In Started',
+  operatorSignInCompleted: 'Operator Sign-In Completed',
+  operatorSignedOut: 'Operator Signed Out',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -90,8 +91,12 @@ export const SURFACES = {
   pipeline: 'pipeline',
   published: 'published',
   settings: 'settings',
+  signIn: 'sign-in',
+  topBar: 'top-bar',
   topics: 'topics',
 } as const;
+
+export type Surface = (typeof SURFACES)[keyof typeof SURFACES];
 
 /**
  * The operator action a failure report names, as snake_case <object>_<verb>.
@@ -144,6 +149,10 @@ export const ACTIONS = {
   metaSignInStart: 'meta_sign_in_start',
   metaSignInExchange: 'meta_sign_in_exchange',
   metaAccountsConnect: 'meta_accounts_connect',
+  operatorSignInStart: 'operator_sign_in_start',
+  operatorSignInExchange: 'operator_sign_in_exchange',
+  operatorCheck: 'operator_check',
+  operatorSignOut: 'operator_sign_out',
 } as const;
 
 export type ErrorAction = (typeof ACTIONS)[keyof typeof ACTIONS];
@@ -160,6 +169,16 @@ export const REBUILD_STATUSES = {
   dispatched: 'rebuild_dispatched',
   failed: 'rebuild_failed',
 } as const;
+
+/** The `outcome` of an Operator Sign-In Completed event: how the operator came back from Google. */
+export const OPERATOR_SIGN_IN_OUTCOMES = {
+  allowed: 'allowed',
+  notAllowed: 'not_allowed',
+  cancelled: 'cancelled',
+  failed: 'failed',
+} as const;
+
+export type OperatorSignInOutcome = (typeof OPERATOR_SIGN_IN_OUTCOMES)[keyof typeof OPERATOR_SIGN_IN_OUTCOMES];
 
 /**
  * The `target` of a Live Link Opened event: what the operator opened outside
@@ -282,10 +301,9 @@ function withContext(props?: EventProps): EventProps {
 }
 
 /**
- * Read (or mint) the pseudonymous operator id. The panel has no user accounts -
- * authentication is one shared ADMIN_TOKEN - so identity is a random UUID bound
- * to this browser. The token itself is a secret and is never used, hashed or
- * prefixed into an identity.
+ * Read (or mint) the pseudonymous operator id: a random UUID bound to this
+ * browser. The operator's Google email, Supabase user id and access token are
+ * never used, hashed or prefixed into an identity.
  */
 function operatorId(): string {
   try {
@@ -303,8 +321,8 @@ function operatorId(): string {
 /**
  * Identify the operator by their device-bound pseudonymous id, with the
  * signature the agent makes for it - or, when the agent gives none, without.
- * Called after boot, when an admin token is entered and when the connection
- * to the agent is restored.
+ * Called once the agent lets the signed-in operator in, and again when the
+ * connection to the agent is restored.
  */
 export function identifyOperator(): Promise<void> {
   const analytics = ensureClient();
@@ -337,8 +355,8 @@ export function restoreOperatorIdentity(): void {
 
 /**
  * Forget this operator: clears the SDK's distinct id and the stored device id,
- * so the next session starts a fresh pseudonym. Called when the admin token is
- * cleared, which is the panel's only "log out".
+ * so the next session starts a fresh pseudonym. Called when the operator's
+ * sign-in ends.
  */
 export function resetIdentity(): void {
   identityGeneration += 1;
@@ -430,10 +448,11 @@ function installGlobalErrorCapture(): void {
 }
 
 /**
- * Start analytics for the panel: create the client, arm global error capture,
- * emit the first page view and identify the operator with `sign`'s signature.
- * main.tsx calls this before render, so the trace id exists by the time the
- * first page issues its first request. Idempotent, so a second call is a no-op.
+ * Start analytics for the panel: create the client, arm global error capture
+ * and emit the first page view; the operator is identified with `sign`'s
+ * signature once the agent lets them in (identifyOperator). main.tsx calls this
+ * before render, so the trace id exists by the time the first page issues its
+ * first request. Idempotent, so a second call is a no-op.
  */
 export function boot(tab: string, sign: OperatorSigner): void {
   if (booted) return;
@@ -442,7 +461,6 @@ export function boot(tab: string, sign: OperatorSigner): void {
   signOperator = sign;
   try {
     ensureClient();
-    void identifyOperator();
     installGlobalErrorCapture();
     log('info', 'admin panel booted');
     viewTab(tab);

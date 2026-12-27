@@ -1,5 +1,5 @@
 /**
- * The panel header holds the title, the site switcher, the admin token field
+ * The panel header holds the title, the site switcher, the signed-in account
  * and the tabs. Until v0.10.0 nothing in it could shrink or wrap, so its
  * natural width (~1000px) simply pushed past the viewport and the whole page
  * scrolled sideways on anything narrower. The panel has no layout harness -
@@ -21,18 +21,19 @@ test('the header rows wrap instead of widening the page', () => {
   assert.match(rule('.site-switch'), /flex-wrap:\s*wrap/, 'the site switcher must wrap');
 });
 
-test('the token field shrinks rather than holding a fixed width', () => {
-  const field = rule('.token-field');
-  assert.doesNotMatch(field, /(?<!max-|min-)width:\s*\d/, 'a fixed width cannot shrink');
-  assert.match(field, /min-width:\s*0/, 'min-width: 0 lets a flex item shrink below its content');
-  assert.match(field, /max-width:\s*\d+px/, 'a max-width keeps the field from stretching');
-  assert.doesNotMatch(rule('.token-field input'), /(?<!max-|min-)width:\s*\d/, 'flex sizes the input');
+test('the signed-in account shrinks rather than holding a fixed width', () => {
+  const account = rule('.account');
+  assert.doesNotMatch(account, /(?<!max-|min-)width:\s*\d/, 'a fixed width cannot shrink');
+  assert.match(account, /min-width:\s*0/, 'min-width: 0 lets a flex item shrink below its content');
+  const email = rule('.account-email');
+  assert.match(email, /max-width:\s*\d+px/, 'a max-width keeps a long email from stretching the row');
+  assert.match(email, /text-overflow:\s*ellipsis/, 'a long email is cut short, not wrapped');
 });
 
-test('the token field takes a row of its own at tablet width', () => {
-  const tablet = mediaBlock(styles, 900, '.token-field');
+test('the signed-in account takes a row of its own at tablet width', () => {
+  const tablet = mediaBlock(styles, 900, '.account');
   assert.match(tablet, /flex-basis:\s*100%/);
-  assert.match(tablet, /max-width:\s*none/, 'the field grows instead of sitting pinned and small');
+  assert.match(tablet, /\.account-email\s*\{[^}]*max-width:\s*none/, 'the email gets the whole row');
 });
 
 test('the header and every tab share one container and gutter', () => {
@@ -53,7 +54,6 @@ test('the header sticks above the phone breakpoint and scrolls away below it', (
 test('every shell control is a 44px target', () => {
   assert.match(rule('.site-switch button'), /min-height:\s*44px/);
   assert.match(rule('.tab-bar button'), /min-height:\s*46px/);
-  assert.match(rule('.token-field'), /min-height:\s*44px/);
   assert.match(rule('button.btn'), /min-height:\s*44px/);
   assert.match(rule('button.btn.small::after'), /inset:\s*-5px 0/, 'a 36px small button reaches 46px');
 });

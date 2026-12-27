@@ -39,8 +39,8 @@ export function credentialEnvName(ref: string): string {
  * Whether `ref` is a name reserved for one of `provider`'s channel secrets:
  * its env form starts with the network's own name or with `CHANNEL_`, and is
  * not a variable the agent reads as its own configuration. Anything else would
- * let a token_ref name an unrelated deployment secret - `ADMIN_TOKEN`,
- * `DATABASE_URL`, `FACEBOOK_APP_SECRET` - and have it sent to a network as if
+ * let a token_ref name an unrelated deployment secret - `DATABASE_URL`,
+ * `SUPABASE_SERVICE_ROLE_KEY`, `FACEBOOK_APP_SECRET` - and have it sent to a network as if
  * it were an account token.
  */
 export function isChannelTokenRef(ref: string, provider: string): boolean {

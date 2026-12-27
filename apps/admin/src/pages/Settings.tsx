@@ -477,8 +477,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           suits, and the social cards for channel posts. Without a key those articles go out without a
           hero. Runs every article stage as well when the engine above says so. Goes through Google ADK,
           with Google Search grounding on the stages that verify facts. Where a GCP service account runs
-          the agent (Vertex ADC) the key is optional. Values are stored in the platform database - set
-          ADMIN_TOKEN if the API is reachable by others.
+          the agent (Vertex ADC) the key is optional. Values are stored in the platform database.
           <Readiness engine="gemini" readiness={engines?.gemini} />
         </p>
         <div className="fields">

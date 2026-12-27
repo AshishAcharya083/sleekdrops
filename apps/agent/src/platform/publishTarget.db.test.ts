@@ -29,7 +29,6 @@ const PEAKODDS_ENV = {
   PEAKODDS_GITHUB_REPO: 'example/peakodds',
   PEAKODDS_SITE_URL: 'https://peakodds.example',
 };
-process.env.ADMIN_TOKEN = 'test-admin-token';
 Object.assign(process.env, SLEEKDROPS_ENV, PEAKODDS_ENV);
 
 const { pool, q, setSetting } = await import('../db/pool.js');

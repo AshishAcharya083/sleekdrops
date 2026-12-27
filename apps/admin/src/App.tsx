@@ -2,30 +2,46 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ACTIONS,
   EVENTS,
+  OPERATOR_SIGN_IN_OUTCOMES,
+  SURFACES,
   captureError,
   identifyOperator,
   resetIdentity,
   restoreOperatorIdentity,
   track,
   viewTab,
+  type OperatorSignInOutcome,
+  type Surface,
 } from './analytics';
 import {
   api,
   getPlatform,
-  getToken,
+  onAuthRefused,
+  OPERATOR_PATH,
   PLATFORM_NAME,
   PLATFORMS_PATH,
   resolveSelection,
   setPlatform,
-  setToken,
   visibleTabs,
+  type OperatorReply,
   type PlatformInfo,
   type PlatformList,
 } from './api';
 import { toApiError, type ApiError } from './api-error';
-import { readMetaCallback, type MetaCallback } from './channels';
+import { operatorSession, type OperatorIdentity } from './auth';
+import { readMetaCallback, readOAuthCallback, type MetaCallback, type OAuthCallback } from './channels';
 import { ApiErrorBanner, EmptyState } from './components';
 import { PlatformContext } from './hooks';
+import { OperatorGate } from './OperatorGate';
+import {
+  authRefusalForStatus,
+  operatorScreen,
+  SESSION_ENDED_MESSAGE,
+  SIGN_IN_CALLBACK_PATH,
+  SIGN_IN_NO_CODE_MESSAGE,
+  signInFailureText,
+  type OperatorCheck,
+} from './sign-in';
 import { siteAccent } from './site-accent';
 import { Overview } from './pages/Overview';
 import { Topics } from './pages/Topics';
@@ -53,14 +69,200 @@ type Tab = (typeof TABS)[number];
 /** The tab the panel opens on. main.tsx boots analytics with it before render. */
 export const INITIAL_TAB: Tab = 'Overview';
 
-/** How long the admin token field sits still before the platform list is re-read. */
-const CONNECTION_SETTLE_MS = 500;
-
 export function App() {
-  /** A Meta sign-in this page load came back from, until the Channels tab takes it. */
+  // Both sign-in redirects are read once, before the address bar is cleared.
+  const [signInCallback] = useState<OAuthCallback | null>(() =>
+    readOAuthCallback(window.location, SIGN_IN_CALLBACK_PATH, SIGN_IN_NO_CODE_MESSAGE),
+  );
   const [metaCallback, setMetaCallback] = useState<MetaCallback | null>(() => readMetaCallback(window.location));
+  const configured = operatorSession.configured();
+  const [session, setSession] = useState<OperatorIdentity | null | undefined>(configured ? undefined : null);
+  const [check, setCheck] = useState<OperatorCheck>({ kind: 'pending' });
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** Whether this page load came back from Google, with the sign-in's outcome still to be reported. */
+  const signInOutcomePending = useRef(signInCallback !== null);
+
+  // A sign-in's code and state leave the address bar before anything else, so a
+  // reload or a copied link cannot replay them.
+  const callbackArrived = signInCallback !== null || metaCallback !== null;
+  useEffect(() => {
+    if (callbackArrived) window.history.replaceState(null, '', '/');
+  }, [callbackArrived]);
+
+  const reportSignIn = useCallback((outcome: OperatorSignInOutcome) => {
+    if (!signInOutcomePending.current) return;
+    signInOutcomePending.current = false;
+    track(EVENTS.operatorSignInCompleted, { outcome });
+  }, []);
+
+  // The session kept from an earlier visit, or the one this redirect's code is
+  // exchanged for - auth.ts spends each code once, however often this runs.
+  useEffect(() => {
+    if (!configured) return;
+    let live = true;
+    const settle = (identity: OperatorIdentity | null) => {
+      if (live) setSession(identity);
+    };
+    const fail = (message: string) => {
+      if (!live) return;
+      setSignInError(message);
+      setSession(null);
+    };
+    if (signInCallback?.kind === 'code') {
+      operatorSession.exchange(signInCallback.code).then(settle, (e: unknown) => {
+        captureError(e, { action: ACTIONS.operatorSignInExchange, surface: SURFACES.signIn });
+        reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.failed);
+        fail(signInFailureText(e));
+      });
+    } else {
+      if (signInCallback?.kind === 'cancelled') reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.cancelled);
+      if (signInCallback?.kind === 'failed') {
+        reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.failed);
+        setSignInError(signInFailureText(signInCallback.message));
+      }
+      operatorSession.current().then(settle, (e: unknown) => {
+        captureError(e, { action: ACTIONS.operatorCheck, surface: SURFACES.signIn });
+        settle(null);
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [configured, signInCallback, reportSignIn]);
+
+  /** The session is over: nothing the agent said about it still counts. */
+  const endSession = useCallback((message: string | null) => {
+    resetIdentity();
+    setSession(null);
+    setCheck({ kind: 'pending' });
+    setSignInError(message);
+  }, []);
+
+  // A sign-in that starts, refreshes or ends later - in this tab or another.
+  useEffect(
+    () =>
+      operatorSession.subscribe((identity) => {
+        if (identity) setSession(identity);
+        else endSession(null);
+      }),
+    [endSession],
+  );
+
+  // The agent's word on the sign-in: asked once per signed-in account, and
+  // again on Try again. A later refusal arrives through onAuthRefused below.
+  const email = session?.email;
+  useEffect(() => {
+    if (email === undefined) return;
+    let live = true;
+    setCheck({ kind: 'pending' });
+    api<OperatorReply>(OPERATOR_PATH)
+      .then((operator) => {
+        if (!live) return;
+        setCheck({ kind: 'allowed', email: operator.email });
+        reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.allowed);
+        void identifyOperator();
+      })
+      .catch((e: unknown) => {
+        captureError(e, { route: OPERATOR_PATH, action: ACTIONS.operatorCheck });
+        if (!live) return;
+        const error = toApiError(e);
+        const refusal = authRefusalForStatus(error.status ?? 0);
+        // A 401 has already signed the panel out (onAuthRefused below).
+        if (refusal === 'signed_out') return;
+        if (refusal === 'not_allowed') {
+          reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.notAllowed);
+          setCheck({ kind: 'not_allowed' });
+          return;
+        }
+        setCheck({ kind: 'failed', error });
+      });
+    return () => {
+      live = false;
+    };
+  }, [email, checkAttempt, reportSignIn]);
+
+  useEffect(
+    () =>
+      onAuthRefused((refusal) => {
+        if (refusal === 'not_allowed') {
+          setCheck({ kind: 'not_allowed' });
+          return;
+        }
+        endSession(SESSION_ENDED_MESSAGE);
+      }),
+    [endSession],
+  );
+
+  // Back from Google without signing in, the browser may restore this page as
+  // it was left: with the button still busy.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
+
+  // Not useAction: the button stays busy until the browser has left for
+  // Google, which a resolved promise does not mean.
+  const signIn = () => {
+    if (leaving) return;
+    track(EVENTS.operatorSignInStarted);
+    setSignInError(null);
+    setLeaving(true);
+    operatorSession.signIn().catch((e: unknown) => {
+      captureError(e, { action: ACTIONS.operatorSignInStart, surface: SURFACES.signIn });
+      setLeaving(false);
+      setSignInError(signInFailureText(e));
+    });
+  };
+
+  const signOut = (surface: Surface) => {
+    track(EVENTS.operatorSignedOut, { surface });
+    operatorSession
+      .signOut()
+      .catch((e: unknown) => captureError(e, { action: ACTIONS.operatorSignOut, surface }))
+      .finally(() => endSession(null));
+  };
+
+  const screen = operatorScreen({ configured, session, check, signInError });
+  if (screen.kind !== 'panel') {
+    return (
+      <OperatorGate
+        screen={screen}
+        leaving={leaving}
+        onSignIn={signIn}
+        onSignOut={() => signOut(SURFACES.signIn)}
+        onRetry={() => setCheckAttempt((n) => n + 1)}
+      />
+    );
+  }
+  return (
+    <Panel
+      email={screen.email}
+      metaCallback={metaCallback}
+      onMetaCallbackTaken={() => setMetaCallback(null)}
+      onSignOut={() => signOut(SURFACES.topBar)}
+    />
+  );
+}
+
+/** The signed-in panel: tabs, polling and everything else live only in here. */
+function Panel({
+  email,
+  metaCallback,
+  onMetaCallbackTaken,
+  onSignOut,
+}: {
+  email: string;
+  /** A Meta sign-in this page load came back from, until the Channels tab takes it. */
+  metaCallback: MetaCallback | null;
+  onMetaCallbackTaken: () => void;
+  onSignOut: () => void;
+}) {
   const [tab, setTab] = useState<Tab>(metaCallback ? 'Channels' : INITIAL_TAB);
-  const [token, setTokenState] = useState(getToken());
   /** A run the Overview's stuck surface asked the Pipeline tab to open. */
   const [runToOpen, setRunToOpen] = useState<string | null>(null);
   const [platforms, setPlatforms] = useState<PlatformInfo[] | null>(null);
@@ -70,8 +272,8 @@ export function App() {
   const tabs = platform ? visibleTabs(TABS, platform) : TABS;
   const shownTab = tabs.includes(tab) ? tab : INITIAL_TAB;
 
-  // Only the newest answer counts: the list is re-read as the admin token
-  // changes, and an older reply could have been sent with the token before.
+  // Only the newest answer counts: Settings re-reads the list after a save,
+  // and an older reply could land after a newer one.
   const platformsRequest = useRef(0);
   const platformsFailed = useRef(false);
   const loadPlatforms = useCallback(() => {
@@ -98,29 +300,12 @@ export function App() {
       });
   }, []);
 
-  // At once on boot, then again once a changed token settles - when the
-  // operator is also identified again, signed under the token they entered.
-  const booted = useRef(false);
-  useEffect(() => {
-    const settling = booted.current;
-    booted.current = true;
-    const timer = setTimeout(
-      () => {
-        loadPlatforms();
-        if (settling && token.trim() !== '') void identifyOperator();
-      },
-      settling ? CONNECTION_SETTLE_MS : 0,
-    );
-    return () => clearTimeout(timer);
-  }, [loadPlatforms, token]);
+  useEffect(loadPlatforms, [loadPlatforms]);
 
-  // The sign-in's code and state leave the address bar at once, so a reload or
-  // a copied link cannot replay them, and the Channels tab finishes the sign-in.
+  // The Channels tab finishes a Meta sign-in this page load came back from.
   const metaCallbackArrived = metaCallback !== null;
   useEffect(() => {
-    if (!metaCallbackArrived) return;
-    window.history.replaceState(null, '', '/');
-    viewTab('Channels');
+    if (metaCallbackArrived) viewTab('Channels');
   }, [metaCallbackArrived]);
 
   const openTab = (next: Tab) => {
@@ -145,19 +330,6 @@ export function App() {
   const openRun = (articleId: string) => {
     setRunToOpen(articleId);
     openTab('Pipeline');
-  };
-
-  // The panel is token-gated but has no accounts: gaining a token is the closest
-  // thing to a login and clearing it to a logout. The token value itself is a
-  // secret and never reaches analytics - only whether one is present.
-  const onTokenChange = (next: string) => {
-    const had = token.trim() !== '';
-    const has = next.trim() !== '';
-    setTokenState(next);
-    setToken(next);
-    if (had === has) return;
-    if (!has) resetIdentity();
-    track(EVENTS.connectionSettingChanged, { field: 'admin_token', value_present: has });
   };
 
   return (
@@ -187,22 +359,12 @@ export function App() {
                 ))}
               </div>
             )}
-            {/* The panel always calls the agent that serves it, so the token is the
-                only connection setting. */}
-            <label className="token-field">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="8" cy="15" r="4.5" />
-                <path d="M11.5 12 20 3.5M16.5 7l3 3M14 9.5l2 2" />
-              </svg>
-              <input
-                type="password"
-                aria-label="Admin token"
-                placeholder="admin token (if set)"
-                autoComplete="off"
-                value={token}
-                onChange={(e) => onTokenChange(e.target.value)}
-              />
-            </label>
+            <div className="account">
+              <span className="account-email">{email}</span>
+              <button type="button" className="btn small secondary" onClick={onSignOut}>
+                Sign out
+              </button>
+            </div>
           </div>
           <nav className="tab-bar" aria-label="Sections">
             {tabs.map((t) => (
@@ -234,7 +396,7 @@ export function App() {
               {shownTab === 'Deals' && <Deals />}
               {shownTab === 'Betting links' && <BettingLinks />}
               {shownTab === 'Channels' && (
-                <Channels metaCallback={metaCallback} onMetaCallbackTaken={() => setMetaCallback(null)} />
+                <Channels metaCallback={metaCallback} onMetaCallbackTaken={onMetaCallbackTaken} />
               )}
               {shownTab === 'Sessions' && <Sessions />}
               {shownTab === 'Settings' && <SettingsPage onSaved={loadPlatforms} />}

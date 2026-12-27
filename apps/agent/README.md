@@ -770,7 +770,7 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   Only names reserved for channel secrets resolve from the environment: the
   env form must start with the network's own name (`FACEBOOK_`) or `CHANNEL_`,
   and must not be a variable the agent reads as its own configuration
-  (`FACEBOOK_APP_SECRET`, `ADMIN_TOKEN`, `DATABASE_URL`, ...), so a `token_ref`
+  (`FACEBOOK_APP_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, ...), so a `token_ref`
   can never forward a platform secret to a network. No
   token value is stored in Postgres by this code, written to `last_error` or
   logged, and `/api/settings` never returns the credentials row. Token expiry
@@ -1085,10 +1085,38 @@ other engine credentials, see [the engines](#three-engines-routed-by-model-id)).
 each platform's publish target - for SleekDrops `DATABASE_URL` (the Supabase
 Session pooler URI), `GITHUB_REPO`, `SITE_URL` and `GITHUB_TOKEN` (repo
 dispatch); see [Publish targets](#publish-targets-one-per-platform). For hero
-images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optional:
-`ADMIN_TOKEN` to protect the API — required in practice once the API is
-reachable from anywhere but your own machine — and `WEB_ACCESS_URL` with
+images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. For the admin panel,
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (see
+[Admin sign-in](#admin-sign-in)). Optional: `WEB_ACCESS_URL` with
 `WEB_ACCESS_TOKEN` (see [Web access](#web-access-search-and-page-reading)).
+
+### Admin sign-in
+
+Operators sign in to the admin panel with Google through Supabase Auth; there
+is no shared admin token. Every `/api` route except `GET /api/health` needs
+`Authorization: Bearer <Supabase access token>`, checked by one middleware,
+`src/api/operatorAuth.ts`. It asks Supabase's `GET /auth/v1/user` with
+`SUPABASE_PUBLISHABLE_KEY` and lets the request through only for a Google
+sign-in with a confirmed email that is in the `admin_operators` table. An
+accepted token is remembered for 60 seconds; a refusal is never remembered.
+A missing, invalid or expired token answers 401, and a sign-in that is not
+let in (not Google, an unconfirmed email or one not on the list) answers 403.
+When Supabase or the allow-list cannot be reached the request answers 503, as
+does every route but health without `SUPABASE_URL` or
+`SUPABASE_PUBLISHABLE_KEY`. Each refusal is logged once with the Supabase user
+id and the reason, never the email or the token. `GET /api/me` answers
+`{ "email" }`. `GET /api/health` touches neither the database nor Supabase.
+
+To let someone in, add their Google email as a row of `admin_operators` in
+Supabase's Table Editor (case does not matter); delete the row to lock them
+out within a minute. The table is closed to the Data API. Supabase itself
+needs the Google provider turned on (Authentication → Sign In / Providers) and
+`<panel origin>/auth/callback` in Authentication → URL Configuration →
+Redirect URLs, for each address the panel is opened at
+(`http://localhost:8787/auth/callback` locally; the Vite dev server's page has
+no sign-in settings, so sign in on the page the agent serves). Anyone with a
+Google account can still finish the Google step and appear under Supabase's
+Auth users; the allow-list is what keeps them out of the admin.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
@@ -1217,7 +1245,6 @@ fails.
 
 | Setting | Why |
 | --- | --- |
-| `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
 | `DATABASE_URL` | required: the shared Supabase Session pooler URI |
 | `DEVTEAM_ANALYTICS_HOST` | required: where telemetry goes |
 | `DEVTEAM_ANALYTICS_SERVER_KEY` | required: the write-only server key every span and log line is exported with |
@@ -1227,7 +1254,8 @@ fails.
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
 | `SLEEKDROPS_DEV_SITE_URL`, `PEAKODDS_DEV_SITE_URL` | optional: each site's development address, linked from the admin Overview; app.yml gives them the `develop` Pages aliases |
-| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket and the admin sign-in project; app.yml gives them defaults |
+| `SUPABASE_PUBLISHABLE_KEY` | required: the project's publishable key, for the admin's Google sign-in; without it the API answers 503 |
 | `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
 | `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search web access does not answer fails closed |
@@ -1261,7 +1289,8 @@ With telemetry on and `DEVTEAM_ENVIRONMENT` naming a hosted environment (set,
 and not `local`), boot proves telemetry reaches Hera Analytics before the new
 version goes live (`src/lib/telemetryCheck.ts`).
 Once the admin API listens, the agent sends one `GET /api/platforms` to itself
-with the admin token and a fresh 32-hex `X-Devteam-Trace-Id`, flushes, and
+with no sign-in and a fresh 32-hex `X-Devteam-Trace-Id` (any answer, the
+sign-in refusal included, counts), flushes, and
 waits for the ingest to answer 2xx to the trace export carrying that request's
 span (recorded with the id as `session_id`); a refused export is sent again.
 Until then `/api/health` answers 503 with `telemetry check pending`, so Hera
@@ -1284,7 +1313,8 @@ To build and run the image yourself, give it what Hera would:
 
 ```bash
 docker build -t hulaki-agent .
-docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
+docker run -p 8787:8787 -e DATABASE_URL=... \
+  -e SUPABASE_URL=... -e SUPABASE_PUBLISHABLE_KEY=... \
   -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_SERVER_KEY=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
   -e DEVTEAM_ENVIRONMENT=test -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
 ```
@@ -1335,7 +1365,7 @@ databases created or test rows written on it.
 
 ## Typical day
 
-1. Topics tab → **Find new trending topics** (or curl `POST /api/scout` from cron).
+1. Topics tab → **Find new trending topics**.
 2. Tick the topics worth writing → **Approve → write articles**.
 3. Watch the Pipeline board; drafts + SEO scores are inspectable per article.
 4. When an article reaches *waiting approval*, review the draft → **Approve & publish**.
@@ -1357,13 +1387,15 @@ writes them into the panel's `index.html` each time it serves it, as
 | `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` |
 | `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` |
 | `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` |
+| `SUPABASE_URL` | `config.supabase.url`, for the Google sign-in |
+| `SUPABASE_PUBLISHABLE_KEY` | `config.supabase.publishableKey`, the public key |
 
 Each is a string, empty when unset, JSON-escaped so it cannot end the script it
 sits in. The page never carries the server key, the feedback identity secret
-or the admin token. The panel reads the object only through
+or the service-role key. The panel reads the object only through
 `apps/admin/src/runtime-env.ts`.
 
-`POST /api/operator-signature` (behind `ADMIN_TOKEN`, no `X-Platform` needed)
+`POST /api/operator-signature` (behind the sign-in, no `X-Platform` needed)
 takes `{ "operator_id": "<id>" }` and answers
 `{ "operator_signature": { "operator_id", "signature" } }`: the lowercase hex
 HMAC-SHA256 of the id keyed with `DEVTEAM_FEEDBACK_IDENTITY_SECRET`

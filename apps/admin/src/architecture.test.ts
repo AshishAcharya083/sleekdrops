@@ -29,6 +29,11 @@
 // ScrollTable's stack option. Every cell of a stacked ScrollTable carries
 // data-label; the Published and Topics tabs keep no media query or browser
 // confirm box of their own.
+//
+// [admin.operator-session]: the panel creates and uses its Supabase client only
+// in auth.ts, which owns the operator's sign-in, sign-out, session and access
+// token; api.ts takes the token from there. No other module imports a Supabase
+// package, and no module keeps the retired shared admin token.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -50,7 +55,7 @@ const BARE_RESET = /\.reset\(\s*\)/;
 const STYLESHEET_EXTENSIONS = new Set(['.css']);
 const COLOUR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(?:white|black)(?![\w-])/i;
 const DECLARATION = /([-\w]+)\s*:\s*([^;{}]*)/g;
-const SHELL_SELECTOR = /\.(?:shell|wrap|main|topbar|topbar-row|brand|brand-mark|site-pill|site-switch|swatch|token-field|tab-bar)(?![\w-])/;
+const SHELL_SELECTOR = /\.(?:shell|wrap|main|topbar|topbar-row|brand|brand-mark|site-pill|site-switch|swatch|account|account-email|gate|gate-card|tab-bar)(?![\w-])/;
 
 /** The panel's files under `directory` with one of `extensions`, tests left out: they name what they check for. */
 async function sourceFiles(
@@ -322,14 +327,14 @@ test("the shell's media queries use the named breakpoints", async () => {
 
 test('a shell media query at an unnamed width is caught', () => {
   const bad = [
-    '@media (max-width: 880px) { .token-field { order: 3; } }',
+    '@media (max-width: 880px) { .account { order: 3; } }',
     '@media (min-width: 1000px) { .tab-bar { gap: 0 32px; } }',
     '@media (max-width: 480px) { .shell { --gutter: 14px; } }',
   ];
   for (const css of bad) {
     assert.match(shellBreakpointBreaches('styles.css', css).join('\n'), /^\[admin\.styling\] styles\.css:1 sizes the shell at \d+px/, css);
   }
-  assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (max-width: 900px) { .token-field { order: 3; } }'), []);
+  assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (max-width: 900px) { .account { order: 3; } }'), []);
   assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (min-width: 521px) { .topbar { position: sticky; } }'), []);
   // Older widths outside the shell are left to the rules compliance task.
   assert.deepEqual(shellBreakpointBreaches('styles.css', '@media (max-width: 760px) { .stage-row { row-gap: 6px; } }'), []);
@@ -442,4 +447,58 @@ test('a stacked-row breach is caught however it is written', () => {
     stackedRowBreaches('components.tsx', '<ScrollTable label="A" stack>\n<td data-label="X">a</td>\n</ScrollTable>\n<ScrollTable label="B">\n<td>b</td>\n</ScrollTable>'),
     [],
   );
+});
+
+// ── [admin.operator-session] ────────────────────────────────────────────────
+
+const OPERATOR_SESSION_MODULE = 'auth.ts';
+const SUPABASE_PACKAGE = /['"`]@supabase\/[\w.-]+['"`]/;
+const RETIRED_ADMIN_TOKEN = /\bsleekdrops_admin_token\b|\bADMIN_TOKEN\b/;
+
+/** The [admin.operator-session] breaches in `source`, a module at `path` relative to src. */
+function operatorSessionBreaches(path: string, source: string): string[] {
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(path !== OPERATOR_SESSION_MODULE && SUPABASE_PACKAGE.test(line)
+        ? [`[admin.operator-session] ${at} imports Supabase - only ${OPERATOR_SESSION_MODULE} may; use operatorSession from there`]
+        : []),
+      ...(RETIRED_ADMIN_TOKEN.test(line)
+        ? [`[admin.operator-session] ${at} keeps the shared admin token - operators sign in with Google through ${OPERATOR_SESSION_MODULE}`]
+        : []),
+    ];
+  });
+}
+
+test('the Supabase client lives only in auth.ts and no module keeps an admin token', async () => {
+  const files = await sourceFiles();
+  assert.ok(files.some((file) => file.endsWith(OPERATOR_SESSION_MODULE)), 'found no auth.ts to check around');
+  const breaches = (
+    await Promise.all(
+      files.map(async (file) =>
+        operatorSessionBreaches(relative(SRC_ROOT, file).split('\\').join('/'), await readFile(file, 'utf8')),
+      ),
+    )
+  ).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test('a Supabase import outside auth.ts or a stored admin token is caught however it is written', () => {
+  const bad = [
+    "import { createClient } from '@supabase/supabase-js';",
+    'import type { Session } from "@supabase/supabase-js";',
+    "const { createClient } = await import('@supabase/supabase-js');",
+    "import { AuthClient } from '@supabase/auth-js';",
+    "localStorage.setItem('sleekdrops_admin_token', token);",
+  ];
+  for (const line of bad) {
+    assert.match(
+      operatorSessionBreaches('pages/Settings.tsx', line).join('\n'),
+      /^\[admin\.operator-session\] pages\/Settings\.tsx:1 /,
+      line,
+    );
+  }
+  // auth.ts owns the client, and still may not keep the retired token.
+  assert.deepEqual(operatorSessionBreaches(OPERATOR_SESSION_MODULE, bad[0]), []);
+  assert.equal(operatorSessionBreaches(OPERATOR_SESSION_MODULE, bad[4]).length, 1);
 });

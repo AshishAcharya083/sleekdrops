@@ -22,6 +22,7 @@ import {
   daySoFar,
 } from './dailyArticles.js';
 import { anyTopicEligible, pickerBackground, rotationTurn, topicCandidates } from './dailyTopics.js';
+import { DEAL_REBUILD_INTERVAL_MINUTES, dealRebuildTick } from './dealRebuild.js';
 import { explainerRotationOn } from './explainerRotation.js';
 import { activePlatforms } from './platforms.js';
 import { requeueInPlace } from './retry.js';
@@ -272,9 +273,20 @@ export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   }
 }
 
-/** Run a scheduler tick every minute. Returns the function that stops it. */
+/**
+ * Run a scheduler tick every minute, and the deal rebuild check on its own
+ * cadence. Returns the function that stops both.
+ */
 export function startScheduler(): () => void {
-  const stop = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
-  defaultLog.info('scheduler started', { interval_ms: TICK_INTERVAL_MS });
-  return stop;
+  const stopScheduler = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
+  const dealRebuildIntervalMs = DEAL_REBUILD_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealRebuild = startTicker('deal-rebuild', dealRebuildIntervalMs, () => dealRebuildTick());
+  defaultLog.info('scheduler started', {
+    interval_ms: TICK_INTERVAL_MS,
+    deal_rebuild_interval_ms: dealRebuildIntervalMs,
+  });
+  return () => {
+    stopScheduler();
+    stopDealRebuild();
+  };
 }

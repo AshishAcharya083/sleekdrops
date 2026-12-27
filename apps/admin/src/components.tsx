@@ -243,7 +243,7 @@ export function Stat(
 /**
  * The banner every polling tab shows when a request fails. It renders above the
  * data the tab is already holding rather than replacing it, and the sentence
- * comes from the failure's kind, so a rejected admin token, a stopped agent and
+ * comes from the failure's kind, so a refused sign-in, a stopped agent and
  * a 5xx never read as the same problem.
  *
  * `onRetry` puts the retry beside the sentence that explains what failed,

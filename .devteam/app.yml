@@ -9,7 +9,9 @@
 # from, so what a hosted run publishes reaches sleekdrops.com and PeakOdds.
 # Only the Test environment is given it - never Development, a sandbox or a
 # preview - since two workers on one database pick up the same queue. Test's
-# agent also serves the one admin portal. See apps/agent/README.md.
+# agent also serves the one admin portal. Operators sign in to it with Google
+# through the same Supabase project (SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY);
+# without both, every admin API route answers 503. See apps/agent/README.md.
 version: 1
 services:
   agent:
@@ -26,7 +28,6 @@ services:
     # own database: 2 copies x 4 leaves 7 clients for the site builds and tools.
     databaseConnections: 4
     env:
-      - ADMIN_TOKEN
       - DATABASE_URL
       - DEVTEAM_ANALYTICS_HOST
       - DEVTEAM_ANALYTICS_INGEST_KEY
@@ -41,6 +42,7 @@ services:
       - SLEEKDROPS_DEV_SITE_URL
       - PEAKODDS_DEV_SITE_URL
       - SUPABASE_URL
+      - SUPABASE_PUBLISHABLE_KEY
       - SUPABASE_SERVICE_ROLE_KEY
       - SUPABASE_IMAGES_BUCKET
       - SEARXNG_URL

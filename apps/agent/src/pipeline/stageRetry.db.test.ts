@@ -18,8 +18,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
 import { dispatched, fakeGitHub } from '../tools/githubFake.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is read. Publishing needs a rebuild target configured to
 // get as far as the fetch we are about to fault; the token is never sent
 // anywhere, because every fetch in this file is answered locally.
@@ -56,8 +56,8 @@ if (reachable) await migrate();
 /** A Claude or Codex credential, in admin Settings or the environment, would make this a live model call. */
 const modelSkip = skip || (await liveModelSkip());
 
-const app = createApp();
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
 const postSlugs: string[] = [];
 
 after(async () => {

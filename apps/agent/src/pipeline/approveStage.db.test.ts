@@ -9,7 +9,7 @@ import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { fakeGitHub } from '../tools/githubFake.js';
 
 /** Stand-ins for the site: config reads them at import, and the publish target each time it publishes. */
@@ -18,7 +18,7 @@ const SITE_ENV = { GITHUB_TOKEN: 'test-token', GITHUB_REPO: 'example/sleekdrops'
 const scratch = scratchDatabase('agent_approve_stage');
 if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(
-  reachable ? { DATABASE_URL: scratch.url, ADMIN_TOKEN: TEST_ADMIN_TOKEN, ...SITE_ENV } : {},
+  reachable ? { DATABASE_URL: scratch.url, ...SITE_ENV } : {},
   () => import('../db/pool.js'),
 );
 const { migrate } = await import('../db/migrate.js');
@@ -104,7 +104,7 @@ const FORCED_REVIEW: SeoReview = {
   claimAudit: { checked: 9, unsupported: 1 },
 };
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 before(async () => {
   if (!reachable) return;

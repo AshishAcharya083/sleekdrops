@@ -12,8 +12,8 @@ import './styles.css';
 forgetRetiredApiBase(localStorage);
 
 // Before render, so the trace id exists by the time the first page's poll
-// issues its first request. The operator is identified once the agent has
-// signed their id, or has said it cannot.
+// issues its first request. The operator is identified once the agent has let
+// their Google sign-in in, with the signature it makes for their id.
 boot(INITIAL_TAB, signOperator);
 
 createRoot(document.getElementById('root')!).render(

@@ -1,8 +1,25 @@
-// Admin API requests as the panel sends them, for agent tests: the bearer
-// token and the X-Platform header of the site the call is made for. A test
-// sets process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN before it imports the server.
+// Admin API requests as the panel sends them, for agent tests: a signed-in
+// operator's access token and the X-Platform header of the site the call is
+// made for. A test builds its app with createApp({ operatorAuth: TEST_OPERATOR_AUTH }),
+// which accepts TEST_ACCESS_TOKEN as an allowed Google operator without asking
+// Supabase or the allow-list.
+import type { OperatorAuthDeps } from './operatorAuth.js';
 
-export const TEST_ADMIN_TOKEN = 'test-admin-token';
+export const TEST_ACCESS_TOKEN = 'test-operator-access-token';
+export const TEST_OPERATOR_EMAIL = 'operator@example.test';
+
+/** The Supabase project and allow-list the test operator is checked against: both answer from memory. */
+export const TEST_OPERATOR_AUTH: OperatorAuthDeps = {
+  settings: { url: 'https://supabase.example.test', publishableKey: 'sb_publishable_test' },
+  fetchUser: async (_settings, accessToken) =>
+    accessToken === TEST_ACCESS_TOKEN
+      ? { id: 'test-operator-user-id', email: TEST_OPERATOR_EMAIL, emailConfirmed: true, provider: 'google' }
+      : null,
+  isOperator: async (email) => email === TEST_OPERATOR_EMAIL,
+};
+
+/** The Authorization header of a request the test operator sends. */
+export const TEST_AUTH_HEADER = { Authorization: `Bearer ${TEST_ACCESS_TOKEN}` } as const;
 
 /** The app createApp() builds, as far as a request needs it. */
 interface AdminApp {
@@ -29,7 +46,7 @@ export async function call<T = unknown>(
   { method = 'GET', body }: ApiRequest = {},
 ): Promise<ApiReply<T>> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${TEST_ADMIN_TOKEN}`,
+    ...TEST_AUTH_HEADER,
     ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     ...(platform === null ? {} : { 'X-Platform': platform }),
   };

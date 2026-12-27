@@ -25,7 +25,6 @@ if (reachable) {
   process.env.DATABASE_URL = scratch.url;
 }
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.AGENT_RUN_TIMEOUT_SECONDS = '1';
 
 const { pool, q, setSetting } = await import('../db/pool.js');

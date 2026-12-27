@@ -22,8 +22,8 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.GITHUB_TOKEN = 'test-github-token';
 process.env.GITHUB_REPO = 'example/sleekdrops';
 process.env.SITE_URL = 'https://sleekdrops.com';
@@ -429,7 +429,7 @@ test('a cancel that lands while the content store is answering stops the post go
 // ── Delete and restore ─────────────────────────────────────────────────────
 
 test('a deleted post rebuilds the site when it is published again', { skip }, async () => {
-  const app = createApp();
+  const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
   const link = productSlug();
   const row = await article([resolvedLink(link)]);
   const first = captureDispatches();
@@ -444,7 +444,7 @@ test('a deleted post rebuilds the site when it is published again', { skip }, as
   const removed = await app.fetch(
     new Request(`http://localhost/api/published/${row.slug}`, {
       method: 'DELETE',
-      headers: { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' },
+      headers: { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' },
     }),
   );
   assert.equal(removed.status, 200);
@@ -532,10 +532,10 @@ test("deleting a SleekDrops post leaves another platform's post and link of the 
   const peakodds = await peakoddsRowsOf(row.slug!, link);
   const untouched = await peakoddsSnapshot(peakodds);
 
-  const removed = await createApp().fetch(
+  const removed = await createApp({ operatorAuth: TEST_OPERATOR_AUTH }).fetch(
     new Request(`http://localhost/api/published/${row.slug}`, {
       method: 'DELETE',
-      headers: { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' },
+      headers: { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' },
     }),
   );
 
