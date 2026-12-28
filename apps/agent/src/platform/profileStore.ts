@@ -13,20 +13,7 @@ import { z } from 'zod';
 import { pool, q } from '../db/pool.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { clearPlatformCache } from './registry.js';
-import type { AgentId, Platform } from './types.js';
-
-export const AGENT_IDS: readonly AgentId[] = [
-  'scout',
-  'research',
-  'keyword',
-  'angle',
-  'outline',
-  'write',
-  'seo_review',
-  'edit',
-  'assemble',
-  'image',
-];
+import { type AgentId, isAgentId, offeredAgentGoals, type Platform } from './types.js';
 
 export interface EditableEdition {
   id: string;
@@ -117,11 +104,9 @@ export function parseProfileUpdate(body: unknown, platform: Platform): Parsed<Pr
 
   const goals: Partial<Record<AgentId, string>> = {};
   for (const [agent, goal] of Object.entries(profile.agent_goals)) {
-    if (!(AGENT_IDS as readonly string[]).includes(agent)) {
-      return { ok: false, error: `unknown agent id: ${agent}` };
-    }
+    if (!isAgentId(agent)) return { ok: false, error: `unknown agent id: ${agent}` };
     // An emptied goal is a goal removed, not a blank line in the prompt.
-    if (goal.trim() !== '') goals[agent as AgentId] = goal;
+    if (goal.trim() !== '') goals[agent] = goal;
   }
 
   const seen = new Set<string>();
@@ -147,7 +132,7 @@ interface VersionRow {
   version: number;
   author: string;
   created_at: Date;
-  profile: EditableProfile;
+  profile: Omit<EditableProfile, 'agent_goals'> & { agent_goals: Record<string, string> };
 }
 
 function toProfileVersion(row: VersionRow): ProfileVersion {
@@ -155,7 +140,7 @@ function toProfileVersion(row: VersionRow): ProfileVersion {
     version: row.version,
     author: row.author,
     created_at: row.created_at.toISOString(),
-    profile: row.profile,
+    profile: { ...row.profile, agent_goals: offeredAgentGoals(row.profile.agent_goals) },
   };
 }
 

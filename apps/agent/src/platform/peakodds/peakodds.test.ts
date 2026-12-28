@@ -184,15 +184,14 @@ test('the brand text owns up to affiliate links without promising offers', () =>
   assert.doesNotMatch(brand, /sign-up|offers?|promotions?|bonus/i);
 });
 
-test('the review, edit and assembly goals keep an editor-attached bookmaker link and nothing else', () => {
-  for (const id of ['seo_review', 'edit', 'assemble'] as const) {
+test('the review and edit goals keep an editor-attached bookmaker link and nothing else', () => {
+  for (const id of ['seo_review', 'edit'] as const) {
     assert.match(platform.agentGoals[id] ?? '', /\/go\/ link editors attached to that bookmaker/, id);
   }
-  assert.match(platform.agentGoals.assemble ?? '', /offshore operator/);
 });
 
 test('every agent goal is keyed by a real agent id', () => {
-  const AGENTS: AgentId[] = ['scout', 'research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'assemble', 'image'];
+  const AGENTS: AgentId[] = ['scout', 'research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'image'];
   for (const [id, goal] of Object.entries(platform.agentGoals)) {
     assert.ok(AGENTS.includes(id as AgentId), `unknown agent id ${id}`);
     assert.ok(goal && goal.trim().length > 20, `${id} goal is empty`);

@@ -214,8 +214,6 @@ them.`,
         'Check the start time, every price and its As at time against the dossier, and that no bookmaker is named or linked except as the link text of a /go/ link editors attached to that bookmaker; keep those links as written.',
       edit:
         'Strip any certainty, inducement, staking or income language and every bookmaker mention other than the link text of a /go/ link editors attached to that bookmaker, which stays as written; keep every price decimal with its time and zone.',
-      assemble:
-        'Reject the article on any direct bookmaker link, any bookmaker named outside a /go/ link editors attached to that bookmaker, any link to an offshore operator, any certainty phrase or inducement term, then append the edition footer.',
       image:
         'Use a neutral sports image with no bookmaker branding, odds boards or anyone who could be under 18.',
     },
