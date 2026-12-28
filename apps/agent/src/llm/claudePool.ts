@@ -29,12 +29,14 @@ import { z } from 'zod';
 import { changeSharedSetting, getSetting, getSharedSetting, mergeSetting, q } from '../db/pool.js';
 import { errorLogFields } from '../lib/errorText.js';
 import { createLogger, type LogFields, type Logger } from '../lib/log.js';
-import { settingsCache } from '../lib/settingsCache.js';
+import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
 import { databaseErrorSummary } from '../lib/telemetryPrivacy.js';
 import {
   activeHold,
   ClaudeUsageHoldError,
   isSubscriptionToken,
+  probeClaudeUsage,
+  RETRY_LATER_HOLD_REASON,
   SENDABLE_TOKEN,
   tokenUsage,
   UNKNOWN_RESET_HOLD_MS,
@@ -42,6 +44,7 @@ import {
   usageView,
   type ClaudeUsageState,
   type ClaudeUsageView,
+  type ProbeReading,
   type RateLimitInfo,
   type TokenUsage,
   type UsageGateOptions,
@@ -246,14 +249,22 @@ interface SignableToken extends PoolToken {
 
 type PoolLoad =
   | { ok: true; tokens: PoolToken[] }
-  /** `entries` is set when the row was read and Vault was not. */
-  | { ok: false; reason: string; entries: PoolTokenEntry[] };
+  /**
+   * `entries` is set when the row was read and Vault was not. `unavailable`
+   * when the pool exists but cannot be used: a row of another shape, or Vault
+   * unreadable; not when no pool is saved yet.
+   */
+  | { ok: false; reason: string; unavailable: boolean; entries: PoolTokenEntry[] };
 
-async function readPoolRow(): Promise<{ ok: true; row: PoolRow } | { ok: false; reason: string }> {
+type PoolRowRead = { ok: true; row: PoolRow } | { ok: false; reason: string; unavailable: boolean };
+
+async function readPoolRow(): Promise<PoolRowRead> {
   const raw = await getSharedSetting<unknown>(CLAUDE_TOKEN_POOL_SETTING, null);
-  if (raw === null) return { ok: false, reason: 'no token pool is saved' };
+  if (raw === null) return { ok: false, reason: 'no token pool is saved', unavailable: false };
   const parsed = poolSchema.safeParse(raw);
-  return parsed.success ? { ok: true, row: parsed.data } : { ok: false, reason: POOL_NOT_VERSION_1_ERROR };
+  return parsed.success
+    ? { ok: true, row: parsed.data }
+    : { ok: false, reason: POOL_NOT_VERSION_1_ERROR, unavailable: true };
 }
 
 function vaultFailure(err: unknown): string {
@@ -263,14 +274,14 @@ function vaultFailure(err: unknown): string {
 /** The pool row, and the value of each enabled entry from the Vault secret it names. */
 async function loadPool(deps: ClaudePoolDeps): Promise<PoolLoad> {
   const read = await readPoolRow();
-  if (!read.ok) return { ok: false, reason: read.reason, entries: [] };
+  if (!read.ok) return { ...read, entries: [] };
   const entries = read.row.tokens;
   const readable = entries.filter((entry) => entry.enabled && POOL_VAULT_NAME.test(entry.vault_name));
   let values: Map<string, string>;
   try {
     values = await (deps.vault ?? supabaseVault).read(readable.map((entry) => entry.vault_name));
   } catch (err) {
-    return { ok: false, reason: vaultFailure(err), entries };
+    return { ok: false, reason: vaultFailure(err), unavailable: true, entries };
   }
   const log = deps.log ?? defaultLog;
   return {
@@ -314,6 +325,9 @@ function forgetNotes(log: Logger, prefix: string): void {
   for (const key of noted ?? []) if (key.startsWith(prefix)) noted?.delete(key);
 }
 
+/** Why a saved pool with no entry leaves a site on the single token: there is nothing to rotate across. */
+const POOL_EMPTY_REASON = 'the token pool is empty';
+
 /** Which tokens this site's Claude runs use: the pool's, or the single token's and why. */
 type PoolRoute = { route: 'pool'; tokens: PoolToken[] } | { route: 'legacy'; reason: string };
 
@@ -329,6 +343,7 @@ async function routeFor(platformId: string, deps: ClaudePoolDeps): Promise<PoolR
   if (!(await rotationEnabled(platformId))) return legacy('rotation is off for this site');
   const pool = await loadPool(deps);
   if (!pool.ok) return legacy(pool.reason);
+  if (pool.tokens.length === 0) return legacy(POOL_EMPTY_REASON);
   forgetNotes(log, `legacy:${platformId}:`);
   return { route: 'pool', tokens: pool.tokens };
 }
@@ -534,15 +549,31 @@ export interface PoolTokenView extends PoolTokenEntry {
   refusal: PoolTokenRefusal | null;
   /** The token the last run took. */
   last_used: boolean;
+  /** No run can sign in with it: its Vault secret is refused or missing, or Anthropic refused it. */
+  unavailable: boolean;
+  /** While Anthropic asked to retry later: when, which is also when its hold ends. */
+  retry_at: string | null;
   usage: ClaudeUsageView;
 }
 
 export interface PoolUsageView {
-  /** Whether the pool row and Vault were read; runs use the single token while they cannot be. */
+  /**
+   * Whether the pool can be used: false while its row is of another shape or
+   * Vault cannot be read, and runs use the single token. No pool saved yet is
+   * readable, and empty.
+   */
   readable: boolean;
   unreadable_reason: string | null;
   limit: number;
   tokens: PoolTokenView[];
+}
+
+/** The pool as one site's Settings shows it: its tokens, the site's switch, and what its runs sign in with. */
+export interface PoolPanelView extends PoolUsageView {
+  /** The site's rotation switch: on unless turned off. */
+  rotation: boolean;
+  /** What this site's next Claude run signs in with: a pool token, or the single token as the rollback. */
+  runs_on: 'pool' | 'single_token';
 }
 
 /** The pool's tokens as the row lists them: metadata only, never a value. */
@@ -553,11 +584,14 @@ export async function listPoolTokens(): Promise<PoolTokenEntry[]> {
 
 function tokenView(token: PoolToken, pool: PoolUsageState, now: Date): PoolTokenView {
   const stored = pool.tokens?.[token.entry.id] ?? {};
+  const usage = usageView(token.secret ? usageFor(stored, token.secret.reveal()) : stored, now);
   return {
     ...token.entry,
     refusal: token.refusal,
     last_used: pool.lastUsedId === token.entry.id,
-    usage: usageView(token.secret ? usageFor(stored, token.secret.reveal()) : stored, now),
+    unavailable: token.refusal !== null || usage.credential_rejected,
+    retry_at: usage.hold_reason === RETRY_LATER_HOLD_REASON ? usage.hold_until : null,
+    usage,
   };
 }
 
@@ -568,12 +602,24 @@ export async function poolUsageView(deps: ClaudePoolDeps = {}): Promise<PoolUsag
   const tokens: PoolToken[] = pool.ok
     ? pool.tokens
     : pool.entries.map((entry) => ({ entry, refusal: null, secret: null }));
+  const readable = pool.ok || !pool.unavailable;
   return {
-    readable: pool.ok,
-    unreadable_reason: pool.ok ? null : pool.reason,
+    readable,
+    unreadable_reason: readable ? null : pool.reason,
     limit: POOL_TOKEN_LIMIT,
     tokens: tokens.map((token) => tokenView(token, usage, now)),
   };
+}
+
+/**
+ * The pool for one site's Settings. Its runs are on the pool while its switch
+ * is on and the pool is readable and holds a token, which is when the agent
+ * routes them there (routeFor).
+ */
+export async function poolPanelView(platformId: string, deps: ClaudePoolDeps = {}): Promise<PoolPanelView> {
+  const [rotation, view] = await Promise.all([rotationEnabled(platformId), poolUsageView(deps)]);
+  const onPool = rotation && view.readable && view.tokens.length > 0;
+  return { ...view, rotation, runs_on: onPool ? 'pool' : 'single_token' };
 }
 
 /** "Check usage now" for one pool token: one probe, whatever the last reading says, then its view. */
@@ -586,14 +632,28 @@ export async function checkPoolToken(id: string, deps: ClaudePoolDeps = {}): Pro
   const value = token.secret.reveal();
   const usage = poolTokenUsage(id);
   await usage.claim(value, async () => value);
-  await usage.check(value, { fetch: deps.fetch, now: deps.now });
+  const outcome = await usage.check(value, { fetch: deps.fetch, now: deps.now });
+  (deps.log ?? defaultLog).info('claude pool token checked', {
+    pool_token_id: id,
+    outcome: outcome.ok ? 'read' : outcome.credentialRejected ? 'refused' : 'not_read',
+  });
   return tokenView(token, await readPoolUsage(), (deps.now ?? (() => new Date()))());
 }
 
 // ── Changing the pool ───────────────────────────────────────────────────────
 
 /** Why a change to the pool was refused. */
-export const POOL_TOKEN_ERROR_CODES = ['invalid_name', 'invalid_token', 'not_found', 'pool_full', 'pool_unreadable', 'unusable'] as const;
+export const POOL_TOKEN_ERROR_CODES = [
+  'invalid_name',
+  'invalid_token',
+  'token_refused',
+  'duplicate_token',
+  'not_found',
+  'pool_full',
+  'pool_unreadable',
+  'unusable',
+  'token_unchecked',
+] as const;
 export type PoolTokenErrorCode = (typeof POOL_TOKEN_ERROR_CODES)[number];
 
 export function isPoolTokenErrorCode(value: unknown): value is PoolTokenErrorCode {
@@ -603,15 +663,23 @@ export function isPoolTokenErrorCode(value: unknown): value is PoolTokenErrorCod
 const POOL_TOKEN_ERROR_STATUS: Record<PoolTokenErrorCode, 400 | 404 | 409 | 503> = {
   invalid_name: 400,
   invalid_token: 400,
+  token_refused: 400,
+  duplicate_token: 409,
   not_found: 404,
   pool_full: 409,
   unusable: 409,
   pool_unreadable: 503,
+  token_unchecked: 503,
 };
 
 export const POOL_TOKEN_NAME_ERROR = `the name must be 1 to ${MAX_NAME_CHARS} characters`;
 export const POOL_TOKEN_VALUE_ERROR =
   'must be a Claude subscription token from `claude setup-token`, on one line with no spaces';
+export const POOL_TOKEN_REFUSED_ERROR = 'Anthropic did not accept this token, so nothing was saved';
+/** Followed by the name of the entry that already holds the token. */
+export const POOL_TOKEN_DUPLICATE_ERROR = 'this token is already saved as';
+/** Followed by why the usage check brought no answer. */
+export const POOL_TOKEN_UNCHECKED_ERROR = 'the token could not be checked with Anthropic, so nothing was saved';
 export const POOL_TOKEN_NOT_FOUND_ERROR = 'no pool token has that id';
 export const POOL_FULL_ERROR = `the pool already holds ${POOL_TOKEN_LIMIT} tokens`;
 export const POOL_TOKEN_UNUSABLE_ERROR = 'the pool token is switched off or has no usable Vault secret';
@@ -634,23 +702,27 @@ export class PoolTokenError extends Error {
   }
 }
 
-export interface AddPoolTokenInput {
-  name: string;
-  token: string;
-}
+/** The body of an Add: the name the panel lists the token under, and the token. */
+export const addPoolTokenSchema = z.object({ name: z.string(), token: z.string() });
+/** The body of a Replace: the new token. */
+export const replacePoolTokenSchema = z.object({ token: z.string() });
+/** The body of switching one token on or off. */
+export const poolTokenEnabledSchema = z.object({ enabled: z.boolean() });
+/** The body of a site's rotation switch. */
+export const poolRotationSchema = z.object({ rotation: z.boolean() });
 
-export interface ReplacePoolTokenInput {
+export type AddPoolTokenInput = z.infer<typeof addPoolTokenSchema>;
+
+export interface ReplacePoolTokenInput extends z.infer<typeof replacePoolTokenSchema> {
   id: string;
-  token: string;
 }
 
 export interface RemovePoolTokenInput {
   id: string;
 }
 
-export interface SetPoolTokenEnabledInput {
+export interface SetPoolTokenEnabledInput extends z.infer<typeof poolTokenEnabledSchema> {
   id: string;
-  enabled: boolean;
 }
 
 function checkedName(name: string): string {
@@ -693,6 +765,40 @@ function freeVaultName(pool: PoolRow): string {
   throw new PoolTokenError('pool_full', 'no pool Vault secret name is free');
 }
 
+/**
+ * One usage probe for a token about to be saved: a token Anthropic answers
+ * with a reading is accepted, at its limit or not. A refused token, or a
+ * probe that brought no answer, saves nothing.
+ */
+async function probedToken(value: string, deps: ClaudePoolDeps): Promise<ProbeReading> {
+  const now = (deps.now ?? (() => new Date()))();
+  const outcome = await probeClaudeUsage(value, deps.fetch, now);
+  if (outcome.ok) return outcome;
+  if (outcome.credentialRejected) throw new PoolTokenError('token_refused', POOL_TOKEN_REFUSED_ERROR);
+  throw new PoolTokenError('token_unchecked', `${POOL_TOKEN_UNCHECKED_ERROR} (${outcome.error})`);
+}
+
+/** Refuse a value another entry already holds: two entries on one token would double-count its allowance. */
+async function refuseDuplicate(pool: PoolRow, value: string, exceptId: string | null, deps: ClaudePoolDeps): Promise<void> {
+  const others = pool.tokens.filter((entry) => entry.id !== exceptId && POOL_VAULT_NAME.test(entry.vault_name));
+  let values: Map<string, string>;
+  try {
+    values = await (deps.vault ?? supabaseVault).read(others.map((entry) => entry.vault_name));
+  } catch (err) {
+    throw new PoolTokenError('pool_unreadable', vaultFailure(err));
+  }
+  const holder = others.find((entry) => values.get(entry.vault_name)?.trim() === value);
+  if (holder) throw new PoolTokenError('duplicate_token', `${POOL_TOKEN_DUPLICATE_ERROR} ${holder.name}`);
+}
+
+/** Keep the probe a saved token passed as its first reading, so the panel shows its usage at once. */
+async function keepFirstReading(id: string, value: string, probe: ProbeReading, deps: ClaudePoolDeps): Promise<void> {
+  const usage = poolTokenUsage(id);
+  const now = (deps.now ?? (() => new Date()))();
+  await usage.reset(value, now);
+  await usage.recordReading(probe.reading, 'probe', value, now);
+}
+
 /** Change the pool row under its lock, so two changes cannot take the same slot or Vault secret. */
 async function changePool(change: (pool: PoolRow) => Promise<PoolRow>): Promise<PoolRow> {
   const { after } = await changeSharedSetting<unknown>(CLAUDE_TOKEN_POOL_SETTING, async (raw) => {
@@ -707,16 +813,19 @@ async function changePool(change: (pool: PoolRow) => Promise<PoolRow>): Promise<
 export async function addPoolToken(input: AddPoolTokenInput, deps: ClaudePoolDeps = {}): Promise<PoolTokenEntry> {
   const name = checkedName(input.name);
   const value = checkedToken(input.token);
+  const probe = await probedToken(value, deps);
   const id = randomUUID();
   const pool = await changePool(async (current) => {
     if (current.tokens.length >= POOL_TOKEN_LIMIT) {
       throw new PoolTokenError('pool_full', POOL_FULL_ERROR);
     }
+    await refuseDuplicate(current, value, null, deps);
     const vaultName = freeVaultName(current);
     await (deps.vault ?? supabaseVault).write(vaultName, value);
     return { ...current, tokens: [...current.tokens, { id, name, enabled: true, vault_name: vaultName }] };
   });
-  await poolTokenUsage(id).reset(value);
+  await keepFirstReading(id, value, probe, deps);
+  clearSettingsCaches();
   (deps.log ?? defaultLog).info('claude pool token added', { pool_token_id: id });
   return entryOf(pool, id);
 }
@@ -728,8 +837,10 @@ export async function addPoolToken(input: AddPoolTokenInput, deps: ClaudePoolDep
  */
 export async function replacePoolToken(input: ReplacePoolTokenInput, deps: ClaudePoolDeps = {}): Promise<PoolTokenEntry> {
   const value = checkedToken(input.token);
+  const probe = await probedToken(value, deps);
   const pool = await changePool(async (current) => {
     const entry = entryOf(current, input.id);
+    await refuseDuplicate(current, value, entry.id, deps);
     const vaultName = POOL_VAULT_NAME.test(entry.vault_name) ? entry.vault_name : freeVaultName(current);
     await (deps.vault ?? supabaseVault).write(vaultName, value);
     if (vaultName === entry.vault_name) return current;
@@ -738,7 +849,8 @@ export async function replacePoolToken(input: ReplacePoolTokenInput, deps: Claud
       tokens: current.tokens.map((token) => (token.id === entry.id ? { ...token, vault_name: vaultName } : token)),
     };
   });
-  await poolTokenUsage(input.id).reset(value);
+  await keepFirstReading(input.id, value, probe, deps);
+  clearSettingsCaches();
   (deps.log ?? defaultLog).info('claude pool token replaced', { pool_token_id: input.id });
   return entryOf(pool, input.id);
 }
@@ -757,6 +869,7 @@ export async function removePoolToken(input: RemovePoolTokenInput, deps: ClaudeP
     return { ...pool, tokens, lastUsedId: pool.lastUsedId === input.id ? null : pool.lastUsedId };
   });
   usageById.delete(input.id);
+  clearSettingsCaches();
   (deps.log ?? defaultLog).info('claude pool token removed', { pool_token_id: input.id });
 }
 
@@ -770,6 +883,7 @@ export async function setPoolTokenEnabled(input: SetPoolTokenEnabledInput, deps:
       tokens: current.tokens.map((token) => (token.id === entry.id ? { ...token, enabled: input.enabled } : token)),
     };
   });
+  clearSettingsCaches();
   (deps.log ?? defaultLog).info('claude pool token switched', { pool_token_id: input.id, enabled: input.enabled });
   return entryOf(pool, input.id);
 }

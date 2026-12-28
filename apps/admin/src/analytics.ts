@@ -65,6 +65,8 @@ export const EVENTS = {
   dealsSettingsSaved: 'Deals Settings Saved',
   liveLinkOpened: 'Live Link Opened',
   claudeUsageChecked: 'Claude Usage Checked',
+  claudePoolTokenActioned: 'Claude Pool Token Actioned',
+  claudePoolRotationSwitched: 'Claude Pool Rotation Switched',
   metaSignInStarted: 'Meta Sign-In Started',
   metaSignInCompleted: 'Meta Sign-In Completed',
   metaAccountsConnected: 'Meta Accounts Connected',
@@ -129,6 +131,12 @@ export const ACTIONS = {
   settingsSave: 'settings_save',
   advertisingSave: 'advertising_save',
   claudeUsageCheck: 'claude_usage_check',
+  claudePoolTokenAdd: 'claude_pool_token_add',
+  claudePoolTokenReplace: 'claude_pool_token_replace',
+  claudePoolTokenRemove: 'claude_pool_token_remove',
+  claudePoolTokenSwitch: 'claude_pool_token_switch',
+  claudePoolTokenCheck: 'claude_pool_token_check',
+  claudePoolRotationSwitch: 'claude_pool_rotation_switch',
   platformProfileLoad: 'platform_profile_load',
   platformProfileHistoryLoad: 'platform_profile_history_load',
   platformProfileSave: 'platform_profile_save',
@@ -168,6 +176,16 @@ export const META_SIGN_IN_OUTCOMES = {
 export const REBUILD_STATUSES = {
   dispatched: 'rebuild_dispatched',
   failed: 'rebuild_failed',
+} as const;
+
+/** The `action` of a Claude Pool Token Actioned event: what the operator did to one pool token. */
+export const CLAUDE_POOL_TOKEN_ACTIONS = {
+  add: 'add',
+  replace: 'replace',
+  remove: 'remove',
+  enable: 'enable',
+  disable: 'disable',
+  check: 'check',
 } as const;
 
 /** The `outcome` of an Operator Sign-In Completed event: how the operator came back from Google. */

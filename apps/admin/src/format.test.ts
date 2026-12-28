@@ -1,12 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { excerpt, plural } from './format.ts';
+import { excerpt, formatShare, plural } from './format.ts';
 
 test('plural uses the singular only for exactly one', () => {
   assert.equal(plural(0, 'item'), '0 items');
   assert.equal(plural(1, 'item'), '1 item');
   assert.equal(plural(2, 'item'), '2 items');
   assert.equal(plural(3, 'resolved ASIN', 'resolved ASINs'), '3 resolved ASINs');
+});
+
+test('a share reads as a whole percent, and a sliver above zero as <1%', () => {
+  assert.equal(formatShare(0), '0%');
+  assert.equal(formatShare(0.004), '<1%');
+  assert.equal(formatShare(0.005), '1%');
+  assert.equal(formatShare(0.625), '63%');
+  assert.equal(formatShare(1), '100%');
 });
 
 test('a long text is cut after a whole word, and says so', () => {

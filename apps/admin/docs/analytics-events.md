@@ -477,6 +477,30 @@ Never the token, the usage figures' reasons or the error text.
 
 Owning screen: `pages/Settings.tsx`.
 
+### Claude Pool Token Actioned
+
+The operator added, replaced, removed, switched on or off, or checked the usage of one Claude pool token in Settings, and the agent accepted it.
+**Never carries the token, its name, its id or its Vault secret name.**
+
+| Property | Type | Notes |
+|---|---|---|
+| `action` | string | `add`, `replace`, `remove`, `enable`, `disable` or `check`. |
+| `status` | string | `check` only: `clear`, `held`, `not_read` or `credential_rejected`, as on Claude Usage Checked. |
+| `surface` | string | `settings`. |
+
+Owning screen: `pages/ClaudeTokenPool.tsx`.
+
+### Claude Pool Rotation Switched
+
+The operator turned the selected site's **Rotate across the token pool** switch on or off.
+
+| Property | Type | Notes |
+|---|---|---|
+| `rotation` | boolean | Whether the site now rotates across the pool. |
+| `surface` | string | `settings`. |
+
+Owning screen: `pages/ClaudeTokenPool.tsx`.
+
 ### `$error` (SDK)
 
 Every failure the panel sees is reported with `captureError`, so it ships a stack trace: the React error boundary, every catch site, the central failure path of `api()`, and the `window.onerror` / `unhandledrejection` listeners.
@@ -556,6 +580,12 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `settings_save` - saving the settings.
 - `advertising_save` - saving the site's Advertising settings.
 - `claude_usage_check` - checking the Claude subscription's usage now.
+- `claude_pool_token_add` - adding a token to the Claude token pool.
+- `claude_pool_token_replace` - replacing a Claude pool token.
+- `claude_pool_token_remove` - removing a Claude pool token.
+- `claude_pool_token_switch` - switching a Claude pool token on or off.
+- `claude_pool_token_check` - checking one Claude pool token's usage now.
+- `claude_pool_rotation_switch` - turning the site's token pool rotation on or off.
 - `platform_profile_load` - loading the platform profile.
 - `platform_profile_history_load` - loading the profile's version history.
 - `platform_profile_save` - saving the platform profile.

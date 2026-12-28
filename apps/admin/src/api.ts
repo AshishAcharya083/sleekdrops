@@ -755,6 +755,62 @@ export const SETTINGS_PATH = '/api/settings';
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
 
+/** Why a pool entry cannot sign a run in, whatever its usage. */
+export type ClaudePoolRefusal = 'vault_name_refused' | 'secret_missing' | 'not_subscription_token';
+
+/** One Claude pool token as Settings lists it: never any part of its value. */
+export interface ClaudePoolToken {
+  id: string;
+  name: string;
+  enabled: boolean;
+  vault_name: string;
+  refusal: ClaudePoolRefusal | null;
+  /** The token the last Claude run took. */
+  last_used: boolean;
+  /** No run can sign in with it until it is replaced. */
+  unavailable: boolean;
+  /** While Anthropic asked to retry later: when. */
+  retry_at: string | null;
+  usage: ClaudeUsage;
+}
+
+/** The Claude token pool as the selected site's Settings shows it. */
+export interface ClaudePool {
+  /** False while Vault or the pool row cannot be read; runs then use the single token. */
+  readable: boolean;
+  unreadable_reason: string | null;
+  /** The most tokens the pool holds. */
+  limit: number;
+  tokens: ClaudePoolToken[];
+  /** This site's rotation switch: on unless turned off. */
+  rotation: boolean;
+  /** What this site's next Claude run signs in with. */
+  runs_on: 'pool' | 'single_token';
+}
+
+/** What every Claude pool route answers with. */
+export interface ClaudePoolReply {
+  claude_pool: ClaudePool;
+}
+
+/** GET: the Claude token pool for the selected site. */
+export const CLAUDE_POOL_PATH = '/api/settings/claude-pool';
+
+/** PUT { rotation }: the selected site's rotation switch. */
+export const CLAUDE_POOL_ROTATION_PATH = `${CLAUDE_POOL_PATH}/rotation`;
+
+/** POST { name, token }: add a token to the pool. */
+export const CLAUDE_POOL_TOKENS_PATH = `${CLAUDE_POOL_PATH}/tokens`;
+
+/** PUT { token } replaces one pool token's value; DELETE removes it with its Vault secret. */
+export const claudePoolTokenPath = (id: string): string => `${CLAUDE_POOL_TOKENS_PATH}/${encodeURIComponent(id)}`;
+
+/** PUT { enabled }: switch one pool token on or off. */
+export const claudePoolTokenEnabledPath = (id: string): string => `${claudePoolTokenPath(id)}/enabled`;
+
+/** POST: one usage check for one pool token. */
+export const claudePoolTokenCheckPath = (id: string): string => `${claudePoolTokenPath(id)}/check`;
+
 /** GET and PUT: the selected site's Advertising settings. */
 export const ADVERTISING_PATH = '/api/advertising';
 

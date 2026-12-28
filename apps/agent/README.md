@@ -465,12 +465,26 @@ the single token or to an API key.
 says `claude_pool_rotation: false`; nothing in migrations, boot or deploy writes
 that value, and a settings save keeps it, so an explicit off survives
 redeploys. While rotation is on, the single token's hold does not stop the site.
-With rotation off, or when the pool row or Vault cannot be read, the site runs on
-the single token exactly as above, and one line says why, without a value. The
+With rotation off, when the pool holds no token, or when the pool row or Vault
+cannot be read, the site runs on the single token exactly as above, and one line
+says why, without a value. The
 single token's `claude_usage` record is never read for a pool decision or copied
 into one. A site that signs Claude in with an API key never uses the pool.
 While rotation is on, a usable pool token is enough for Claude stages to start:
 no single token is needed, and admin Settings shows Claude ready from the pool.
+
+**Managing the pool from Settings.** The Claude engine panel lists the pool's
+tokens with their usage, holds and the one in use, through the routes under
+`/api/settings/claude-pool`: `GET` the pool as this site sees it, `PUT
+/rotation` with `{ rotation }` for this site's switch, `POST /tokens` with
+`{ name, token }` to add, `PUT /tokens/:id` with `{ token }` to replace, `PUT
+/tokens/:id/enabled` with `{ enabled }`, `POST /tokens/:id/check` for one usage
+probe, and `DELETE /tokens/:id`, which deletes the entry's Vault secret too. Add
+and Replace save nothing until the token passes the subscription-token format
+check and a usage probe Anthropic answers, and refuse a token another entry
+already holds; Add takes the first free `sleekdrops_claude_pool_NN`, up to five.
+Every reply is the pool view, with no part of any value, and every change logs
+one line naming the entry id.
 
 ### A missing credential fails loudly
 
