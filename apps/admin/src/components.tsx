@@ -725,6 +725,47 @@ export function ScrollTable({
   );
 }
 
+/**
+ * An on/off control that acts at once, such as a site's rotation: a checkbox
+ * with the switch role, so its state is announced as on or off. Disabled and
+ * announced as busy while its change is in flight.
+ */
+export function Switch({
+  checked,
+  onChange,
+  children,
+  label,
+  disabled = false,
+  busy = false,
+  small = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** The words beside the switch. */
+  children: ReactNode;
+  /** A name naming the row it belongs to, where the words beside it do not. */
+  label?: string;
+  disabled?: boolean;
+  busy?: boolean;
+  small?: boolean;
+}) {
+  return (
+    <label className={small ? 'switch small' : 'switch'}>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled || busy}
+        aria-busy={busy || undefined}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="track" aria-hidden="true" />
+      {children}
+    </label>
+  );
+}
+
 /** One choice of a ToggleGroup; `trailing` renders after its label, such as a count. */
 export interface ToggleOption<T extends string> {
   value: T;
