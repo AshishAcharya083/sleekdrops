@@ -43,26 +43,44 @@
 // because only its tools see which pages a run read; on Gemini and Codex the
 // ledger stays empty, and recordsFoundFacts tells the stage so beforehand.
 //
-// On the Claude subscription token, calls also respect its usage hold
-// (./claudeUsage.ts): a call made while the token is held throws a
+// A Claude call that signs in with a subscription token runs on the least-used
+// token of the Vault-backed pool (./claudePool.ts) while rotation is on for its
+// site, else on the single token. Either way calls respect the token's usage
+// hold (./claudeUsage.ts): a call made while it is held throws a
 // ClaudeUsageHoldError instead of running, and a run that meets the usage
-// limit starts the hold and throws the same, so the stage that made it waits
-// for the reset rather than failing.
+// limit starts the hold and throws the same, so the stage that made it is
+// handed back to wait - for the next free pool token, or the single token's
+// reset - rather than failing.
 import { z } from 'zod';
 import { config } from '../config.js';
 import type { FoundFactLedger } from '../content/foundFacts.js';
-import { getSetting, getSharedSetting, mergeSharedSetting, q, setSetting } from '../db/pool.js';
+import { getSetting, getSharedSetting, mergeSetting, mergeSharedSetting, q } from '../db/pool.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
+import { sleep } from '../lib/sleep.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
 import {
   claudeChat,
   claudeNotConfigured,
   CLAUDE_NOT_CONFIGURED,
+  isClaudeCredentialRejected,
   resolveClaudeCredential,
+  type ClaudeCredential,
+  type ClaudeCredentialRejectedError,
   type ClaudeRunHooks,
 } from './claude.js';
+import {
+  choosePoolToken,
+  holdPoolTokenForLimit,
+  notePoolRunReading,
+  poolCanSignIn,
+  poolGate,
+  rejectPoolToken,
+  rotationEnabled,
+  type ClaudePoolDeps,
+  type PoolChoice,
+} from './claudePool.js';
 import {
   assertNoUsageHold,
   checkClaudeUsage,
@@ -84,6 +102,7 @@ import {
 } from './claudeUsage.js';
 import { codexChat, codexNotConfigured, isLoginFile, resolveCodexCredential, type CodexLoginStore } from './codex.js';
 import { activeModelStub } from './modelStub.js';
+import { LLM_SETTING } from './settingKeys.js';
 
 export { CLAUDE_NOT_CONFIGURED };
 
@@ -207,8 +226,7 @@ type LlmCredentials = Pick<LlmSettings, CredentialKey>;
 /** The engine settings each platform keeps for itself. */
 export type LlmPlatformSettings = Omit<LlmSettings, CredentialKey>;
 
-/** The per-platform settings key of LlmPlatformSettings. */
-export const LLM_SETTING = 'llm';
+export { LLM_SETTING };
 
 /** The shared settings key of LlmCredentials. */
 export const LLM_CREDENTIALS_SETTING = 'llm_credentials';
@@ -230,11 +248,16 @@ function splitLlmSettings(llm: LlmSettings): { credentials: LlmCredentials; plat
   return { credentials, platform: platform as LlmPlatformSettings };
 }
 
+/** Every field a settings save may write under `llm`. */
+const LLM_SETTING_FIELDS = Object.keys(llmSettingsSchema.shape);
+
 /**
  * Save a platform's `llm` settings. A credential it names goes to the
  * credentials every platform shares, and an empty one clears it everywhere;
  * one it leaves out is never written, so a ChatGPT login a Codex run saves
- * while this runs is not put back. The rest replaces the platform's own row.
+ * while this runs is not put back. The rest replaces the platform's own
+ * settings, and a field the save does not own, such as the token pool's
+ * rotation switch, is left as it is.
  */
 export async function saveLlmSettings(platformId: string, llm: LlmSettings): Promise<void> {
   const { credentials, platform } = splitLlmSettings(llm);
@@ -246,7 +269,12 @@ export async function saveLlmSettings(platformId: string, llm: LlmSettings): Pro
       named.filter(([, value]) => value === '').map(([key]) => key),
     );
   }
-  await setSetting(platformId, LLM_SETTING, platform);
+  await mergeSetting(
+    platformId,
+    LLM_SETTING,
+    platform,
+    LLM_SETTING_FIELDS.filter((field) => !(field in platform)),
+  );
   // A new or cleared token starts with no reading and no hold: both were the
   // old token's, and the next Claude run checks the new one before it starts.
   if ('claude_token' in credentials) await resetClaudeUsage(await savedUsageToken());
@@ -352,6 +380,7 @@ export function engineOf(model: string): ProseEngine {
 /** Where an engine's credential came from — reported, never the value itself. */
 export type CredentialSource =
   | 'admin-settings'
+  | 'token-pool'
   | 'env-oauth-token'
   | 'env-api-key'
   | 'env-auth-file'
@@ -384,10 +413,23 @@ function geminiReadiness(settings: LlmSettings): EngineReadiness {
   return { configured: false, source: null };
 }
 
-function engineReadiness(engine: ProseEngine, settings: LlmSettings): EngineReadiness {
+/** Claude is ready on a pool token while the pool can sign its runs in, else on the credential its settings resolve to. */
+async function claudeReadiness(platformId: string, settings: LlmSettings, pool: ClaudePoolDeps): Promise<EngineReadiness> {
+  if (mayUsePool(settings) && (await poolCanSignIn(platformId, pool))) {
+    return { configured: true, source: 'token-pool', auth: 'subscription' };
+  }
+  return readiness(resolveClaudeCredential(settings));
+}
+
+async function engineReadiness(
+  engine: ProseEngine,
+  platformId: string,
+  settings: LlmSettings,
+  pool: ClaudePoolDeps = {},
+): Promise<EngineReadiness> {
   switch (engine) {
     case 'claude':
-      return readiness(resolveClaudeCredential(settings));
+      return claudeReadiness(platformId, settings, pool);
     case 'codex':
       return readiness(resolveCodexCredential(settings));
     case 'gemini':
@@ -395,9 +437,13 @@ function engineReadiness(engine: ProseEngine, settings: LlmSettings): EngineRead
   }
 }
 
-/** True when the engine has a credential of the kind this platform signs it in with. */
-export async function engineConfigured(engine: ProseEngine, platformId: string): Promise<boolean> {
-  return engineReadiness(engine, await llmSettings(platformId)).configured;
+/** True when the engine has a credential of the kind this platform signs it in with, a pool token included. */
+export async function engineConfigured(
+  engine: ProseEngine,
+  platformId: string,
+  pool: ClaudePoolDeps = {},
+): Promise<boolean> {
+  return (await engineReadiness(engine, platformId, await llmSettings(platformId), pool)).configured;
 }
 
 /** What a stage says when its engine has no credential of the kind its platform chose. */
@@ -420,13 +466,12 @@ export function engineNotConfigured(engine: ProseEngine, settings: LlmSettings):
  * Gemini and wrote `gemini-2.5-flash` into its session row. The panel now says
  * so before a single article is queued.
  */
-export async function engineStatus(platformId: string): Promise<EngineStatus> {
+export async function engineStatus(platformId: string, pool: ClaudePoolDeps = {}): Promise<EngineStatus> {
   const settings = await llmSettings(platformId);
-  return {
-    claude: engineReadiness('claude', settings),
-    gemini: engineReadiness('gemini', settings),
-    codex: engineReadiness('codex', settings),
-  };
+  const [claude, gemini, codex] = await Promise.all(
+    (['claude', 'gemini', 'codex'] as const).map((engine) => engineReadiness(engine, platformId, settings, pool)),
+  );
+  return { claude, gemini, codex };
 }
 
 /** Whether a credential is set, and where from. Never its value, nor any part of it. */
@@ -491,17 +536,36 @@ async function savedUsageToken(): Promise<string | null> {
   return isSubscriptionToken(token) ? token : null;
 }
 
-/** Whether this platform's Claude runs are on the subscription token, so its usage hold applies to them. */
+/**
+ * Whether this platform's Claude runs may sign in with a pool token at all:
+ * not when it chose to sign Claude in with an API key. Its rotation switch and
+ * whether the pool can be read decide the rest (./claudePool.ts).
+ */
+function mayUsePool(settings: LlmSettings): boolean {
+  return settings.claude_auth !== 'api_key';
+}
+
+/**
+ * Whether this platform's Claude runs are on a subscription token - a pool
+ * token or the single one - so a usage hold applies to them.
+ */
 export async function claudeUsageApplies(platformId: string): Promise<boolean> {
-  return claudeUsageToken(await llmSettings(platformId)) !== null;
+  const settings = await llmSettings(platformId);
+  return (mayUsePool(settings) && (await rotationEnabled(platformId))) || claudeUsageToken(settings) !== null;
+}
+
+/** The gate's options, with what the token pool touches for a test to stand in for. */
+export interface ClaudeGateOptions extends UsageGateOptions {
+  pool?: ClaudePoolDeps;
 }
 
 /**
  * Whether a Claude run for this platform may start now: always, on an API
- * key; on the subscription token, unless its usage hold is on. A stale
- * reading is checked first (one probe, shared by every caller in the process).
+ * key; with rotation on, while any pool token is free; on the single token,
+ * unless its usage hold is on. Stale readings are checked first (one probe a
+ * token, shared by every caller in the process).
  */
-export async function claudeMayStart(platformId: string, options: UsageGateOptions = {}): Promise<boolean> {
+export async function claudeMayStart(platformId: string, options: ClaudeGateOptions = {}): Promise<boolean> {
   return (await claudeHeldUntil(platformId, options)) === null;
 }
 
@@ -513,16 +577,27 @@ export async function claudeMayStart(platformId: string, options: UsageGateOptio
 export async function waitsForUsageHold(
   platformId: string,
   model: string,
-  options: UsageGateOptions = {},
+  options: ClaudeGateOptions = {},
 ): Promise<boolean> {
   if (engineOf(model) !== 'claude') return false;
   return !(await claudeMayStart(platformId, options));
 }
 
-/** claudeMayStart, as when the hold keeping this platform's Claude runs from starting ends; null when they may start. */
-export async function claudeHeldUntil(platformId: string, options: UsageGateOptions = {}): Promise<Date | null> {
-  const token = claudeUsageToken(await llmSettings(platformId));
-  return token ? usageHoldUntil(token, { savedToken: savedUsageToken, ...options }) : null;
+/**
+ * claudeMayStart, as when the hold keeping this platform's Claude runs from
+ * starting ends; null when they may start. The one check every loop asks
+ * before it claims Claude work. With rotation on it answers from the pool, and
+ * the single token's hold does not stop the platform.
+ */
+export async function claudeHeldUntil(platformId: string, options: ClaudeGateOptions = {}): Promise<Date | null> {
+  const { pool, ...gate } = options;
+  const settings = await llmSettings(platformId);
+  if (mayUsePool(settings)) {
+    const decision = await poolGate(platformId, { needed: gate.needed }, { fetch: gate.fetch, now: gate.now, ...pool });
+    if (decision.route === 'pool') return decision.heldUntil;
+  }
+  const token = claudeUsageToken(settings);
+  return token ? usageHoldUntil(token, { savedToken: savedUsageToken, ...gate }) : null;
 }
 
 /** The subscription's usage and hold for the admin panel, or null when this platform's Claude runs are not on the token. */
@@ -618,15 +693,77 @@ export class UsageTracker {
   }
 }
 
+/** What chat() touches that a test stands in for: the Claude engine, the token pool and the wait between attempts. */
+export interface ChatDeps {
+  claude?: typeof claudeChat;
+  pool?: ClaudePoolDeps;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** How one Claude call signs in, and what a limit or a refusal it meets turns into. */
+interface ClaudeSignIn {
+  credential: ClaudeCredential | null;
+  hooks: ClaudeRunHooks;
+  /** The hold a usage limit the run met becomes; null on an API key, whose cap is the operator's to raise. */
+  afterLimit(limit: ClaudeUsageLimitError): Promise<ClaudeUsageHoldError | null>;
+  /** The hold a refused credential becomes; null where a refusal is an ordinary failure. */
+  afterRejected(err: ClaudeCredentialRejectedError): Promise<ClaudeUsageHoldError | null>;
+}
+
+/**
+ * How this platform's next Claude call signs in: on the pool token chosen for
+ * it while rotation is on, waiting when every pool token is held, else as its
+ * settings say, on the single token or an API key.
+ */
+async function claudeSignIn(platformId: string, settings: LlmSettings, pool: ClaudePoolDeps): Promise<ClaudeSignIn> {
+  if (mayUsePool(settings)) {
+    const choice = await choosePoolToken(platformId, pool);
+    if (choice.kind === 'held') throw new ClaudeUsageHoldError(choice.until, choice.reason);
+    if (choice.kind === 'token') return poolSignIn(platformId, choice, pool);
+  }
+  return singleTokenSignIn(settings);
+}
+
+function poolSignIn(
+  platformId: string,
+  choice: Extract<PoolChoice, { kind: 'token' }>,
+  pool: ClaudePoolDeps,
+): ClaudeSignIn {
+  return {
+    credential: {
+      envName: 'CLAUDE_CODE_OAUTH_TOKEN',
+      value: choice.secret.reveal(),
+      mode: 'subscription',
+      source: 'token-pool',
+    },
+    hooks: { onRateLimit: (info) => void notePoolRunReading(choice, info) },
+    afterLimit: (limit) => holdPoolTokenForLimit(platformId, choice, limit, pool),
+    afterRejected: (err) => rejectPoolToken(platformId, choice, err.httpStatus, pool),
+  };
+}
+
+/** The single token waits out its own hold before a call, and its replies keep its reading fresh. An API key is never held. */
+async function singleTokenSignIn(settings: LlmSettings): Promise<ClaudeSignIn> {
+  const usageToken = claudeUsageToken(settings);
+  if (usageToken) await assertNoUsageHold(usageToken);
+  return {
+    credential: resolveClaudeCredential(settings),
+    hooks: usageToken ? { onRateLimit: (info) => void noteRunReading(info, usageToken) } : {},
+    afterLimit: async (limit) => (usageToken ? usageHoldAfter(limit, usageToken) : null),
+    afterRejected: async () => null,
+  };
+}
+
 function engineChat(
   engine: ProseEngine,
   opts: ChatOptions,
   settings: LlmSettings,
-  claudeHooks: ClaudeRunHooks,
+  signIn: ClaudeSignIn | null,
+  deps: ChatDeps,
 ): Promise<LlmResult> {
   switch (engine) {
     case 'claude':
-      return claudeChat(opts, settings, claudeHooks);
+      return (deps.claude ?? claudeChat)(opts, settings, signIn?.hooks ?? {}, signIn?.credential ?? null);
     case 'codex':
       return codexChat(opts, settings, codexLoginStore);
     case 'gemini':
@@ -637,7 +774,7 @@ function engineChat(
 /** Attempts one chat() makes before giving up. Reported in a timeout message. */
 export const CHAT_ATTEMPTS = 3;
 
-export async function chat(opts: ChatOptions): Promise<LlmResult> {
+export async function chat(opts: ChatOptions, deps: ChatDeps = {}): Promise<LlmResult> {
   const stub = activeModelStub();
   if (stub) {
     const text = await stub({
@@ -656,17 +793,12 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
   }
   const settings = await llmSettings(opts.platformId);
   const engine = engineOf(opts.model);
-  // On the subscription token a Claude call waits out the usage hold instead
-  // of spending a run on a limit it already knows about, and its replies keep
-  // the usage reading fresh. An API key is never held.
-  const usageToken = engine === 'claude' ? claudeUsageToken(settings) : null;
-  if (usageToken) await assertNoUsageHold(usageToken);
-  const claudeHooks: ClaudeRunHooks = usageToken
-    ? { onRateLimit: (info) => void noteRunReading(info, usageToken) }
-    : {};
+  // A Claude call waits out a hold it already knows about instead of spending
+  // a run on it, and its replies keep the token's reading fresh.
+  const signIn = engine === 'claude' ? await claudeSignIn(opts.platformId, settings, deps.pool ?? {}) : null;
   let lastError: unknown;
   for (let attempt = 0; attempt < CHAT_ATTEMPTS; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    if (attempt > 0) await (deps.sleep ?? sleep)(2000 * attempt);
     // What the stage is waiting on, for the message it gets if it never
     // stops waiting. Costs nothing when no stage run is in scope.
     noteLlmCall({
@@ -677,15 +809,21 @@ export async function chat(opts: ChatOptions): Promise<LlmResult> {
       startedAt: Date.now(),
     });
     try {
-      const result = await engineChat(engine, opts, settings, claudeHooks);
+      const result = await engineChat(engine, opts, settings, signIn, deps);
       noteLlmCallEnded();
       return result;
     } catch (err) {
       noteLlmCallEnded();
-      // The limit lasts hours: another attempt now meets it again. On the
-      // token it becomes the hold the work waits out; on an API key it is the
-      // account's own cap, which is the operator's to raise.
-      if (isUsageLimitError(err)) throw usageToken ? await usageHoldAfter(err, usageToken) : err;
+      // The limit lasts hours: another attempt now meets it again. On a
+      // subscription token it becomes the hold the work waits out; on an API
+      // key it is the account's own cap, which is the operator's to raise.
+      if (isUsageLimitError(err)) throw (await signIn?.afterLimit(err)) ?? err;
+      // A refused pool token is skipped from now on and the work handed back
+      // for the next one; anywhere else a refusal is retried as it always was.
+      if (isClaudeCredentialRejected(err)) {
+        const hold = await signIn?.afterRejected(err);
+        if (hold) throw hold;
+      }
       lastError = err;
       // Config errors won't fix themselves — only retry transient failures.
       if (err instanceof Error && /not configured|no credential/i.test(err.message)) throw err;

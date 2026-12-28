@@ -35,6 +35,7 @@ import {
 } from '../lib/productEvents.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
+import type { ClaudePoolDeps } from '../llm/claudePool.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
 import {
   defaultGeminiModel,
@@ -191,7 +192,7 @@ export async function agentModels(platformId: string, agents: readonly string[])
   );
 }
 
-export async function modelFor(agent: string, platformId: string): Promise<string> {
+export async function modelFor(agent: string, platformId: string, pool: ClaudePoolDeps = {}): Promise<string> {
   const settings = await llmSettings(platformId);
   const pick = (await agentModels(platformId, [agent])).get(agent)!;
 
@@ -203,7 +204,7 @@ export async function modelFor(agent: string, platformId: string): Promise<strin
   // Codex is held to the same rule, against the credential kind its platform
   // chose. Gemini still fails at its first call, as it always has.
   const engine = engineOf(pick);
-  if (engine !== 'gemini' && !(await engineConfigured(engine, platformId))) {
+  if (engine !== 'gemini' && !(await engineConfigured(engine, platformId, pool))) {
     throw new Error(`${agent} is set to run on ${pick}. ${engineNotConfigured(engine, settings)}`);
   }
   return pick;
@@ -940,10 +941,11 @@ async function sendBackFromAssembly(article: ArticleRow, ctx: PromptContext, err
   };
 }
 
-/** Overridable seams: the clock, so a test can skip the backoff, and where product events go. */
+/** Overridable seams: the clock, so a test can skip the backoff, where product events go, and the token pool's Vault. */
 export interface StageDeps {
   sleep?: (ms: number) => Promise<void>;
   trackEvent?: (event: AgentEvent) => void;
+  pool?: ClaudePoolDeps;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -996,7 +998,7 @@ async function runStageAttempts(
   let ctx: PromptContext;
   try {
     ctx = await resolvePromptContext(article.platform_id, article.edition_id);
-    model = needsModel(article, stage) ? await modelFor(agent, article.platform_id) : null;
+    model = needsModel(article, stage) ? await modelFor(agent, article.platform_id, deps.pool) : null;
   } catch (err) {
     const message = scrubSecrets(err instanceof Error ? err.message : String(err));
     const { failureClass } = classifyFailure(err);

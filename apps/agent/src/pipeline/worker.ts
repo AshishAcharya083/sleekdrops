@@ -15,19 +15,18 @@
 // lapses is that the process holding it stopped - a redeploy, a memory kill, a
 // scale-in - and that process never got to spend the stage's budget.
 //
-// While the Claude subscription token's usage hold is on (llm/claudeUsage.ts),
-// the claim passes over every queued stage that would run on it and takes the
-// rest - a Gemini stage, a publish - as usual. The stages it passes over stay
-// queued exactly as they are, and the first poll after the hold ends claims
-// them again.
+// While a platform's Claude runs are held (llm/claudeUsage.ts) - on every
+// pool token, or on the single subscription token - the claim passes over each
+// of its queued stages that would run on Claude and takes the rest - a Gemini
+// stage, a publish - as usual. The stages it passes over stay queued exactly
+// as they are, and the first poll after the hold ends claims them again.
 import { randomUUID } from 'node:crypto';
 import { drawsOwnArtwork } from '../agents/imageAgent.js';
 import { config } from '../config.js';
 import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { q } from '../db/pool.js';
-import type { UsageGateOptions } from '../llm/claudeUsage.js';
-import { claudeMayStart, claudeUsageApplies, engineOf } from '../llm/index.js';
+import { claudeMayStart, claudeUsageApplies, engineOf, type ClaudeGateOptions } from '../llm/index.js';
 import { admitClaimed, dropStartedEvents, stageMayStartSql } from './eventWindow.js';
 import { STAGE_LEASE_SECONDS } from './lease.js';
 import { activePlatforms } from './platforms.js';
@@ -127,9 +126,11 @@ async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
 
 /**
  * The stages of these platforms the Claude usage hold keeps waiting: every
- * stage whose model runs on Claude, on a platform whose Claude runs sign in
- * with the subscription token. Empty while there is no hold, and always empty
- * for a platform on an API key.
+ * stage whose model runs on Claude, on a platform whose Claude runs are held -
+ * on the token pool while every pool token is, or on the single subscription
+ * token while it is. Each platform is asked on its own, since one may rotate
+ * across the pool while another runs on the single token. Always empty for a
+ * platform on an API key.
  *
  * A reading older than the freshness allowance is checked first, with one
  * probe - but only when one of these stages is actually queued, so an idle
@@ -137,23 +138,22 @@ async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
  */
 export async function stagesOnClaudeHold(
   platformIds: readonly string[],
-  options: UsageGateOptions = {},
+  options: ClaudeGateOptions = {},
 ): Promise<HeldStage[]> {
-  const onClaude: HeldStage[] = [];
+  const held: HeldStage[] = [];
   for (const platformId of platformIds) {
     if (!(await claudeUsageApplies(platformId))) continue;
     const models = await agentModels(platformId, PROMPT_STAGES.map(modelAgent));
-    for (const stage of PROMPT_STAGES) {
-      if (stage === 'image' && drawsOwnArtwork(platformId)) continue;
-      if (engineOf(models.get(modelAgent(stage)) ?? '') === 'claude') onClaude.push({ platformId, stage });
-    }
+    const onClaude: HeldStage[] = PROMPT_STAGES.filter(
+      (stage) =>
+        !(stage === 'image' && drawsOwnArtwork(platformId)) &&
+        engineOf(models.get(modelAgent(stage)) ?? '') === 'claude',
+    ).map((stage) => ({ platformId, stage }));
+    if (onClaude.length === 0) continue;
+    const open = await claudeMayStart(platformId, { ...options, needed: () => stagesQueued(onClaude) });
+    if (!open) held.push(...onClaude);
   }
-  if (onClaude.length === 0) return [];
-  const open = await claudeMayStart(onClaude[0].platformId, {
-    ...options,
-    needed: () => stagesQueued(onClaude),
-  });
-  return open ? [] : onClaude;
+  return held;
 }
 
 /**

@@ -15,8 +15,8 @@ import { excerpt } from '../lib/excerpt.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { AGENT_EVENTS, trackAgentEvent, type AgentEvent } from '../lib/productEvents.js';
 import { withJobSpan, type JobSpan } from '../lib/telemetry.js';
-import { isClaudeUsageHold, type UsageGateOptions } from '../llm/claudeUsage.js';
-import { claudeMayStart, claudeUsageApplies, engineOf, UsageTracker } from '../llm/index.js';
+import { isClaudeUsageHold } from '../llm/claudeUsage.js';
+import { claudeMayStart, claudeUsageApplies, engineOf, UsageTracker, type ClaudeGateOptions } from '../llm/index.js';
 import { runTopicScout } from '../agents/topicScout.js';
 import { resolvePromptContext } from '../agents/context.js';
 import type { WebSearchDeps } from '../tools/webSearch.js';
@@ -92,7 +92,7 @@ export async function hasPendingScoutRuns(platformId: string): Promise<boolean> 
  * its scout runs on Claude, on the subscription token, and the hold is on. A
  * stale reading is checked first, only when a request is actually queued.
  */
-export async function scoutWaitsForClaude(platformId: string, options: UsageGateOptions = {}): Promise<boolean> {
+export async function scoutWaitsForClaude(platformId: string, options: ClaudeGateOptions = {}): Promise<boolean> {
   if (!(await claudeUsageApplies(platformId))) return false;
   const model = (await agentModels(platformId, ['topic_scout'])).get('topic_scout') ?? '';
   if (engineOf(model) !== 'claude') return false;

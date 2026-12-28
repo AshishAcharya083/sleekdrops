@@ -437,6 +437,41 @@ now** button that sends one probe (`POST /api/settings/claude-usage/check`).
 platform whose Claude runs are not on the token. Neither ever carries the
 token.
 
+### Claude runs rotate across the token pool
+
+Up to five more subscription tokens sit in a pool, so one token at its limit no
+longer stops both sites. The shared setting `claude_token_pool` lists them as
+`{ version: 1, tokens: [{ id, name, enabled, vault_name }] }`, and each value
+lives in a Supabase Vault secret named `sleekdrops_claude_pool_NN`. Only
+`llm/claudePool.ts` reads Vault or that setting (`[agent.claude-token-pool]` in
+`architecture.test.ts`), and an entry naming any other secret is refused and
+logged by its id. Values are read for the run about to sign in and never
+stored, logged, traced or returned.
+
+**Which token a run takes.** Before each Claude call, stale readings of the
+enabled tokens Anthropic has not refused are probed as above. The call then
+takes the token with the least of its fuller window used, keeping the token the
+last run took on a tie. The choice is made under the row lock of
+`claude_pool_usage`, the pool's own usage record keyed by entry id, so a hold
+another process has just written is always seen. A token at
+`CLAUDE_USAGE_HOLD_AT`, at a limit, or told by Anthropic to retry later is held
+until then; one refused with a 401 or 403 is skipped until it is replaced or
+checked again. A run that meets a pool token's limit is handed back once, with
+no attempt counted, and the next free token takes it. With every pool token
+held, Claude work waits for the first one to come free: there is no fallback to
+the single token or to an API key.
+
+**Rotation per site.** Rotation is on for a site unless its `llm` settings row
+says `claude_pool_rotation: false`; nothing in migrations, boot or deploy writes
+that value, and a settings save keeps it, so an explicit off survives
+redeploys. While rotation is on, the single token's hold does not stop the site.
+With rotation off, or when the pool row or Vault cannot be read, the site runs on
+the single token exactly as above, and one line says why, without a value. The
+single token's `claude_usage` record is never read for a pool decision or copied
+into one. A site that signs Claude in with an API key never uses the pool.
+While rotation is on, a usable pool token is enough for Claude stages to start:
+no single token is needed, and admin Settings shows Claude ready from the pool.
+
 ### A missing credential fails loudly
 
 A Claude stage with no token used to fall back to Gemini and log a warning

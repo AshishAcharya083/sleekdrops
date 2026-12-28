@@ -12,6 +12,7 @@ import {
   readingFromRateLimitInfo,
   readUsageHeaders,
   resetFromLimitText,
+  retryAfter,
   UNKNOWN_RESET_HOLD_MS,
   USAGE_PROBE,
   usageTokenId,
@@ -235,6 +236,19 @@ test('a 401 or 403 with no reading says the token is refused; any other status w
     assert.equal(!outcome.ok && outcome.credentialRejected, false, String(status));
     assert.equal(!outcome.ok && outcome.error, `Anthropic answered ${status} with no usage headers`);
   }
+});
+
+test('a retry-after in seconds counts from now, an HTTP date is taken as given, and anything else is no time', () => {
+  assert.equal(retryAfter('120', NOW), '2026-12-12T12:02:00.000Z');
+  assert.equal(retryAfter(' 0 ', NOW), NOW.toISOString());
+  assert.equal(retryAfter('Sat, 12 Dec 2026 12:30:00 GMT', NOW), '2026-12-12T12:30:00.000Z');
+  for (const raw of [null, '', 'soon', '-5', '1.5']) assert.equal(retryAfter(raw, NOW), null, String(raw));
+});
+
+test("a 429 with no reading carries the retry time Anthropic gave, counted from the probe's clock", async () => {
+  const { fetchImpl } = stubFetch(() => new Response('{}', { status: 429, headers: { 'retry-after': '600' } }));
+  const outcome = await probeClaudeUsage(TOKEN, fetchImpl, NOW);
+  assert.equal(!outcome.ok && outcome.retryAt, '2026-12-12T12:10:00.000Z');
 });
 
 test('a probe that cannot reach Anthropic is a failure that names the fault, never the token', async () => {

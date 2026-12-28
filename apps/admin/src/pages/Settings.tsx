@@ -58,6 +58,7 @@ import { PlatformProfileEditor } from './PlatformProfile';
 
 const SOURCE_LABEL: Record<string, string> = {
   'admin-settings': 'set here in Settings',
+  'token-pool': 'from the Claude token pool',
   'env-oauth-token': 'from CLAUDE_CODE_OAUTH_TOKEN',
   'env-api-key': 'from an API key in the environment',
   'env-auth-file': 'from CODEX_AUTH_JSON',

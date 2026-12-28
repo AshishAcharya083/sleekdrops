@@ -1842,3 +1842,69 @@ test('a module that publishes a deal without the deal checks is caught, and one 
   assert.deepEqual(dealCheckProblems({ path: 'api/deals.ts', source: 'await listLiveDeals(id);' }), []);
   assert.deepEqual(dealCheckProblems({ path: DEAL_STORE_MODULE, source: 'await upsertDeal(id, deal);' }), []);
 });
+
+// [agent.claude-token-pool] ---------------------------------------------------
+
+const CLAUDE_POOL_MODULE = 'llm/claudePool.ts';
+
+/** SQL that reaches Supabase Vault: a table or function of the vault schema, however it is spaced or quoted. */
+const VAULT_SQL =
+  /\b(?:FROM|JOIN|INTO|UPDATE|TABLE|SELECT)\s+"?vault"?\s*\.|\bvault\s*\.\s*"?(?:decrypted_secrets|secrets|create_secret|update_secret)\b/gi;
+
+/** The pool setting named outside the pool module: its key as a string, or the constant that holds it. */
+const POOL_SETTING_READ = /['"`]claude_token_pool['"`]|\bCLAUDE_TOKEN_POOL_SETTING\b/g;
+
+function claudePoolBypasses({ path, source }: RepoFile): string[] {
+  if (path === CLAUDE_POOL_MODULE) return [];
+  const vault = [...source.matchAll(VAULT_SQL)].map(
+    (match) =>
+      `[agent.claude-token-pool] ${path} reaches Vault in SQL (${JSON.stringify(match[0])})` +
+      ` - read and write pool token secrets only through ${CLAUDE_POOL_MODULE}`,
+  );
+  const setting = [...source.matchAll(POOL_SETTING_READ)].map(
+    (match) =>
+      `[agent.claude-token-pool] ${path} names the claude_token_pool setting (${match[0]})` +
+      ` - read and change the pool only through ${CLAUDE_POOL_MODULE}`,
+  );
+  return [...vault, ...setting];
+}
+
+test('only the token pool module queries Vault or reads the claude_token_pool setting', async () => {
+  const sources = await productionSources();
+  const poolModule = sources.find(({ path }) => path === CLAUDE_POOL_MODULE);
+  assert.ok(
+    poolModule && claudePoolBypasses({ path: 'llm/other.ts', source: poolModule.source }).length > 0,
+    `[agent.claude-token-pool] ${CLAUDE_POOL_MODULE} no longer reads Vault and the pool setting`,
+  );
+  assert.deepEqual(sources.flatMap(claudePoolBypasses), []);
+});
+
+test('Vault SQL or a pool setting read outside the pool module is caught however it is written, and prose is not', () => {
+  const caught = claudePoolBypasses({
+    path: 'api/server.ts',
+    source: [
+      "await q('SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = $1', [name]);",
+      'await q(`select vault.create_secret($1, $2)`, [value, name]);',
+      "await q('SELECT vault.update_secret(id, $2) FROM vault.secrets WHERE name = $1');",
+      'await q(\'SELECT * FROM "vault"."secrets"\');',
+      "const pool = await getSharedSetting('claude_token_pool', null);",
+      'await q(`UPDATE shared_settings SET value = $1 WHERE key = "claude_token_pool"`);',
+      'const pool = await getSharedSetting(CLAUDE_TOKEN_POOL_SETTING, null);',
+    ].join('\n'),
+  });
+  assert.equal(caught.length, 8);
+  assert.match(caught[0], /^\[agent\.claude-token-pool\] api\/server\.ts reaches Vault in SQL/);
+  assert.match(caught.at(-1) ?? '', /^\[agent\.claude-token-pool\] api\/server\.ts names the claude_token_pool setting/);
+
+  assert.deepEqual(
+    claudePoolBypasses({
+      path: 'llm/index.ts',
+      source: "// The pool's tokens live in Vault.\nconst vault = deps.vault; await vault.read(names);\nconst key = 'claude_token';",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    claudePoolBypasses({ path: CLAUDE_POOL_MODULE, source: "SELECT name FROM vault.decrypted_secrets; 'claude_token_pool'" }),
+    [],
+  );
+});

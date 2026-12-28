@@ -297,6 +297,38 @@ export async function mergeSharedSetting(
   );
 }
 
+/**
+ * Change a JSONB setting shared by every platform under its row lock, creating
+ * the row as `{}` first, so two processes changing it at once cannot put back
+ * what the other wrote. `change` returns the value it was given to leave the
+ * row unwritten. Returns the value before and after.
+ */
+export async function changeSharedSetting<T>(
+  key: string,
+  change: (value: T) => T | Promise<T>,
+): Promise<{ before: T; after: T }> {
+  return withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO shared_settings (key, value, updated_at) VALUES ($1, '{}'::jsonb, now())
+       ON CONFLICT (key) DO NOTHING`,
+      [key],
+    );
+    const { rows } = await client.query<{ value: T }>(
+      'SELECT value FROM shared_settings WHERE key = $1 FOR UPDATE',
+      [key],
+    );
+    const before = rows[0].value;
+    const after = await change(before);
+    if (after !== before) {
+      await client.query('UPDATE shared_settings SET value = $2::jsonb, updated_at = now() WHERE key = $1', [
+        key,
+        JSON.stringify(after),
+      ]);
+    }
+    return { before, after };
+  });
+}
+
 function requirePlatformId(platformId: string): string {
   if (typeof platformId !== 'string' || !platformId.trim()) {
     throw new Error('no platform id given - settings are kept per platform');

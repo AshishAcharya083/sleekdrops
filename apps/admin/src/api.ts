@@ -669,6 +669,7 @@ export interface RebuildResult {
 /** Where an engine or a credential gets its value from. Never the value itself. */
 export type CredentialSource =
   | 'admin-settings'
+  | 'token-pool'
   | 'env-oauth-token'
   | 'env-api-key'
   | 'env-auth-file'
