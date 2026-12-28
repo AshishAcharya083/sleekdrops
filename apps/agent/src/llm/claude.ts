@@ -215,6 +215,28 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
   return new ClaudeUsageLimitError(resetAt);
 }
 
+/**
+ * Anthropic refused the credential the run signed in with (HTTP 401 or 403).
+ * Worded as any other error the run returned; the class is what lets chat()
+ * skip a refused pool token instead of retrying on it.
+ */
+export class ClaudeCredentialRejectedError extends Error {
+  override readonly name = 'ClaudeCredentialRejectedError';
+
+  constructor(
+    readonly httpStatus: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function isClaudeCredentialRejected(err: unknown): err is ClaudeCredentialRejectedError {
+  return (
+    err instanceof ClaudeCredentialRejectedError || (err instanceof Error && err.name === 'ClaudeCredentialRejectedError')
+  );
+}
+
 /** An answer that came in more than one message, of which a run's result has only the last. */
 export class EngineAnswerCutError extends Error {
   override readonly name = 'EngineAnswerCutError';
@@ -273,7 +295,11 @@ export async function readClaudeRun(
       if (message.is_error) {
         if (limitMet() || isUsageLimitText(message.result)) throw usageLimit(limit, message.result);
         const status = message.api_error_status ? ` (HTTP ${message.api_error_status})` : '';
-        throw new Error(`Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`);
+        const text = `Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`;
+        if (message.api_error_status === 401 || message.api_error_status === 403) {
+          throw new ClaudeCredentialRejectedError(message.api_error_status, text);
+        }
+        throw new Error(text);
       }
       if (!message.result) throw new Error('Claude engine returned an empty completion');
       if (answeredIn.size > 1) throw new EngineAnswerCutError();
@@ -304,12 +330,16 @@ export async function readClaudeRun(
   throw new Error('Claude engine ended without a result message');
 }
 
+/**
+ * One Claude run. It signs in with `credential`, a pool token chat() chose,
+ * or else the credential the platform's settings resolve to.
+ */
 export async function claudeChat(
   opts: ChatOptions,
   settings: LlmSettings,
   hooks: ClaudeRunHooks = {},
+  credential: ClaudeCredential | null = resolveClaudeCredential(settings),
 ): Promise<LlmResult> {
-  const credential = resolveClaudeCredential(settings);
   if (!credential) throw new Error(claudeNotConfigured(settings.claude_auth));
 
   // Exactly one Anthropic credential in the child env: an inherited API key
