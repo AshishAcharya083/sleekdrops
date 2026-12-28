@@ -401,6 +401,32 @@ test('a bare /go/ reference with no anchor text at all is stripped', async () =>
   assert.deepEqual(droppedSlugs, ['miele-triflex']);
 });
 
+test('dropping a slug leaves a kept link whose slug starts with it intact', async () => {
+  const echoDot = {
+    ...(oneProduct as unknown as Record<string, unknown>),
+    products: [
+      { name: 'Amazon Echo Dot', brand: 'Amazon', approxPrice: 'A$79',
+        amazonUrl: null, goSlug: 'amazon-echo-dot', notes: '' },
+    ],
+  } as never;
+
+  const { affiliateLinks, body, droppedSlugs } = await runAssembler(
+    ctx,
+    article({
+      research: echoDot,
+      keyword_plan: plan('Transactional'),
+      draft_md:
+        '## Our pick\n\n[Check price on Amazon](/go/amazon) today. ' +
+        'The [Amazon Echo Dot](/go/amazon-echo-dot) is the one to buy.',
+    }),
+  );
+
+  assert.deepEqual(droppedSlugs, ['amazon']);
+  assert.match(body, /\[Amazon Echo Dot\]\(\/go\/amazon-echo-dot\)/);
+  assert.match(body, /Check price on Amazon today\./);
+  assert.deepEqual(affiliateLinks.map((link) => link.slug), ['amazon-echo-dot']);
+});
+
 test('a commercial piece whose only links are healed publishes', async () => {
   // The Z Fold 8 shape: three real products named in the body, a dossier that
   // carries none of them, and a gate that used to fail the piece for it.
@@ -926,6 +952,22 @@ test('on a betting site a /go/ link keeps only the destination staff attached', 
   assert.match(body, /\[Acme Bet\]\(\/go\/acme-bet\)/);
   assert.match(body, /The Ninja Air Fryer and the Shark Detect Pro are not on offer\./);
   assert.doesNotMatch(JSON.stringify(affiliateLinks), /amazon/i);
+});
+
+test('on a betting site dropping a made-up slug keeps the attached link it prefixes', async () => {
+  const { affiliateLinks, body, droppedSlugs } = await runAssembler(
+    bettingCtx,
+    article({
+      research: oneProduct,
+      keyword_plan: plan('Transactional'),
+      draft_md: '## Where to bet\n\n[Acme](/go/acme) and [Acme Bet](/go/acme-bet) both price the match.',
+    }),
+    [bettingOffer],
+  );
+
+  assert.deepEqual(droppedSlugs, ['acme']);
+  assert.match(body, /\[Acme Bet\]\(\/go\/acme-bet\)/);
+  assert.deepEqual(affiliateLinks, [offerLinkRow(bettingOffer, brief.slug)]);
 });
 
 test('on a betting site a transactional piece with no links still assembles', async () => {
