@@ -103,8 +103,12 @@ const callAgent: StageCall = async function (
     }
     case 'assemble': {
       // The same graphics check and repair the pipeline runs, on a copy: nothing it changes is stored.
-      const { assembled } = await assembleWithCheckedGraphics(ctx, article, [], tracker, () =>
-        modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
+      const { assembled } = await assembleWithCheckedGraphics(
+        ctx,
+        article,
+        await offersForArticle(article.id),
+        tracker,
+        () => modelFor(ASSEMBLE_REPAIR_AGENT, article.platform_id),
       );
       return assembled;
     }

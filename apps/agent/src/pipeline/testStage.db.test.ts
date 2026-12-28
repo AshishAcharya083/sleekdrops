@@ -34,8 +34,10 @@ const { stageBudgetSeconds } = await import('./budgets.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { withModelStub } = await import('../llm/modelStub.js');
 const { insertArticle } = await import('../db/testFixtures.js');
+const { saveOffer } = await import('../db/offers.js');
 const { graphicBlockMarkdown, graphicBlocks } = await import('../content/graphics.js');
 
+import type { AssembledArticle } from '../agents/assembler.js';
 import type { ArticleApproval, ArticleRow } from './types.js';
 
 if (reachable) {
@@ -186,4 +188,39 @@ test('a test run of assemble drops a graphic the research cannot back, as the pi
   assert.equal(result.llmCalls, 1, 'the graphic repair call is recorded on the test session');
   const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
   assert.equal(unchanged.draft_md, draft, 'the stored draft keeps its graphic');
+});
+
+test('a test run of assemble links the offers attached to the article, as the pipeline does', { skip }, async () => {
+  const offerUrl = 'https://www.jbhifi.com.au/products/google-pixel-11-pro-256gb';
+  const article = await insertArticle({
+    title: 'Should you pre-order the Pixel 11 Pro?',
+    stage: 'assemble',
+    status: 'failed',
+    outline: JSON.stringify({ ...brief, slug: 'pixel-11-pro-test-stage', tags: ['phones'] }),
+    draft_md: 'The [Google Pixel 11 Pro](/go/pixel-11-pro) is the only one of the three worth the money.',
+  });
+  await saveOffer(article.id, {
+    goSlug: 'pixel-11-pro',
+    productName: 'Google Pixel 11 Pro',
+    url: offerUrl,
+    price: '1699',
+    currency: 'AUD',
+    priceObservedOn: '2026-12-20',
+    preorder: true,
+    releaseDate: '2099-10-02',
+    merchant: 'JB Hi-Fi',
+    source: 'editor',
+    enteredBy: 'operator',
+  });
+
+  const result = await runTestStage(article, 'assemble');
+
+  const { offerSlugs, affiliateLinks } = result.output as AssembledArticle;
+  assert.deepEqual(offerSlugs, ['pixel-11-pro']);
+  assert.equal(affiliateLinks.length, 1);
+  assert.equal(affiliateLinks[0].manual, true);
+  assert.equal(affiliateLinks[0].default_url, offerUrl, 'the offer’s destination, not a search link');
+  const [unchanged] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [article.id]);
+  assert.deepEqual(unchanged, article, 'the article row is untouched');
+  assert.deepEqual([unchanged.stage, unchanged.status], ['assemble', 'failed']);
 });
