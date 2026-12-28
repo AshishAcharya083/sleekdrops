@@ -5,6 +5,12 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** A share of 0-1 as "62%"; a share above zero that rounds to nothing reads "<1%". */
+export function formatShare(share: number): string {
+  if (share > 0 && share < 0.005) return '<1%';
+  return `${Math.round(share * 100)}%`;
+}
+
 /** `text` on one line, cut after a whole word to at most `maxChars` with an ellipsis for the rest. */
 export function excerpt(text: string, maxChars: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();

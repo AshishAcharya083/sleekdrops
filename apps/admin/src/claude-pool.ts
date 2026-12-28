@@ -10,6 +10,7 @@
 import type { ToneBadgeValue } from './components.tsx';
 import type { ClaudePool, ClaudePoolRefusal, ClaudePoolToken, ClaudeUsage, ClaudeUsageWindow } from './api.ts';
 import { usageTime, type UsageClock } from './claude-usage.ts';
+import { formatShare } from './format.ts';
 
 /** A window's share at or above this, below the hold share, reads as nearly full. */
 const NEARLY_FULL = 0.8;
@@ -38,15 +39,16 @@ function meter(label: string, window: ClaudeUsageWindow | null, holdAt: number, 
       ariaLabel: turnedOver ? `The ${label} has reset since the last reading` : `No reading of the ${label} yet`,
     };
   }
-  const share = window.utilization ?? (window.status === 'rejected' ? 1 : null);
-  const percent = share === null ? null : Math.round(Math.min(1, Math.max(0, share)) * 100);
+  const reported = window.utilization ?? (window.status === 'rejected' ? 1 : null);
+  const share = reported === null ? null : Math.min(1, Math.max(0, reported));
+  const shown = share === null ? null : formatShare(share);
   return {
     label,
-    shown: percent === null ? '-' : `${percent}%`,
-    fill: percent ?? 0,
+    shown: shown ?? '-',
+    fill: share === null ? 0 : Math.round(share * 100),
     tone: share !== null && share >= holdAt ? 'full' : share !== null && share >= NEARLY_FULL ? 'warn' : 'ok',
     reset: window.resets_at ? `Resets ${usageTime(window.resets_at, clock)}` : null,
-    ariaLabel: percent === null ? `The ${label} has no share reported` : `${percent}% of the ${label} used`,
+    ariaLabel: shown === null ? `The ${label} has no share reported` : `${shown} of the ${label} used`,
   };
 }
 

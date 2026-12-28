@@ -84,6 +84,12 @@ test('each window shows its share, a bar toned by how full it is, and when it re
 });
 
 test('a window never read, one at its limit with no share and one reset since are each said plainly', () => {
+  const [sliver] = poolMeters(
+    usage({ five_hour: { utilization: 0.003, status: 'allowed', resets_at: '2026-12-28T15:10:00Z' } }),
+    clock,
+  );
+  assert.deepEqual([sliver.shown, sliver.ariaLabel], ['<1%', '<1% of the 5-hour window used']);
+
   const [unread, limited] = poolMeters(
     usage({ five_hour: null, seven_day: { utilization: null, status: 'rejected', resets_at: '2027-01-01T10:00:00Z' } }),
     clock,
