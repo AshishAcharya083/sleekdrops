@@ -437,6 +437,19 @@ export async function choosePoolToken(platformId: string, deps: ClaudePoolDeps =
   return { kind: 'token', id: token.entry.id, name: token.entry.name, secret: token.secret };
 }
 
+/**
+ * Whether a pool token can sign this site's Claude runs in: rotation is on,
+ * the pool and Vault were read, and some token is switched on, refused for
+ * nothing and not refused by Anthropic. A held token counts: its work waits
+ * for it rather than failing.
+ */
+export async function poolCanSignIn(platformId: string, deps: ClaudePoolDeps = {}): Promise<boolean> {
+  const route = await routeFor(platformId, deps);
+  if (route.route === 'legacy') return false;
+  const pool = await readPoolUsage();
+  return signable(route.tokens).some((token) => !stateOf(pool, token).credentialRejected);
+}
+
 /** What the gate says about a site's Claude work. */
 export type PoolGate = { route: 'pool'; heldUntil: Date | null } | { route: 'legacy'; reason: string };
 
@@ -582,6 +595,10 @@ export async function checkPoolToken(id: string, deps: ClaudePoolDeps = {}): Pro
 /** Why a change to the pool was refused. */
 export const POOL_TOKEN_ERROR_CODES = ['invalid_name', 'invalid_token', 'not_found', 'pool_full', 'pool_unreadable', 'unusable'] as const;
 export type PoolTokenErrorCode = (typeof POOL_TOKEN_ERROR_CODES)[number];
+
+export function isPoolTokenErrorCode(value: unknown): value is PoolTokenErrorCode {
+  return typeof value === 'string' && (POOL_TOKEN_ERROR_CODES as readonly string[]).includes(value);
+}
 
 const POOL_TOKEN_ERROR_STATUS: Record<PoolTokenErrorCode, 400 | 404 | 409 | 503> = {
   invalid_name: 400,

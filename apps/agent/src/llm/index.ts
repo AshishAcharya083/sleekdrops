@@ -57,6 +57,7 @@ import type { FoundFactLedger } from '../content/foundFacts.js';
 import { getSetting, getSharedSetting, mergeSetting, mergeSharedSetting, q } from '../db/pool.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { clearSettingsCaches, settingsCache } from '../lib/settingsCache.js';
+import { sleep } from '../lib/sleep.js';
 import { noteLlmCall, noteLlmCallEnded } from './callTrace.js';
 import { GEMINI_NOT_CONFIGURED, geminiChat } from './gemini.js';
 import {
@@ -73,6 +74,7 @@ import {
   choosePoolToken,
   holdPoolTokenForLimit,
   notePoolRunReading,
+  poolCanSignIn,
   poolGate,
   rejectPoolToken,
   rotationEnabled,
@@ -411,10 +413,23 @@ function geminiReadiness(settings: LlmSettings): EngineReadiness {
   return { configured: false, source: null };
 }
 
-function engineReadiness(engine: ProseEngine, settings: LlmSettings): EngineReadiness {
+/** Claude is ready on a pool token while the pool can sign its runs in, else on the credential its settings resolve to. */
+async function claudeReadiness(platformId: string, settings: LlmSettings, pool: ClaudePoolDeps): Promise<EngineReadiness> {
+  if (mayUsePool(settings) && (await poolCanSignIn(platformId, pool))) {
+    return { configured: true, source: 'token-pool', auth: 'subscription' };
+  }
+  return readiness(resolveClaudeCredential(settings));
+}
+
+async function engineReadiness(
+  engine: ProseEngine,
+  platformId: string,
+  settings: LlmSettings,
+  pool: ClaudePoolDeps = {},
+): Promise<EngineReadiness> {
   switch (engine) {
     case 'claude':
-      return readiness(resolveClaudeCredential(settings));
+      return claudeReadiness(platformId, settings, pool);
     case 'codex':
       return readiness(resolveCodexCredential(settings));
     case 'gemini':
@@ -422,9 +437,13 @@ function engineReadiness(engine: ProseEngine, settings: LlmSettings): EngineRead
   }
 }
 
-/** True when the engine has a credential of the kind this platform signs it in with. */
-export async function engineConfigured(engine: ProseEngine, platformId: string): Promise<boolean> {
-  return engineReadiness(engine, await llmSettings(platformId)).configured;
+/** True when the engine has a credential of the kind this platform signs it in with, a pool token included. */
+export async function engineConfigured(
+  engine: ProseEngine,
+  platformId: string,
+  pool: ClaudePoolDeps = {},
+): Promise<boolean> {
+  return (await engineReadiness(engine, platformId, await llmSettings(platformId), pool)).configured;
 }
 
 /** What a stage says when its engine has no credential of the kind its platform chose. */
@@ -447,13 +466,12 @@ export function engineNotConfigured(engine: ProseEngine, settings: LlmSettings):
  * Gemini and wrote `gemini-2.5-flash` into its session row. The panel now says
  * so before a single article is queued.
  */
-export async function engineStatus(platformId: string): Promise<EngineStatus> {
+export async function engineStatus(platformId: string, pool: ClaudePoolDeps = {}): Promise<EngineStatus> {
   const settings = await llmSettings(platformId);
-  return {
-    claude: engineReadiness('claude', settings),
-    gemini: engineReadiness('gemini', settings),
-    codex: engineReadiness('codex', settings),
-  };
+  const [claude, gemini, codex] = await Promise.all(
+    (['claude', 'gemini', 'codex'] as const).map((engine) => engineReadiness(engine, platformId, settings, pool)),
+  );
+  return { claude, gemini, codex };
 }
 
 /** Whether a credential is set, and where from. Never its value, nor any part of it. */
@@ -675,10 +693,11 @@ export class UsageTracker {
   }
 }
 
-/** What chat() touches that a test stands in for: the Claude engine and the token pool. */
+/** What chat() touches that a test stands in for: the Claude engine, the token pool and the wait between attempts. */
 export interface ChatDeps {
   claude?: typeof claudeChat;
   pool?: ClaudePoolDeps;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** How one Claude call signs in, and what a limit or a refusal it meets turns into. */
@@ -779,7 +798,7 @@ export async function chat(opts: ChatOptions, deps: ChatDeps = {}): Promise<LlmR
   const signIn = engine === 'claude' ? await claudeSignIn(opts.platformId, settings, deps.pool ?? {}) : null;
   let lastError: unknown;
   for (let attempt = 0; attempt < CHAT_ATTEMPTS; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    if (attempt > 0) await (deps.sleep ?? sleep)(2000 * attempt);
     // What the stage is waiting on, for the message it gets if it never
     // stops waiting. Costs nothing when no stage run is in scope.
     noteLlmCall({

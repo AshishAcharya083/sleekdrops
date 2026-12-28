@@ -469,6 +469,8 @@ With rotation off, or when the pool row or Vault cannot be read, the site runs o
 the single token exactly as above, and one line says why, without a value. The
 single token's `claude_usage` record is never read for a pool decision or copied
 into one. A site that signs Claude in with an API key never uses the pool.
+While rotation is on, a usable pool token is enough for Claude stages to start:
+no single token is needed, and admin Settings shows Claude ready from the pool.
 
 ### A missing credential fails loudly
 

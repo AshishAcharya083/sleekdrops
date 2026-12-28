@@ -11,7 +11,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
-import { claudePrompt, EngineAnswerCutError, queryOptions, readClaudeRun } from './claude.js';
+import {
+  claudePrompt,
+  ClaudeCredentialRejectedError,
+  EngineAnswerCutError,
+  isClaudeCredentialRejected,
+  queryOptions,
+  readClaudeRun,
+} from './claude.js';
 import { isUsageLimitError } from './claudeUsage.js';
 import { FoundFactLedger } from '../content/foundFacts.js';
 import { READ_PAGE_TOOL, RECORD_FACT_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
@@ -186,6 +193,29 @@ test('an error result that is not the limit is thrown as an error, not returned 
     run(),
   );
   assert.equal(answer.text, 'still answered');
+});
+
+test('an error result Anthropic answered 401 or 403 is a refused credential, and any other status a plain error', async () => {
+  for (const status of [401, 403]) {
+    await assert.rejects(
+      readClaudeRun(stream(result({ is_error: true, api_error_status: status, result: 'Invalid bearer token' })), run()),
+      (err: unknown) => {
+        assert.ok(err instanceof ClaudeCredentialRejectedError);
+        assert.equal(err.httpStatus, status);
+        assert.equal(err.message, `Claude engine returned an error (HTTP ${status}): Invalid bearer token`);
+        return true;
+      },
+    );
+  }
+  for (const status of [400, 500, undefined]) {
+    await assert.rejects(
+      readClaudeRun(stream(result({ is_error: true, api_error_status: status, result: 'API Error' })), run()),
+      (err: unknown) => {
+        assert.ok(err instanceof Error && !isClaudeCredentialRejected(err) && !isUsageLimitError(err), String(status));
+        return true;
+      },
+    );
+  }
 });
 
 test('a failed run with no limit reading keeps its own message', async () => {

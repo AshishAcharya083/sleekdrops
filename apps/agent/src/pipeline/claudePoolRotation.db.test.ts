@@ -189,6 +189,92 @@ test('a job that meets a pool token limit mid-run is handed back once with no at
   assert.equal((await articleRow(article.id)).status, 'done');
 });
 
+test('a job whose pool token Anthropic refuses mid-run is handed back once, and that token is skipped until replaced', { skip }, async () => {
+  const [first, second] = POOL_TOKENS;
+  const { deps, probes } = await stagedPool(POOL_TOKENS.slice(0, 2), (token) => (token === first ? 0.1 : 0.4));
+  const refusal = () => new ClaudeCredentialRejectedError(401, 'Claude engine returned an error (HTTP 401): Invalid bearer token');
+  const engine = claudeEngine((token) => (token === first ? refusal() : null));
+  const completed: string[] = [];
+  const article = await insertArticle({ stage: 'research', status: 'queued' });
+
+  const console = captureConsole(['warn']);
+  try {
+    await runStage((await claimNext(['sleekdrops']))!, researchCalling({ claude: engine.claude, pool: deps }, completed));
+  } finally {
+    console.restore();
+  }
+  assert.deepEqual(engine.signedInWith, [first], 'the refused token is not tried again');
+  assert.equal(console.lines.filter((line) => line.includes('stage re-queued: claude usage hold')).length, 1);
+  const handedBack = await articleRow(article.id);
+  assert.equal(handedBack.status, 'queued');
+  assert.equal(handedBack.stage_attempts, article.stage_attempts, 'no attempt counted');
+  const poolUsage = (await usageRow(claudePool.CLAUDE_POOL_USAGE_SETTING)) as {
+    tokens: Record<string, { credentialRejected?: boolean }>;
+  };
+  assert.equal(poolUsage.tokens['claude-01'].credentialRejected, true);
+  assert.notEqual(poolUsage.tokens['claude-02'].credentialRejected, true);
+
+  const held = await stagesOnClaudeHold(['sleekdrops'], { pool: deps });
+  assert.deepEqual(held, [], 'the other token is free, so the work is claimed again at once');
+  await runStage((await claimNext(['sleekdrops'], held))!, researchCalling({ claude: engine.claude, pool: deps }, completed));
+  await llm.chat({ platformId: 'sleekdrops', model: 'claude-opus-5', prompt: 'p' }, { claude: engine.claude, pool: deps });
+  assert.deepEqual(engine.signedInWith, [first, second, second]);
+  assert.deepEqual(completed, [article.id]);
+  assert.equal((await articleRow(article.id)).status, 'done');
+
+  const replacement = 'sk-ant-oat01-pool-01-replaced-test-only';
+  probes.answer(replacement, () => usageReply({ used: 0.05, resetsAt: inHours(3) }, { used: 0.05, resetsAt: inHours(72) }));
+  await claudePool.replacePoolToken({ id: 'claude-01', token: replacement }, deps);
+  await llm.chat({ platformId: 'sleekdrops', model: 'claude-opus-5', prompt: 'p' }, { claude: engine.claude, pool: deps });
+  assert.equal(engine.signedInWith.at(-1), replacement, 'the replaced token is taken again');
+});
+
+test('a refusal on the single token is retried as it always was, and holds nothing', { skip }, async () => {
+  await claudePool.setRotation('sleekdrops', false);
+  let calls = 0;
+  const engine = claudeEngine(() => (++calls === 1 ? new ClaudeCredentialRejectedError(401, 'Claude engine returned an error (HTTP 401)') : null));
+  const waits: number[] = [];
+  const singleRecord = await usageRow('claude_usage');
+
+  const answer = await llm.chat(
+    { platformId: 'sleekdrops', model: 'claude-opus-5', prompt: 'p' },
+    { claude: engine.claude, sleep: async (ms) => void waits.push(ms) },
+  );
+
+  assert.equal(answer.text, 'researched');
+  assert.deepEqual(engine.signedInWith, [SINGLE_TOKEN, SINGLE_TOKEN]);
+  assert.equal(waits.length, 1);
+  assert.deepEqual(await usageRow('claude_usage'), singleRecord, "the single token's record is untouched");
+});
+
+test('a site with a pool and no single token runs its Claude stages on the pool, and reports Claude ready from it', { skip }, async (t) => {
+  await llm.saveLlmSettings('sleekdrops', { claude_token: '' });
+  clearSettingsCaches();
+  if (await llm.engineConfigured('claude', 'sleekdrops')) {
+    t.skip('a Claude credential is set in the environment, so this site is not without one');
+    return;
+  }
+  const { deps } = await stagedPool();
+  assert.deepEqual((await llm.engineStatus('sleekdrops', deps)).claude, {
+    configured: true,
+    source: 'token-pool',
+    auth: 'subscription',
+  });
+
+  const engine = claudeEngine();
+  const completed: string[] = [];
+  const article = await insertArticle({ stage: 'research', status: 'queued' });
+  await runStage((await claimNext(['sleekdrops']))!, researchCalling({ claude: engine.claude, pool: deps }, completed), {
+    pool: deps,
+  });
+
+  assert.equal((await articleRow(article.id)).status, 'done');
+  assert.ok(POOL_TOKENS.includes(engine.signedInWith[0]), 'the run signed in with a pool token');
+
+  await claudePool.setRotation('sleekdrops', false);
+  assert.equal(await llm.engineConfigured('claude', 'sleekdrops', deps), false, 'with rotation off the pool does not count');
+});
+
 test('with rotation off a site runs on the single token, and turning it on again moves it to the pool', { skip }, async () => {
   const { deps } = await stagedPool();
   await claudePool.setRotation('sleekdrops', false);
