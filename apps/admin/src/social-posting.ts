@@ -173,6 +173,11 @@ export function socialPostingRefusal(refusal: string): { field: SocialPostingFie
   return { field, message: /[.!?]$/.test(sentence) ? sentence : `${sentence}.` };
 }
 
+/** A post type as the panel shows it: 'roundup' → "Roundup". */
+export function postTypeLabel(postType: string): string {
+  return postType.charAt(0).toUpperCase() + postType.slice(1);
+}
+
 /** `values` with `value` ticked or not, in the order the site offers its choices. */
 export function toggleChoice(values: readonly string[], value: string, on: boolean, order: readonly string[]): string[] {
   const next = on ? [...values, value] : values.filter((existing) => existing !== value);

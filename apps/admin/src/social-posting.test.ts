@@ -10,6 +10,7 @@ import {
   isSocialPostingDirty,
   MIN_GAP_MAX_MINUTES,
   postingAwaitsGamblingRules,
+  postTypeLabel,
   socialPostingErrors,
   socialPostingRefusal,
   socialPostingSaveBody,
@@ -39,12 +40,45 @@ const CHOICES: SocialPostingChoices = {
 const saved = fromSocialPosting(SAVED, CHOICES);
 const draft = (patch: Partial<SocialPostingDraft>): SocialPostingDraft => ({ ...saved, ...patch });
 
+// The same literals as apps/agent/src/distribution/socialPosting.test.ts, which
+// pins the agent's copy this form mirrors.
+const LIMITS = { DAILY_LIMIT_MAX: 24, MIN_GAP_MAX_MINUTES: 720, VOICE_NOTES_MAX_CHARS: 500, HASHTAGS_MAX: 30 };
+const VOICE_NOTE_EXAMPLES: Array<[string, 'link' | 'mention' | null]> = [
+  ['See https://example.org for tone', 'link'],
+  ['Like sleekdrops.com.au does', 'link'],
+  ['Ask hello@shop.com', 'link'],
+  ['Write like @someone', 'mention'],
+  ['Plain and dry. Lead with the one thing it found.', null],
+];
+const HASHTAG_EXAMPLES: Array<[string, boolean]> = [
+  ['Tech_2026', true],
+  ['café', true],
+  ['not-ok', false],
+  ['deals!', false],
+];
+
 test('the limits match the ones the agent refuses a save over', () => {
-  // Mirrored in apps/agent/src/distribution/socialPosting.ts, whose test pins the same literals.
-  assert.deepEqual(
-    { DAILY_LIMIT_MAX, MIN_GAP_MAX_MINUTES, VOICE_NOTES_MAX_CHARS, HASHTAGS_MAX },
-    { DAILY_LIMIT_MAX: 24, MIN_GAP_MAX_MINUTES: 720, VOICE_NOTES_MAX_CHARS: 500, HASHTAGS_MAX: 30 },
-  );
+  assert.deepEqual({ DAILY_LIMIT_MAX, MIN_GAP_MAX_MINUTES, VOICE_NOTES_MAX_CHARS, HASHTAGS_MAX }, LIMITS);
+});
+
+test('voice notes with a link or an @mention are marked as the agent refuses them', () => {
+  const expected = { link: /links/, mention: /@mentions/ };
+  for (const [notes, refused] of VOICE_NOTE_EXAMPLES) {
+    const marked = socialPostingErrors(draft({ voice_notes: notes })).voice_notes;
+    if (refused === null) assert.equal(marked, undefined, notes);
+    else assert.match(marked ?? '', expected[refused], notes);
+  }
+});
+
+test('a hashtag is accepted or marked as the agent decides', () => {
+  for (const [tag, accepted] of HASHTAG_EXAMPLES) {
+    const marked = socialPostingErrors(draft({ hashtags: `#${tag}` })).hashtags;
+    assert.equal(marked === undefined, accepted, tag);
+  }
+});
+
+test('a post type reads with a capital first letter', () => {
+  assert.equal(postTypeLabel('roundup'), 'Roundup');
 });
 
 test('posting hours run from 00:00 to 24:00 on the hour', () => {
@@ -107,9 +141,6 @@ test('each field the agent would refuse is marked before anything is sent', () =
     [{ min_gap_minutes: '721' }, 'min_gap_minutes', /0 to 720/],
     [{ min_gap_minutes: '-5' }, 'min_gap_minutes', /0 to 720/],
     [{ voice_notes: 'x'.repeat(502) }, 'voice_notes', /^2 characters over the 500 limit\.$/],
-    [{ voice_notes: 'See https://example.org for tone' }, 'voice_notes', /links/],
-    [{ voice_notes: 'Like sleekdrops.com.au does' }, 'voice_notes', /links/],
-    [{ voice_notes: 'Write like @someone' }, 'voice_notes', /@mentions/],
     [{ hashtags: '#good #not-ok' }, 'hashtags', /"not-ok" does not fit/],
     [{ hashtags: Array.from({ length: 31 }, (_, i) => `#t${i}`).join(' ') }, 'hashtags', /At most 30/],
   ];
@@ -118,10 +149,6 @@ test('each field the agent would refuse is marked before anything is sent', () =
     assert.match(errors[field] ?? '', message, `${JSON.stringify(patch)} marks ${field}`);
     assert.equal(Object.keys(errors).length, 1, `${JSON.stringify(patch)} marks only ${field}`);
   }
-});
-
-test('an email address in the voice notes is a link, not a mention', () => {
-  assert.match(socialPostingErrors(draft({ voice_notes: 'Ask hello@shop.com' })).voice_notes ?? '', /links/);
 });
 
 test('the save body carries numbers, and hashtags without their # once each', () => {

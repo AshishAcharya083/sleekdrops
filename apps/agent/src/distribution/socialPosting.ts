@@ -48,11 +48,15 @@ export interface SocialPostingChoices {
 }
 
 export const DEFAULT_POSTING_TIME_ZONE = 'Australia/Melbourne';
+// Mirrors apps/admin/src/social-posting.ts (DAILY_LIMIT_MAX, MIN_GAP_MAX_MINUTES,
+// VOICE_NOTES_MAX_CHARS, HASHTAGS_MAX and the LINK, MENTION and HASHTAG
+// patterns); both sides' tests pin the same literal examples.
 export const DAILY_LIMIT_MAX = 24;
 export const MIN_GAP_MAX_MINUTES = 720;
 export const VOICE_NOTES_MAX_CHARS = 500;
 export const HASHTAGS_MAX = 30;
 
+export const SOCIAL_POSTING_BODY_ERROR = 'send the whole setup as a JSON object';
 export const TIME_ZONE_ERROR = 'not a time zone - use a name like Australia/Melbourne';
 export const POSTING_HOURS_ERROR = 'posting must start before it ends';
 export const DAILY_LIMIT_ERROR = `must be a whole number from 1 to ${DAILY_LIMIT_MAX}`;
@@ -120,46 +124,49 @@ const HASHTAG = /^[\p{L}\p{N}_]+$/u;
 const hourSchema = (max: number) => z.number().int().min(0).max(max);
 
 /** The fields that stand without knowing the site. */
-const baseSchema = z.object({
-  post_types: z.array(z.string()),
-  categories: z.array(z.string()),
-  time_zone: z
-    .string()
-    .trim()
-    .transform((value, ctx) => {
-      const zone = canonicalTimeZone(value);
-      if (zone === null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: TIME_ZONE_ERROR });
-        return z.NEVER;
-      }
-      return zone;
-    }),
-  start_hour: hourSchema(23),
-  end_hour: hourSchema(24).refine((hour) => hour >= 1, { message: 'must be from 1 to 24' }),
-  daily_limit: z.number({ message: DAILY_LIMIT_ERROR }).int(DAILY_LIMIT_ERROR).min(1, DAILY_LIMIT_ERROR).max(DAILY_LIMIT_MAX, DAILY_LIMIT_ERROR),
-  min_gap_minutes: z
-    .number({ message: MIN_GAP_ERROR })
-    .int(MIN_GAP_ERROR)
-    .min(0, MIN_GAP_ERROR)
-    .max(MIN_GAP_MAX_MINUTES, MIN_GAP_ERROR),
-  voice_notes: z
-    .string()
-    .trim()
-    .max(VOICE_NOTES_MAX_CHARS, VOICE_NOTES_LENGTH_ERROR)
-    .refine((notes) => !LINK.test(notes), { message: VOICE_NOTES_LINK_ERROR })
-    .refine((notes) => !MENTION.test(notes), { message: VOICE_NOTES_MENTION_ERROR }),
-  hashtags: z
-    .array(
-      z
-        .string()
-        .trim()
-        .transform((tag) => tag.replace(/^#/, ''))
-        .refine((tag) => HASHTAG.test(tag), { message: HASHTAG_ERROR }),
-    )
-    .max(HASHTAGS_MAX, HASHTAGS_COUNT_ERROR)
-    .transform((tags) => [...new Set(tags)]),
-  hashtag_networks: z.array(z.string()),
-});
+const baseSchema = z.object(
+  {
+    post_types: z.array(z.string()),
+    categories: z.array(z.string()),
+    time_zone: z
+      .string()
+      .trim()
+      .transform((value, ctx) => {
+        const zone = canonicalTimeZone(value);
+        if (zone === null) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: TIME_ZONE_ERROR });
+          return z.NEVER;
+        }
+        return zone;
+      }),
+    start_hour: hourSchema(23),
+    end_hour: hourSchema(24).refine((hour) => hour >= 1, { message: 'must be from 1 to 24' }),
+    daily_limit: z.number({ message: DAILY_LIMIT_ERROR }).int(DAILY_LIMIT_ERROR).min(1, DAILY_LIMIT_ERROR).max(DAILY_LIMIT_MAX, DAILY_LIMIT_ERROR),
+    min_gap_minutes: z
+      .number({ message: MIN_GAP_ERROR })
+      .int(MIN_GAP_ERROR)
+      .min(0, MIN_GAP_ERROR)
+      .max(MIN_GAP_MAX_MINUTES, MIN_GAP_ERROR),
+    voice_notes: z
+      .string()
+      .trim()
+      .max(VOICE_NOTES_MAX_CHARS, VOICE_NOTES_LENGTH_ERROR)
+      .refine((notes) => !LINK.test(notes), { message: VOICE_NOTES_LINK_ERROR })
+      .refine((notes) => !MENTION.test(notes), { message: VOICE_NOTES_MENTION_ERROR }),
+    hashtags: z
+      .array(
+        z
+          .string()
+          .trim()
+          .transform((tag) => tag.replace(/^#/, ''))
+          .refine((tag) => HASHTAG.test(tag), { message: HASHTAG_ERROR }),
+      )
+      .max(HASHTAGS_MAX, HASHTAGS_COUNT_ERROR)
+      .transform((tags) => [...new Set(tags)]),
+    hashtag_networks: z.array(z.string()),
+  },
+  { message: SOCIAL_POSTING_BODY_ERROR },
+);
 
 function memberOf(allowed: readonly string[], message: string) {
   return (values: readonly string[], ctx: z.RefinementCtx, field: keyof SocialPosting) => {
@@ -218,9 +225,22 @@ export async function saveSocialPosting(platformId: string, setting: SocialPosti
   return setting;
 }
 
-/** Why an article is not shared on the site's channels, or null when it is. */
-export type SocialPostingSkip = { field: 'post_type' | 'category'; value: string };
+/** The article fields a site's setup filters on. */
+export const SOCIAL_POSTING_FILTERS = ['post_type', 'category'] as const;
 
+export type SocialPostingFilter = (typeof SOCIAL_POSTING_FILTERS)[number];
+
+export function isSocialPostingFilter(value: unknown): value is SocialPostingFilter {
+  return typeof value === 'string' && (SOCIAL_POSTING_FILTERS as readonly string[]).includes(value);
+}
+
+/** Why an article is not shared on the site's channels. */
+export interface SocialPostingSkip {
+  field: SocialPostingFilter;
+  value: string;
+}
+
+/** The skip for an article the setup leaves out, or null when it is shared. */
 export function socialPostingSkip(
   setting: Pick<SocialPosting, 'post_types' | 'categories'>,
   article: { post_type: string; category: string },

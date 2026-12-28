@@ -253,15 +253,18 @@ export function isEnqueueSkip(value: unknown): value is EnqueueSkip {
   return typeof value === 'string' && (ENQUEUE_SKIPS as readonly string[]).includes(value);
 }
 
-/** What one publish pass did to the queue. */
-export interface EnqueueOutcome {
+interface EnqueueCounts {
   created: number;
   alreadyQueued: number;
-  /** Why nothing was queued, when nothing was. */
-  skipped: EnqueueSkip | null;
-  /** The choice the site's social posting setup left unselected, when `skipped` is 'filtered'. */
-  filter?: SocialPostingSkip;
 }
+
+/**
+ * What one publish pass did to the queue. `skipped` says why nothing was
+ * queued, when nothing was; a 'filtered' skip names the choice the site's
+ * social posting setup left unselected.
+ */
+export type EnqueueOutcome = EnqueueCounts &
+  ({ skipped: Exclude<EnqueueSkip, 'filtered'> | null } | { skipped: 'filtered'; filter: SocialPostingSkip });
 
 export interface EnqueueOptions {
   /**
@@ -270,6 +273,11 @@ export interface EnqueueOptions {
    * `dispatchContentUpdated` is behind, read off the same value.
    */
   postStatus: 'published' | 'draft';
+}
+
+/** The clock a queued item's slot is read against, for a test that fixes it. */
+export interface EnqueueDeps {
+  now?: () => Date;
 }
 
 /**
@@ -322,8 +330,8 @@ export async function channelPostTimes(
 }
 
 /** When a new item on this channel is due: the next slot its site's posting window leaves free. */
-async function queuedSlot(window: PostingWindow, channelConnectionId: string): Promise<Date> {
-  return nextPostingSlot(window, await channelPostTimes(channelConnectionId, { queued: true }));
+async function queuedSlot(window: PostingWindow, channelConnectionId: string, deps: EnqueueDeps): Promise<Date> {
+  return nextPostingSlot(window, await channelPostTimes(channelConnectionId, { queued: true }), deps);
 }
 
 /**
@@ -335,8 +343,9 @@ async function queuedSlot(window: PostingWindow, channelConnectionId: string): P
 export async function enqueuePublishedArticle(
   article: DistributableArticle,
   options: EnqueueOptions,
+  deps: EnqueueDeps = {},
 ): Promise<EnqueueOutcome> {
-  const none: EnqueueOutcome = { created: 0, alreadyQueued: 0, skipped: null };
+  const none = { created: 0, alreadyQueued: 0 } as const;
   if (options.postStatus !== 'published') return { ...none, skipped: 'draft' };
   if (!article.slug) return { ...none, skipped: 'no-slug' };
   const row = await articleRow(article);
@@ -375,7 +384,7 @@ export async function enqueuePublishedArticle(
   for (const connection of connections) {
     const placement = placements.get(connection.provider)!;
     const payload = renderPayload(article, target, connection.provider, placement);
-    const scheduledAt = await queuedSlot(setting, connection.id);
+    const scheduledAt = await queuedSlot(setting, connection.id, deps);
     let rows: Array<{ id: string }>;
     try {
       rows = await q<{ id: string }>(
@@ -440,11 +449,15 @@ export function describeEnqueue(outcome: EnqueueOutcome): string {
     case 'disabled':
       return 'distribution disabled';
     case 'filtered':
-      return outcome.filter?.field === 'category'
+      return outcome.filter.field === 'category'
         ? `not distributed (category ${outcome.filter.value} not selected)`
-        : `not distributed (post type ${outcome.filter?.value} not selected)`;
-    default:
+        : `not distributed (post type ${outcome.filter.value} not selected)`;
+    case null:
       break;
+    default: {
+      const unhandled: never = outcome;
+      throw new Error(`no description for enqueue outcome ${JSON.stringify(unhandled)}`);
+    }
   }
   const already =
     outcome.alreadyQueued > 0 ? `, ${outcome.alreadyQueued} already queued` : '';

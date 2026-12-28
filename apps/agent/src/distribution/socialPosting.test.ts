@@ -14,6 +14,7 @@ const {
   MIN_GAP_ERROR,
   parseSocialPostingUpdate,
   POSTING_HOURS_ERROR,
+  SOCIAL_POSTING_BODY_ERROR,
   socialPostingSkip,
   SocialPostingError,
   TIME_ZONE_ERROR,
@@ -25,12 +26,25 @@ const {
   VOICE_NOTES_MENTION_ERROR,
 } = await import('./socialPosting.js');
 
+// The same literals as apps/admin/src/social-posting.test.ts, which pins the
+// admin form's mirrored copy.
+const LIMITS = { DAILY_LIMIT_MAX: 24, MIN_GAP_MAX_MINUTES: 720, VOICE_NOTES_MAX_CHARS: 500, HASHTAGS_MAX: 30 };
+const VOICE_NOTE_EXAMPLES: Array<[string, 'link' | 'mention' | null]> = [
+  ['See https://example.org for tone', 'link'],
+  ['Like sleekdrops.com.au does', 'link'],
+  ['Ask hello@shop.com', 'link'],
+  ['Write like @someone', 'mention'],
+  ['Plain and dry. Lead with the one thing it found.', null],
+];
+const HASHTAG_EXAMPLES: Array<[string, boolean]> = [
+  ['Tech_2026', true],
+  ['café', true],
+  ['not-ok', false],
+  ['deals!', false],
+];
+
 test('the limits match the ones the admin form checks before it saves', () => {
-  // Mirrored in apps/admin/src/social-posting.ts, whose test pins the same literals.
-  assert.deepEqual(
-    { DAILY_LIMIT_MAX, MIN_GAP_MAX_MINUTES, VOICE_NOTES_MAX_CHARS, HASHTAGS_MAX },
-    { DAILY_LIMIT_MAX: 24, MIN_GAP_MAX_MINUTES: 720, VOICE_NOTES_MAX_CHARS: 500, HASHTAGS_MAX: 30 },
-  );
+  assert.deepEqual({ DAILY_LIMIT_MAX, MIN_GAP_MAX_MINUTES, VOICE_NOTES_MAX_CHARS, HASHTAGS_MAX }, LIMITS);
 });
 
 const SITE = { postTypes: ['article', 'guide', 'roundup'], categories: ['Tech', 'Home'] };
@@ -99,9 +113,6 @@ test('each refused field is named in the refusal', () => {
     [{ min_gap_minutes: -1 }, `min_gap_minutes: ${MIN_GAP_ERROR}`],
     [{ min_gap_minutes: 721 }, `min_gap_minutes: ${MIN_GAP_ERROR}`],
     [{ voice_notes: 'a'.repeat(501) }, `voice_notes: ${VOICE_NOTES_LENGTH_ERROR}`],
-    [{ voice_notes: 'Point readers to https://example.com first.' }, `voice_notes: ${VOICE_NOTES_LINK_ERROR}`],
-    [{ voice_notes: 'Mention sleekdrops.com.au in every caption.' }, `voice_notes: ${VOICE_NOTES_LINK_ERROR}`],
-    [{ voice_notes: 'Always tag @sleekdrops.' }, `voice_notes: ${VOICE_NOTES_MENTION_ERROR}`],
     [{ hashtags: ['best deals'] }, `hashtags.0: ${HASHTAG_ERROR}`],
     [{ hashtags: ['ok', 'aussie-deals'] }, `hashtags.1: ${HASHTAG_ERROR}`],
     [{ hashtags: Array.from({ length: 31 }, (_, n) => `tag${n}`) }, `hashtags: ${HASHTAGS_COUNT_ERROR}`],
@@ -110,6 +121,25 @@ test('each refused field is named in the refusal', () => {
     [{ hashtag_networks: ['tiktok'] }, `hashtag_networks.0: ${UNKNOWN_NETWORK_ERROR}`],
   ];
   for (const [fields, expected] of cases) assert.equal(refusal(fields), expected, JSON.stringify(fields));
+});
+
+test('voice notes with a link or an @mention are refused as the admin form refuses them', () => {
+  const expected = { link: `voice_notes: ${VOICE_NOTES_LINK_ERROR}`, mention: `voice_notes: ${VOICE_NOTES_MENTION_ERROR}` };
+  for (const [notes, refused] of VOICE_NOTE_EXAMPLES) {
+    if (refused === null) assert.equal(parseSocialPostingUpdate({ ...VALID, voice_notes: notes }, SITE).voice_notes, notes);
+    else assert.equal(refusal({ voice_notes: notes }), expected[refused], notes);
+  }
+});
+
+test('a hashtag is accepted or refused as the admin form decides', () => {
+  for (const [tag, accepted] of HASHTAG_EXAMPLES) {
+    if (accepted) assert.deepEqual(parseSocialPostingUpdate({ ...VALID, hashtags: [tag] }, SITE).hashtags, [tag]);
+    else assert.equal(refusal({ hashtags: [tag] }), `hashtags.0: ${HASHTAG_ERROR}`, tag);
+  }
+});
+
+test('a body that is not an object is refused as a whole', () => {
+  assert.throws(() => parseSocialPostingUpdate(null, SITE), { message: SOCIAL_POSTING_BODY_ERROR });
 });
 
 test('the limits themselves are allowed', () => {

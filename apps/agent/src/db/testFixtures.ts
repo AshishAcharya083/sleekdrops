@@ -237,6 +237,23 @@ export async function insertPeakOddsBeforeBetting(): Promise<void> {
   );
 }
 
+/**
+ * An active channel_connections row for `provider` on `platformId`, with a
+ * unique account id and a token reference no secret answers to.
+ */
+export async function insertChannelConnection(
+  platformId: string,
+  provider: string,
+  tokenRef = `${provider}-token`,
+): Promise<string> {
+  const [row] = await q<{ id: string }>(
+    `INSERT INTO channel_connections (platform_id, provider, external_account_id, token_ref)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [platformId, provider, `account-${randomUUID().slice(0, 8)}`, tokenRef],
+  );
+  return row.id;
+}
+
 /** A posting window open at every hour, with room for every post a suite makes. */
 export const OPEN_POSTING_WINDOW: Readonly<
   Pick<SocialPosting, 'time_zone' | 'start_hour' | 'end_hour' | 'daily_limit' | 'min_gap_minutes'>

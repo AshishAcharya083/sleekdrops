@@ -72,12 +72,19 @@ const MAX_ITEMS_PER_TICK = 5;
  *
  * 'waiting' is the readiness gate still closed, or an unspent wait for a hold
  * or a network allowance; 'scheduled' an item put back for the next slot its
- * site's posting hours, daily limit and gap leave free; 'retry' a spent attempt that has more, 'blocked' a
- * connection that cannot post at all until an operator acts, 'held' an item a
- * provider's ladder parked for one. Returned rather than only logged so the
- * loop is testable without reading the database back.
+ * site's posting hours, daily limit and gap leave free; 'retry' a spent
+ * attempt that has more, 'blocked' a connection that cannot post at all until
+ * an operator acts, 'held' an item a provider's ladder parked for one.
+ * Returned rather than only logged so the loop is testable without reading the
+ * database back.
  */
-export type ItemOutcome = 'posted' | 'waiting' | 'scheduled' | 'retry' | 'failed' | 'blocked' | 'held';
+export const ITEM_OUTCOMES = ['posted', 'waiting', 'scheduled', 'retry', 'failed', 'blocked', 'held'] as const;
+
+export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
+
+export function isItemOutcome(value: unknown): value is ItemOutcome {
+  return typeof value === 'string' && (ITEM_OUTCOMES as readonly string[]).includes(value);
+}
 
 /** Everything the loop touches that a test needs to stand in for. */
 export interface DistributionDeps {

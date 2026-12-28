@@ -63,6 +63,7 @@ import {
   hourLabel,
   isSocialPostingDirty,
   postingAwaitsGamblingRules,
+  postTypeLabel,
   socialPostingErrors,
   socialPostingRefusal,
   socialPostingSaveBody,
@@ -1006,6 +1007,7 @@ function SocialPostingSection({
             id={ids.postTypes}
             legend="Post types"
             choices={form.choices.post_types}
+            label={postTypeLabel}
             selected={form.draft.post_types}
             error={fieldError('post_types')}
             onChange={(post_types) => onEdit({ post_types })}
@@ -1134,7 +1136,7 @@ function SocialPostingSection({
                 className="input"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="#deals #buyingguide"
+                placeholder="#hashtag"
                 value={form.draft.hashtags}
                 onChange={(e) => onEdit({ hashtags: e.target.value })}
                 onBlur={() => onTouch('hashtags')}
