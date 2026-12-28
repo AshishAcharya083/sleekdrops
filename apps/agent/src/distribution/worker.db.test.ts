@@ -13,6 +13,7 @@ import { poolSkip } from '../db/testProbe.js';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { claimNextItem, enqueuePublishedArticle, getItem, retryDelaySeconds, MAX_POST_ATTEMPTS } =
   await import('./queue.js');
@@ -28,7 +29,10 @@ import type { DistributableArticle, DistributionItem, PostReceipt, SocialProvide
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 const TOKEN = 'stub-access-token-9f3c1a';
 const TOKEN_REF = 'channel-stub-worker-token';

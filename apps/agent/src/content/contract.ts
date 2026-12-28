@@ -88,6 +88,36 @@ export function dayStartsAt(day: string, timeZone: string): Date {
   return new Date(midnightUtc - zoneOffsetMs(timeZone, new Date(guess)));
 }
 
+/**
+ * The moment the clocks in `timeZone` reach `hour` (0 to 24) on a calendar day
+ * (YYYY-MM-DD). Hour 24 is the next day's midnight. An hour the clocks skip on
+ * a daylight-saving change reads as the first moment after the jump.
+ */
+export function hourStartsAt(day: string, hour: number, timeZone: string): Date {
+  if (hour >= 24) return dayStartsAt(nextCalendarDay(day), timeZone);
+  const [year, month, date] = day.split('-').map(Number);
+  const wallUtc = Date.UTC(year, month - 1, date, hour);
+  const guess = wallUtc - zoneOffsetMs(timeZone, new Date(wallUtc));
+  return new Date(wallUtc - zoneOffsetMs(timeZone, new Date(guess)));
+}
+
+/** The calendar day after `day` (YYYY-MM-DD), whatever zone the day is reckoned in. */
+export function nextCalendarDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, date + 1));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
+}
+
+/** `value`'s canonical IANA name (e.g. "Australia/Melbourne"), or null when it names no time zone. */
+export function canonicalTimeZone(value: string): string | null {
+  try {
+    return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
 /** Today in Australia/Sydney: SleekDrops' day, for the callers that are not yet platform-aware. */
 export function todayInSydney(): string {
   return todayIn('Australia/Sydney');

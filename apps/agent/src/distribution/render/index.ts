@@ -12,10 +12,13 @@
 // A provider therefore reads the payload and sends it. It never writes copy.
 import { createLogger } from '../../lib/log.js';
 import { MONETISED_INTENTS } from '../../content/contract.js';
+import { loadPlatform } from '../../platform/registry.js';
 import { expectedOpenGraph, storeRenderedPayload, taggedUrl, type SiteTarget } from '../queue.js';
+import { socialPostingFor, type SocialPosting } from '../socialPosting.js';
 import { channelSpec, placementFor, type ChannelSpec } from './channels.js';
 import {
   AFFILIATE_DISCLOSURE,
+  appendHashtags,
   composeCaption,
   composeLinkInBioCaption,
   FIRST_COMMENT_CUE,
@@ -48,9 +51,18 @@ export { resolveImage, SOCIAL_CARD_SIZE, type ImageDeps, type ImageStrategy } fr
 
 const log = createLogger('distribution');
 
+/** The parts of a site's social posting setup its captions are written with. */
+export type CaptionStyle = Pick<SocialPosting, 'voice_notes' | 'hashtags' | 'hashtag_networks'>;
+
 export interface RenderDeps extends ImageDeps {
   /** The copy call. A stub here is what makes the slop ladder testable. */
   writeCopy?: CopyWriter;
+  /** The site's caption style, read from its social posting setup unless a test gives one. */
+  captionStyleFor?: (platformId: string) => Promise<CaptionStyle>;
+}
+
+async function savedCaptionStyle(platformId: string): Promise<CaptionStyle> {
+  return socialPostingFor(await loadPlatform(platformId));
 }
 
 /**
@@ -99,6 +111,7 @@ export async function render(
   const disclosure = needsDisclosure(article) ? AFFILIATE_DISCLOSURE : null;
   const bodyUrl = spec.linkInBio || resolved === 'in_body' ? url : null;
 
+  const style = await (deps.captionStyleFor ?? savedCaptionStyle)(article.platform_id);
   const frontmatter = article.frontmatter ?? {};
   const copy = await writeHeadline(
     {
@@ -108,12 +121,31 @@ export async function render(
       keyword: article.keyword_plan?.primaryKeyword ?? '',
       channel: spec,
       budget: headlineBudget(spec, { cue, disclosure, url: bodyUrl }),
+      voiceNotes: style.voice_notes,
     },
     deps.writeCopy ?? modelWriter,
   );
   const headline = spec.tagLimits ? withinTagLimits(copy.headline, spec.tagLimits) : copy.headline;
 
-  log.info('rendered social copy', {
+  const composed = spec.linkInBio
+    ? composeLinkInBioCaption({ headline, disclosure, url })
+    : composeCaption({ headline, cue, disclosure, url: bodyUrl });
+  const tagged = style.hashtag_networks.includes(spec.name)
+    ? appendHashtags(composed, style.hashtags, spec)
+    : { caption: composed, dropped: [] };
+  const logger = deps.log ?? log;
+  if (tagged.dropped.length > 0) {
+    logger.info('hashtags dropped for want of room', {
+      platform_id: article.platform_id,
+      article_id: article.id,
+      slug,
+      channel: spec.name,
+      dropped: tagged.dropped.length,
+      kept: style.hashtags.length - tagged.dropped.length,
+    });
+  }
+
+  logger.info('rendered social copy', {
     slug,
     channel: spec.name,
     copy: copy.source,
@@ -123,9 +155,7 @@ export async function render(
   });
 
   return {
-    caption: spec.linkInBio
-      ? composeLinkInBioCaption({ headline, disclosure, url })
-      : composeCaption({ headline, cue, disclosure, url: bodyUrl }),
+    caption: tagged.caption,
     url,
     placement: resolved,
     commentText: spec.supportsFirstComment ? url : null,

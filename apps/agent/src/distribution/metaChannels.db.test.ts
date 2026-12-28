@@ -34,7 +34,7 @@ const { pool, q } = await withEnv(
 );
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { insertArticle } = await import('../db/testFixtures.js');
+const { insertArticle, openPostingWindow } = await import('../db/testFixtures.js');
 const { executeStage } = await import('../pipeline/runner.js');
 const { UsageTracker } = await import('../llm/index.js');
 const { createApp } = await import('../api/server.js');
@@ -167,7 +167,9 @@ const livePage = {
 before(async () => {
   if (!reachable) return;
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
 });
 
 after(async () => {

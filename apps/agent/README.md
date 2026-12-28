@@ -790,6 +790,44 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   has confirmed its Facebook Page is age-restricted to 18+ and
   country-restricted to the audiences it serves; only then should its
   `distribution_enabled` be set to `true`.
+- **Social posting setup.** Each platform's `social_posting` setting (one
+  keyed settings row, read over defaults by `distribution/socialPosting.ts`)
+  says what it posts, when and how: the post types and categories it shares,
+  its time zone and posting hours, a daily limit per account, a minimum gap
+  between posts on one account, voice notes for its captions, hashtags and the
+  networks they go on. A platform that never saved one posts every post type
+  and category, 07:00-21:00 Australia/Melbourne, at most 4 a day per account,
+  90 minutes apart, with no voice notes and no hashtags (Instagram chosen for
+  when some are added). `GET`/`PUT /api/distribution/social-posting` read and
+  save it for the signed-in platform, with the choices it may pick from: post
+  types from its brand profile, its own categories and the networks a channel
+  spec exists for. A save is validated whole and refused with the field it
+  names (`daily_limit: must be a whole number from 1 to 24`); a refusal changes
+  nothing, and each save logs one outcome line. Settings > Distribution edits
+  it under "Social posting". PunterGang's setup can be saved, but its
+  distribution stays off until its gambling rules for social posts are added;
+  voice notes do not stand in for them.
+- **What is queued.** An article whose post type or category the setup leaves
+  out is not queued: `enqueuePublishedArticle` returns `skipped: 'filtered'`,
+  described as `not distributed (post type <type> not selected)` or
+  `(category <category> not selected)`, and logs the platform, article and
+  reason.
+- **When it posts.** Each item is queued with a `scheduled_at` from
+  `nextPostingSlot` (`distribution/schedule.ts`, pure, with the clock
+  injected): the earliest moment inside the posting hours, on the site's own
+  clock across daylight-saving changes, at least the minimum gap after the
+  latest item posted or scheduled on that channel, on a local day still under
+  the daily limit, else the next day's opening. The worker re-checks at claim:
+  an item whose slot has moved (hours, limit or gap changed since, or a retry
+  backoff ending at night) goes back to `pending` at its new slot without
+  spending an attempt or failing, so a retry never posts outside the hours.
+- **Voice notes and hashtags.** The caption writer gets a site's voice notes
+  as a delimited style note that may shape tone only; the authorship and
+  headline checks still run on what comes back. The disclosure, the link line
+  or link-in-bio cue and the first-comment cue are composed as before.
+  Hashtags are appended only on the chosen networks, only into the room left
+  under the network's caption limit and tag limit, dropped from the end when
+  they do not fit, with a `hashtags dropped for want of room` log line.
 - **Organic only.** Posting is organic. The Facebook client refuses any Graph
   path outside the Page, post and token endpoints it uses, so an ad, a boost or
   a promotion cannot be created from here.

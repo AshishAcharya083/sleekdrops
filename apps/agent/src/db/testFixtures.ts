@@ -4,8 +4,10 @@
 import { randomUUID } from 'node:crypto';
 import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
+import { SOCIAL_POSTING_SETTING, type SocialPosting } from '../distribution/socialPosting.js';
+import { clearPlatformCache } from '../platform/registry.js';
 import { insertDealRow, type DealRow } from './deals.js';
-import { pool, q } from './pool.js';
+import { mergeSetting, pool, q } from './pool.js';
 
 const insertedArticleIds: string[] = [];
 
@@ -233,4 +235,66 @@ export async function insertPeakOddsBeforeBetting(): Promise<void> {
       }),
     ],
   );
+}
+
+/**
+ * An active channel_connections row for `provider` on `platformId`, with a
+ * unique account id and a token reference no secret answers to.
+ */
+export async function insertChannelConnection(
+  platformId: string,
+  provider: string,
+  tokenRef = `${provider}-token`,
+): Promise<string> {
+  const [row] = await q<{ id: string }>(
+    `INSERT INTO channel_connections (platform_id, provider, external_account_id, token_ref)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [platformId, provider, `account-${randomUUID().slice(0, 8)}`, tokenRef],
+  );
+  return row.id;
+}
+
+/** A posting window open at every hour, with room for every post a suite makes. */
+export const OPEN_POSTING_WINDOW: Readonly<
+  Pick<SocialPosting, 'time_zone' | 'start_hour' | 'end_hour' | 'daily_limit' | 'min_gap_minutes'>
+> = { time_zone: 'UTC', start_hour: 0, end_hour: 24, daily_limit: 24, min_gap_minutes: 0 };
+
+/**
+ * Let `platformId` post at any hour, so a suite's claims do not depend on the
+ * time it runs at. Every suite that posts writes this same value, so suites
+ * running at once against one database agree on it.
+ */
+export async function openPostingWindow(platformId: string): Promise<void> {
+  await mergeSetting(platformId, SOCIAL_POSTING_SETTING, { ...OPEN_POSTING_WINDOW }, []);
+}
+
+/**
+ * A platform of a suite's own, copied from `from` with its 'au' edition, for a
+ * test whose settings would otherwise change what concurrent suites see. Its
+ * site variable is one nobody sets. Returns what removes it again.
+ */
+export async function insertPlatformCopy(id: string, from = 'sleekdrops'): Promise<() => Promise<void>> {
+  await q(
+    `INSERT INTO platforms
+     SELECT (jsonb_populate_record(NULL::platforms,
+               to_jsonb(p) || jsonb_build_object(
+                 'id', $1::text,
+                 'name', $1::text,
+                 'publish_target', p.publish_target || jsonb_build_object('siteUrlEnv', 'TEST_PLATFORM_SITE_URL')))).*
+     FROM platforms p WHERE p.id = $2`,
+    [id, from],
+  );
+  await q(
+    `INSERT INTO editions
+     SELECT (jsonb_populate_record(NULL::editions, to_jsonb(e) || jsonb_build_object('platform_id', $1::text))).*
+     FROM editions e WHERE e.platform_id = $2 AND e.id = 'au'`,
+    [id, from],
+  );
+  clearPlatformCache();
+  return async () => {
+    await q('DELETE FROM settings WHERE platform_id = $1', [id]);
+    await q('DELETE FROM editions WHERE platform_id = $1', [id]);
+    await q('DELETE FROM platforms WHERE id = $1', [id]);
+    clearPlatformCache();
+  };
 }

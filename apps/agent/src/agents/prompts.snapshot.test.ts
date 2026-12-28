@@ -54,6 +54,8 @@ const { complianceReport } = await import('../content/compliance.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord } = await import('../content/shapes.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
+const { socialCopyWriter, writeHeadline } = await import('../distribution/render/copy.js');
+const { channelSpec } = await import('../distribution/render/channels.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { ApproverInput } from './approver.js';
@@ -957,3 +959,26 @@ test('deal scout', async () => {
 });
 
 test('search tool instructions', () => pin('search_tools', `${VERIFICATION_INSTRUCTIONS}\n`));
+
+// The social copy for one channel, with and without the site's voice notes.
+const socialCopyRequest = {
+  platformId: 'sleekdrops',
+  title: 'The best cordless stick vacuums under $800',
+  dek: 'The Shark Detect Pro ran 61 minutes in eco mode; the Dyson V15 leads on suction.',
+  keyword: 'best cordless stick vacuum',
+  channel: channelSpec('instagram'),
+  budget: 180,
+};
+
+test('social copy', async () => {
+  await capture('social_copy', () => writeHeadline({ ...socialCopyRequest, voiceNotes: '' }, socialCopyWriter(MODEL)));
+});
+
+test('social copy with voice notes', async () => {
+  await capture('social_copy-voice', () =>
+    writeHeadline(
+      { ...socialCopyRequest, voiceNotes: 'Dry and practical, like a mate who read the spec sheets. Two short sentences at most.' },
+      socialCopyWriter(MODEL),
+    ),
+  );
+});

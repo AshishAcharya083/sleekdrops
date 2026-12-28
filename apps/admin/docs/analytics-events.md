@@ -274,6 +274,20 @@ A site's Advertising settings were written from Settings.
 
 Owning screen: `pages/Settings.tsx`.
 
+### Social Posting Saved
+
+A site's social posting setup (what it shares, when it posts and how its captions read) was written from Settings.
+
+| Property | Type | Notes |
+|---|---|---|
+| `post_types` | number | How many post types are shared. |
+| `categories` | number | How many categories are shared. |
+| `daily_limit` | number | Posts one account may make on one local day. |
+| `min_gap_minutes` | number | The least time between two posts on one account. |
+| `hashtags` | number | How many hashtags are appended. **Never the tags or the voice notes.** |
+
+Owning screen: `pages/Settings.tsx`.
+
 ### Channel Actioned
 
 A social channel was connected, reconnected, disconnected, had its token replaced, or had its default link placement changed.
@@ -579,6 +593,7 @@ Every `captureError` call names the operator action it failed in from the `ACTIO
 - `settings_load` - loading the settings.
 - `settings_save` - saving the settings.
 - `advertising_save` - saving the site's Advertising settings.
+- `social_posting_save` - saving the site's social posting setup.
 - `claude_usage_check` - checking the Claude subscription's usage now.
 - `claude_pool_token_add` - adding a token to the Claude token pool.
 - `claude_pool_token_replace` - replacing a Claude pool token.

@@ -11,6 +11,7 @@ import { poolSkip } from '../../db/testProbe.js';
 import { graphError, mockGraph, type RecordedCall, type Reply, type Route } from './facebookGraphFake.js';
 
 const { pool, q } = await import('../../db/pool.js');
+const { openPostingWindow } = await import('../../db/testFixtures.js');
 const { migrate } = await import('../../db/migrate.js');
 const { getConnection, upsertConnection } = await import('../channels.js');
 const { PermanentProviderError, ProviderHoldError } = await import('../types.js');
@@ -28,7 +29,10 @@ import type { DistributionItem, RenderedPayload } from '../types.js';
 
 const skip = await poolSkip(pool);
 const reachable = skip === false;
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 const PAGE_TOKEN = `EAApage-instagram-${randomUUID()}`;
 const PHOTO = 'https://example.supabase.co/storage/v1/object/public/images/social/sleekdrops/quiet-instagram-0a1b2c3d.jpg';

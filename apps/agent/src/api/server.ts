@@ -70,6 +70,13 @@ import {
   queueCounts,
   recentItems,
 } from '../distribution/queue.js';
+import {
+  parseSocialPostingUpdate,
+  saveSocialPosting,
+  SocialPostingError,
+  socialPostingChoices,
+  socialPostingFor,
+} from '../distribution/socialPosting.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
@@ -371,7 +378,8 @@ function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
     err instanceof AdvertisingError ||
     err instanceof DealAdminError ||
     err instanceof OperatorSignatureError ||
-    err instanceof PoolTokenError
+    err instanceof PoolTokenError ||
+    err instanceof SocialPostingError
   ) {
     return c.json({ error: err.message }, err.status);
   }
@@ -1722,6 +1730,39 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       // the evidence the first_comment default is meant to be revisited on.
       placements,
     });
+  });
+
+  // What, when and how this site posts to its channels.
+  app.get('/api/distribution/social-posting', async (c) => {
+    const platform = c.get('platform');
+    const setting = await socialPostingFor(platform);
+    return c.json({ social_posting: setting, choices: socialPostingChoices(platform, setting) });
+  });
+
+  app.put('/api/distribution/social-posting', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      const setting = await saveSocialPosting(platform.id, parseSocialPostingUpdate(body, platform));
+      log.info('social posting saved', {
+        platform_id: platform.id,
+        post_types: setting.post_types.length,
+        categories: setting.categories.length,
+        time_zone: setting.time_zone,
+        start_hour: setting.start_hour,
+        end_hour: setting.end_hour,
+        daily_limit: setting.daily_limit,
+        min_gap_minutes: setting.min_gap_minutes,
+        hashtags: setting.hashtags.length,
+        hashtag_networks: setting.hashtag_networks.join(','),
+      });
+      return c.json({ social_posting: setting, choices: socialPostingChoices(platform, setting) });
+    } catch (err) {
+      if (err instanceof SocialPostingError) {
+        log.info('social posting not saved', { platform_id: platform.id, reason: err.message });
+      }
+      return domainRefusal(c, err);
+    }
   });
 
   // One channel's queue, filtered the way the panel's chips are.

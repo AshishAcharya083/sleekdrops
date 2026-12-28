@@ -933,7 +933,7 @@ export function StaleNote({ stale }: { stale: boolean }) {
 }
 
 /** The amber mark on a form section that holds edits not saved yet. */
-function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
+export function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
   return unsaved ? <span className="badge amber">Unsaved</span> : null;
 }
 

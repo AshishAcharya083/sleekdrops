@@ -18,6 +18,7 @@ process.env.GITHUB_TOKEN = 'test-github-token';
 process.env.GITHUB_REPO = 'example/sleekdrops';
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { executeStage } = await import('../pipeline/runner.js');
 const { createApp } = await import('../api/server.js');
@@ -31,7 +32,10 @@ import type { DistributionQueueRow, HeroImageSource } from './types.js';
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 const PROVIDER = `stub-publish-${randomUUID().slice(0, 8)}`;
 const TITLE = 'The headphones for a quiet commute';

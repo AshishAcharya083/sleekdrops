@@ -22,6 +22,7 @@ const CHANNEL_TOKEN = 'stub-channel-token-7d2e';
 process.env.CHANNEL_STUB_USAGE_TOKEN = CHANNEL_TOKEN;
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { clearSettingsCaches } = await import('../lib/settingsCache.js');
@@ -47,7 +48,9 @@ const HOUR = 3_600_000;
 
 if (reachable) {
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
 }
 
 const providers: string[] = [];
