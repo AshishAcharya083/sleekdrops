@@ -18,6 +18,7 @@ const TOKEN_REF = 'facebook-test-page-token';
 process.env.FACEBOOK_TEST_PAGE_TOKEN = TOKEN;
 
 const { pool, q, getSetting, setSetting } = await import('../../db/pool.js');
+const { openPostingWindow } = await import('../../db/testFixtures.js');
 const { migrate } = await import('../../db/migrate.js');
 const { config } = await import('../../config.js');
 const { enqueuePublishedArticle, getItem, storeRenderedPayload, taggedUrl } = await import(
@@ -46,7 +47,10 @@ const SITE = { siteUrl: 'https://sleekdrops.com' };
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 const TITLE = 'The headphones for a quiet commute';
 const HERO = 'https://example.supabase.co/storage/v1/object/public/images/heroes/quiet.png';

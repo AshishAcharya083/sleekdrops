@@ -20,6 +20,9 @@ import { createLogger } from '../lib/log.js';
 import { siteTargetFor, type ResolvedPublishTarget } from '../platform/publishTarget.js';
 import { activeConnections } from './channels.js';
 import { channelSpec } from './render/channels.js';
+import { nextPostingSlot, type PostingWindow } from './schedule.js';
+import { socialPostingFor, socialPostingSkip, type SocialPostingSkip } from './socialPosting.js';
+import { loadPlatform } from '../platform/registry.js';
 import {
   isLinkPlacement,
   toDistributionItem,
@@ -241,12 +244,23 @@ export async function configuredPlacement(
   };
 }
 
+/** Why a publish pass queued nothing. */
+export const ENQUEUE_SKIPS = ['draft', 'no-slug', 'no-channels', 'disabled', 'filtered'] as const;
+
+export type EnqueueSkip = (typeof ENQUEUE_SKIPS)[number];
+
+export function isEnqueueSkip(value: unknown): value is EnqueueSkip {
+  return typeof value === 'string' && (ENQUEUE_SKIPS as readonly string[]).includes(value);
+}
+
 /** What one publish pass did to the queue. */
 export interface EnqueueOutcome {
   created: number;
   alreadyQueued: number;
   /** Why nothing was queued, when nothing was. */
-  skipped: 'draft' | 'no-slug' | 'no-channels' | 'disabled' | null;
+  skipped: EnqueueSkip | null;
+  /** The choice the site's social posting setup left unselected, when `skipped` is 'filtered'. */
+  filter?: SocialPostingSkip;
 }
 
 export interface EnqueueOptions {
@@ -259,21 +273,57 @@ export interface EnqueueOptions {
 }
 
 /**
- * The platform the article's own row belongs to. Read rather than trusted off
- * the object passed in, which a caller builds: the channels an article is
- * paired with are chosen by this, so it has to be the database's answer.
+ * The platform the article's own row belongs to, and the post type and
+ * category its site's setup filters on. Read rather than trusted off the object
+ * passed in, which a caller builds: the channels an article is paired with are
+ * chosen by this, so it has to be the database's answer.
  */
-async function articlePlatform(article: DistributableArticle): Promise<string> {
-  const [row] = await q<{ platform_id: string }>('SELECT platform_id FROM articles WHERE id = $1', [
-    article.id,
-  ]);
+async function articleRow(
+  article: DistributableArticle,
+): Promise<{ platform_id: string; post_type: string; category: string }> {
+  const [row] = await q<{ platform_id: string; post_type: string; category: string }>(
+    'SELECT platform_id, post_type, category FROM articles WHERE id = $1',
+    [article.id],
+  );
   if (!row) throw new Error(`article ${article.id} does not exist, so it has no platform to distribute for`);
   if (row.platform_id !== article.platform_id) {
     throw new Error(
       `article ${article.id} belongs to ${row.platform_id}, not ${article.platform_id} - refusing to distribute it`,
     );
   }
-  return row.platform_id;
+  return row;
+}
+
+/** How far back a channel's posts still count against its gap and its local day. */
+export const SCHEDULE_LOOKBACK_HOURS = 48;
+
+/**
+ * The moments that already hold a channel's time: what it posted lately, and,
+ * with `queued`, what is waiting or going out on it. `exceptItemId` leaves out
+ * the item being scheduled.
+ */
+export async function channelPostTimes(
+  channelConnectionId: string,
+  options: { queued: boolean; exceptItemId?: string },
+): Promise<Date[]> {
+  const rows = await q<{ at: Date }>(
+    `SELECT CASE status WHEN 'posted' THEN posted_at
+                        WHEN 'posting' THEN COALESCE(claimed_at, scheduled_at)
+                        ELSE scheduled_at END AS at
+       FROM distribution_queue
+      WHERE channel_connection_id = $1
+        AND id IS DISTINCT FROM $2::uuid
+        AND ((status = 'posted' AND posted_at > now() - make_interval(hours => $3))
+             OR status = 'posting'
+             OR ($4 AND status = 'pending'))`,
+    [channelConnectionId, options.exceptItemId ?? null, SCHEDULE_LOOKBACK_HOURS, options.queued],
+  );
+  return rows.map((row) => row.at);
+}
+
+/** When a new item on this channel is due: the next slot its site's posting window leaves free. */
+async function queuedSlot(window: PostingWindow, channelConnectionId: string): Promise<Date> {
+  return nextPostingSlot(window, await channelPostTimes(channelConnectionId, { queued: true }));
 }
 
 /**
@@ -289,8 +339,22 @@ export async function enqueuePublishedArticle(
   const none: EnqueueOutcome = { created: 0, alreadyQueued: 0, skipped: null };
   if (options.postStatus !== 'published') return { ...none, skipped: 'draft' };
   if (!article.slug) return { ...none, skipped: 'no-slug' };
-  const platformId = await articlePlatform(article);
+  const row = await articleRow(article);
+  const platformId = row.platform_id;
   if (!(await distributionEnabled(platformId))) return { ...none, skipped: 'disabled' };
+
+  const setting = await socialPostingFor(await loadPlatform(platformId));
+  const filter = socialPostingSkip(setting, row);
+  if (filter) {
+    const outcome: EnqueueOutcome = { ...none, skipped: 'filtered', filter };
+    log.info('not queued for distribution', {
+      platform_id: platformId,
+      article_id: article.id,
+      slug: article.slug,
+      reason: describeEnqueue(outcome),
+    });
+    return outcome;
+  }
 
   const connections = await activeConnections(platformId);
   if (connections.length === 0) return { ...none, skipped: 'no-channels' };
@@ -311,12 +375,13 @@ export async function enqueuePublishedArticle(
   for (const connection of connections) {
     const placement = placements.get(connection.provider)!;
     const payload = renderPayload(article, target, connection.provider, placement);
+    const scheduledAt = await queuedSlot(setting, connection.id);
     let rows: Array<{ id: string }>;
     try {
       rows = await q<{ id: string }>(
         `INSERT INTO distribution_queue
-           (article_id, slug, channel_connection_id, provider, payload, placement)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+           (article_id, slug, channel_connection_id, provider, payload, placement, scheduled_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
          ON CONFLICT (slug, channel_connection_id) DO NOTHING
          RETURNING id`,
         [
@@ -326,6 +391,7 @@ export async function enqueuePublishedArticle(
           connection.provider,
           JSON.stringify(payload),
           placement,
+          scheduledAt,
         ],
       );
     } catch (err) {
@@ -352,6 +418,7 @@ export async function enqueuePublishedArticle(
       channel_connection_id: connection.id,
       placement,
       queue_item_id: rows[0].id,
+      scheduled_at: scheduledAt.toISOString(),
     });
   }
   return {
@@ -372,6 +439,10 @@ export function describeEnqueue(outcome: EnqueueOutcome): string {
       return 'no channels connected';
     case 'disabled':
       return 'distribution disabled';
+    case 'filtered':
+      return outcome.filter?.field === 'category'
+        ? `not distributed (category ${outcome.filter.value} not selected)`
+        : `not distributed (post type ${outcome.filter?.value} not selected)`;
     default:
       break;
   }
@@ -433,6 +504,23 @@ export async function startReadinessClock(id: string): Promise<string> {
     [id],
   );
   return row.readiness_started_at;
+}
+
+/**
+ * Put a claimed item back for the next slot its site's posting window leaves
+ * free. Not a retry: no attempt is spent or handed back, nothing failed, and
+ * the last error an operator reads is left as it was. The readiness clock
+ * starts again at the slot, so an item that was waiting for the site when its
+ * hours closed still gets the full rebuild wait.
+ */
+export async function rescheduleItem(id: string, at: Date): Promise<void> {
+  await q(
+    `UPDATE distribution_queue
+     SET status = 'pending', scheduled_at = $2, claimed_by = NULL, claimed_at = NULL,
+         readiness_started_at = NULL, updated_at = now()
+     WHERE id = $1`,
+    [id, at],
+  );
 }
 
 /** Put a claimed item back in the queue, due again at `delaySeconds`. */

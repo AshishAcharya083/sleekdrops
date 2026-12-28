@@ -831,6 +831,35 @@ export interface AdvertisingSaveReply {
   rebuild: { dispatched: boolean; dispatch_error: string | null };
 }
 
+export const SOCIAL_POSTING_PATH = '/api/distribution/social-posting';
+
+/** A site's social posting setup: what it shares, when it posts and how its captions read. */
+export interface SocialPosting {
+  post_types: string[];
+  categories: string[];
+  time_zone: string;
+  start_hour: number;
+  end_hour: number;
+  daily_limit: number;
+  min_gap_minutes: number;
+  voice_notes: string;
+  hashtags: string[];
+  hashtag_networks: string[];
+}
+
+/** What a site may pick from: its own post types and categories, and the networks hashtags can go on. */
+export interface SocialPostingChoices {
+  post_types: string[];
+  categories: string[];
+  networks: string[];
+}
+
+/** GET and PUT /api/distribution/social-posting */
+export interface SocialPostingReply {
+  social_posting: SocialPosting;
+  choices: SocialPostingChoices;
+}
+
 /** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
 export interface OperatorSignatureReply {
   operator_signature: {

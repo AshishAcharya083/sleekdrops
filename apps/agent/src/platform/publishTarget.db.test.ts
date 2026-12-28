@@ -36,7 +36,7 @@ const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('./profiles.js');
 const { runPublisher } = await import('../agents/publisher.js');
 const { listPosts } = await import('../tools/contentStore.js');
-const { insertArticle } = await import('../db/testFixtures.js');
+const { insertArticle, openPostingWindow } = await import('../db/testFixtures.js');
 const { claimNextItem, enqueuePublishedArticle } = await import('../distribution/queue.js');
 const { processItem } = await import('../distribution/worker.js');
 const { connectChannel, ChannelAdminError } = await import('../distribution/admin.js');
@@ -52,7 +52,9 @@ const SLEEKDROPS = 'sleekdrops';
 
 if (reachable) {
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
 }
 
 after(async () => {

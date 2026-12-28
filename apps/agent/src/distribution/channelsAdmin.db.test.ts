@@ -12,6 +12,7 @@ import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q, getSetting } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { createApp } = await import('../api/server.js');
 const { enqueuePublishedArticle, getItem, renderPayload } = await import('./queue.js');
@@ -35,7 +36,10 @@ const SITE = { siteUrl: 'https://sleekdrops.com' };
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };

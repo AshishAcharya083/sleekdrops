@@ -26,6 +26,7 @@ import { purgeExpiredSignIns } from './metaSignIn.js';
 import { getProvider, registeredProviders } from './providers.js';
 import {
   articleUrl,
+  channelPostTimes,
   claimNextItem,
   holdItem,
   markFailed,
@@ -33,6 +34,7 @@ import {
   recoverStrandedItems,
   releaseItem,
   releaseItemForHold,
+  rescheduleItem,
   retriesExhausted,
   retryDelaySeconds,
   startPostAttempt,
@@ -48,6 +50,9 @@ import {
   type PageFetcher,
 } from './readiness.js';
 import { socialCopyModel } from './render/copy.js';
+import { nextPostingSlot } from './schedule.js';
+import { socialPostingFor } from './socialPosting.js';
+import { loadPlatform } from '../platform/registry.js';
 import {
   itemSpanAttributes,
   PermanentProviderError,
@@ -66,12 +71,13 @@ const MAX_ITEMS_PER_TICK = 5;
  * What happened to one item.
  *
  * 'waiting' is the readiness gate still closed, or an unspent wait for a hold
- * or a network allowance; 'retry' a spent attempt that has more, 'blocked' a
+ * or a network allowance; 'scheduled' an item put back for the next slot its
+ * site's posting hours, daily limit and gap leave free; 'retry' a spent attempt that has more, 'blocked' a
  * connection that cannot post at all until an operator acts, 'held' an item a
  * provider's ladder parked for one. Returned rather than only logged so the
  * loop is testable without reading the database back.
  */
-export type ItemOutcome = 'posted' | 'waiting' | 'retry' | 'failed' | 'blocked' | 'held';
+export type ItemOutcome = 'posted' | 'waiting' | 'scheduled' | 'retry' | 'failed' | 'blocked' | 'held';
 
 /** Everything the loop touches that a test needs to stand in for. */
 export interface DistributionDeps {
@@ -94,6 +100,18 @@ async function copyHeldUntil(platformId: string): Promise<Date | null> {
 
 function holdMessage(until: Date): string {
   return `waiting for the Claude subscription's usage to reset: the social copy is written after ${until.toISOString()}`;
+}
+
+/**
+ * When this item may go out under its site's setup as it stands now, against
+ * what its channel has already posted. Read at every claim, so a changed
+ * window reaches items already waiting, and a retry's backoff never lands it
+ * outside the posting hours.
+ */
+async function postingSlot(item: DistributionItem, platformId: string, now: () => Date): Promise<Date> {
+  const setting = await socialPostingFor(await loadPlatform(platformId));
+  const taken = await channelPostTimes(item.channelConnectionId, { queued: false, exceptItemId: item.id });
+  return nextPostingSlot(setting, taken, { now });
 }
 
 function secondsUntil(until: Date, now: Date): number {
@@ -139,6 +157,22 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     return 'failed';
   }
   span.setAttributes({ platform_id: connection.platform_id });
+
+  // Before anything is spent: an item outside its site's posting hours, or
+  // over its daily limit or gap, waits for its slot without using an attempt.
+  const slot = await postingSlot(item, connection.platform_id, now);
+  if (slot.getTime() > now().getTime()) {
+    await rescheduleItem(item.id, slot);
+    span.setAttributes({ scheduled_at: slot.toISOString() });
+    log.info('distribution item waits for its posting slot', {
+      platform_id: connection.platform_id,
+      queue_item_id: item.id,
+      slug: item.slug,
+      provider: item.provider,
+      scheduled_at: slot.toISOString(),
+    });
+    return 'scheduled';
+  }
 
   const accessToken = await resolveCredential(
     connection.platform_id,
