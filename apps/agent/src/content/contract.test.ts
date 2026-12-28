@@ -27,6 +27,7 @@ import {
   validateArticle,
   voiceById,
   voiceFor,
+  withoutGoLink,
 } from './contract.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
@@ -196,4 +197,17 @@ test('a body yields each /go/ slug it links once, in the order it first appears'
     'sportsbet',
     'tab-au',
   ]);
+});
+
+test('removing a /go/ slug leaves every other link alone', () => {
+  assert.equal(
+    withoutGoLink('[Check price](/go/amazon) or [Amazon Echo Dot](/go/amazon-echo-dot) via /go/amazon-au.', 'amazon'),
+    'Check price or [Amazon Echo Dot](/go/amazon-echo-dot) via /go/amazon-au.',
+  );
+});
+
+test('a removed /go/ slug ends at a lone hyphen, punctuation or the end of the text', () => {
+  assert.equal(withoutGoLink('See /go/amazon- now', 'amazon'), 'See - now');
+  assert.equal(withoutGoLink('See /go/amazon, then [it](/go/amazon).', 'amazon'), 'See , then it.');
+  assert.equal(withoutGoLink('See /go/amazon', 'amazon'), 'See ');
 });

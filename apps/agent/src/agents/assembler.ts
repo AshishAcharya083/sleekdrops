@@ -30,6 +30,7 @@ import {
   storedHeroAlt,
   validateArticle,
   voiceFor,
+  withoutGoLink,
 } from '../content/contract.js';
 import { pageClaims, pickEvidence } from '../content/claims.js';
 import { citationStyleFor } from '../content/citations.js';
@@ -292,11 +293,7 @@ export async function runAssembler(
   // would fail the site build. Rather than failing the article, strip those
   // links and keep the sentence as plain text.
   const droppedSlugs = slugsInBody.filter((slug) => !bySlug.has(slug));
-  for (const slug of droppedSlugs) {
-    body = body
-      .replace(new RegExp(`\\[([^\\]]*)\\]\\(/go/${slug}\\)`, 'g'), '$1')
-      .replace(new RegExp(`/go/${slug}`, 'g'), '');
-  }
+  for (const slug of droppedSlugs) body = withoutGoLink(body, slug);
 
   // The tier-labelled figures the page prints. Built before the source list
   // so a tester the facts never happened to quote still reaches it.

@@ -660,6 +660,20 @@ export function goSlugsIn(body: string): string[] {
   return [...new Set([...body.matchAll(GO_LINK)].map((m) => m[1]))];
 }
 
+/** What may follow a slug without extending it, in GO_LINK's slug grammar. */
+const GO_SLUG_END = '(?![a-z0-9]|-[a-z0-9])';
+
+/**
+ * The body with every link to one /go/ slug removed: a markdown link keeps its
+ * anchor text, a bare mention goes. A longer slug that starts with this one is
+ * a different link and stays.
+ */
+export function withoutGoLink(body: string, slug: string): string {
+  return body
+    .replace(new RegExp(`\\[([^\\]]*)\\]\\(/go/${slug}${GO_SLUG_END}\\)`, 'g'), '$1')
+    .replace(new RegExp(`/go/${slug}${GO_SLUG_END}`, 'g'), '');
+}
+
 /** A markdown link whose destination is a /go/ slug, with its anchor text. */
 const GO_MARKDOWN_LINK = /\[([^\]]+)\]\(\/go\/([a-z0-9]+(?:-[a-z0-9]+)*)\)/g;
 
