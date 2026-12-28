@@ -4,7 +4,10 @@
 import { randomUUID } from 'node:crypto';
 import pg, { type QueryResultRow } from 'pg';
 import type { ArticleRow } from '../pipeline/types.js';
-import { pool, q } from './pool.js';
+import { SOCIAL_POSTING_SETTING, type SocialPosting } from '../distribution/socialPosting.js';
+import { clearPlatformCache } from '../platform/registry.js';
+import { insertDealRow, type DealRow } from './deals.js';
+import { mergeSetting, pool, q } from './pool.js';
 
 const insertedArticleIds: string[] = [];
 
@@ -42,6 +45,45 @@ export async function insertArticle(fields: Partial<Record<keyof ArticleRow, unk
 export async function deleteInsertedArticles(): Promise<void> {
   if (insertedArticleIds.length === 0) return;
   await q('DELETE FROM articles WHERE id = ANY($1::uuid[])', [insertedArticleIds.splice(0)]);
+}
+
+/**
+ * A deals row for `platformId`: a live deal checked now, with no end date and
+ * no was-price, unless `fields` says otherwise, with a unique slug and go
+ * slug. A backed was-price gets the dates it held, and a deal taken down the
+ * operator reason, so every row passes the table's checks.
+ */
+export async function insertDeal(
+  platformId: string,
+  fields: Partial<
+    Pick<DealRow, 'slug' | 'price_now_cents' | 'was_price_cents' | 'price_checked_at' | 'expires_at' | 'status'>
+  > = {},
+): Promise<DealRow> {
+  const tag = randomUUID().slice(0, 8);
+  const slug = fields.slug ?? `fixture-deal-${tag}`;
+  const wasPriceCents = fields.was_price_cents ?? null;
+  const status = fields.status ?? 'live';
+  return insertDealRow(platformId, {
+    slug,
+    title: `Fixture deal ${tag}`,
+    description: 'A fixture deal.',
+    brand: 'Dyson',
+    brand_mark: 'D',
+    retailer: 'JB Hi-Fi',
+    category_slug: 'home',
+    product_url: `https://www.jbhifi.com.au/products/${slug}`,
+    go_slug: `${slug}-${tag}`,
+    price_now_cents: fields.price_now_cents ?? 49_900,
+    was_price_cents: wasPriceCents,
+    was_price_from: wasPriceCents === null ? null : new Date('2026-11-01T00:00:00Z'),
+    was_price_to: wasPriceCents === null ? null : new Date('2026-12-01T00:00:00Z'),
+    checked_url: `https://www.jbhifi.com.au/products/${slug}`,
+    expires_at: fields.expires_at ?? null,
+    featured: false,
+    price_checked_at: fields.price_checked_at,
+    status,
+    taken_down_reason: status === 'taken_down' ? 'operator' : null,
+  });
 }
 
 /** The SQLSTATE `sql` fails with, or null when it succeeds. */
@@ -91,10 +133,23 @@ export async function ensureDataApiRoles(): Promise<void> {
 
 /** Run `sql` as the publishable key (role anon) in a transaction that is rolled back. */
 export async function asAnon<T extends QueryResultRow>(sql: string): Promise<T[]> {
+  return asDataApiRole<T>('anon', sql);
+}
+
+/**
+ * Run `sql` as any signed-in Supabase user (role authenticated) in a
+ * transaction that is rolled back: every Google account that signs in to the
+ * admin, allowed or not, reaches the Data API as this role.
+ */
+export async function asAuthenticated<T extends QueryResultRow>(sql: string): Promise<T[]> {
+  return asDataApiRole<T>('authenticated', sql);
+}
+
+async function asDataApiRole<T extends QueryResultRow>(role: 'anon' | 'authenticated', sql: string): Promise<T[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL ROLE anon');
+    await client.query(`SET LOCAL ROLE ${role}`);
     return (await client.query<T>(sql)).rows;
   } finally {
     await client.query('ROLLBACK');
@@ -180,4 +235,66 @@ export async function insertPeakOddsBeforeBetting(): Promise<void> {
       }),
     ],
   );
+}
+
+/**
+ * An active channel_connections row for `provider` on `platformId`, with a
+ * unique account id and a token reference no secret answers to.
+ */
+export async function insertChannelConnection(
+  platformId: string,
+  provider: string,
+  tokenRef = `${provider}-token`,
+): Promise<string> {
+  const [row] = await q<{ id: string }>(
+    `INSERT INTO channel_connections (platform_id, provider, external_account_id, token_ref)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [platformId, provider, `account-${randomUUID().slice(0, 8)}`, tokenRef],
+  );
+  return row.id;
+}
+
+/** A posting window open at every hour, with room for every post a suite makes. */
+export const OPEN_POSTING_WINDOW: Readonly<
+  Pick<SocialPosting, 'time_zone' | 'start_hour' | 'end_hour' | 'daily_limit' | 'min_gap_minutes'>
+> = { time_zone: 'UTC', start_hour: 0, end_hour: 24, daily_limit: 24, min_gap_minutes: 0 };
+
+/**
+ * Let `platformId` post at any hour, so a suite's claims do not depend on the
+ * time it runs at. Every suite that posts writes this same value, so suites
+ * running at once against one database agree on it.
+ */
+export async function openPostingWindow(platformId: string): Promise<void> {
+  await mergeSetting(platformId, SOCIAL_POSTING_SETTING, { ...OPEN_POSTING_WINDOW }, []);
+}
+
+/**
+ * A platform of a suite's own, copied from `from` with its 'au' edition, for a
+ * test whose settings would otherwise change what concurrent suites see. Its
+ * site variable is one nobody sets. Returns what removes it again.
+ */
+export async function insertPlatformCopy(id: string, from = 'sleekdrops'): Promise<() => Promise<void>> {
+  await q(
+    `INSERT INTO platforms
+     SELECT (jsonb_populate_record(NULL::platforms,
+               to_jsonb(p) || jsonb_build_object(
+                 'id', $1::text,
+                 'name', $1::text,
+                 'publish_target', p.publish_target || jsonb_build_object('siteUrlEnv', 'TEST_PLATFORM_SITE_URL')))).*
+     FROM platforms p WHERE p.id = $2`,
+    [id, from],
+  );
+  await q(
+    `INSERT INTO editions
+     SELECT (jsonb_populate_record(NULL::editions, to_jsonb(e) || jsonb_build_object('platform_id', $1::text))).*
+     FROM editions e WHERE e.platform_id = $2 AND e.id = 'au'`,
+    [id, from],
+  );
+  clearPlatformCache();
+  return async () => {
+    await q('DELETE FROM settings WHERE platform_id = $1', [id]);
+    await q('DELETE FROM editions WHERE platform_id = $1', [id]);
+    await q('DELETE FROM platforms WHERE id = $1', [id]);
+    clearPlatformCache();
+  };
 }

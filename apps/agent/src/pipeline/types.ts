@@ -62,6 +62,15 @@ export type ArticleStatus =
 /** From assembly on: the stages of an article that has a built page, or is getting one. */
 export const ASSEMBLED_STAGES: readonly Stage[] = STAGE_ORDER.slice(STAGE_ORDER.indexOf('assemble'));
 
+/** The stages that may add a fact they found by live search to the research. */
+export const FACT_FINDING_STAGES = ['outline', 'write', 'edit'] as const satisfies readonly Stage[];
+
+export type FactFindingStage = (typeof FACT_FINDING_STAGES)[number];
+
+export function isFactFindingStage(value: unknown): value is FactFindingStage {
+  return typeof value === 'string' && (FACT_FINDING_STAGES as readonly string[]).includes(value);
+}
+
 /** The pipeline still has work to do on the article by itself. */
 export const ACTIVE_ARTICLE_STATUSES: readonly ArticleStatus[] = ['queued', 'running'];
 
@@ -156,8 +165,10 @@ export function isApprovalDecision(value: unknown): value is ApprovalDecision {
   return APPROVAL_DECISIONS.some((decision) => decision === value);
 }
 
+/** The field of an edit to the words the graphics in a page's body print. */
+export const GRAPHIC_APPROVAL_FIELD = 'graphic';
 /** The parts of a page the approver may cut or say shorter. */
-export const APPROVAL_FIELDS = ['title', 'dek', 'body'] as const;
+export const APPROVAL_FIELDS = ['title', 'dek', 'body', GRAPHIC_APPROVAL_FIELD] as const;
 
 export type ApprovalField = (typeof APPROVAL_FIELDS)[number];
 
@@ -329,6 +340,8 @@ export interface TopicRow {
   /** Hero image attached at brief time — copied onto the article on approval. */
   hero_image_url: string | null;
   hero_alt: string | null;
+  /** The scout run that found it; null for a manual topic, or once that run is deleted. */
+  scout_run_id: string | null;
   created_at: Date;
 }
 
@@ -366,6 +379,8 @@ export interface DossierFact {
   date: string | null;
   /** Who said it, in a reader's words ("Choice", "Rtings", "Sony"); null when unnamed. */
   publisher: string | null;
+  /** The writing stage that found it by live search; absent on a fact research gathered. */
+  foundBy?: FactFindingStage;
 }
 
 /** How much of the owner corpus a complaint speaks for. */

@@ -19,6 +19,7 @@ const { detectSlop, houseBlock } = await import('../../content/slop.js');
 const { recordingLogger } = await import('../../lib/recordingLogger.js');
 
 import type { CopyWriter } from './copy.js';
+import type { CaptionStyle } from './index.js';
 import type { CardRenderer, CardUploader } from './image.js';
 import type { ImageModel } from '../../llm/index.js';
 import type { DistributableArticle } from '../types.js';
@@ -67,11 +68,16 @@ function writer(...replies: string[]): CopyWriter & { calls: Array<string | unde
 
 const NANO_BANANA: ImageModel = 'gemini-2.5-flash-image';
 
+/** A site with no voice notes and no hashtags: captions as they were before either existed. */
+const PLAIN_STYLE: CaptionStyle = { voice_notes: '', hashtags: [], hashtag_networks: ['instagram'] };
+const plainStyle = async (): Promise<CaptionStyle> => PLAIN_STYLE;
+
 /** A card renderer that succeeds, and the uploads it produced. */
 function cardStub(): {
   renderCard: CardRenderer;
   uploadCard: CardUploader;
   imageModelFor: (platformId: string) => Promise<ImageModel>;
+  captionStyleFor: () => Promise<CaptionStyle>;
   keys: string[];
 } {
   const keys: string[] = [];
@@ -82,6 +88,7 @@ function cardStub(): {
       return `https://example.supabase.co/storage/v1/object/public/images/${objectName}`;
     },
     imageModelFor: async () => NANO_BANANA,
+    captionStyleFor: plainStyle,
     keys,
   };
 }
@@ -288,6 +295,7 @@ test('no safe image means no image, and the link moves into the body', async () 
     renderCard: failingCard,
     uploadCard: async () => 'never reached',
     imageModelFor: async () => NANO_BANANA,
+    captionStyleFor: plainStyle,
   });
 
   assert.equal(payload.imageUrl, null);
@@ -374,6 +382,7 @@ test('a card fails over to a body link only when both its model and Nano Banana 
     uploadCard: async () => 'never reached',
     log,
     imageModelFor: async () => 'imagen-4.0-generate-001',
+    captionStyleFor: plainStyle,
     renderCard: async (prompt, model) => {
       models.push(model);
       return failingCard(prompt, model);
@@ -542,6 +551,7 @@ function photoStub(card: Buffer = PNG) {
     deps: {
       writeCopy: writer(CLEAN),
       imageModelFor: async () => NANO_BANANA,
+      captionStyleFor: plainStyle,
       renderCard: (async () => ({ data: card, mimeType: 'image/png' })) as CardRenderer,
       uploadCard: (async (objectName, data, contentType) => {
         uploads.push({ objectName, contentType, data });
@@ -628,4 +638,71 @@ test('hashtags and mentions past the network limit lose their sigil, not their w
   assert.equal((capped.match(/#tag/g) ?? []).length, 30);
   assert.ok(capped.includes(' tag30 tag31 '));
   assert.ok(capped.endsWith('@a @b c write@me.com'), 'an address is not a mention');
+});
+
+// ── The site's caption style: voice notes and hashtags ──────────────────────
+
+const TAGGED: CaptionStyle = {
+  voice_notes: 'Dry and practical.',
+  hashtags: ['sleekdrops', 'headphones', 'commute'],
+  hashtag_networks: ['instagram'],
+};
+const tagged = (style: Partial<CaptionStyle> = {}) => async (): Promise<CaptionStyle> => ({ ...TAGGED, ...style });
+
+test("hashtags go on a line of their own after the caption, on the networks the site chose and no other", async () => {
+  const { deps: photoDeps } = photoStub();
+  const instagram = await render(article(), SITE, 'instagram', 'in_body', { ...photoDeps, captionStyleFor: tagged() });
+  const facebook = await render(article(), SITE, 'facebook', 'first_comment', deps({ captionStyleFor: tagged() }));
+
+  assert.ok(instagram.caption.endsWith(`${LINK_IN_BIO_CUE}\n${instagram.url}\n\n#sleekdrops #headphones #commute`));
+  assert.ok(instagram.caption.startsWith(AFFILIATE_DISCLOSURE), 'the disclosure still leads');
+  assert.ok(!facebook.caption.includes('#'), 'Facebook was not chosen');
+
+  const both = await render(article(), SITE, 'facebook', 'first_comment', deps({
+    captionStyleFor: tagged({ hashtag_networks: ['instagram', 'facebook'] }),
+  }));
+  assert.ok(both.caption.endsWith(`${AFFILIATE_DISCLOSURE}\n\n#sleekdrops #headphones #commute`));
+});
+
+test('hashtags only take the room the fixtures leave, dropping from the end, and the drop is logged', async () => {
+  const { log, lines } = recordingLogger();
+  const plain = await render(article(), SITE, 'instagram', 'in_body', photoStub().deps);
+  // Room for the caption and '\n\n#sleekdrops #headphones', not for ' #commute'.
+  const tight = { ...channelSpec('instagram'), captionLimit: plain.caption.length + '\n\n#sleekdrops #headphones'.length };
+  const payload = await render(article(), SITE, tight, 'in_body', {
+    ...photoStub().deps,
+    captionStyleFor: tagged(),
+    log,
+  });
+
+  assert.equal(payload.caption, `${plain.caption}\n\n#sleekdrops #headphones`);
+  assert.ok(payload.caption.length <= tight.captionLimit);
+  const drop = lines.find((line) => line.message === 'hashtags dropped for want of room');
+  assert.equal(drop?.fields.dropped, 1);
+  assert.equal(drop?.fields.kept, 2);
+});
+
+test("hashtags stay inside the channel's hashtag limit", async () => {
+  const limited = { ...channelSpec('instagram'), tagLimits: { hashtags: 2, mentions: 20 } };
+  const payload = await render(article(), SITE, limited, 'in_body', { ...photoStub().deps, captionStyleFor: tagged() });
+  assert.ok(payload.caption.endsWith('\n\n#sleekdrops #headphones'));
+});
+
+test("with no room left at all, the caption keeps every fixture and carries no hashtags", async () => {
+  const plain = await render(article(), SITE, 'instagram', 'in_body', photoStub().deps);
+  // One character spare: less than the line break a hashtag line needs.
+  const full = { ...channelSpec('instagram'), captionLimit: plain.caption.length + 1 };
+  const payload = await render(article(), SITE, full, 'in_body', { ...photoStub().deps, captionStyleFor: tagged() });
+  assert.equal(payload.caption, plain.caption);
+});
+
+test("the site's voice notes reach the copy writer, and its reply is still measured", async () => {
+  const requests: Array<{ voiceNotes: string }> = [];
+  const writeCopy: CopyWriter = async (request) => {
+    requests.push(request);
+    return requests.length === 1 ? HANDS_ON : CLEAN;
+  };
+  const payload = await render(article(), SITE, 'facebook', 'first_comment', deps({ writeCopy, captionStyleFor: tagged() }));
+  assert.deepEqual(requests.map((request) => request.voiceNotes), ['Dry and practical.', 'Dry and practical.']);
+  assert.ok(payload.caption.startsWith(CLEAN), 'a reply that claims use is regenerated whatever the notes said');
 });

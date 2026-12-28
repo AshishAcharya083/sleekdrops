@@ -19,8 +19,8 @@ agent session per stage, verdict-driven routing, token/cost ledger).
 | 8 | `seo_reviewer` | seo_review | Deterministic anti-slop scan and keyword check (the plan's primary keyword in the SEO title, first paragraph and an H2; each secondary keyword in the body) **first**, then a scored review across five dimensions (search / generative-engine / voice / E-E-A-T / links) → pass/fail verdict. **Fact-checks the riskiest claims** against live sources as part of E-E-A-T |
 | 9 | `editor` | edit | Surgical revision resolving the reviewer's issues, the voice-scan findings and any admin feedback (loops with the reviewer, bounded by `max_revision_rounds`) |
 | 10 | `assembler` | assemble | Exact post payload: frontmatter (validated against the site's Zod schema) + affiliate link rows built deterministically — liveness-verified per-marketplace ASINs with an Amazon-search fallback that can't 404; Amazon is the only approved merchant. On a platform that does not build Amazon links (`betting`, `none`) only a staff-attached destination backs a `/go/` link and the rest are stripped. When the only problems are compliance wording (banned phrases, a bookmaker or blocked domain in the copy, a currency amount in an edition with none), it rewords just those sentences on the editor's model and re-checks, up to 2 rounds. Anything still failing sends the article back to `edit` with each problem as an `Assembly - ` issue, then through `seo_review` and `assemble` again, up to `max_assembly_rewrite_rounds` (default 2) times before the article is turned down |
-| 11 | `image_agent` | image | Hero image: web image search → Gemini vision check (related, watermark-free) → else generate with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
-| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. No web search |
+| 11 | `image_agent` | image | Hero image: a real photo from the web, see [Hero photos](#hero-photos) → else, with a Gemini key, one generated with the site's image model from admin Settings (Nano Banana unless another is picked, and Nano Banana once more if the pick fails); uploads to the public Supabase Storage `images` bucket and stores the URL in frontmatter. Stands down entirely when the operator attached their own image, and skips itself for PunterGang, whose pages draw their own artwork, and when `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset |
+| 12 | `approver` | approve | On a site whose `publish_mode` is `auto`, reads the finished page against its research and either lets it go out or holds it for a person (see [The approver](#the-approver)). A site taken off `auto` while an article is here still gets the reading, and the article then waits for a person. Searches only to check: a fact stays only on the research |
 | 13 | `publisher` | publish | Upserts the platform's own `posts` + `affiliate_links` (SleekDrops': the Supabase database itself) and fires its rebuild (a repository dispatch with the platform's own event type) → site rebuilds; refuses an event-bound piece after kick-off |
 
 Flow: `research → keyword → angle → outline → write → seo_review ⇄ edit → assemble → image → approve → publish`, with `assemble → edit` when assembly sends a draft back. Only a site on `publish_mode = auto` runs `approve`.
@@ -54,7 +54,7 @@ Every other stage failure is **classified before the card is failed** (`pipeline
 A transient fault - malformed JSON out of the model, a shape complaint, a hung or timed-out engine, a dropped socket, a provider on 429/5xx - costs a retry with exponential backoff (3 attempts) instead of the card, and structured stages get two JSON reprompts before that, not one.
 Any other failure goes straight to `failed` on the first attempt, because another run right after it reaches the same verdict.
 It is an `outage` when the web search was down for most of a research sweep: the search stays down for hours, and every retry would pay for the same research again.
-It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential.
+It is `content` when the evidence or the draft was turned down - the evidence gate, no product to link, an assembly the rewrites could not fix - and `genuine` when something else needs a person, such as a missing credential or no web search set up.
 The card carries both the class and the attempt count, so the board says whether a failure needs a person, another topic or just another run.
 
 With `publish_mode = approval` (default) the article parks at
@@ -76,9 +76,11 @@ The model answers and code decides what the answer comes to
 
 - A page goes out only on an answer that read it as it stands, says it can go out
   and asks for nothing more. After an edit the page is assembled again and read
-  again, three readings at most. The edits of the third are made as well, and
-  then a closing check reads the page once more and has to clear each point that
-  was left, each change that was made and what the answer said of the whole page.
+  again, three readings at most. If it no longer assembles, none of the edits is
+  made and the next reading is told what broke. The edits of the third are made
+  as well, and then a closing check reads the page once more and has to clear
+  each point that was left, each change that was made and what the answer said of
+  the whole page.
 - An issue it does not mention stays open, and so does a problem it found itself.
 - A claim it calls supported needs the words from the research that carry it, one
   it calls worked out needs what it starts from and the working, and those words
@@ -104,6 +106,12 @@ The model answers and code decides what the answer comes to
   that together with the others cuts more than 15% of the article is refused.
   Fewer words can still say something else ("has" for "lacks"), which no rule here
   sees: that is what the next reading and the closing check are for.
+- The words of a graphic are edited by the same rules, in its title, its alt and
+  its data, but the 15% counts the running text alone. A text cut whole goes, and
+  so does what cannot do without it: the tile, row or step it belongs to, a
+  product's value in every row, or else the graphic. No figure a graphic draws is
+  ever changed, the key takeaways never go altogether, and every graphic has to
+  pass the checks of the assembly again.
 - A page that has been live, that it has held before, or that a person's feedback
   was worked into is read but never edited.
 - What a person wrote when they briefed a topic by hand counts as research.
@@ -151,8 +159,28 @@ through `edit → seo_review → assemble → image → publish` with your notes
 applied, with `approve` before `publish` on a site set to `auto` (original
 pubDate is kept, `updatedDate` is stamped).
 
-**Hero images by hand.** The image agent's automatic pick is often not good
-enough, so three admin surfaces take a dropped image file (JPEG/PNG/WebP,
+<a id="hero-photos"></a>**Hero photos.** The image agent's model names three
+searches, each for a product or for an everyday scene (`src/tools/webPhotos.ts`):
+
+- A product's pictures come from its own pages, which an ordinary web search
+  finds and web access reads: its maker's first, then the shops', never a
+  review's. The free photo libraries add photos that people took of theirs, when
+  the title or caption has the product's whole name. When all these are fewer than
+  six, an image search adds to them, and only results that name the product count,
+  because Bing can answer with pictures of something else.
+- A scene comes from the libraries alone. They are Unsplash and Pexels, asked
+  through their own searches in our SearXNG, or through a general image search when
+  those fail.
+
+Pictures from photo agencies, Amazon, social networks and marketplaces are never
+used. The others are cut to 16:9, except that a product on a plain background gets
+more background instead. A photo is dropped when it is too small or the cut would
+take more than half of it. The model looks at up to twelve of them side by side and
+picks one, or says why none will do. Then it searches once more. An article without
+a photo still goes out, and its image stage says what failed.
+
+**Hero images by hand.** When you want another picture than the image agent's
+pick, three admin surfaces take a dropped image file (JPEG/PNG/WebP,
 ≤ 10 MB), vetted by magic bytes — not by the content type the browser claims —
 and uploaded to the same public bucket:
 
@@ -266,8 +294,8 @@ Every LLM call goes through `src/llm/`, which routes on the model id:
 
 | Engine | Models | Runs | Auth |
 | --- | --- | --- | --- |
-| **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | image agent, plus every other stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
-| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, topic picker, approver — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
+| **Gemini** (Google ADK) | everything the other two do not claim (default `gemini-2.5-flash`) | making a picture — a hero no web photo suits, a social card — plus every stage when Settings says so | AI Studio key set once in admin Settings for every platform → Vertex ADC (`GOOGLE_GENAI_USE_VERTEXAI=true`, keyless where a GCP service account runs it) → `GEMINI_API_KEY` |
+| **Claude** (Claude Agent SDK) | `claude-*` (default **`claude-opus-5`**) | every stage that runs a prompt: topic scout, researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, image agent, topic picker, approver — the default, switchable in Settings | **Subscription token**: `claude setup-token` → paste once in admin Settings, or `CLAUDE_CODE_OAUTH_TOKEN`. **API key**: an Anthropic key pasted in Settings, or `ANTHROPIC_API_KEY` |
 | **OpenAI Codex** (Codex SDK) | `gpt-*`, `o3`-style and `codex-*` ids, or any id written `openai/...` (default `gpt-6.2-sol`, `CODEX_MODEL`) | the same stages, when Settings says so | **ChatGPT subscription**: `codex login` → paste `~/.codex/auth.json` once in admin Settings, then stop using that login on the machine it came from (or `CODEX_AUTH_JSON`, see below). **API key**: an OpenAI key pasted in Settings, or `OPENAI_API_KEY` |
 
 The subscription token only works through the Agent SDK/CLI — it is not an API
@@ -335,10 +363,10 @@ weaker writer does. On a subscription the marginal cost of the better model is
 zero. The topic scout joined them for the same reason: it decides what
 everything downstream then spends its budget on.
 
-The **image agent is the one exception** and always runs on Gemini. It
-vision-checks candidate photos and generates a hero when none is usable — a
-capability boundary, not a preference — so it is not offered as an override
-either.
+**Making a picture is the one exception** and always takes a Gemini key, because
+neither other engine can. The image agent looks at photos and picks one on the
+same engine as every other stage; only when none will do does it ask Gemini for
+a picture.
 
 Stages follow the admin **Settings → Every article stage uses** toggle (Claude
 by default; OpenAI Codex and Gemini are the alternatives). Per-agent model
@@ -371,8 +399,7 @@ paused:
 
 - the worker does not claim a stage that would run on Claude, and leaves it
   queued exactly as it is - no attempt counted, nothing failed or timed out -
-  while it still claims the stages on other engines, the image stage and
-  publishing;
+  while it still claims the stages on other engines and publishing;
 - the topic scout does not start a sweep on Claude, and its request stays
   queued;
 - a social post whose copy is still to be written waits for the reset, with no
@@ -410,6 +437,55 @@ now** button that sends one probe (`POST /api/settings/claude-usage/check`).
 platform whose Claude runs are not on the token. Neither ever carries the
 token.
 
+### Claude runs rotate across the token pool
+
+Up to five more subscription tokens sit in a pool, so one token at its limit no
+longer stops both sites. The shared setting `claude_token_pool` lists them as
+`{ version: 1, tokens: [{ id, name, enabled, vault_name }] }`, and each value
+lives in a Supabase Vault secret named `sleekdrops_claude_pool_NN`. Only
+`llm/claudePool.ts` reads Vault or that setting (`[agent.claude-token-pool]` in
+`architecture.test.ts`), and an entry naming any other secret is refused and
+logged by its id. Values are read for the run about to sign in and never
+stored, logged, traced or returned.
+
+**Which token a run takes.** Before each Claude call, stale readings of the
+enabled tokens Anthropic has not refused are probed as above. The call then
+takes the token with the least of its fuller window used, keeping the token the
+last run took on a tie. The choice is made under the row lock of
+`claude_pool_usage`, the pool's own usage record keyed by entry id, so a hold
+another process has just written is always seen. A token at
+`CLAUDE_USAGE_HOLD_AT`, at a limit, or told by Anthropic to retry later is held
+until then; one refused with a 401 or 403 is skipped until it is replaced or
+checked again. A run that meets a pool token's limit is handed back once, with
+no attempt counted, and the next free token takes it. With every pool token
+held, Claude work waits for the first one to come free: there is no fallback to
+the single token or to an API key.
+
+**Rotation per site.** Rotation is on for a site unless its `llm` settings row
+says `claude_pool_rotation: false`; nothing in migrations, boot or deploy writes
+that value, and a settings save keeps it, so an explicit off survives
+redeploys. While rotation is on, the single token's hold does not stop the site.
+With rotation off, when the pool holds no token, or when the pool row or Vault
+cannot be read, the site runs on the single token exactly as above, and one line
+says why, without a value. The
+single token's `claude_usage` record is never read for a pool decision or copied
+into one. A site that signs Claude in with an API key never uses the pool.
+While rotation is on, a usable pool token is enough for Claude stages to start:
+no single token is needed, and admin Settings shows Claude ready from the pool.
+
+**Managing the pool from Settings.** The Claude engine panel lists the pool's
+tokens with their usage, holds and the one in use, through the routes under
+`/api/settings/claude-pool`: `GET` the pool as this site sees it, `PUT
+/rotation` with `{ rotation }` for this site's switch, `POST /tokens` with
+`{ name, token }` to add, `PUT /tokens/:id` with `{ token }` to replace, `PUT
+/tokens/:id/enabled` with `{ enabled }`, `POST /tokens/:id/check` for one usage
+probe, and `DELETE /tokens/:id`, which deletes the entry's Vault secret too. Add
+and Replace save nothing until the token passes the subscription-token format
+check and a usage probe Anthropic answers, and refuse a token another entry
+already holds; Add takes the first free `sleekdrops_claude_pool_NN`, up to five.
+Every reply is the pool view, with no part of any value, and every change logs
+one line naming the entry id.
+
 ### A missing credential fails loudly
 
 A Claude stage with no token used to fall back to Gemini and log a warning
@@ -423,38 +499,37 @@ the same rule, and both name the kind of credential their platform chose: an
 API key that is missing is not excused by a token that is set. A login or key
 the provider refuses reads the same way, so the pipeline does not retry it.
 
-## Verification: the stages that may open the web
+## Verification: every stage opens the web
 
-Three stages get live web access, and they are the three whose job is to be
-right rather than to be readable:
-
-| Stage | What it checks |
-| --- | --- |
-| `topic_scout` | that a trend is current and the product is still sold here, before the pipeline spends a run on it |
-| `researcher` | every price, model number, headline spec and availability claim, against a primary source, before it enters the dossier |
-| `seo_reviewer` | the three or four claims in the draft that would do the most damage if wrong — a contradiction is a high-severity issue with the right figure in the fix |
+Every stage that asks a model something gets live web access, with the same rules (`verificationRules`) and the same budget: at most 8 searches and 5 page reads.
+A stale price or spec can then be caught wherever it turns up, not only by going back to research.
+The topic picker and the image agent are the exceptions: they choose among what they were handed and write no fact into a page.
 
 On Claude that is two in-process MCP tools (`src/llm/searchTools.ts`):
 `web_search` over the same search the sweeps use, and `read_page` to read a
-source rather than a snippet. On Gemini it is Google Search grounding, which
+source rather than a snippet. Claude's own hosted WebSearch and WebFetch stay
+off. On Gemini it is Google Search grounding, which
 costs the forced-JSON response type — those stages ask for JSON in the prompt
 and lean on `extractJson`, which already handles a fenced reply. On Codex it is
 the CLI's own web search: these tools are in-process, and the Codex CLI
 cannot be handed them.
 
-**The angle editor, the outliner, the writer and the editor have no web access, deliberately.**
-They work from the dossier the research and review stages verified. A writer
-that could search would pull in sources nobody reviewed and reach for the
-competing articles sitting at the top of every result page — the pages the
-piece has to beat, not echo. Every agent that gathers, writes or reviews also
-carries `SOURCE_DISCIPLINE`: competing articles are competitive intelligence,
-never source material, and never get named, quoted, linked or paraphrased in
-the body. The topic picker and the approver have no web access either: they
-judge what the other agents gathered.
+**A specific still reaches a page only from the research.**
+The reviewer and the approver fail any fact the research does not carry, and the Sources list is numbered from it.
+So the outliner, the writer and the editor get a third tool on Claude, `record_fact`.
+It takes the fact, the page, the publisher, the page's date and the source tier, and accepts the fact only when that page was opened with `read_page` in the same run: a search snippet is not a source.
+It takes at most 5 facts a run and replies with the citation number to use, numbered after every existing source, or on a site that cites in plain words, asks for the source by name.
+After the stage, what it recorded is added to the end of `research.facts` (`withFoundFacts` in `src/content/foundFacts.ts`), marked with the stage that found it, in the same write as the outline, draft or edit.
+`dossierSources` numbers those facts after every other source, so the markers already in a draft keep their meaning.
+Each run logs one `found facts recorded` line with what it recorded and what it was refused, and why.
+Gemini and Codex cannot say which pages a run read, so on those engines the writing stages are told to use only facts the research already carries, and nothing is added.
 
-`searchPolicy.test.ts` asserts that split against the agent sources, in both
-directions — no prose stage searches, and no verifying stage has quietly
-stopped.
+The keyword strategist, the angle editor, the approver and the two sub-editors (compliance and graphics) search only to check.
+They are told never to add a fact the research does not carry, and the approver still settles every claim against the research alone.
+
+Every agent that gathers, writes or reviews also carries the source rules (`sourceDiscipline`): competing articles are competitive intelligence, never source material, and never get named, quoted, linked or paraphrased in the body.
+
+`searchPolicy.test.ts` asserts the rule against the agent sources: every stage that asks a model searches and carries the rules and the source discipline, and only the outliner, the writer and the editor are offered `record_fact`.
 
 ## Web access: search and page reading
 
@@ -467,6 +542,10 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
 2. **SearXNG** at `SEARXNG_URL`, the private service in `apps/searxng`, for
    every search web access cannot answer. Without `WEB_ACCESS_URL` it answers
    them all.
+
+One kind of search turns that order around: a photo from the free libraries is
+looked for in the libraries' own searches first, which SearXNG asks, because a
+general engine blocks after a few image searches in a row and those do not.
 
 - At most three searches run at once in one process, and one a model asked for
   goes ahead of the sweeps in the queue.
@@ -496,11 +575,27 @@ Two services can answer a search, asked in this order (`src/tools/webSearch.ts`)
   answer in which no result is usable is a failed search, and after web access
   SearXNG is asked. The service did answer, so this does not count towards
   leaving it alone.
+- A research sweep opens the first two results of each search and puts up to
+  6,000 characters of each page in the prompt: the parts that mention what the
+  search asked for, under their headings (`src/lib/passages.ts`), because a page
+  begins with its menus and what it measured stands further down. A page that
+  mentions none of it gives its beginning. `read_page` gives a model the first
+  12,000 characters, or with `find` the parts that mention what it is looking for.
 - A page that is gone, empty or refused by its site stays unread. When the
   service itself has trouble, the page is read directly, as it is without web
   access.
+- A page or photo address that points inside a network is never read, by web
+  access or directly: localhost, names such as `searxng` or `*.internal`,
+  loopback, private, link-local and other non-public IP addresses, a name that
+  resolves to one, and a redirect to any of them. The model is told the address
+  is not a public web page (`src/tools/publicAddress.ts`).
 - After two failures in a row the service is left alone for five minutes, unless
   there is no SearXNG to ask instead.
+- A run that used the web says so in its session's summary: how many searches
+  each service answered, what kept web access from the others, and how many of
+  its pages could be read (`src/tools/webUse.ts`). It is what tells a thin topic
+  from a search that was down. A run cut off from outside, as by a deploy, leaves
+  no such line, and a search Gemini or Codex makes itself is not in that count.
 
 What the log says:
 
@@ -695,6 +790,44 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   has confirmed its Facebook Page is age-restricted to 18+ and
   country-restricted to the audiences it serves; only then should its
   `distribution_enabled` be set to `true`.
+- **Social posting setup.** Each platform's `social_posting` setting (one
+  keyed settings row, read over defaults by `distribution/socialPosting.ts`)
+  says what it posts, when and how: the post types and categories it shares,
+  its time zone and posting hours, a daily limit per account, a minimum gap
+  between posts on one account, voice notes for its captions, hashtags and the
+  networks they go on. A platform that never saved one posts every post type
+  and category, 07:00-21:00 Australia/Melbourne, at most 4 a day per account,
+  90 minutes apart, with no voice notes and no hashtags (Instagram chosen for
+  when some are added). `GET`/`PUT /api/distribution/social-posting` read and
+  save it for the signed-in platform, with the choices it may pick from: post
+  types from its brand profile, its own categories and the networks a channel
+  spec exists for. A save is validated whole and refused with the field it
+  names (`daily_limit: must be a whole number from 1 to 24`); a refusal changes
+  nothing, and each save logs one outcome line. Settings > Distribution edits
+  it under "Social posting". PunterGang's setup can be saved, but its
+  distribution stays off until its gambling rules for social posts are added;
+  voice notes do not stand in for them.
+- **What is queued.** An article whose post type or category the setup leaves
+  out is not queued: `enqueuePublishedArticle` returns `skipped: 'filtered'`,
+  described as `not distributed (post type <type> not selected)` or
+  `(category <category> not selected)`, and logs the platform, article and
+  reason.
+- **When it posts.** Each item is queued with a `scheduled_at` from
+  `nextPostingSlot` (`distribution/schedule.ts`, pure, with the clock
+  injected): the earliest moment inside the posting hours, on the site's own
+  clock across daylight-saving changes, at least the minimum gap after the
+  latest item posted or scheduled on that channel, on a local day still under
+  the daily limit, else the next day's opening. The worker re-checks at claim:
+  an item whose slot has moved (hours, limit or gap changed since, or a retry
+  backoff ending at night) goes back to `pending` at its new slot without
+  spending an attempt or failing, so a retry never posts outside the hours.
+- **Voice notes and hashtags.** The caption writer gets a site's voice notes
+  as a delimited style note that may shape tone only; the authorship and
+  headline checks still run on what comes back. The disclosure, the link line
+  or link-in-bio cue and the first-comment cue are composed as before.
+  Hashtags are appended only on the chosen networks, only into the room left
+  under the network's caption limit and tag limit, dropped from the end when
+  they do not fit, with a `hashtags dropped for want of room` log line.
 - **Organic only.** Posting is organic. The Facebook client refuses any Graph
   path outside the Page, post and token endpoints it uses, so an ad, a boost or
   a promotion cannot be created from here.
@@ -724,7 +857,7 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   Only names reserved for channel secrets resolve from the environment: the
   env form must start with the network's own name (`FACEBOOK_`) or `CHANNEL_`,
   and must not be a variable the agent reads as its own configuration
-  (`FACEBOOK_APP_SECRET`, `ADMIN_TOKEN`, `DATABASE_URL`, ...), so a `token_ref`
+  (`FACEBOOK_APP_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, ...), so a `token_ref`
   can never forward a platform secret to a network. No
   token value is stored in Postgres by this code, written to `last_error` or
   logged, and `/api/settings` never returns the credentials row. Token expiry
@@ -949,6 +1082,27 @@ itself a `/go/` link, and the edition one of the platform's own. Invalid input
 is a 400, a slug the platform has no betting link for a 404, and every route
 answers 409 for a platform that does not earn through betting links.
 
+## Deals tab
+
+A platform that offers deals (`offersDeals`, SleekDrops) lists and steers them
+on the admin's Deals tab; `GET /api/platforms` reports it as `deals_enabled`.
+`src/content/dealAdmin.ts` holds the request rules and `src/db/deals.ts` the
+deals themselves; the admin API routes are:
+
+- `GET /api/deals?limit=` - the platform's deals in every status, newest first,
+  each with its price proof and `is_live`: `{ deals, has_more }`. `limit` is
+  1-200, 50 when left out
+- `POST /api/deals/:id/take-down` - marks the deal taken down by the operator
+  and asks for the site's rebuild: `{ deal, rebuild: { dispatched,
+  dispatch_error } }`. A failed rebuild request never undoes the take-down
+- `GET /api/deals/settings` - the automatic deals switch and daily target:
+  `{ deals_settings: { enabled, daily_target } }`
+- `PUT /api/deals/settings` - saves `enabled`, `daily_target` (a whole number
+  from 0 to 20) or both, keeping the field it leaves out; no rebuild
+
+Invalid input is a 400, a deal the platform does not have a 404, and every
+route answers 409 for a platform that does not offer deals.
+
 ## State model (PostgreSQL)
 
 - `platforms` - one brand per row (SleekDrops is `sleekdrops`): byline,
@@ -1018,10 +1172,38 @@ other engine credentials, see [the engines](#three-engines-routed-by-model-id)).
 each platform's publish target - for SleekDrops `DATABASE_URL` (the Supabase
 Session pooler URI), `GITHUB_REPO`, `SITE_URL` and `GITHUB_TOKEN` (repo
 dispatch); see [Publish targets](#publish-targets-one-per-platform). For hero
-images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Optional:
-`ADMIN_TOKEN` to protect the API — required in practice once the API is
-reachable from anywhere but your own machine — and `WEB_ACCESS_URL` with
+images, `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. For the admin panel,
+`SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (see
+[Admin sign-in](#admin-sign-in)). Optional: `WEB_ACCESS_URL` with
 `WEB_ACCESS_TOKEN` (see [Web access](#web-access-search-and-page-reading)).
+
+### Admin sign-in
+
+Operators sign in to the admin panel with Google through Supabase Auth; there
+is no shared admin token. Every `/api` route except `GET /api/health` needs
+`Authorization: Bearer <Supabase access token>`, checked by one middleware,
+`src/api/operatorAuth.ts`. It asks Supabase's `GET /auth/v1/user` with
+`SUPABASE_PUBLISHABLE_KEY` and lets the request through only for a Google
+sign-in with a confirmed email that is in the `admin_operators` table. An
+accepted token is remembered for 60 seconds; a refusal is never remembered.
+A missing, invalid or expired token answers 401, and a sign-in that is not
+let in (not Google, an unconfirmed email or one not on the list) answers 403.
+When Supabase or the allow-list cannot be reached the request answers 503, as
+does every route but health without `SUPABASE_URL` or
+`SUPABASE_PUBLISHABLE_KEY`. Each refusal is logged once with the Supabase user
+id and the reason, never the email or the token. `GET /api/me` answers
+`{ "email" }`. `GET /api/health` touches neither the database nor Supabase.
+
+To let someone in, add their Google email as a row of `admin_operators` in
+Supabase's Table Editor (case does not matter); delete the row to lock them
+out within a minute. The table is closed to the Data API. Supabase itself
+needs the Google provider turned on (Authentication → Sign In / Providers) and
+`<panel origin>/auth/callback` in Authentication → URL Configuration →
+Redirect URLs, for each address the panel is opened at
+(`http://localhost:8787/auth/callback` locally; the Vite dev server's page has
+no sign-in settings, so sign in on the page the agent serves). Anyone with a
+Google account can still finish the Google step and appear under Supabase's
+Auth users; the allow-list is what keeps them out of the admin.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point
@@ -1150,7 +1332,6 @@ fails.
 
 | Setting | Why |
 | --- | --- |
-| `ADMIN_TOKEN` | required: a deploy waits until it is set rather than serve an open admin API |
 | `DATABASE_URL` | required: the shared Supabase Session pooler URI |
 | `DEVTEAM_ANALYTICS_HOST` | required: where telemetry goes |
 | `DEVTEAM_ANALYTICS_SERVER_KEY` | required: the write-only server key every span and log line is exported with |
@@ -1160,7 +1341,8 @@ fails.
 | `GITHUB_REPO`, `SITE_URL` | SleekDrops' publish target; app.yml gives them defaults |
 | `PEAKODDS_GITHUB_REPO`, `PEAKODDS_SITE_URL` | PeakOdds' publish target; app.yml gives them defaults (`https://puntergang.com` for the site) |
 | `SLEEKDROPS_DEV_SITE_URL`, `PEAKODDS_DEV_SITE_URL` | optional: each site's development address, linked from the admin Overview; app.yml gives them the `develop` Pages aliases |
-| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket; app.yml gives them defaults |
+| `SUPABASE_URL`, `SUPABASE_IMAGES_BUCKET` | the hero-image bucket and the admin sign-in project; app.yml gives them defaults |
+| `SUPABASE_PUBLISHABLE_KEY` | required: the project's publishable key, for the admin's Google sign-in; without it the API answers 503 |
 | `DATABASE_POOL_MAX` | optional: the most connections one copy opens, over `databaseConnections` (4) |
 | `SUPABASE_SERVICE_ROLE_KEY` | optional: without it the image stage skips itself |
 | `SEARXNG_URL` | the private `searxng` service's address; app.yml gives it `http://searxng:8080`, and without it every web and image search web access does not answer fails closed |
@@ -1194,7 +1376,8 @@ With telemetry on and `DEVTEAM_ENVIRONMENT` naming a hosted environment (set,
 and not `local`), boot proves telemetry reaches Hera Analytics before the new
 version goes live (`src/lib/telemetryCheck.ts`).
 Once the admin API listens, the agent sends one `GET /api/platforms` to itself
-with the admin token and a fresh 32-hex `X-Devteam-Trace-Id`, flushes, and
+with no sign-in and a fresh 32-hex `X-Devteam-Trace-Id` (any answer, the
+sign-in refusal included, counts), flushes, and
 waits for the ingest to answer 2xx to the trace export carrying that request's
 span (recorded with the id as `session_id`); a refused export is sent again.
 Until then `/api/health` answers 503 with `telemetry check pending`, so Hera
@@ -1217,7 +1400,8 @@ To build and run the image yourself, give it what Hera would:
 
 ```bash
 docker build -t hulaki-agent .
-docker run -p 8787:8787 -e DATABASE_URL=... -e ADMIN_TOKEN=... \
+docker run -p 8787:8787 -e DATABASE_URL=... \
+  -e SUPABASE_URL=... -e SUPABASE_PUBLISHABLE_KEY=... \
   -e DEVTEAM_ANALYTICS_HOST=... -e DEVTEAM_ANALYTICS_SERVER_KEY=... -e DEVTEAM_ANALYTICS_INGEST_KEY=... \
   -e DEVTEAM_ENVIRONMENT=test -e DEVTEAM_COMMIT_SHA=$(git rev-parse HEAD) hulaki-agent
 ```
@@ -1268,7 +1452,7 @@ databases created or test rows written on it.
 
 ## Typical day
 
-1. Topics tab → **Find new trending topics** (or curl `POST /api/scout` from cron).
+1. Topics tab → **Find new trending topics**.
 2. Tick the topics worth writing → **Approve → write articles**.
 3. Watch the Pipeline board; drafts + SEO scores are inspectable per article.
 4. When an article reaches *waiting approval*, review the draft → **Approve & publish**.
@@ -1290,13 +1474,15 @@ writes them into the panel's `index.html` each time it serves it, as
 | `DEVTEAM_RELEASE_VERSION` | `config.telemetry.releaseVersion` |
 | `DEVTEAM_COMMIT_SHA` | `config.telemetry.commitSha` |
 | `DEVTEAM_FLAGS_HOST` | `config.adminPortal.flagsHost` |
+| `SUPABASE_URL` | `config.supabase.url`, for the Google sign-in |
+| `SUPABASE_PUBLISHABLE_KEY` | `config.supabase.publishableKey`, the public key |
 
 Each is a string, empty when unset, JSON-escaped so it cannot end the script it
 sits in. The page never carries the server key, the feedback identity secret
-or the admin token. The panel reads the object only through
+or the service-role key. The panel reads the object only through
 `apps/admin/src/runtime-env.ts`.
 
-`POST /api/operator-signature` (behind `ADMIN_TOKEN`, no `X-Platform` needed)
+`POST /api/operator-signature` (behind the sign-in, no `X-Platform` needed)
 takes `{ "operator_id": "<id>" }` and answers
 `{ "operator_signature": { "operator_id", "signature" } }`: the lowercase hex
 HMAC-SHA256 of the id keyed with `DEVTEAM_FEEDBACK_IDENTITY_SECRET`

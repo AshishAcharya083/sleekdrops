@@ -12,8 +12,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 // Before config.js is loaded: the stage below is driven to failure by a Claude
 // model with no credential, and an inherited token would turn that into a live
 // model call from a test suite that must never make one.
@@ -41,8 +41,8 @@ if (reachable) await migrate();
 /** A Claude or Codex credential, in admin Settings or the environment, would make this a live model call. */
 const modelSkip = skip || (await liveModelSkip());
 
-const app = createApp();
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
 
 after(async () => {
   if (reachable) await pool.end();
@@ -96,7 +96,6 @@ test('every article stage has an agent, and every prompt stage an engine', () =>
   assert.equal(STAGE_AGENT.angle, 'angle_editor');
   for (const [stage, agent] of Object.entries(STAGE_AGENT)) {
     if (NO_LLM_AGENTS.has(agent)) continue;
-    if (agent === 'image_agent') continue; // pinned to Gemini, by capability
     assert.ok(ENGINE_AGENTS.has(agent), `${stage} runs ${agent}, which no engine claims`);
   }
 });

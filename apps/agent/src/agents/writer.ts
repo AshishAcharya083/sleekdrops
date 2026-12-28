@@ -15,28 +15,33 @@
 // the same silhouette, so it is gone; a brief with no shape (queued before the
 // library existed) still gets it, as the fallback.
 //
-// This is the one stage with no web access, deliberately. Research and review
-// verify; the writer writes what they verified. A writer that could search
-// would pull in sources nobody checked and reach for the competing articles
-// sitting at the top of every result page — which is exactly the material this
-// piece has to beat, not echo.
+// The writer may search, with the budget every stage has, but a specific
+// still reaches the draft only from the research. A fact it finds goes into
+// the research first, through record_fact and only from a page it read, so
+// review checks it like any other and the Sources list numbers it after the
+// existing sources. Competing articles stay off-limits as sources
+// (sourceDiscipline): they are the material this piece has to beat, not echo.
 //
-// Every specific comes from the dossier. The one thing the writer may take
-// from its own knowledge is undated background explanation (how something
-// works, what a term means), under backgroundKnowledgeRules; the review's
-// claim audit fails any unsourced specific that background lets slip in.
-import { chat, cleanMarkdownReply, UsageTracker } from '../llm/index.js';
+// Every specific comes from the dossier, found facts included. The one thing
+// the writer may take from its own knowledge is undated background explanation
+// (how something works, what a term means), under backgroundKnowledgeRules; the
+// review's claim audit fails any unsourced specific that background lets slip in.
+import { chat, cleanMarkdownReply, recordsFoundFacts, UsageTracker } from '../llm/index.js';
 import { voiceFor } from '../content/contract.js';
 import { articleGraphicMenu, graphicWritingBrief } from '../content/graphics.js';
 import { opensWithTakeaways } from '../content/readability.js';
 import { structureBrief } from '../content/shapes.js';
+import { citationStyleFor } from '../content/citations.js';
+import { FoundFactLedger, type FoundFactsOutcome } from '../content/foundFacts.js';
 import { dossierSources, numberedSourceList } from '../content/sources.js';
 import { buildsAmazonLinks } from '../platform/types.js';
 import {
   antiSlopRules,
   authorVoiceBrief,
   backgroundKnowledgeRules,
+  betCallRule,
   editorialAngleBrief,
+  foundFactRules,
   keywordPlanBrief,
   operatorBrief,
   priceAndLinkRules,
@@ -44,7 +49,8 @@ import {
   READABILITY_RULES,
   searchOptimisationRules,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
+  verificationRules,
   withAgentGoal,
 } from './context.js';
 import type { ArticleRow, TopicRow } from '../pipeline/types.js';
@@ -66,13 +72,19 @@ const LEGACY_STRUCTURE = `- Open with the answer. The first 100 words must conta
   the heading must be a real question ending in "?".
 - Close with a short honest conclusion that links each named pick once.`;
 
+/** The draft, and the facts the writer found and added to the research for it. */
+export interface WrittenDraft {
+  body: string;
+  found: FoundFactsOutcome;
+}
+
 export async function runWriter(
   ctx: PromptContext,
   article: ArticleRow,
   topic: TopicRow | null,
   model: string,
   tracker: UsageTracker,
-): Promise<string> {
+): Promise<WrittenDraft> {
   const brief = article.outline!;
   const plan = article.keyword_plan;
   const planBrief = keywordPlanBrief(plan);
@@ -103,26 +115,36 @@ Products NOT in that list must be mentioned WITHOUT any link (plain text only).
   // assembler derives it from the same dossier with the same function, so a
   // marker the writer puts in the body points at the entry the reader sees.
   const sources = dossierSources(article.research, ctx.platform.monetisation === 'betting');
+  const citesWithMarkers = citationStyleFor(ctx.platform.id) === 'markers';
   const operator = operatorBrief(topic);
   const graphics = articleGraphicMenu(ctx.platform.id, article.category);
+  const found = new FoundFactLedger(article.research, ctx.platform, 'write');
+  const recordsFacts = recordsFoundFacts(model);
 
   const result = await chat({
     platformId: ctx.platform.id,
     model,
+    search: true,
+    recordFacts: recordsFacts ? found : undefined,
     system: withAgentGoal(
       ctx,
       'write',
       [
         siteContext(ctx, { backgroundKnowledge: true }),
         ctx.platform.editorialRules,
-        SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation],
-        backgroundKnowledgeRules(ctx.platform.monetisation),
+        sourceDiscipline(ctx.platform),
+        verificationRules(ctx.edition, ctx.platform),
+        foundFactRules(ctx.platform, recordsFacts),
+        backgroundKnowledgeRules(ctx.platform),
         antiSlopRules(ctx.platform.monetisation, ctx.edition),
         priceAndLinkRules(ctx, article.post_type),
+        betCallRule(ctx, article.post_type),
         searchOptimisationRules(ctx.platform),
         READABILITY_RULES,
         authorVoiceBrief(author, ctx.platform),
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     ),
     temperature: 0.7,
     prompt: `Write the complete article in Markdown. Body only — NO frontmatter,
@@ -134,7 +156,7 @@ ${JSON.stringify(brief, null, 2)}
 
 Research dossier (your only source of specifics - every fact in it has been
 checked against a primary source already, so use it and never reach past it
-for a specific):
+for a specific${recordsFacts ? ' you have not recorded with record_fact' : ''}):
 ${JSON.stringify(article.research, null, 2)}
 
 The dossier's competitorNotes tell you what the pages you are outranking cover.
@@ -143,18 +165,26 @@ article gets named, quoted, linked or paraphrased in the body, and none of them
 decides your section order.
 
 ${productLinks}${
-  sources.length > 0
+  !citesWithMarkers
+    ? `Write no citation markers - no [1], [2] or other bracketed number - and no
+source URL in the body. The page lists the dossier's sources under the article
+by itself.`
+    : sources.length > 0
     ? `Sources, numbered exactly as the published page lists them:
 ${numberedSourceList(sources)}
 
 Cite them. A claim that rests on one of these carries its marker in square
 brackets straight after the sentence's full stop - "Choice measured 210AW on
 the high setting in 2026.[2]" - where the number is the source the dossier
-attributes that fact to (match on the fact's sourceUrl). Never invent a number,
-never cite a source this list does not carry, never write a source URL in the
+attributes that fact to (match on the fact's sourceUrl).${recordsFacts ? ` A fact you found and
+recorded is cited by the number record_fact gave you.` : ''} Never invent a number,
+never cite a source this list does not carry${recordsFacts ? ` or record_fact did not
+give you` : ''}, never write a source URL in the
 body, and never group markers into a pile at the end of a paragraph. A marker
 pointing past the end of the list is stripped before publication, taking the
 attribution with it.`
+    : recordsFacts
+    ? 'The dossier carries no citable source URLs, so write no citation markers except the ones record_fact gives you.'
     : 'The dossier carries no citable source URLs, so write no citation markers.'
 }
 
@@ -208,5 +238,5 @@ Reply with the markdown body only.`,
   });
   tracker.add(result);
 
-  return cleanMarkdownReply(result.text);
+  return { body: cleanMarkdownReply(result.text), found: found.outcome() };
 }

@@ -2,7 +2,8 @@
 // scout, the researcher, the keyword strategist, Claude's web_search tool and
 // the image agent. Web access answers first, and the agent's own SearXNG
 // service ([agent.web-search]) when it cannot, so a fact a model checks is
-// looked up the same way research looked it up.
+// looked up the same way research looked it up. Only an image search kept to
+// sites starts at SearXNG, which asks those sites' own searches.
 import { z } from 'zod';
 import { config } from '../config.js';
 import { atMostAtOnce } from '../lib/atMostAtOnce.js';
@@ -18,6 +19,7 @@ import { sleep } from '../lib/sleep.js';
 import { SECOND_MS } from '../lib/timeUnits.js';
 import { publishedDay, type SearchCategory, type SearchPeriod, type WebAccess, webAccess } from './webAccess.js';
 import type { PageRead } from './webpage.js';
+import { notePeriodSearch, noteSearch, noteWebAccessTrouble } from './webUse.js';
 
 /**
  * Matches webpage.ts. A SearXNG search is one HTTP call inside a stage that is
@@ -51,7 +53,7 @@ export interface SearchHit {
   content: string;
   /** The day the result is dated, YYYY-MM-DD, or only its month or year when no more is known. */
   published?: string;
-  /** What a caller read from the page itself, its text already cut to the caller's limit. Absent when only the snippet is known. */
+  /** What a caller read from the page itself: the parts of its text the caller chose, on one line. Absent when only the snippet is known. */
   page?: Pick<PageRead, 'text' | 'readAt'>;
 }
 
@@ -61,11 +63,32 @@ export interface SerpRead {
   results: SearchHit[];
   /** Set when the search failed, which says nothing about what there is to find. */
   failed?: true;
+  /** The setting it failed for, when there is no search service to ask. */
+  missing?: MissingConfigError;
 }
 
 export interface ImageHit {
+  /** The full image. */
   url: string;
+  /** Its title, then its caption: a photo library's titles are often a machine's, and only the photographer's caption is right. */
   description: string;
+  /** The page the image is on. */
+  page: string;
+}
+
+/** A site an image search keeps to. */
+export interface ImageSite {
+  site: string;
+  /** The SearXNG engine that asks the site's own search, switched on in apps/searxng/settings.yml. */
+  engine: string;
+}
+
+export interface ImageSearchOptions {
+  maxResults?: number;
+  /** Only images on these sites. */
+  sites?: readonly ImageSite[];
+  /** Whether an image is one of those asked for. A service that finds no such image has not answered, and the next is asked. */
+  fits?: (image: ImageHit) => boolean;
 }
 
 /** What a search reaches, each defaulting to the real one. */
@@ -96,12 +119,21 @@ interface Search<T> {
   query: string;
   category: SearchCategory;
   within?: SearchPeriod;
+  sites?: readonly ImageSite[];
   maxResults: number;
   patience: Patience;
   read: Record<SearchService, (results: unknown[]) => T[]>;
 }
 
-interface Answered<T> {
+/** What can keep web access from answering a search, in the words a session's summary uses. */
+export const WEB_ACCESS_TROUBLES = ['not set up', 'set aside', 'at its pace limit', 'failing', 'without a usable result'] as const;
+export type WebAccessTrouble = (typeof WEB_ACCESS_TROUBLES)[number];
+
+export function isWebAccessTrouble(value: unknown): value is WebAccessTrouble {
+  return typeof value === 'string' && (WEB_ACCESS_TROUBLES as readonly string[]).includes(value);
+}
+
+export interface Answered<T> {
   hits: T[];
   answeredBy: SearchService;
 }
@@ -123,13 +155,17 @@ const webAccessResult = z.object({
 });
 
 const imageResult = z.object({
+  url: siteAddress,
   img_src: z.string(),
   title: z.string().optional().default(''),
+  content: z.string().optional().default(''),
 });
 
 const webAccessImage = z.object({
+  url: siteAddress,
   image_url: z.string(),
   title: z.string().optional().default(''),
+  snippet: z.string().optional().default(''),
 });
 
 const searchReply = z.object({
@@ -174,25 +210,32 @@ async function sweep(
   const settled = await Promise.allSettled(
     queries.map((query) => searchPeriodFirst({ ...pageSearch(query, maxResults, SWEEP, deps), within: periodOf(query) }, deps)),
   );
-  logOutcomes(settled);
-  return settled.map((outcome, i) =>
-    outcome.status === 'fulfilled'
-      ? { query: queries[i], results: outcome.value.hits }
-      : { query: queries[i], results: [], failed: true },
-  );
+  recordOutcomes(settled);
+  return settled.map((outcome, i) => {
+    if (outcome.status === 'fulfilled') return { query: queries[i], results: outcome.value.hits };
+    const missing = outcome.reason instanceof MissingConfigError ? { missing: outcome.reason } : {};
+    return { query: queries[i], results: [], failed: true, ...missing };
+  });
 }
 
-/** Image results for a query - candidate hero images for the image agent: the full image and its title. */
-export async function imageSearch(query: string, maxResults = 8, deps: WebSearchDeps = {}): Promise<ImageHit[]> {
+/** Image results for a query - candidate hero photos for the image agent: the full image, what it is called and its page. */
+export async function imageSearch(
+  query: string,
+  { maxResults = 8, sites, fits = () => true }: ImageSearchOptions = {},
+  deps: WebSearchDeps = {},
+): Promise<ImageHit[]> {
   return searchOnce(
     {
       query,
       category: 'images',
+      sites,
       maxResults,
       patience: SWEEP,
       read: {
-        web_access: (results) => parsedItems(results, webAccessImage).flatMap(({ image_url, title }) => imageHit(image_url, title)),
-        searxng: (results) => parsedItems(results, imageResult).flatMap(({ img_src, title }) => imageHit(img_src, title)),
+        web_access: (results) =>
+          parsedItems(results, webAccessImage).flatMap(({ image_url, title, snippet, url }) => imageHit(image_url, [title, snippet], url)).filter(fits),
+        searxng: (results) =>
+          parsedItems(results, imageResult).flatMap(({ img_src, title, content, url }) => imageHit(img_src, [title, content], url)).filter(fits),
       },
     },
     deps,
@@ -200,9 +243,17 @@ export async function imageSearch(query: string, maxResults = 8, deps: WebSearch
 }
 
 /** An image to download, a scheme-relative address read as https; none when the address is on no real site. */
-function imageHit(address: string, title: string): ImageHit[] {
+function imageHit(address: string, titleAndCaption: readonly string[], page: string): ImageHit[] {
   const url = siteUrl(address.startsWith('//') ? `https:${address}` : address);
-  return url ? [{ url: url.toString(), description: title }] : [];
+  const words = new Set(titleAndCaption.map((text) => text.trim()).filter(Boolean));
+  return url ? [{ url: url.toString(), description: [...words].join(' - '), page }] : [];
+}
+
+/** The query with the `site:` terms every engine behind SearXNG reads. Web access adds its own. */
+function withSites(query: string, sites: readonly ImageSite[] = []): string {
+  if (sites.length === 0) return query;
+  const terms = sites.map(({ site }) => `site:${site}`).join(' OR ');
+  return `${query} ${sites.length > 1 ? `(${terms})` : terms}`;
 }
 
 function pageSearch(query: string, maxResults: number, patience: Patience, { now = Date.now }: WebSearchDeps): Search<SearchHit> {
@@ -226,7 +277,7 @@ function pageSearch(query: string, maxResults: number, patience: Patience, { now
 
 async function searchOnce<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<T[]> {
   const [outcome] = await Promise.allSettled([search(wanted, deps)]);
-  logOutcomes([outcome]);
+  recordOutcomes([outcome]);
   if (outcome.status === 'rejected') throw outcome.reason;
   return outcome.value.hits;
 }
@@ -241,9 +292,11 @@ async function searchPeriodFirst<T>(wanted: Search<T>, deps: WebSearchDeps): Pro
   if (within) {
     try {
       const recent = await search(wanted, deps);
+      notePeriodSearch(recent.hits.length === 0);
       if (recent.hits.length > 0) return recent;
       log.info('nothing found within the period; asking without it', { period: within });
     } catch (err) {
+      notePeriodSearch(true);
       log.warn('search within the period failed; asking without it', { period: within, error: errorText(err) });
     }
   }
@@ -269,16 +322,30 @@ async function search<T>(wanted: Search<T>, deps: WebSearchDeps): Promise<Answer
 }
 
 async function askOnce<T>(
-  { query, category, within, maxResults, read }: Search<T>,
+  wanted: Search<T>,
   patienceMs: number,
   deps: WebSearchDeps,
 ): Promise<Answered<T> | { retryInMs: number }> {
+  const { query, category, within, sites, maxResults, read } = wanted;
   const client = deps.webAccess ?? webAccess;
   const hasFallback = Boolean(deps.searxngUrl ?? config.searxngUrl);
-  if (client.ready() || (client.configured && !hasFallback)) {
+  // The sites' own searches come first: they know every image there, and they spare
+  // the general image engines, which turn the agent away after a few quick searches.
+  if (sites && hasFallback) {
     try {
-      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within);
+      const engines = sites.map(({ engine }) => engine).join(',');
+      return { hits: await searchSearxng({ q: query, engines }, wanted, deps), answeredBy: 'searxng' };
+    } catch (err) {
+      log.warn("the sites' own searches failed; asking the general engines instead", { category, error: errorText(err) });
+    }
+  }
+  if (client.ready() || (client.configured && !hasFallback)) {
+    let trouble: WebAccessTrouble = 'failing';
+    try {
+      const domains = sites?.map(({ site }) => site);
+      const answer = await client.search(query, category, Math.max(RESULTS_ASKED_FOR, maxResults), within, domains);
       if ('results' in answer) {
+        trouble = 'without a usable result';
         const hits = read.web_access(answer.results);
         if (hits.length === 0 && answer.results.length > 0) {
           throw new Error(`web access ${category} search found ${nothingUsableIn(answer.results)}`);
@@ -286,16 +353,25 @@ async function askOnce<T>(
         return { hits, answeredBy: 'web_access' };
       }
       if (answer.retryInMs <= patienceMs) return { retryInMs: answer.retryInMs };
+      trouble = 'at its pace limit';
       if (!hasFallback) throw new Error(answer.problem);
     } catch (err) {
-      if (!hasFallback) throw err;
+      if (!hasFallback) {
+        noteWebAccessTrouble(trouble);
+        throw err;
+      }
       log.warn('web access search failed; asking SearXNG instead', { category, error: errorText(err) });
     }
+    noteWebAccessTrouble(trouble);
+  } else {
+    noteWebAccessTrouble(client.configured ? 'set aside' : 'not set up');
   }
-  return { hits: await searchSearxng(query, category, within, read.searxng, deps), answeredBy: 'searxng' };
+  const asked = { q: withSites(query, sites), categories: category, ...(within ? { time_range: within } : {}) };
+  return { hits: await searchSearxng(asked, wanted, deps), answeredBy: 'searxng' };
 }
 
-function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
+function recordOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): void {
+  for (const outcome of outcomes) noteSearch(outcome.status === 'fulfilled' ? outcome.value : null);
   const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
   if (failures.length > 0) {
     log.warn('web_search_failed', { failed_searches: failures.length, searches: outcomes.length, error: errorText(failures[0].reason) });
@@ -309,23 +385,16 @@ function logOutcomes(outcomes: Array<PromiseSettledResult<Answered<unknown>>>): 
   });
 }
 
-/** One bounded call to SearXNG's JSON search, its results as `read` makes them out. */
+/** One bounded call to SearXNG's JSON search with the parameters in `asked`, its results as the search reads them. */
 async function searchSearxng<T>(
-  query: string,
-  category: SearchCategory,
-  within: SearchPeriod | undefined,
-  read: (results: unknown[]) => T[],
+  asked: Record<string, string>,
+  { category, read }: Pick<Search<T>, 'category' | 'read'>,
   deps: WebSearchDeps,
 ): Promise<T[]> {
   const base = deps.searxngUrl ?? config.searxngUrl;
   if (!base) throw new MissingConfigError('SEARXNG_URL', 'web search is off until it names the SearXNG service');
   const url = new URL(`${base}/search`);
-  url.search = new URLSearchParams({
-    q: query,
-    format: 'json',
-    categories: category,
-    ...(within ? { time_range: within } : {}),
-  }).toString();
+  url.search = new URLSearchParams({ ...asked, format: 'json' }).toString();
   try {
     const res = await (deps.fetch ?? fetch)(url, {
       headers: { Accept: 'application/json' },
@@ -342,7 +411,7 @@ async function searchSearxng<T>(
     const reply = searchReply.safeParse(body);
     if (!reply.success) throw new Error(`${SEARCH_SERVICE} ${category} search answered without a results list`);
     const { results, unresponsive_engines } = reply.data;
-    const hits = read(results);
+    const hits = read.searxng(results);
     if (hits.length === 0 && (results.length > 0 || unresponsive_engines.length > 0)) {
       const found = results.length > 0 ? nothingUsableIn(results) : 'nothing';
       const engines = unresponsive_engines.map(([engine, reason]) => `${engine} (${reason})`).join(', ');
@@ -408,7 +477,7 @@ export function formatSearches(searches: SerpRead[]): string {
               .map(
                 (r) =>
                   `- ${r.title}\n  URL: ${r.url}\n${publishedLine(r, '  ')}  ${excerpt(r.content, SNIPPET_CHARS)}` +
-                  (r.page ? `\n  Page text (read at ${r.page.readAt}): ${r.page.text}` : ''),
+                  (r.page ? `\n  Page text (read at ${r.page.readAt}, … where parts are left out): ${r.page.text}` : ''),
               )
               .join('\n')),
     )

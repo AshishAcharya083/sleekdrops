@@ -7,11 +7,12 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q, getSetting } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { createApp } = await import('../api/server.js');
 const { enqueuePublishedArticle, getItem, renderPayload } = await import('./queue.js');
@@ -35,10 +36,13 @@ const SITE = { siteUrl: 'https://sleekdrops.com' };
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
-const app = createApp();
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
 const JSON_AUTH = { ...AUTH, 'Content-Type': 'application/json' };
 
 const articles: string[] = [];
@@ -209,14 +213,14 @@ test('a secret name outside the channel namespace is refused before the network 
       },
     },
   );
-  // ADMIN_TOKEN and DATABASE_URL are both set in this process.
-  for (const tokenRef of ['ADMIN_TOKEN', 'database-url', 'github-token', 'facebook-app-secret']) {
+  // DATABASE_URL is set in this process.
+  for (const tokenRef of ['SUPABASE_SERVICE_ROLE_KEY', 'database-url', 'github-token', 'facebook-app-secret']) {
     for (const token of [undefined, `pasted-${randomUUID()}`]) {
       const res = await connectVia({ provider, tokenRef, token });
       assert.equal(res.status, 400, tokenRef);
       const raw = await res.text();
       assert.match(raw, /must start with/, tokenRef);
-      assert.ok(!raw.includes(process.env.ADMIN_TOKEN!) && !raw.includes(process.env.DATABASE_URL!));
+      assert.ok(!raw.includes(process.env.DATABASE_URL!));
     }
   }
   assert.equal(calls, 0, 'no platform secret is ever sent to a network');

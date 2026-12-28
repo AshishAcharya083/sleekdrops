@@ -8,7 +8,7 @@ import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
 const SEARCH_SERVICE = 'http://search.test';
 /** Stand-ins for the site: config reads them at import, and the publish target when it publishes. */
@@ -17,7 +17,7 @@ const SITE_ENV = { GITHUB_TOKEN: 'test-token', GITHUB_REPO: 'example/sleekdrops'
 const scratch = scratchDatabase('agent_autopilot');
 if (reachable) await scratch.create();
 const { pool, q, setSetting } = await withEnv(
-  reachable ? { DATABASE_URL: scratch.url, ADMIN_TOKEN: TEST_ADMIN_TOKEN, SEARXNG_URL: SEARCH_SERVICE, ...SITE_ENV } : {},
+  reachable ? { DATABASE_URL: scratch.url, SEARXNG_URL: SEARCH_SERVICE, ...SITE_ENV } : {},
   () => import('../db/pool.js'),
 );
 const { createApp } = await import('../api/server.js');
@@ -231,6 +231,6 @@ test('set to one article a day, a site goes from waiting topics to a live page o
   assert.equal(network.rebuilds, 1, 'the site is told to rebuild');
 
   assert.equal(await scheduleArticle(site), null, "and that was today's");
-  const { body } = await call<{ daily_plan: DailyPlan }>(createApp(), SITE, '/api/articles');
+  const { body } = await call<{ daily_plan: DailyPlan }>(createApp({ operatorAuth: TEST_OPERATOR_AUTH }), SITE, '/api/articles');
   assert.deepEqual([body.daily_plan.state, body.daily_plan.published, body.daily_plan.held], ['done', 1, 0]);
 });

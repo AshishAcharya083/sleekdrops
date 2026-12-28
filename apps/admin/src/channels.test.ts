@@ -36,6 +36,7 @@ import {
   placementCell,
   pruneSelection,
   readMetaCallback,
+  readOAuthCallback,
   queueStatusBadge,
   recoveryAction,
   recoveryItems,
@@ -389,6 +390,36 @@ test('access_denied is a cancelled sign-in, any other error carries Meta\'s word
 test('any other page is not a callback, whatever its query says', () => {
   assert.equal(readMetaCallback({ pathname: '/', search: '?code=abc&state=xyz' }), null);
   assert.equal(readMetaCallback({ pathname: '/channels', search: '' }), null);
+});
+
+// The one redirect parser, read here at the operator's Google callback path.
+const GOOGLE_PATH = '/auth/callback';
+const NO_CODE = 'Google sent you back without a sign-in code.';
+const readGoogle = (search: string, pathname = GOOGLE_PATH) => readOAuthCallback({ pathname, search }, GOOGLE_PATH, NO_CODE);
+
+test('a provider callback carries the code to exchange, and its state when it sent one', () => {
+  assert.deepEqual(readGoogle('?code=abc-123'), { kind: 'code', code: 'abc-123', state: null });
+  assert.deepEqual(readGoogle('?code=abc&state=xyz'), { kind: 'code', code: 'abc', state: 'xyz' });
+});
+
+test('only the flow\'s own path is its callback, even with a code in the query', () => {
+  assert.equal(readGoogle('?code=abc', '/'), null);
+  assert.equal(readGoogle('?code=abc&state=xyz', META_CALLBACK_PATH), null);
+  assert.equal(readGoogle('?code=abc', `${GOOGLE_PATH}/extra`), null);
+});
+
+test('a provider error is cancelled for access_denied and otherwise told in its own words', () => {
+  assert.deepEqual(readGoogle('?error=access_denied&error_description=denied'), { kind: 'cancelled' });
+  assert.deepEqual(readGoogle('?error=server_error&error_description=Unable+to+exchange+external+code'), {
+    kind: 'failed',
+    message: 'Unable to exchange external code',
+  });
+  assert.deepEqual(readGoogle('?error=server_error&error_reason=user_denied'), { kind: 'failed', message: 'user_denied' });
+  assert.deepEqual(readGoogle('?error=server_error'), { kind: 'failed', message: 'server_error' });
+});
+
+test('a callback with neither a code nor an error fails with the flow\'s wording instead of signing anyone in', () => {
+  assert.deepEqual(readGoogle(''), { kind: 'failed', message: NO_CODE });
 });
 
 test('the keys-missing note names exactly what is missing', () => {

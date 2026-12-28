@@ -16,7 +16,7 @@ function offerSlot(options: { readonly ended?: boolean; readonly span?: boolean 
   return new FakeElement(document, { 'data-offer-slot': '', ...(options.span ? { 'data-span': 'full' } : {}) }, [card]);
 }
 
-const adSpaceSlot = () => new FakeElement(document, { 'data-offer-slot': '' }, [new FakeElement(document, { 'aria-labelledby': 'ad-h' })]);
+const adSpaceSlot = () => new FakeElement(document, { 'data-offer-slot': '', 'data-offer-open': '' }, [new FakeElement(document, { 'aria-labelledby': 'ad-h' })]);
 
 function board(layout: string, slots: FakeElement[]): FakeElement {
   const heading = new FakeElement(document, {});
@@ -56,6 +56,15 @@ test('an open ad space keeps its board showing after every offer has ended', () 
   settleOfferBoards(asParentNode(page(home)));
   assert.equal(home.hidden, false);
   assert.deepEqual(spans(home.querySelectorAll('[data-offer-slot]')), [undefined, 'full']);
+});
+
+test('an ended offer leaves every open space showing in its place, so phones keep showing the first one', () => {
+  const open = [adSpaceSlot(), adSpaceSlot()];
+  const home = board('home', [offerSlot({ ended: true }), ...open]);
+  settleOfferBoards(asParentNode(page(home)));
+  const visible = home.querySelectorAll('[data-offer-slot]').filter((slot) => !slot.hidden);
+  assert.deepEqual(visible, open);
+  assert.equal(home.hidden, false);
 });
 
 test('settling twice leaves the boards as settling once did', () => {

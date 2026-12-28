@@ -23,6 +23,15 @@ import {
 import { listAdSlots } from '../db/adSlots.js';
 import { AdvertisingError, getAdvertising, parseAdvertisingUpdate, saveAdvertising } from '../db/advertising.js';
 import { deleteOffer, offerRevisionsForArticle, offersForArticle, saveOffer } from '../db/offers.js';
+import { dealsSettings, listDeals, takeDownDeal } from '../db/deals.js';
+import {
+  DealAdminError,
+  dealsListQuerySchema,
+  dealsSettingsReply,
+  dealsSettingsUpdateSchema,
+  requireDeals,
+  saveDealsSettings,
+} from '../content/dealAdmin.js';
 import { getSetting, q, setSetting } from '../db/pool.js';
 import { listSessions, sessionAgents, sessionsQuerySchema } from '../db/sessions.js';
 import {
@@ -61,6 +70,13 @@ import {
   queueCounts,
   recentItems,
 } from '../distribution/queue.js';
+import {
+  parseSocialPostingUpdate,
+  saveSocialPosting,
+  SocialPostingError,
+  socialPostingChoices,
+  socialPostingFor,
+} from '../distribution/socialPosting.js';
 import { isLinkPlacement } from '../distribution/types.js';
 import { describeIssue } from '../lib/inputIssue.js';
 import { createLogger, runWithTrace } from '../lib/log.js';
@@ -70,6 +86,21 @@ import { telemetryCheckPending } from '../lib/telemetry.js';
 import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import { isThisMachine } from '../lib/thisMachine.js';
+import {
+  addPoolToken,
+  addPoolTokenSchema,
+  checkPoolToken,
+  poolPanelView,
+  poolRotationSchema,
+  poolTokenEnabledSchema,
+  PoolTokenError,
+  removePoolToken,
+  replacePoolToken,
+  replacePoolTokenSchema,
+  setPoolTokenEnabled,
+  setRotation,
+  type ClaudePoolDeps,
+} from '../llm/claudePool.js';
 import {
   checkClaudeUsageNow,
   claudeUsageForPanel,
@@ -111,7 +142,7 @@ import {
 } from '../platform/profileStore.js';
 import { listPlatforms } from '../platform/registry.js';
 import { blockedTopicReason } from '../platform/topicRules.js';
-import type { Platform } from '../platform/types.js';
+import { offersDeals, type Platform } from '../platform/types.js';
 import {
   cancelArticle,
   groupAttempts,
@@ -132,7 +163,7 @@ import {
 } from '../pipeline/scout.js';
 import { scrubSecrets } from '../pipeline/stageTimeout.js';
 import { parseTestStageParam, runTestStage } from '../pipeline/testStage.js';
-import { createArticleFromTopic } from '../pipeline/topicArticle.js';
+import { createArticleFromTopic, topicApprovedEvent } from '../pipeline/topicArticle.js';
 import {
   ASSEMBLED_STAGES,
   STAGE_ORDER,
@@ -153,16 +184,19 @@ import {
   type HeroImageUpload,
 } from '../tools/heroImages.js';
 import {
+  OPERATOR_PATH,
   OPERATOR_SIGNATURE_PATH,
   PLATFORM_HEADER,
   platformMiddleware,
   type ApiEnv,
   type PlatformLoader,
 } from './platform.js';
+import { operatorAuth, type OperatorAuthDeps } from './operatorAuth.js';
 import { injectPanelEnv, panelEnv } from './panelHtml.js';
 import {
   articleBelongs,
   channelBelongs,
+  dealBelongs,
   notFound,
   platformQueueItemIds,
   queueItemBelongs,
@@ -279,6 +313,7 @@ function platformSummary(platform: Platform, distributionEnabled: Set<string>) {
     links: siteLinks(platform),
     // A platform with no setting row has never had distribution switched on.
     distribution_enabled: distributionEnabled.has(platform.id),
+    deals_enabled: offersDeals(platform.monetisation),
     categories: [...platform.categories],
     post_types: [...platform.postTypes],
     editions: platform.editions.map((edition) => ({
@@ -341,7 +376,10 @@ function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
     err instanceof ChannelAdminError ||
     err instanceof BettingLinkError ||
     err instanceof AdvertisingError ||
-    err instanceof OperatorSignatureError
+    err instanceof DealAdminError ||
+    err instanceof OperatorSignatureError ||
+    err instanceof PoolTokenError ||
+    err instanceof SocialPostingError
   ) {
     return c.json({ error: err.message }, err.status);
   }
@@ -523,7 +561,7 @@ async function requestRebuild(platformId: string): Promise<{
   }
 }
 
-/** The site rebuild a betting-link or Advertising write asked for, as its reply reports it. */
+/** The site rebuild a write asked for, as its reply reports it. */
 async function rebuildReply(platformId: string): Promise<{ dispatched: boolean; dispatch_error: string | null }> {
   const { body } = await requestRebuild(platformId);
   return { dispatched: body.dispatched, dispatch_error: body.dispatchError };
@@ -580,6 +618,10 @@ export interface AppOptions {
   trackEvent?: (event: AgentEvent) => void;
   /** The Meta app and Graph calls a sign-in uses - the real ones unless a test supplies its own. */
   metaSignIn?: MetaSignInDeps;
+  /** How an operator's session is checked - Supabase and the allow-list unless a test supplies its own. */
+  operatorAuth?: OperatorAuthDeps;
+  /** The Vault and usage probe the Claude token pool uses - the real ones unless a test supplies its own. */
+  claudePool?: ClaudePoolDeps;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -624,27 +666,21 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     return c.json({ error: 'internal server error', traceId }, 500, { [TRACE_HEADER]: traceId });
   });
 
-  // Optional bearer auth on the API (set ADMIN_TOKEN to enable).
-  app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/health' || !config.adminToken) return next();
-    const auth = c.req.header('Authorization') ?? '';
-    if (auth !== `Bearer ${config.adminToken}`) {
-      return c.json({ error: 'unauthorized' }, 401);
-    }
-    return next();
-  });
+  // Every route but health needs an allowed operator's Supabase session.
+  app.use('/api/*', operatorAuth(options.operatorAuth));
 
   // After auth, so a bad token is still a 401 whatever platform it names.
   app.use('/api/*', platformMiddleware(options.loadPlatform));
 
-  app.get('/api/health', async (c) => {
+  // Who is signed in, so the panel can show it. Only the email: the rest of the
+  // Supabase user stays with Supabase.
+  app.get(OPERATOR_PATH, (c) => c.json({ email: c.get('operator').email }));
+
+  // The liveness check: no database or Supabase call, so a slow dependency
+  // cannot get every replica restarted.
+  app.get('/api/health', (c) => {
     if (telemetryCheckPending()) return c.json({ ok: false, error: 'telemetry check pending' }, 503);
-    try {
-      await q('SELECT 1');
-      return c.json({ ok: true });
-    } catch {
-      return c.json({ ok: false, error: 'database unreachable' }, 503);
-    }
+    return c.json({ ok: true });
   });
 
   // The panel's landing screen, polled every 4s. Each section settles on its
@@ -781,12 +817,14 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const created: unknown[] = [];
     for (const id of ids) {
-      const article = await createArticleFromTopic({ platformId, topicId: id, from: 'suggested' });
+      const approval = { platformId, topicId: id, from: 'suggested' } as const;
+      const article = await createArticleFromTopic(approval);
       if (!article) continue;
       // Pipeline work is picked up later by the worker's database poll, so the
       // entity ids logged here are what join those [pipeline] lines back to
       // this request's trace id.
       log.info('article queued from topic approval', { topic_id: id, article_id: article.id });
+      trackEvent(topicApprovedEvent(approval, article, 'person'));
       created.push(article);
     }
     return c.json({ created });
@@ -910,9 +948,11 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const id = c.req.param('id');
     if (!(await topicBelongs(platformId, id))) return c.json({ error: 'topic not found' }, 404);
-    const article = await createArticleFromTopic({ platformId, topicId: id, from: 'draft' });
+    const approval = { platformId, topicId: id, from: 'draft' } as const;
+    const article = await createArticleFromTopic(approval);
     if (!article) return c.json({ error: 'draft topic not found or already approved' }, 409);
     log.info('article queued from manual topic approval', { topic_id: id, article_id: article.id });
+    trackEvent(topicApprovedEvent(approval, article, 'person'));
     return c.json({ article });
   });
 
@@ -1598,6 +1638,68 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     }
   });
 
+  // ── Deals (the deals a site finds and checks on its own) ─────────────────
+  app.get('/api/deals', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireDeals(platform);
+      const parsed = dealsListQuerySchema.safeParse(c.req.query());
+      if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+      const list = await listDeals(platform.id, { limit: parsed.data.limit });
+      return c.json({ deals: list.deals, has_more: list.has_more });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.get('/api/deals/settings', async (c) => {
+    const platform = c.get('platform');
+    try {
+      requireDeals(platform);
+      return c.json({ deals_settings: dealsSettingsReply(await dealsSettings(platform)) });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  app.put('/api/deals/settings', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      requireDeals(platform);
+      const parsed = dealsSettingsUpdateSchema.safeParse(body);
+      if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+      const settings = dealsSettingsReply(await saveDealsSettings(platform, parsed.data));
+      log.info('deals settings saved', { platform_id: platform.id, ...settings });
+      return c.json({ deals_settings: settings });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
+  // The site drops the deal once it rebuilds; a failed rebuild request is
+  // reported, never a failed take-down.
+  app.post('/api/deals/:id/take-down', async (c) => {
+    const platform = c.get('platform');
+    const id = c.req.param('id');
+    try {
+      requireDeals(platform);
+      if (!(await dealBelongs(platform.id, id))) return notFound(c, 'deal');
+      const deal = await takeDownDeal(platform.id, id, 'operator');
+      if (!deal) return notFound(c, 'deal');
+      const rebuild = await rebuildReply(platform.id);
+      log.info('deal taken down', {
+        platform_id: platform.id,
+        deal_id: deal.id,
+        slug: deal.slug,
+        dispatched: rebuild.dispatched,
+      });
+      return c.json({ deal, rebuild });
+    } catch (err) {
+      return domainRefusal(c, err);
+    }
+  });
+
   // ── Distribution (social channels + the post queue) ──────────────────────
   // Read-only, and deliberately shaped around the two questions an operator
   // has: can each channel still post (token staleness, computed in
@@ -1628,6 +1730,39 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       // the evidence the first_comment default is meant to be revisited on.
       placements,
     });
+  });
+
+  // What, when and how this site posts to its channels.
+  app.get('/api/distribution/social-posting', async (c) => {
+    const platform = c.get('platform');
+    const setting = await socialPostingFor(platform);
+    return c.json({ social_posting: setting, choices: socialPostingChoices(platform, setting) });
+  });
+
+  app.put('/api/distribution/social-posting', async (c) => {
+    const platform = c.get('platform');
+    const body = await c.req.json().catch(() => null);
+    try {
+      const setting = await saveSocialPosting(platform.id, parseSocialPostingUpdate(body, platform));
+      log.info('social posting saved', {
+        platform_id: platform.id,
+        post_types: setting.post_types.length,
+        categories: setting.categories.length,
+        time_zone: setting.time_zone,
+        start_hour: setting.start_hour,
+        end_hour: setting.end_hour,
+        daily_limit: setting.daily_limit,
+        min_gap_minutes: setting.min_gap_minutes,
+        hashtags: setting.hashtags.length,
+        hashtag_networks: setting.hashtag_networks.join(','),
+      });
+      return c.json({ social_posting: setting, choices: socialPostingChoices(platform, setting) });
+    } catch (err) {
+      if (err instanceof SocialPostingError) {
+        log.info('social posting not saved', { platform_id: platform.id, reason: err.message });
+      }
+      return domainRefusal(c, err);
+    }
   });
 
   // One channel's queue, filtered the way the panel's chips are.
@@ -1924,6 +2059,88 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       );
     }
     return c.json({ claude_usage: usage });
+  });
+
+  // ── Claude token pool ────────────────────────────────────────────────────
+  // The pool's tokens are shared by every site; the rotation switch is this
+  // site's own. Every reply is the pool as this site's Settings shows it, and
+  // none carries any part of a token: a value goes in through Add or Replace
+  // and only ever comes back out of Vault for the run that signs in with it.
+  const poolDeps = options.claudePool ?? {};
+  const poolReply = async (c: Context<ApiEnv>, status: 200 | 201 = 200) =>
+    c.json({ claude_pool: await poolPanelView(c.get('platform').id, poolDeps) }, status);
+  // A refused change leaves its one outcome line too, naming the entry, never the value.
+  const poolRefusal = (c: Context<ApiEnv>, err: unknown, change: string, id: string | null): Response => {
+    if (!(err instanceof PoolTokenError)) return domainRefusal(c, err);
+    log.info('claude pool change refused', { change, pool_token_id: id, code: err.code });
+    return err.code === 'not_found' ? notFound(c, 'pool token') : domainRefusal(c, err);
+  };
+
+  app.get('/api/settings/claude-pool', (c) => poolReply(c));
+
+  // The switch saves an explicit value for this site only; with none saved
+  // the site rotates. The next job reads it.
+  app.put('/api/settings/claude-pool/rotation', async (c) => {
+    const parsed = poolRotationSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    await setRotation(c.get('platform').id, parsed.data.rotation, poolDeps);
+    return poolReply(c);
+  });
+
+  app.post('/api/settings/claude-pool/tokens', async (c) => {
+    const parsed = addPoolTokenSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await addPoolToken(parsed.data, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'add', null);
+    }
+    return poolReply(c, 201);
+  });
+
+  app.put('/api/settings/claude-pool/tokens/:id', async (c) => {
+    const id = c.req.param('id');
+    const parsed = replacePoolTokenSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await replacePoolToken({ id, token: parsed.data.token }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'replace', id);
+    }
+    return poolReply(c);
+  });
+
+  app.put('/api/settings/claude-pool/tokens/:id/enabled', async (c) => {
+    const id = c.req.param('id');
+    const parsed = poolTokenEnabledSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await setPoolTokenEnabled({ id, enabled: parsed.data.enabled }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'switch', id);
+    }
+    return poolReply(c);
+  });
+
+  app.delete('/api/settings/claude-pool/tokens/:id', async (c) => {
+    const id = c.req.param('id');
+    try {
+      await removePoolToken({ id }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'remove', id);
+    }
+    return poolReply(c);
+  });
+
+  // "Check usage now" for one pool token: one probe, whatever its last reading says.
+  app.post('/api/settings/claude-pool/tokens/:id/check', async (c) => {
+    const id = c.req.param('id');
+    try {
+      await checkPoolToken(id, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'check', id);
+    }
+    return poolReply(c);
   });
 
   // ── Platforms and their profiles ─────────────────────────────────────────

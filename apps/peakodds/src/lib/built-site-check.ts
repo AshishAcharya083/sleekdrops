@@ -9,8 +9,9 @@
 // the build holds, valid JSON-LD with its breadcrumbs (or, on an edition home,
 // its WebSite and Organization), and hreflang links to its copy on every
 // edition that has one. For every built page: no graphic block printed as raw
-// JSON text instead of drawn. scripts/check-built-site.mjs reads the build
-// into a BuiltSite and fails the build on any problem these return.
+// JSON text instead of drawn. For a production build: an origin off pages.dev.
+// scripts/check-built-site.mjs reads the build into a BuiltSite and fails the
+// build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
 import { EDITIONS, editionHref, getEdition, isEditionId, type Edition } from '../data/editions.ts';
 import {
@@ -82,6 +83,20 @@ export function sitemapEntries(xml: string): { readonly loc: string; readonly la
     const loc = sitemapLocs(match[1])[0];
     return loc === undefined ? [] : [{ loc, lastmod: LASTMOD.exec(match[1])?.[1].trim() ?? null }];
   });
+}
+
+/**
+ * A production build's origin must not be a pages.dev host: public/_headers
+ * noindexes every pages.dev host, so a live site served there would de-list
+ * itself. Empty for a preview build, which is meant to be noindexed.
+ */
+export function productionOriginProblems(origin: URL, indexable: boolean): string[] {
+  if (!indexable) return [];
+  const host = origin.hostname;
+  if (host !== 'pages.dev' && !host.endsWith('.pages.dev')) return [];
+  return [
+    `PEAKODDS_SITE_URL is ${origin.origin}, a pages.dev address: the pages.dev noindex rule in public/_headers would de-list this production build. Serve production from its custom domain.`,
+  ];
 }
 
 /** Each way the built calculator pages fall short, one line per problem; empty when every page is right. */

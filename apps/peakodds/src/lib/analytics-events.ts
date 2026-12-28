@@ -6,6 +6,7 @@ import type { EditionId } from '../data/editions.ts';
 import type { BetType } from './bet-calc.ts';
 import type { ExoticType } from './flexi-calc.ts';
 import type { OfferPlacement } from './offers.ts';
+import type { PeakOddsPostType } from './post-types.ts';
 
 /**
  * The app_source every Hera Analytics event from this site carries
@@ -81,9 +82,13 @@ export const EVENTS = {
   advertiseLinkClick: 'advertise_link_click',
   calculatorUsed: 'calculator_used',
   dutchingUsed: 'dutching_used',
+  postLinkCopied: 'post_link_copied',
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
+
+/** How a copied link reached the reader: the clipboard took it, or it was selected for them to copy by hand. */
+export type CopyMethod = 'clipboard' | 'manual';
 
 /** Where a reader turned analytics on. */
 export type AnalyticsEnabledSource = 'banner' | 'preferences';
@@ -125,6 +130,13 @@ export interface EventProperties {
   [EVENTS.dutchingUsed]: {
     readonly calculator: string;
     readonly selections: number;
+  };
+  /** A post's share link copied from its masthead; never the URL itself. */
+  [EVENTS.postLinkCopied]: {
+    readonly slug: string;
+    readonly post_type: PeakOddsPostType;
+    readonly edition: EditionId;
+    readonly method: CopyMethod;
   };
 }
 

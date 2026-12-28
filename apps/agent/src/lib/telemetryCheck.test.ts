@@ -14,9 +14,8 @@ import {
 import { SESSION_ATTRIBUTE, SESSION_HEADER } from './telemetrySession.js';
 import { batchedTracer, type BatchedTracer } from './telemetryTesting.js';
 
-const ADMIN_TOKEN = 'admin-token-value-5d21';
 const SESSION_ID = 'aaaabbbbccccddddeeeeffff00001111';
-const TARGET = { baseUrl: 'http://127.0.0.1:8787', adminToken: ADMIN_TOKEN };
+const TARGET = { baseUrl: 'http://127.0.0.1:8787' };
 const ACCEPTED: ExportResult = { code: ExportResultCode.SUCCESS };
 const REFUSED: ExportResult = {
   code: ExportResultCode.FAILED,
@@ -80,7 +79,7 @@ function harness(ingest: FakeIngest, { tagged = true } = {}) {
   return { pipeline: { exporter, flush: batched.flush }, requests, deps };
 }
 
-test('passes once the ingest accepts the export holding the tagged request span', async () => {
+test('passes once the ingest accepts the export holding the tagged request span, sent with no sign-in', async () => {
   const ingest = fakeIngest(() => ACCEPTED);
   const { pipeline, requests, deps } = harness(ingest);
 
@@ -90,18 +89,10 @@ test('passes once the ingest accepts the export holding the tagged request span'
   assert.deepEqual(requests, [
     {
       url: 'http://127.0.0.1:8787/api/platforms',
-      headers: { [SESSION_HEADER]: SESSION_ID, Authorization: `Bearer ${ADMIN_TOKEN}` },
+      headers: { [SESSION_HEADER]: SESSION_ID },
     },
   ]);
   assert.equal(ingest.batches.length, 1);
-});
-
-test('sends the tagged request without a token when the admin API asks for none', async () => {
-  const { pipeline, requests, deps } = harness(fakeIngest(() => ACCEPTED));
-
-  await checkTelemetryDelivery({ ...TARGET, adminToken: '' }, pipeline, deps);
-
-  assert.deepEqual(requests[0].headers, { [SESSION_HEADER]: SESSION_ID });
 });
 
 test('the default session id is 32 hex characters, so the span records it as session_id', async () => {

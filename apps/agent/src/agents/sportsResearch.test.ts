@@ -52,7 +52,7 @@ function exercise(article: ArticleRow, first: unknown, second: unknown, calls: S
     return JSON.stringify(call.prompt.startsWith('Synthesize') ? first : second);
   }, () => runResearcher(ctx, article, null, 'test', new UsageTracker(), {
     search: async (queries) => { searches.push(queries); return []; },
-  }));
+  }).then(({ dossier }) => dossier));
 }
 
 test('without an event start on the topic, a preview still needs odds and gets one targeted search', async () => {

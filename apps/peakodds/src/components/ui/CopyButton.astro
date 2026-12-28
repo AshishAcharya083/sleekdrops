@@ -6,7 +6,9 @@
 // Without scripts the button stays hidden and the text stays selectable.
 // The status sits on its own full-width line in a wrapping flex parent.
 import Button from '@components/ui/Button.astro';
+import type { EditionId } from '@data/editions';
 import type { OfferPlacement } from '@lib/offers';
+import type { PeakOddsPostType } from '@lib/posts';
 
 interface Base {
   /** The exact text to copy. */
@@ -19,11 +21,17 @@ interface Base {
   hooks?: Readonly<Record<`data-${string}`, string>>;
 }
 
-/** A promo code reports promo_copy for its offer; any other text reports nothing. */
-type Props = Base & ({ kind: 'promo'; offer: { slug: string; placement: OfferPlacement } } | { kind: 'text' });
+/** A promo code reports promo_copy for its offer, a post's link post_link_copied; any other text reports nothing. */
+type Props = Base &
+  (
+    | { kind: 'promo'; offer: { slug: string; placement: OfferPlacement } }
+    | { kind: 'link'; post: { slug: string; postType: PeakOddsPostType; edition: EditionId } }
+    | { kind: 'text' }
+  );
 
 const props = Astro.props;
 const offer = props.kind === 'promo' ? props.offer : undefined;
+const post = props.kind === 'link' ? props.post : undefined;
 const { idleLabel = 'Copy', hooks } = props;
 ---
 
@@ -35,6 +43,9 @@ const { idleLabel = 'Copy', hooks } = props;
     data-copy-kind={props.kind}
     data-offer-slug={offer?.slug}
     data-offer-placement={offer?.placement}
+    data-post-slug={post?.slug}
+    data-post-type={post?.postType}
+    data-post-edition={post?.edition}
     aria-label={props.label}
     hidden
     {...hooks}

@@ -5,18 +5,22 @@
 // calls settled, and what its last cuts were for, it is asked about a second
 // time, on those points alone.
 //
-// It has no web access and it never writes: whether its answer comes to an
-// approval is worked out in pipeline/approval.ts, which looks up every quote it
-// gives, and its edits are held to content/cuts.ts.
+// It may search to check a fact, but it judges the page against the research
+// alone and it never writes: whether its answer comes to an approval is worked
+// out in pipeline/approval.ts, which looks up every quote it gives in the
+// research, and its edits are held to content/cuts.ts.
 import { z } from 'zod';
 import { chatJson, type ChatOptions, schemaCheck, type UsageTracker } from '../llm/index.js';
 import { shapeOf } from '../llm/replyShape.js';
-import { APPROVAL_FIELDS, type ApprovalEdit, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import { APPROVAL_FIELDS, type ApprovalEdit, GRAPHIC_APPROVAL_FIELD, type ResearchDossier, type TopicRow } from '../pipeline/types.js';
+import { type CitationStyle, citationStyleFor } from '../content/citations.js';
 import type { PageFacts } from '../content/contract.js';
 import type { EditableText } from '../content/cuts.js';
+import { GRAPHIC_FENCE } from '../content/graphics.js';
 import type { OfferEvidence } from '../content/offers.js';
+import { KEY_TAKEAWAYS } from '../content/readability.js';
 import type { MonetisationMode } from '../platform/types.js';
-import { type PromptContext, siteContext, SOURCE_DISCIPLINE_BY_MODE } from './context.js';
+import { CHECK_ONLY_SEARCH, type PromptContext, siteContext, sourceDiscipline, verificationRules } from './context.js';
 
 /** The agent id its sessions and its model override carry. */
 export const APPROVER_AGENT = 'approver';
@@ -102,7 +106,7 @@ export interface PrintedPage extends EditableText {
   heroAlt: string | null;
   /** The structured facts printed beside the body: picks with prices, measured claims, the launch date. */
   beside: Omit<PageFacts, 'sources'>;
-  /** In the order the body's citation markers count them. */
+  /** In the order the page lists them, which is how its citation markers count them where it has any. */
   sources: NonNullable<PageFacts['sources']>;
 }
 
@@ -142,36 +146,59 @@ That is Amazon's rule for the site, not a claim the research has to carry.`,
   none: '',
 };
 
-const EDIT_RULES = `EDITS. Take out what is wrong and leave everything else alone. An edit either
+/** The edit rules, as the page cites: with numbered markers, or with none. */
+function editRules(citations: CitationStyle): string {
+  const markers = citations === 'markers';
+  return `EDITS. Take out what is wrong and leave everything else alone. An edit either
 cuts words or says the same thing shorter without the part that is wrong.
 - "original" is copied from the page character for character: whole words, from
-  one line, and long enough to be found there only once. Include the citation
-  marker of a claim you cut.
+  one line, and long enough to be found there only once.${markers ? ` Include the citation
+  marker of a claim you cut.` : ''}
 - "replacement" is "" to cut the original. Otherwise it is never longer than the
   original, and it never brings in a figure, a name, a link or a citation marker
   the original does not have. Never swap one figure for another, even when the
   research or a suggested fix has the right one.
-- Never take out a "not" or a "never" and leave the words it was about. That
-  turns the sentence round.
-- Take a claim out everywhere it appears: title, dek, takeaways, body, tables and
-  FAQ. That is one edit for each place.
-- When a fact is right and only its citation marker is wrong, cut the marker and
+- Never take out a "not", a "no" or a "never" and leave the words it was about.
+  That turns the sentence round.
+- Take a claim out everywhere it appears: title, dek, takeaways, body, tables,
+  graphics and FAQ. That is one edit for each place.
+${markers ? `- When a fact is right and only its citation marker is wrong, cut the marker and
   keep the fact.
-- To take out a list item or a table row, quote its whole line. Inside a table
+` : ''}- To take out a list item or a table row, quote its whole line. Inside a table
   row, keep every "|".
 - Keep every heading, every link with its words as they are, and enough of each
-  sentence to read well. A heading, the title and the dek can be reworded, never
-  emptied.
-- A block that starts with \`\`\` cannot be edited.
-Edit only what you called open or listed as a problem. When cutting would leave
-the page without its point, make no edit and leave the problem standing. A page
-with an edit is read again before it goes out.`;
+  sentence to read well. A heading, and the page's own title and dek, can be
+  reworded, never emptied.
+- A block that starts with \`\`\`${GRAPHIC_FENCE} is what the site draws a graphic from. Its
+  words are edited with the field "${GRAPHIC_APPROVAL_FIELD}" and the rules above. Copy "original"
+  from between two quotation marks of its title, alt or data: all that stands
+  there, or a part. The alt says again what the data shows, so a claim in one is
+  nearly always in the other. The same words are edited in both at once, other
+  words need an edit of their own. But what is quoted whole and has no full stop
+  is edited there alone: to reach the alt as well, quote it there with the word
+  or the mark beside it.
+- The bare numbers in a graphic, their "unit", its "date", its "assumptions" and
+  its "sources" cannot be changed. When one is wrong, cut the label beside it,
+  quoted whole, even when other text has the same words: the tile, row, step or
+  price goes with it. A unit cut whole takes its tile, or the whole chart. Words
+  that point to what is gone, or count it ("Five prices"), then have to go as
+  well.
+- A graphic goes when its title is cut whole, and also when its alt is: say a
+  wrong alt shorter instead. The key takeaways never go and keep at least
+  ${KEY_TAKEAWAYS.leastPoints} points, and a graphic that is all there is under a heading stays.
+Edit only what you called open or listed as a problem. The tags, the image
+description, the sources and the facts printed beside the body cannot be edited:
+list what is wrong there. When cutting would leave the page without its point,
+make no edit and leave the problem standing. A page with an edit is read again
+before it goes out.`;
+}
 
 const NO_EDITS = `EDITS. This page is already live, or a person has worked on it, so nothing in it
 may change. Return an empty "edits" list.`;
 
-const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is. You
-have no web access, and what you remember is not evidence.`;
+const EVIDENCE_RULE = `The research below, every field of it, is the only evidence there is.
+A page you find by search can show a fact has gone stale, but it never lets a
+fact stay, and what you remember is not evidence.`;
 
 const MAY_STAY = `- The research carries it. Loose wording and sensible rounding are fine.
 - The page works it out from figures the research carries, and the sum is right.
@@ -180,17 +207,23 @@ const MAY_STAY = `- The research carries it. Loose wording and sensible rounding
 /** The research as both requests show it. */
 export const researchShown = (evidence: Evidence | null): string => JSON.stringify(evidence, null, 2);
 
-/** The sources as the page lists them, numbered as its citation markers number them. */
-const sourceLines = (sources: PrintedPage['sources']): string =>
+/** The sources as the page lists them: numbered as its citation markers number them, or listed where it has none. */
+const sourceLines = (sources: PrintedPage['sources'], citations: CitationStyle): string =>
   sources
     .map(({ publisher, date, url }, index) => {
       const from = [publisher, date].filter(Boolean).join(', ');
-      return `[${index + 1}] ${from ? `${from}: ` : ''}${url}`;
+      return `${citations === 'markers' ? `[${index + 1}]` : '-'} ${from ? `${from}: ` : ''}${url}`;
     })
     .join('\n');
 
+const SOURCES_HEADING: Readonly<Record<CitationStyle, string>> = {
+  markers: 'Sources, as the citation markers number them:',
+  'plain-words': 'Sources, as the page lists them under the article:',
+};
+
 /** The page as a reader gets it, then the research, as both requests show them. */
 function pageAndResearch(ctx: PromptContext, page: PrintedPage, evidence: Evidence | null): string {
+  const citations = citationStyleFor(ctx.platform.id);
   return `THE PAGE
 Around it ${ctx.platform.name} itself prints ${PRINTED_AROUND[ctx.platform.monetisation]}.
 Nothing is wrong when one of those is missing here.${GO_LINKS[ctx.platform.monetisation]}
@@ -198,8 +231,8 @@ Title: ${page.title}
 Dek: ${page.dek}
 Tags: ${page.tags.join(', ') || '(none)'}
 Image description: ${page.heroAlt ?? '(none)'}
-Sources, as the citation markers number them:
-${sourceLines(page.sources) || '(none)'}
+${SOURCES_HEADING[citations]}
+${sourceLines(page.sources, citations) || '(none)'}
 Printed beside the body:
 ${JSON.stringify(page.beside, null, 2)}
 
@@ -213,13 +246,16 @@ ${researchShown(evidence)}`;
 type Request = Pick<ChatOptions, 'system' | 'temperature' | 'prompt'>;
 
 const systemFor = (ctx: PromptContext): string =>
-  `${siteContext(ctx)}\n\n${SOURCE_DISCIPLINE_BY_MODE[ctx.platform.monetisation]}`;
+  [siteContext(ctx), sourceDiscipline(ctx.platform), verificationRules(ctx.edition, ctx.platform), CHECK_ONLY_SEARCH].join(
+    '\n\n',
+  );
 
 /** The approver's request to the model, without the model and the platform id. Pure, for the tests. */
 export function approverRequest(
   ctx: PromptContext,
   { page, evidence, issues, mayEdit, notes }: ApproverInput,
 ): Request {
+  const citations = citationStyleFor(ctx.platform.id);
   return {
     system: systemFor(ctx),
     temperature: 0,
@@ -246,8 +282,8 @@ PROBLEMS. Then read the whole page yourself: title, dek, tags, image description
 body, tables and the facts printed beside the body. List every place that could
 mislead a reader and is not already in the issues:
 - a fact the research does not carry
-- a fact credited to the wrong source, or a citation marker on a claim that
-  source does not make
+${citations === 'markers' ? `- a fact credited to the wrong source, or a citation marker on a claim that
+  source does not make` : '- a fact credited to the wrong source'}
 - the page disagreeing with itself or with the research: two prices for one
   thing, or a title, dek or heading promising what the body denies
 - a rule, a sum or a comparison that comes out the wrong way round
@@ -260,7 +296,7 @@ picture: you cannot see it, and an object, a colour or a place in it needs no
 research. A price, a date or a result there is a fact like any other. "quote" is
 copied from the page.
 
-${mayEdit ? EDIT_RULES : NO_EDITS}
+${mayEdit ? editRules(citations) : NO_EDITS}
 ${
   notes.length > 0
     ? `
@@ -309,8 +345,8 @@ Answer every numbered line below and look for nothing else:
 - A "Point" is a fault an earlier reading found. It is ok when the page no longer
   has it anywhere, in any words, or when what the page still says of it may stay.
   One about how the page is written, or what it leaves out, is ok when no reader
-  would be misled. Look at the title, dek, takeaways, body, tables, charts, image
-  description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
+  would be misled. Look at the title, dek, takeaways, body, tables, graphics and
+  their alt, image description and the facts printed beside the body.${changes.length > 0 ? CHANGE_RULE : ''}
 A fact may stay when one of these is true of that very product, team or source:
 ${MAY_STAY}
 What a point says a live page has is newer than the research, which cannot
@@ -337,7 +373,7 @@ async function ask<T>(
   // Parsed again for the defaults: the check only says whether the reply parses.
   return schema.parse(
     await chatJson<unknown>(
-      { platformId: ctx.platform.id, model, ...request },
+      { platformId: ctx.platform.id, model, search: true, ...request },
       tracker,
       schemaCheck(schema as z.ZodType<unknown, z.ZodTypeDef, unknown>),
     ),

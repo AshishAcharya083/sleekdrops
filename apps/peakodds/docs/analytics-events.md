@@ -146,6 +146,19 @@ It is sent only when the reader has accepted analytics.
 | `calculator` | The slug of the calculator page: `dutching-calculator`. |
 | `selections` | How many selections with odds the stake is split across, 2 to 20. |
 
+### `post_link_copied`
+
+Fires when a reader presses Copy on a post's share-link row under its masthead ([`src/components/article/ShareLink.astro`](../src/components/article/ShareLink.astro), wired by [`src/scripts/copy-text.ts`](../src/scripts/copy-text.ts)), on an article, a guide or a match preview, whether the clipboard took the link or the link was selected for them to copy by hand.
+Only a control marked `data-copy-kind="link"`, with the post's `data-post-slug`, `data-post-type` and `data-post-edition`, sends it; it is not a `promo_copy` or an `advertise_copy`.
+It never carries the URL, and is sent only when the reader has accepted analytics.
+
+| Property | Value |
+| --- | --- |
+| `slug` | The post's slug. |
+| `post_type` | `article`, `guide` or `preview`. |
+| `edition` | The id of the edition whose page it was: `au` or `global`. |
+| `method` | `clipboard` when the clipboard took the link, `manual` when it was selected for the reader to copy by hand. |
+
 ## Server-side events
 
 These events are sent by a Pages Function, not the browser, through the sink in [`src/lib/function-telemetry.ts`](../src/lib/function-telemetry.ts).

@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { config } from '../config.js';
 import { createLogger } from '../lib/log.js';
+import { clearSettingsCaches } from '../lib/settingsCache.js';
 
 const log = createLogger('db');
 
@@ -245,6 +246,31 @@ export async function setSetting(platformId: string, key: string, value: unknown
   );
 }
 
+/**
+ * Write the fields in `set` of one platform's JSONB object setting, and delete
+ * the fields named in `remove`, in one statement, then drop every
+ * settings-derived cache. Every other field stays as the row holds it when the
+ * write lands, so a writer changing one field never puts back another field
+ * someone changed in between. A stored value that is not an object is
+ * replaced by the fields given.
+ */
+export async function mergeSetting(
+  platformId: string,
+  key: string,
+  set: Record<string, unknown>,
+  remove: string[],
+): Promise<void> {
+  await q(
+    `INSERT INTO settings (platform_id, key, value, updated_at) VALUES ($1, $2, $3::jsonb, now())
+     ON CONFLICT (platform_id, key) DO UPDATE
+       SET value = (CASE WHEN jsonb_typeof(settings.value) = 'object' THEN settings.value ELSE '{}'::jsonb END
+                    || $3::jsonb) - $4::text[],
+           updated_at = now()`,
+    [requirePlatformId(platformId), key, JSON.stringify(set), remove],
+  );
+  clearSettingsCaches();
+}
+
 /** Get a JSONB setting that applies to every platform at once, such as the AI engine credentials. */
 export async function getSharedSetting<T>(key: string, fallback: T): Promise<T> {
   const rows = await q<{ value: T }>('SELECT value FROM shared_settings WHERE key = $1', [key]);
@@ -271,12 +297,47 @@ export async function mergeSharedSetting(
   );
 }
 
+/**
+ * Change a JSONB setting shared by every platform under its row lock, creating
+ * the row as `{}` first, so two processes changing it at once cannot put back
+ * what the other wrote. `change` returns the value it was given to leave the
+ * row unwritten. Returns the value before and after.
+ */
+export async function changeSharedSetting<T>(
+  key: string,
+  change: (value: T) => T | Promise<T>,
+): Promise<{ before: T; after: T }> {
+  return withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO shared_settings (key, value, updated_at) VALUES ($1, '{}'::jsonb, now())
+       ON CONFLICT (key) DO NOTHING`,
+      [key],
+    );
+    const { rows } = await client.query<{ value: T }>(
+      'SELECT value FROM shared_settings WHERE key = $1 FOR UPDATE',
+      [key],
+    );
+    const before = rows[0].value;
+    const after = await change(before);
+    if (after !== before) {
+      await client.query('UPDATE shared_settings SET value = $2::jsonb, updated_at = now() WHERE key = $1', [
+        key,
+        JSON.stringify(after),
+      ]);
+    }
+    return { before, after };
+  });
+}
+
 function requirePlatformId(platformId: string): string {
   if (typeof platformId !== 'string' || !platformId.trim()) {
     throw new Error('no platform id given - settings are kept per platform');
   }
   return platformId;
 }
+
+/** What a statement can run on: the pool, or the client of a transaction that is open. */
+export type Queryable = Pick<pg.Pool, 'query'>;
 
 /**
  * Run `fn` on one pooled client inside BEGIN/COMMIT, rolling back and
@@ -303,7 +364,7 @@ export async function withTransaction<T>(fn: (client: pg.PoolClient) => Promise<
 }
 
 /** Advisory locks taken through lockAdvisoryXact; a new lock adds its name here. */
-export type AdvisoryLockName = 'migrations' | 'daily-topic';
+export type AdvisoryLockName = 'migrations' | 'daily-topic' | 'deal-rebuild' | 'deal-publish' | 'deal-watch-list';
 
 /**
  * Wait for the advisory lock `name` (scoped to `key`) inside the transaction

@@ -19,6 +19,10 @@ export interface RuntimeEnv {
   /** The full commit SHA. */
   commitSha: string;
   flagsHost: string;
+  /** SUPABASE_URL: the Supabase project operators sign in through. */
+  supabaseUrl: string;
+  /** SUPABASE_PUBLISHABLE_KEY: that project's public key, never a secret one. */
+  supabasePublishableKey: string;
 }
 
 const SHORT_SHA_LENGTH = 7;
@@ -43,5 +47,7 @@ export function runtimeEnv(source: unknown = injectedEnv()): RuntimeEnv {
     releaseVersion: stringAt(source, 'DEVTEAM_RELEASE_VERSION') || commitSha.slice(0, SHORT_SHA_LENGTH),
     commitSha,
     flagsHost: stringAt(source, 'DEVTEAM_FLAGS_HOST'),
+    supabaseUrl: stringAt(source, 'SUPABASE_URL'),
+    supabasePublishableKey: stringAt(source, 'SUPABASE_PUBLISHABLE_KEY'),
   };
 }

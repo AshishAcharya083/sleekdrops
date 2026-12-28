@@ -513,11 +513,17 @@ test('readability issues past the cap are rolled up into one', () => {
   assert.equal(readability.at(-1)?.issue, `${ISSUE_PREFIX.readability}2 further paragraph(s) or run(s) over the limits.`);
 });
 
+const LINE_BETTING_OUTLINE = {
+  seoTitle: 'Line betting explained: how the handicap works',
+  dek: 'How a line market hands the underdog a head start, what a price near 1.90 implies, and where the margin sits in the odds on each side.',
+};
+
 /** The stage run end to end, every model call answered with a passing verdict. */
 async function reviewDraft(
   seed: typeof peakoddsSeed,
   shapeId: string,
   draft: string,
+  outline: Pick<ArticleRow['outline'] & object, 'seoTitle' | 'dek'> = LINE_BETTING_OUTLINE,
 ): Promise<SeoReview> {
   const ctx = promptContextFromSeed(seed, 'au');
   const angle: EditorialAngle = {
@@ -547,7 +553,7 @@ async function reviewDraft(
     keyword_plan: null,
     editorial_angle: angle,
     structure_shape: shape,
-    outline: null,
+    outline,
     draft_md: draft,
   } as unknown as ArticleRow;
   const reply = (prompt: string): string =>
@@ -621,4 +627,35 @@ test('the review sends a SleekDrops wall of paragraphs with no Key takeaways bac
     `${ISSUE_PREFIX.readability}6 paragraphs in a row from line 1 with no list, table or graphic between them.`,
   ]);
   assert.equal(review.pass, false);
+});
+
+const issuesOf = (review: SeoReview, prefix: string): string[] =>
+  review.issues.map((issue) => issue.issue).filter((issue) => issue.startsWith(prefix));
+
+test('the review sends back a PunterGang news title and description with no betting term', async () => {
+  const review = await reviewDraft(peakoddsSeed, 'punter-guide', SCANNABLE_GUIDE, {
+    seoTitle: 'Trans-Tasman Trophy: the series score',
+    dek: 'Where the series stands after the second Test, and what the selectors said about the third.',
+  });
+  assert.deepEqual(issuesOf(review, ISSUE_PREFIX.bettingTerm), [
+    `${ISSUE_PREFIX.bettingTerm}the SEO title carries no betting term.`,
+    `${ISSUE_PREFIX.bettingTerm}the meta description carries no betting term.`,
+  ]);
+  assert.equal(review.pass, false);
+});
+
+test('the review sends back a PunterGang draft that carries citation markers', async () => {
+  const cited = SCANNABLE_GUIDE.replace(shortParagraph(1), `${shortParagraph(1)}[1]`).replace(shortParagraph(2), `${shortParagraph(2)}[2][1]`);
+  const review = await reviewDraft(peakoddsSeed, 'punter-guide', cited);
+  assert.deepEqual(issuesOf(review, ISSUE_PREFIX.citation), [
+    `${ISSUE_PREFIX.citation}the draft carries 3 citation marker(s): [1] x2, [2].`,
+  ]);
+  assert.equal(review.pass, false);
+});
+
+test('the review leaves a SleekDrops title and its citation markers alone', async () => {
+  const cited = Array.from({ length: 3 }, (_, i) => `${shortParagraph(i)}[${i + 1}]`).join('\n\n- break\n\n');
+  const review = await reviewDraft(sleekdropsSeed, 'question-led', cited, { seoTitle: 'Stick vacuums', dek: 'Which one.' });
+  assert.deepEqual(issuesOf(review, ISSUE_PREFIX.bettingTerm), []);
+  assert.deepEqual(issuesOf(review, ISSUE_PREFIX.citation), []);
 });

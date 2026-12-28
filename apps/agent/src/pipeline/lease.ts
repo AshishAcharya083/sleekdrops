@@ -31,6 +31,26 @@ const log = createLogger('lease');
  */
 export const STAGE_LEASE_SECONDS = 300;
 
+/**
+ * How long a claim on a watched product page's due price check stays valid.
+ * One check is a robots.txt read and one page read, each bounded by its own
+ * timeout and its turns of the retailer's read pace, and at most one model
+ * reading of the page's price, bounded by DEAL_DRAFT_TIMEOUT_MINUTES.
+ */
+export const DEAL_WATCH_LEASE_SECONDS = 600;
+
+/** How long a platform's deal scout run holds its claim between two renewals. */
+export const DEAL_SCOUT_LEASE_SECONDS = 300;
+
+/**
+ * Whether the lease on the row aliased `alias` has lapsed, or was never taken,
+ * on the database clock: the row may be claimed. For a table that leases its
+ * rows with lease_expires_at.
+ */
+export function leaseLapsedSql(alias: string): string {
+  return `(${alias}.lease_expires_at IS NULL OR ${alias}.lease_expires_at <= now())`;
+}
+
 /** Renewal interval. Ten chances to renew before the lease lapses. */
 export const HEARTBEAT_MS = STAGE_HEARTBEAT_SECONDS * 1000;
 
@@ -153,6 +173,27 @@ export function startHeartbeat(
   intervalMs: number = HEARTBEAT_MS,
   now: () => number = Date.now,
 ): () => void {
+  return startLeaseHeartbeat(
+    () => renewLease(articleId, claimedBy),
+    { article_id: articleId, claimed_by: claimedBy },
+    handlers,
+    intervalMs,
+    now,
+  );
+}
+
+/**
+ * The same heartbeat for any leased row: `renew` pushes the lease forward and
+ * resolves false once the claim is gone; `fields` name the row on the
+ * heartbeat_late line.
+ */
+export function startLeaseHeartbeat(
+  renew: () => Promise<boolean>,
+  fields: Record<string, unknown>,
+  handlers: { onLost: () => void; onError: (err: unknown) => void },
+  intervalMs: number = HEARTBEAT_MS,
+  now: () => number = Date.now,
+): () => void {
   let lastBeatAt = now();
   const timer = setInterval(() => {
     // A timer that fires this late means the whole process was not running:
@@ -163,13 +204,12 @@ export function startHeartbeat(
     lastBeatAt = beatAt;
     if (sinceLast > 2 * intervalMs) {
       log.warn('heartbeat_late', {
-        article_id: articleId,
-        claimed_by: claimedBy,
+        ...fields,
         interval_ms: intervalMs,
         lag_ms: sinceLast - intervalMs,
       });
     }
-    void renewLease(articleId, claimedBy)
+    void renew()
       .then((held) => {
         if (held) return;
         clearInterval(timer);

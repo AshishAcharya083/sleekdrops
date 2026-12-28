@@ -11,10 +11,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const {
   claimNextItem,
@@ -31,7 +31,10 @@ import type { DistributableArticle, DistributionItem, DistributionQueueRow } fro
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
 /**
  * Unique to this file, so a concurrent suite's queue is never claimed here -

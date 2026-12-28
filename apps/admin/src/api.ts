@@ -1,5 +1,7 @@
-// Thin API client. If the agent server has ADMIN_TOKEN set, the token typed
-// into the header bar is stored in localStorage and sent as a bearer.
+// Thin API client. Every request carries the operator's Supabase access token
+// as a bearer, taken from auth.ts; the agent answers 401 once that sign-in has
+// ended, which signs the panel out, and 403 for a Google account it will not
+// let in. Both are told to the listeners onAuthRefused() registers.
 //
 // This is also the panel's single fetch chokepoint, so it is where the client
 // trace id goes out as X-Devteam-Trace-Id, where the selected platform goes out
@@ -13,6 +15,8 @@ import { SERVER_TRACE_HEADER, TRACE_HEADER, captureError, getTraceId, log } from
 import { apiBase } from './api-base';
 import { ApiError, apiErrorFromResponse } from './api-error';
 import { requestLogLine, type RequestLogLine, type RequestResult } from './api-log';
+import { operatorSession } from './auth';
+import { authRefusalForStatus, type AuthRefusal } from './sign-in';
 
 // The stage order, the threshold scale, the operator copy and the attempt
 // grouping live in stages.ts: pure, dependency-free and unit-tested in
@@ -25,6 +29,7 @@ export * from './platform';
 export * from './profile';
 import { createPlatformSelection, platformHeaders, type PlatformListener } from './platform';
 import type { DailyPlan } from './daily-plan';
+import { DEALS_LIST_LIMIT, type DealStatus } from './deals';
 import type { ImageModel } from './image-models';
 import { PROFILE_AUTHOR_KEY } from './profile';
 
@@ -350,7 +355,7 @@ export interface ArticleApproval {
   /** The points a person has to settle; empty when it was approved, or when the summary already says all there is. */
   reasons: string[];
   /** `after` is empty where the words were cut. */
-  edits: Array<{ field: 'title' | 'dek' | 'body'; before: string; after: string }>;
+  edits: Array<{ field: 'title' | 'dek' | 'body' | 'graphic'; before: string; after: string }>;
   decidedAt: string;
 }
 
@@ -590,6 +595,71 @@ export interface AdSlotList {
   ad_slots: AdSlot[];
 }
 
+/** One of the selected site's deals with its price proof, as GET /api/deals replies it. */
+export interface Deal {
+  id: string;
+  slug: string;
+  title: string;
+  retailer: string;
+  /** The retailer's own product page. */
+  product_url: string;
+  /** AUD cents. */
+  price_now_cents: number;
+  /** A was-price the agent's own price checks back; null when none is shown. */
+  was_price_cents: number | null;
+  /** When the backed was-price held, as ISO instants. */
+  was_price_from: string | null;
+  was_price_to: string | null;
+  price_checked_at: string;
+  /** When the deal ends, as an ISO instant; null when it runs until taken down or ended. */
+  expires_at: string | null;
+  status: DealStatus;
+  /** Who or what took the deal down; null unless it is taken down. */
+  taken_down_reason: string | null;
+  /** Whether the site shows it: live, not past its end and checked in the last 24 hours. */
+  is_live: boolean;
+}
+
+/** GET /api/deals: newest first, at most the limit asked for. */
+export interface DealList {
+  deals: Deal[];
+  has_more: boolean;
+}
+
+/** The site rebuild a write asked for. A failed request never fails the write it follows. */
+export interface RebuildReport {
+  dispatched: boolean;
+  dispatch_error: string | null;
+}
+
+/** POST /api/deals/:id/take-down */
+export interface DealTakeDownReply {
+  deal: Omit<Deal, 'is_live'>;
+  rebuild: RebuildReport;
+}
+
+/** The selected site's automatic deals switch and daily target. */
+export interface DealsSettings {
+  enabled: boolean;
+  daily_target: number;
+}
+
+/** GET and PUT /api/deals/settings; a PUT may send either field alone. */
+export interface DealsSettingsReply {
+  deals_settings: DealsSettings;
+}
+
+export const DEALS_PATH = '/api/deals';
+
+/** GET: the selected site's deals, newest first. */
+export const DEALS_LIST_PATH = `${DEALS_PATH}?limit=${DEALS_LIST_LIMIT}`;
+
+/** GET and PUT: the automatic deals switch and daily target. */
+export const DEALS_SETTINGS_PATH = `${DEALS_PATH}/settings`;
+
+/** POST takes one deal off the site. */
+export const dealTakeDownPath = (id: string): string => `${DEALS_PATH}/${encodeURIComponent(id)}/take-down`;
+
 /** What the hero routes report back about the site rebuild they asked for. */
 export interface RebuildResult {
   dispatched: boolean;
@@ -599,6 +669,7 @@ export interface RebuildResult {
 /** Where an engine or a credential gets its value from. Never the value itself. */
 export type CredentialSource =
   | 'admin-settings'
+  | 'token-pool'
   | 'env-oauth-token'
   | 'env-api-key'
   | 'env-auth-file'
@@ -684,6 +755,62 @@ export const SETTINGS_PATH = '/api/settings';
 /** "Check usage now": one usage check for the Claude subscription token. */
 export const CLAUDE_USAGE_CHECK_PATH = '/api/settings/claude-usage/check';
 
+/** Why a pool entry cannot sign a run in, whatever its usage. */
+export type ClaudePoolRefusal = 'vault_name_refused' | 'secret_missing' | 'not_subscription_token';
+
+/** One Claude pool token as Settings lists it: never any part of its value. */
+export interface ClaudePoolToken {
+  id: string;
+  name: string;
+  enabled: boolean;
+  vault_name: string;
+  refusal: ClaudePoolRefusal | null;
+  /** The token the last Claude run took. */
+  last_used: boolean;
+  /** No run can sign in with it until it is replaced. */
+  unavailable: boolean;
+  /** While Anthropic asked to retry later: when. */
+  retry_at: string | null;
+  usage: ClaudeUsage;
+}
+
+/** The Claude token pool as the selected site's Settings shows it. */
+export interface ClaudePool {
+  /** False while Vault or the pool row cannot be read; runs then use the single token. */
+  readable: boolean;
+  unreadable_reason: string | null;
+  /** The most tokens the pool holds. */
+  limit: number;
+  tokens: ClaudePoolToken[];
+  /** This site's rotation switch: on unless turned off. */
+  rotation: boolean;
+  /** What this site's next Claude run signs in with. */
+  runs_on: 'pool' | 'single_token';
+}
+
+/** What every Claude pool route answers with. */
+export interface ClaudePoolReply {
+  claude_pool: ClaudePool;
+}
+
+/** GET: the Claude token pool for the selected site. */
+export const CLAUDE_POOL_PATH = '/api/settings/claude-pool';
+
+/** PUT { rotation }: the selected site's rotation switch. */
+export const CLAUDE_POOL_ROTATION_PATH = `${CLAUDE_POOL_PATH}/rotation`;
+
+/** POST { name, token }: add a token to the pool. */
+export const CLAUDE_POOL_TOKENS_PATH = `${CLAUDE_POOL_PATH}/tokens`;
+
+/** PUT { token } replaces one pool token's value; DELETE removes it with its Vault secret. */
+export const claudePoolTokenPath = (id: string): string => `${CLAUDE_POOL_TOKENS_PATH}/${encodeURIComponent(id)}`;
+
+/** PUT { enabled }: switch one pool token on or off. */
+export const claudePoolTokenEnabledPath = (id: string): string => `${claudePoolTokenPath(id)}/enabled`;
+
+/** POST: one usage check for one pool token. */
+export const claudePoolTokenCheckPath = (id: string): string => `${claudePoolTokenPath(id)}/check`;
+
 /** GET and PUT: the selected site's Advertising settings. */
 export const ADVERTISING_PATH = '/api/advertising';
 
@@ -702,6 +829,35 @@ export interface AdvertisingReply {
 export interface AdvertisingSaveReply {
   advertising: Advertising;
   rebuild: { dispatched: boolean; dispatch_error: string | null };
+}
+
+export const SOCIAL_POSTING_PATH = '/api/distribution/social-posting';
+
+/** A site's social posting setup: what it shares, when it posts and how its captions read. */
+export interface SocialPosting {
+  post_types: string[];
+  categories: string[];
+  time_zone: string;
+  start_hour: number;
+  end_hour: number;
+  daily_limit: number;
+  min_gap_minutes: number;
+  voice_notes: string;
+  hashtags: string[];
+  hashtag_networks: string[];
+}
+
+/** What a site may pick from: its own post types and categories, and the networks hashtags can go on. */
+export interface SocialPostingChoices {
+  post_types: string[];
+  categories: string[];
+  networks: string[];
+}
+
+/** GET and PUT /api/distribution/social-posting */
+export interface SocialPostingReply {
+  social_posting: SocialPosting;
+  choices: SocialPostingChoices;
 }
 
 /** POST /api/operator-signature: the agent's signature over the operator's analytics id. */
@@ -925,12 +1081,29 @@ export const META_SIGN_INS_PATH = `${META_SIGN_IN_PATH}/sign-ins`;
 export const META_SIGN_IN_EXCHANGE_PATH = `${META_SIGN_INS_PATH}/exchange`;
 export const metaSignInConnectPath = (id: string): string => `${META_SIGN_INS_PATH}/${encodeURIComponent(id)}/connect`;
 
-export function getToken(): string {
-  return localStorage.getItem('sleekdrops_admin_token') ?? '';
+/** GET /api/me: the signed-in operator, once the agent has let them in. */
+export interface OperatorReply {
+  email: string;
 }
 
-export function setToken(token: string): void {
-  localStorage.setItem('sleekdrops_admin_token', token);
+export const OPERATOR_PATH = '/api/me';
+
+type AuthRefusalListener = (refusal: AuthRefusal) => void;
+
+const authRefusalListeners = new Set<AuthRefusalListener>();
+
+/** Told when the agent refuses the operator's sign-in, after a 401 has signed the panel out. */
+export function onAuthRefused(listener: AuthRefusalListener): () => void {
+  authRefusalListeners.add(listener);
+  return () => authRefusalListeners.delete(listener);
+}
+
+/** A refused sign-in ends the session on a 401, then every listener hears what the agent said. */
+async function refuseSignIn(status: number): Promise<void> {
+  const refusal = authRefusalForStatus(status);
+  if (!refusal) return;
+  if (refusal === 'signed_out') await operatorSession.signOut().catch(() => {});
+  for (const listener of authRefusalListeners) listener(refusal);
 }
 
 /** Where the agent API lives: the origin that served the panel - see api-base.ts. */
@@ -975,7 +1148,7 @@ function logOutcome(line: RequestLogLine, extra?: { server_trace_id?: string }):
  */
 async function request<T>(path: string, init: RequestInit, headers: Record<string, string>): Promise<T> {
   const method = init.method ?? 'GET';
-  const token = getToken();
+  const token = await operatorSession.accessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const traceId = getTraceId();
   if (traceId) headers[TRACE_HEADER] = traceId;
@@ -1016,6 +1189,7 @@ async function request<T>(path: string, init: RequestInit, headers: Record<strin
       duration_ms: line.attributes.duration_ms,
       server_trace_id: serverTraceId,
     });
+    await refuseSignIn(res.status);
     throw error;
   }
   logOutcome(line);

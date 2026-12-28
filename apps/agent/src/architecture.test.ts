@@ -142,6 +142,53 @@ test('an image library import is caught however it is written, outside the JPEG 
   );
 });
 
+// [agent.operator-auth] -------------------------------------------------------
+
+const OPERATOR_AUTH_MODULE = 'api/operatorAuth.ts';
+/** A route reading the Authorization header itself, however the header is named or read. */
+const AUTHORIZATION_HEADER_READ = /\.(?:header|get)\(\s*['"`]authorization['"`]/gi;
+/** The shared admin token sign-in replaced, read or compared anywhere in the API. */
+const SHARED_ADMIN_TOKEN = /\b(?:ADMIN_TOKEN|adminToken)\b/g;
+
+function operatorAuthBypasses({ path, source }: RepoFile): string[] {
+  if (!path.startsWith('api/') || /\.test\.[cm]?[jt]s$/.test(path) || path === OPERATOR_AUTH_MODULE) return [];
+  return [
+    ...[...source.matchAll(AUTHORIZATION_HEADER_READ)].map(
+      () => `[agent.operator-auth] ${path} reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    ),
+    ...[...source.matchAll(SHARED_ADMIN_TOKEN)].map(
+      (match) => `[agent.operator-auth] ${path} uses ${match[0]} - operators sign in through ${OPERATOR_AUTH_MODULE}, never a shared token`,
+    ),
+  ];
+}
+
+test('only the operator-auth middleware reads a request\'s Authorization header in the admin API', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === OPERATOR_AUTH_MODULE), `found no ${OPERATOR_AUTH_MODULE} to exempt`);
+  assert.deepEqual(sources.flatMap(operatorAuthBypasses), []);
+});
+
+test('an Authorization header read or a shared admin token in an API module is caught however it is written', () => {
+  const bypass = [
+    "const auth = c.req.header('Authorization') ?? '';",
+    'if (c.req.header("authorization") !== expected) return c.json({ error: "no" }, 401);',
+    'const raw = c.req.raw.headers.get(`Authorization`);',
+    'if (!config.adminToken) return next();',
+  ].join('\n');
+  assert.deepEqual(operatorAuthBypasses({ path: 'api/server.ts', source: bypass }), [
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts reads the Authorization header - only ${OPERATOR_AUTH_MODULE} checks a request's sign-in`,
+    `[agent.operator-auth] api/server.ts uses adminToken - operators sign in through ${OPERATOR_AUTH_MODULE}, never a shared token`,
+  ]);
+  assert.deepEqual(operatorAuthBypasses({ path: OPERATOR_AUTH_MODULE, source: bypass }), []);
+  assert.deepEqual(operatorAuthBypasses({ path: 'api/server.test.ts', source: bypass }), []);
+  assert.deepEqual(
+    operatorAuthBypasses({ path: 'api/server.ts', source: "allowHeaders: ['Content-Type', 'Authorization']," }),
+    [],
+  );
+});
+
 // [agent.telemetry] -----------------------------------------------------------
 
 /** The telemetry modules, and the logger's bridge to the OpenTelemetry logs pipeline. */
@@ -648,6 +695,146 @@ test('a lost deploy, a misnamed branch, a dev build marked production and a deve
   ]);
 });
 
+// [ci.release-promotion] -------------------------------------------------------
+
+/**
+ * A released version reaches main only through the promotion workflow, which
+ * pushes with the workflow token. Such a push starts no push-triggered
+ * workflow, so every production Pages deploy has to be started by the
+ * promotion itself, and take the release it promoted.
+ */
+const PROMOTION_WORKFLOW = '.github/workflows/promote-release.yml';
+const PROMOTE_ACTION = './.github/actions/promote-release';
+const WORKFLOW_DISPATCH_RUN = /\bgh workflow run\b/;
+const PUSH_TO_MAIN = new RegExp(`\\bgit push\\b[^\\n]*\\b${PRODUCTION_BRANCH}\\b`);
+
+function stepsOf(workflow: YamlMap): YamlMap[] {
+  return Object.values(mapAt(workflow, 'jobs')).flatMap((job) =>
+    isMap(job) && Array.isArray(job.steps) ? job.steps.filter(isMap) : [],
+  );
+}
+
+function releasePromotionProblems(workflows: RepoFile[]): string[] {
+  const parsed = workflows.flatMap(({ path, source }) => {
+    const workflow: unknown = parseYaml(source);
+    return isMap(workflow) ? [{ path, workflow }] : [];
+  });
+  const promotion = parsed.find(({ path }) => path === PROMOTION_WORKFLOW)?.workflow;
+  if (!promotion) return [`[ci.release-promotion] ${PROMOTION_WORKFLOW} is missing - a released version reaches main only through it`];
+
+  const on = mapAt(promotion, 'on');
+  const releaseTypes = mapAt(on, 'release').types;
+  const trigger =
+    Array.isArray(releaseTypes) && releaseTypes.some((type) => type === 'released' || type === 'published') && 'workflow_dispatch' in on
+      ? []
+      : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} must run on a published release and on workflow_dispatch`];
+  const steps = stepsOf(promotion);
+  const promotes = steps.some((step) => stringAt(step, 'uses') === PROMOTE_ACTION)
+    ? []
+    : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} does not move main through ${PROMOTE_ACTION}`];
+  const dispatchScript = steps
+    .map((step) => stringAt(step, 'run') ?? '')
+    .filter((run) => WORKFLOW_DISPATCH_RUN.test(run))
+    .join('\n');
+
+  const mainDeploys = [
+    ...new Set(
+      workflows
+        .filter(({ path }) => path !== PROMOTION_WORKFLOW)
+        .flatMap(pagesDeploys)
+        .filter((deploy) => deploy.branch === PRODUCTION_BRANCH && PAGES_SITES.some(({ app }) => app === deploy.app))
+        .map((deploy) => deploy.workflow),
+    ),
+  ];
+  const undispatched = mainDeploys.flatMap((path) => {
+    const file = posix.basename(path);
+    return dispatchScript.includes(file)
+      ? []
+      : [`[ci.release-promotion] ${PROMOTION_WORKFLOW} does not start ${file} - a release promoted to main would never deploy it`];
+  });
+  const noReleaseInput = mainDeploys.flatMap((path) => {
+    const workflow = parsed.find((entry) => entry.path === path)?.workflow ?? {};
+    const inputs = mapAt(mapAt(mapAt(workflow, 'on'), 'workflow_dispatch'), 'inputs');
+    return 'release_version' in inputs
+      ? []
+      : [`[ci.release-promotion] ${path} takes no release_version input on workflow_dispatch - the promotion names the release it deploys`];
+  });
+  const otherPushers = parsed.flatMap(({ path, workflow }) =>
+    path !== PROMOTION_WORKFLOW && stepsOf(workflow).some((step) => PUSH_TO_MAIN.test(stringAt(step, 'run') ?? ''))
+      ? [`[ci.release-promotion] ${path} pushes to ${PRODUCTION_BRANCH} - only ${PROMOTION_WORKFLOW} moves main`]
+      : [],
+  );
+  return [...trigger, ...promotes, ...undispatched, ...noReleaseInput, ...otherPushers];
+}
+
+test('only the promotion moves main, and it starts every production Pages deploy with the release it promoted', () => {
+  const workflows = ciFilePaths()
+    .filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path))
+    .map((path) => ({ path, source: readRepoFile(path) }));
+
+  assert.deepEqual(releasePromotionProblems(workflows), []);
+});
+
+test('a production deploy the promotion does not start or name a release for, and a second push to main, are caught', () => {
+  const promotion = (deploys: string): string =>
+    [
+      'on:',
+      '  release:',
+      '    types: [released]',
+      '  workflow_dispatch:',
+      'jobs:',
+      '  promote:',
+      '    steps:',
+      `      - uses: ${PROMOTE_ACTION}`,
+      `      - run: for workflow in ${deploys}; do gh workflow run "$workflow" --ref main; done`,
+    ].join('\n');
+  const mainDeploy = (app: string, dispatch: string): string =>
+    [
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      ...dispatch.split('\n'),
+      'jobs:',
+      '  deploy:',
+      '    steps:',
+      `      - uses: ${PAGES_DEPLOY_ACTION}`,
+      '        with:',
+      '          branch: main',
+      `          working-directory: ${app}`,
+    ].join('\n');
+  const takesRelease = '  workflow_dispatch:\n    inputs:\n      release_version:\n        type: string';
+  const sleekdrops = '.github/workflows/sleekdrops-main.yml';
+  const peakodds = '.github/workflows/peakodds-main.yml';
+
+  assert.deepEqual(
+    releasePromotionProblems([
+      { path: PROMOTION_WORKFLOW, source: promotion('sleekdrops-main.yml peakodds-main.yml') },
+      { path: sleekdrops, source: mainDeploy('apps/sleekdrops', takesRelease) },
+      { path: peakodds, source: mainDeploy('apps/peakodds', takesRelease) },
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    releasePromotionProblems([
+      { path: PROMOTION_WORKFLOW, source: promotion('sleekdrops-main.yml') },
+      { path: sleekdrops, source: mainDeploy('apps/sleekdrops', '  workflow_dispatch:') },
+      { path: peakodds, source: mainDeploy('apps/peakodds', takesRelease) },
+      {
+        path: '.github/workflows/merge-develop.yml',
+        source: 'on: release\njobs:\n  merge:\n    steps:\n      - run: git push origin HEAD:main',
+      },
+    ]),
+    [
+      `[ci.release-promotion] ${PROMOTION_WORKFLOW} does not start peakodds-main.yml - a release promoted to main would never deploy it`,
+      `[ci.release-promotion] ${sleekdrops} takes no release_version input on workflow_dispatch - the promotion names the release it deploys`,
+      `[ci.release-promotion] .github/workflows/merge-develop.yml pushes to main - only ${PROMOTION_WORKFLOW} moves main`,
+    ],
+  );
+  assert.deepEqual(releasePromotionProblems([{ path: sleekdrops, source: mainDeploy('apps/sleekdrops', takesRelease) }]), [
+    `[ci.release-promotion] ${PROMOTION_WORKFLOW} is missing - a released version reaches main only through it`,
+  ]);
+});
+
 // [repo.one-admin-portal] -----------------------------------------------------
 
 /**
@@ -846,7 +1033,10 @@ const HOSTING_SPEC_FILE = /(?:^|\/)\.devteam\/app\.ya?ml$/;
 const DOCKERFILE = /(?:^|\/)(?:Dockerfile[^/]*|[^/]+\.[Dd]ockerfile)$/;
 /** The release identity Hera sets on every deploy; a value declared for one would shadow it. */
 const RELEASE_IDENTITY_NAMES = ['DEVTEAM_RELEASE_VERSION', 'DEVTEAM_COMMIT_SHA', 'DEVTEAM_ENVIRONMENT'];
-const ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
+/** The Supabase project the admin API checks operators' Google sign-ins against: without both, no one gets in. */
+const OPERATOR_SIGN_IN_NAMES = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'];
+/** The shared admin token sign-in replaced. */
+const RETIRED_ADMIN_TOKEN_NAME = 'ADMIN_TOKEN';
 /** The agent exports with the server key, and hands the admin panel the ingest key and host it runs with. */
 const REQUIRED_ANALYTICS_NAMES = ['DEVTEAM_ANALYTICS_HOST', 'DEVTEAM_ANALYTICS_INGEST_KEY', 'DEVTEAM_ANALYTICS_SERVER_KEY'];
 /** The admin panel's feedback settings: without them the widget stays hidden and nothing else changes. */
@@ -895,13 +1085,20 @@ function hostingSpecProblems(source: string): string[] {
       : [],
   );
   const agent = services.find(([name]) => name === 'agent')?.[1];
-  const adminToken = !agent
+  const operatorSignIn = !agent
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares no agent service`]
-    : !namesAt(agent, 'env').includes(ADMIN_TOKEN_NAME)
-      ? [`[repo.hosting-spec] the agent service's env does not list ${ADMIN_TOKEN_NAME} - the hosted admin API must require its token`]
-      : namesAt(agent, 'optionalEnv').includes(ADMIN_TOKEN_NAME)
-        ? [`[repo.hosting-spec] the agent service lists ${ADMIN_TOKEN_NAME} as optional - a deploy must wait for it rather than serve an open admin API`]
-        : [];
+    : [
+        ...OPERATOR_SIGN_IN_NAMES.flatMap((name) =>
+          !namesAt(agent, 'env').includes(name)
+            ? [`[repo.hosting-spec] the agent service's env does not list ${name} - without it no operator can sign in to the admin`]
+            : namesAt(agent, 'optionalEnv').includes(name)
+              ? [`[repo.hosting-spec] the agent service lists ${name} as optional - a deploy must wait for it rather than serve an admin no one can sign in to`]
+              : [],
+        ),
+        ...(words.has(RETIRED_ADMIN_TOKEN_NAME)
+          ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${RETIRED_ADMIN_TOKEN_NAME} - operators sign in with Google through Supabase, not a shared token`]
+          : []),
+      ];
   const managedPostgres = mapAt(mapAt(spec, 'data'), 'postgres').enabled === true;
   const sharedDatabase = !agent
     ? []
@@ -921,7 +1118,7 @@ function hostingSpecProblems(source: string): string[] {
   const sourcemapKey = words.has(SOURCEMAP_KEY_NAME)
     ? [`[repo.hosting-spec] ${HOSTING_SPEC} declares ${SOURCEMAP_KEY_NAME} - it uploads source maps at build time and never belongs in the running agent`]
     : [];
-  return [...releaseNames, ...buildEnv, ...adminToken, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
+  return [...releaseNames, ...buildEnv, ...operatorSignIn, ...sharedDatabase, ...analytics, ...search, ...external, ...sourcemapKey];
 }
 
 /** Hera refuses a deploy while an external service has no value or does not answer, so one the app runs without is never declared as one. */
@@ -1091,7 +1288,7 @@ const GOOD_SPEC = [
   '  agent:',
   '    kind: api',
   '    env:',
-  '      [ADMIN_TOKEN, DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
+  '      [DATABASE_URL, DEVTEAM_ANALYTICS_HOST, DEVTEAM_ANALYTICS_INGEST_KEY, DEVTEAM_ANALYTICS_SERVER_KEY, DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY]',
   '    optionalEnv: [DEVTEAM_FLAGS_HOST, DEVTEAM_FEEDBACK_IDENTITY_SECRET]',
   '    buildEnv: []',
   '  searxng:',
@@ -1133,12 +1330,15 @@ test('a name compiled into an image through buildEnv is caught', () => {
   );
 });
 
-test('an agent service without ADMIN_TOKEN, or with it optional, is caught', () => {
-  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('ADMIN_TOKEN, ', '')), [
-    "[repo.hosting-spec] the agent service's env does not list ADMIN_TOKEN - the hosted admin API must require its token",
+test('an agent service without the Supabase sign-in names required, or still declaring ADMIN_TOKEN, is caught', () => {
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace(', SUPABASE_PUBLISHABLE_KEY', '')), [
+    "[repo.hosting-spec] the agent service's env does not list SUPABASE_PUBLISHABLE_KEY - without it no operator can sign in to the admin",
   ]);
-  assert.deepEqual(hostingSpecProblems(withOptional('ADMIN_TOKEN')), [
-    '[repo.hosting-spec] the agent service lists ADMIN_TOKEN as optional - a deploy must wait for it rather than serve an open admin API',
+  assert.deepEqual(hostingSpecProblems(withOptional('SUPABASE_URL')), [
+    '[repo.hosting-spec] the agent service lists SUPABASE_URL as optional - a deploy must wait for it rather than serve an admin no one can sign in to',
+  ]);
+  assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('[DATABASE_URL, ', '[ADMIN_TOKEN, DATABASE_URL, ')), [
+    '[repo.hosting-spec] .devteam/app.yml declares ADMIN_TOKEN - operators sign in with Google through Supabase, not a shared token',
   ]);
   assert.deepEqual(hostingSpecProblems(GOOD_SPEC.join('\n').replace('  agent:', '  api:')), [
     '[repo.hosting-spec] .devteam/app.yml declares no agent service',
@@ -1179,7 +1379,7 @@ test('an external service no service requires is caught, and one a service requi
   const caught = (names: string) => [
     `[repo.hosting-spec] external.web-access makes Hera refuse a deploy while that service is off or unset, but no service requires ${names} - keep an optional service to env and optionalEnv`,
   ];
-  const required = GOOD_SPEC.join('\n').replace('[ADMIN_TOKEN, ', '[WEB_ACCESS_URL, WEB_ACCESS_TOKEN, ADMIN_TOKEN, ');
+  const required = GOOD_SPEC.join('\n').replace('[DATABASE_URL, ', '[WEB_ACCESS_URL, WEB_ACCESS_TOKEN, DATABASE_URL, ');
   const optional = (names: string) => required.replace('optionalEnv: [', `optionalEnv: [${names}, `);
 
   assert.deepEqual(problemsOf(required), []);
@@ -1375,6 +1575,65 @@ test('the web access address and token are caught however another module reaches
   );
 });
 
+// [agent.public-addresses] ----------------------------------------------------
+
+const PUBLIC_ADDRESS_MODULE = 'tools/publicAddress.ts';
+/** The guard, and a test fake that reads the port its own server listens on. */
+const NETWORK_IMPORTERS = new Set([PUBLIC_ADDRESS_MODULE, 'lib/telemetryIngestFake.ts']);
+const GUARDED_READERS = ['tools/webpage.ts', 'tools/webPhotos.ts'];
+
+/** An import of node:net or node:dns, however it is written. */
+const NETWORK_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)['"`](?:node:)?(?:net|dns)(?:\/promises)?['"`]/g;
+const GUARD_IMPORT = /\bfrom\s*['"][^'"]*\/publicAddress\.js['"]/;
+
+function publicAddressProblems({ path, source }: RepoFile): string[] {
+  const imports = NETWORK_IMPORTERS.has(path)
+    ? []
+    : [...source.matchAll(NETWORK_IMPORT)].map(
+        (match) =>
+          `[agent.public-addresses] ${path} imports ${match[0].replace(/^.*?['"`]/, '').replace(/['"`]$/, '')}` +
+          ` - decide which addresses may be fetched only in ${PUBLIC_ADDRESS_MODULE}`,
+      );
+  const unguarded =
+    GUARDED_READERS.includes(path) && !GUARD_IMPORT.test(source)
+      ? [`[agent.public-addresses] ${path} fetches addresses from the web without the guard in ${PUBLIC_ADDRESS_MODULE}`]
+      : [];
+  return [...imports, ...unguarded];
+}
+
+test('only the public address guard resolves names or reads IP addresses, and the page and photo readers use it', async () => {
+  const sources = await productionSources();
+  for (const module of [PUBLIC_ADDRESS_MODULE, ...GUARDED_READERS]) {
+    assert.ok(sources.some(({ path }) => path === module), `[agent.public-addresses] found no ${module} to check`);
+  }
+  assert.deepEqual(sources.flatMap(publicAddressProblems), []);
+});
+
+test('a network import outside the guard, and a reader without the guard, are caught', () => {
+  const caught = [
+    { path: 'tools/webPhotos.ts', source: "import { isIP } from 'node:net';\nimport { fetchPublic } from './publicAddress.js';" },
+    { path: 'agents/researcher.ts', source: "const { lookup } = await import('node:dns/promises');" },
+    { path: 'llm/searchTools.ts', source: "import dns from 'dns';\nconst net = require(\"net\");" },
+    { path: 'tools/webpage.ts', source: "import { BOT_USER_AGENT } from '../lib/botUserAgent.js';" },
+  ].flatMap(publicAddressProblems);
+  const guard = `decide which addresses may be fetched only in ${PUBLIC_ADDRESS_MODULE}`;
+  assert.deepEqual(caught, [
+    `[agent.public-addresses] tools/webPhotos.ts imports node:net - ${guard}`,
+    `[agent.public-addresses] agents/researcher.ts imports node:dns/promises - ${guard}`,
+    `[agent.public-addresses] llm/searchTools.ts imports dns - ${guard}`,
+    `[agent.public-addresses] llm/searchTools.ts imports net - ${guard}`,
+    `[agent.public-addresses] tools/webpage.ts fetches addresses from the web without the guard in ${PUBLIC_ADDRESS_MODULE}`,
+  ]);
+  assert.deepEqual(
+    [
+      { path: PUBLIC_ADDRESS_MODULE, source: "import { BlockList, isIP } from 'node:net';\nimport { lookup } from 'node:dns/promises';" },
+      { path: 'lib/telemetryIngestFake.ts', source: "import type { AddressInfo } from 'node:net';" },
+      { path: 'tools/webpage.ts', source: "import { fetchPublic } from './publicAddress.js';\n// node:net is not imported" },
+    ].flatMap(publicAddressProblems),
+    [],
+  );
+});
+
 // [repo.post-graphics] --------------------------------------------------------
 
 const GRAPHICS_MODULE = 'apps/agent/src/content/graphics.ts';
@@ -1489,4 +1748,163 @@ test('a second fence parser, a drifted or unmarked site mirror and a second rend
     `[repo.post-graphics] apps/peakodds has no apps/peakodds/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
     `[repo.post-graphics] apps/sleekdrops has no apps/sleekdrops/src/lib/graphic-spec.ts mirroring ${GRAPHICS_MODULE}`,
   ]);
+});
+
+// [agent.deal-store] ----------------------------------------------------------
+
+const DEAL_STORE_MODULE = 'db/deals.ts';
+
+/** A SQL keyword that names a table, followed by one of the deals tables. */
+const DEAL_TABLE_SQL = /\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+(?:ONLY\s+)?(?:public\.)?(deals|deal_price_checks|deal_watch_items|deal_scout_leases|deal_retailer_reads|deal_scouted_pages)\b/g;
+
+function dealTableStatements({ path, source }: RepoFile): string[] {
+  if (path === DEAL_STORE_MODULE) return [];
+  return [...source.matchAll(DEAL_TABLE_SQL)].map(
+    (match) =>
+      `[agent.deal-store] ${path} names the ${match[1]} table in SQL (${JSON.stringify(match[0])})` +
+      ` - read and write deals only through ${DEAL_STORE_MODULE}`,
+  );
+}
+
+test('only the deal store has SQL on the deals tables', async () => {
+  const sources = await productionSources();
+  assert.ok(sources.some(({ path }) => path === DEAL_STORE_MODULE), `[agent.deal-store] found no ${DEAL_STORE_MODULE} to exempt`);
+  assert.deepEqual(sources.flatMap(dealTableStatements), []);
+});
+
+test('SQL on a deals table is caught outside the deal store however it is written, and prose is not', () => {
+  const caught = dealTableStatements({
+    path: 'api/server.ts',
+    source: [
+      "await q('SELECT slug FROM deals WHERE platform_id = $1', [id]);",
+      'await q(`INSERT INTO deal_price_checks (platform_id) VALUES ($1)`);',
+      "await q('UPDATE public.deal_watch_items SET retailer = $2');",
+      'const sql = `SELECT a.id FROM articles a\n  JOIN deals d ON d.slug = a.slug`;',
+      "await q('DELETE FROM ONLY deals');",
+      "await q('UPDATE deal_scout_leases SET claimed_by = NULL');",
+      "await q('INSERT INTO deal_retailer_reads (retailer_id) VALUES ($1)');",
+    ].join('\n'),
+  });
+  assert.equal(caught.length, 7);
+  assert.match(caught[0], /^\[agent\.deal-store\] api\/server\.ts names the deals table/);
+
+  assert.deepEqual(
+    dealTableStatements({
+      path: 'pipeline/scheduler.ts',
+      source: "// Apart from deals, the scheduler picks topics.\nconst dealsSettingKey = 'deals';",
+    }),
+    [],
+  );
+  assert.deepEqual(dealTableStatements({ path: DEAL_STORE_MODULE, source: 'SELECT slug FROM deals' }), []);
+});
+
+// [agent.deal-checks] ---------------------------------------------------------
+
+/** The deal store's calls that put a deal live or keep one live with a fresh price. */
+const DEAL_GO_LIVE_CALL = /\b(publishDeal|upsertDeal|recordDealCheck)\s*\(/g;
+
+/** What a module putting a deal live must also call: the one checks function and the one was-price rule. */
+const DEAL_CHECK_CALLS = ['dealGoLiveProblems', 'backedWasPrice'] as const;
+
+function dealCheckProblems({ path, source }: RepoFile): string[] {
+  if (path === DEAL_STORE_MODULE) return [];
+  const writes = [...new Set([...source.matchAll(DEAL_GO_LIVE_CALL)].map((match) => match[1]))];
+  if (writes.length === 0) return [];
+  return DEAL_CHECK_CALLS.filter((check) => !new RegExp(`\\b${check}\\s*\\(`).test(source)).map(
+    (check) =>
+      `[agent.deal-checks] ${path} calls ${writes.join(', ')} but never ${check}` +
+      ' - decide a deal and its was-price through content/dealChecks.ts',
+  );
+}
+
+test('every module that puts a deal live decides it through the deal checks and the was-price rule', async () => {
+  const sources = await productionSources();
+  const writers = sources.filter(({ source }) => source.match(DEAL_GO_LIVE_CALL) !== null).map(({ path }) => path);
+  assert.ok(writers.includes('pipeline/dealScout.ts'), '[agent.deal-checks] the deal scout no longer publishes deals');
+  assert.deepEqual(sources.flatMap(dealCheckProblems), []);
+});
+
+test('a module that publishes a deal without the deal checks is caught, and one that only reads deals is not', () => {
+  assert.deepEqual(
+    dealCheckProblems({
+      path: 'pipeline/dealShortcut.ts',
+      source: 'const wasPrice = backedWasPrice(checks, cents, zone);\nawait publishDeal(id, deal, zone, client);',
+    }),
+    [
+      '[agent.deal-checks] pipeline/dealShortcut.ts calls publishDeal but never dealGoLiveProblems' +
+        ' - decide a deal and its was-price through content/dealChecks.ts',
+    ],
+  );
+  assert.equal(
+    dealCheckProblems({ path: 'api/deals.ts', source: 'await recordDealCheck(id, slug, check);' }).length,
+    2,
+  );
+  assert.deepEqual(dealCheckProblems({ path: 'api/deals.ts', source: 'await listLiveDeals(id);' }), []);
+  assert.deepEqual(dealCheckProblems({ path: DEAL_STORE_MODULE, source: 'await upsertDeal(id, deal);' }), []);
+});
+
+// [agent.claude-token-pool] ---------------------------------------------------
+
+const CLAUDE_POOL_MODULE = 'llm/claudePool.ts';
+
+/** SQL that reaches Supabase Vault: a table or function of the vault schema, however it is spaced or quoted. */
+const VAULT_SQL =
+  /\b(?:FROM|JOIN|INTO|UPDATE|TABLE|SELECT)\s+"?vault"?\s*\.|\bvault\s*\.\s*"?(?:decrypted_secrets|secrets|create_secret|update_secret)\b/gi;
+
+/** The pool setting named outside the pool module: its key as a string, or the constant that holds it. */
+const POOL_SETTING_READ = /['"`]claude_token_pool['"`]|\bCLAUDE_TOKEN_POOL_SETTING\b/g;
+
+function claudePoolBypasses({ path, source }: RepoFile): string[] {
+  if (path === CLAUDE_POOL_MODULE) return [];
+  const vault = [...source.matchAll(VAULT_SQL)].map(
+    (match) =>
+      `[agent.claude-token-pool] ${path} reaches Vault in SQL (${JSON.stringify(match[0])})` +
+      ` - read and write pool token secrets only through ${CLAUDE_POOL_MODULE}`,
+  );
+  const setting = [...source.matchAll(POOL_SETTING_READ)].map(
+    (match) =>
+      `[agent.claude-token-pool] ${path} names the claude_token_pool setting (${match[0]})` +
+      ` - read and change the pool only through ${CLAUDE_POOL_MODULE}`,
+  );
+  return [...vault, ...setting];
+}
+
+test('only the token pool module queries Vault or reads the claude_token_pool setting', async () => {
+  const sources = await productionSources();
+  const poolModule = sources.find(({ path }) => path === CLAUDE_POOL_MODULE);
+  assert.ok(
+    poolModule && claudePoolBypasses({ path: 'llm/other.ts', source: poolModule.source }).length > 0,
+    `[agent.claude-token-pool] ${CLAUDE_POOL_MODULE} no longer reads Vault and the pool setting`,
+  );
+  assert.deepEqual(sources.flatMap(claudePoolBypasses), []);
+});
+
+test('Vault SQL or a pool setting read outside the pool module is caught however it is written, and prose is not', () => {
+  const caught = claudePoolBypasses({
+    path: 'api/server.ts',
+    source: [
+      "await q('SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = $1', [name]);",
+      'await q(`select vault.create_secret($1, $2)`, [value, name]);',
+      "await q('SELECT vault.update_secret(id, $2) FROM vault.secrets WHERE name = $1');",
+      'await q(\'SELECT * FROM "vault"."secrets"\');',
+      "const pool = await getSharedSetting('claude_token_pool', null);",
+      'await q(`UPDATE shared_settings SET value = $1 WHERE key = "claude_token_pool"`);',
+      'const pool = await getSharedSetting(CLAUDE_TOKEN_POOL_SETTING, null);',
+    ].join('\n'),
+  });
+  assert.equal(caught.length, 8);
+  assert.match(caught[0], /^\[agent\.claude-token-pool\] api\/server\.ts reaches Vault in SQL/);
+  assert.match(caught.at(-1) ?? '', /^\[agent\.claude-token-pool\] api\/server\.ts names the claude_token_pool setting/);
+
+  assert.deepEqual(
+    claudePoolBypasses({
+      path: 'llm/index.ts',
+      source: "// The pool's tokens live in Vault.\nconst vault = deps.vault; await vault.read(names);\nconst key = 'claude_token';",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    claudePoolBypasses({ path: CLAUDE_POOL_MODULE, source: "SELECT name FROM vault.decrypted_secrets; 'claude_token_pool'" }),
+    [],
+  );
 });

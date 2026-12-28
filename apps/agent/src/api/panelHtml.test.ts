@@ -11,7 +11,7 @@ import { runInNewContext } from 'node:vm';
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
-process.env.ADMIN_TOKEN = 'admin-token-never-in-the-page';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_service-role-key-never-in-the-page';
 process.env.DEVTEAM_ANALYTICS_SERVER_KEY = 'dts_server-key-never-in-the-page';
 process.env.DEVTEAM_FEEDBACK_IDENTITY_SECRET = 'feedback-secret-never-in-the-page';
 process.env.DEVTEAM_ANALYTICS_INGEST_KEY = 'dtp_browser-ingest-key';
@@ -19,6 +19,8 @@ process.env.DEVTEAM_ANALYTICS_HOST = 'https://ingest.example.test/';
 process.env.DEVTEAM_RELEASE_VERSION = 'v1.4.0';
 process.env.DEVTEAM_COMMIT_SHA = COMMIT;
 process.env.DEVTEAM_FLAGS_HOST = 'https://flags.example.test/';
+process.env.SUPABASE_URL = 'https://project.supabase.example.test/';
+process.env.SUPABASE_PUBLISHABLE_KEY = ' sb_publishable_browser-key ';
 
 const { config } = await import('../config.js');
 const { createApp } = await import('./server.js');
@@ -64,15 +66,17 @@ test('the panel page carries the environment the panel reads, and is never cache
       DEVTEAM_RELEASE_VERSION: 'v1.4.0',
       DEVTEAM_COMMIT_SHA: COMMIT,
       DEVTEAM_FLAGS_HOST: 'https://flags.example.test',
+      SUPABASE_URL: 'https://project.supabase.example.test',
+      SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_browser-key',
     });
     // Set before the panel's own script.
     assert.ok(html.indexOf('__DEVTEAM_ENV__') < html.indexOf('/assets/index-abc123.js'));
   }
 });
 
-test('the panel page never carries the server key, the feedback identity secret or the admin token', async () => {
+test('the panel page never carries the server key, the feedback identity secret or the Supabase service-role key', async () => {
   const html = await (await app.fetch(new Request('http://localhost/'))).text();
-  for (const secret of [config.telemetry.serverKey, config.adminPortal.feedbackIdentitySecret, config.adminToken]) {
+  for (const secret of [config.telemetry.serverKey, config.adminPortal.feedbackIdentitySecret, config.supabase.serviceRoleKey]) {
     assert.notEqual(secret, '');
     assert.ok(!html.includes(secret), 'a secret reached the panel page');
   }
@@ -85,6 +89,8 @@ test('a value cannot break out of the script it is written into', () => {
     DEVTEAM_RELEASE_VERSION: 'v1 & "quoted" \u2028\u2029',
     DEVTEAM_COMMIT_SHA: '',
     DEVTEAM_FLAGS_HOST: '',
+    SUPABASE_URL: '',
+    SUPABASE_PUBLISHABLE_KEY: '',
   };
   const html = injectPanelEnv(BUILT_INDEX, hostile);
   const injected = /<script>window\.__DEVTEAM_ENV__=([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
@@ -99,6 +105,8 @@ test('unset values reach the panel as empty strings', () => {
     DEVTEAM_RELEASE_VERSION: '',
     DEVTEAM_COMMIT_SHA: '',
     DEVTEAM_FLAGS_HOST: '',
+    SUPABASE_URL: '',
+    SUPABASE_PUBLISHABLE_KEY: '',
   };
   assert.deepEqual(envSeenByBrowser(injectPanelEnv(BUILT_INDEX, empty)), empty);
 });

@@ -22,6 +22,7 @@ const CHANNEL_TOKEN = 'stub-channel-token-7d2e';
 process.env.CHANNEL_STUB_USAGE_TOKEN = CHANNEL_TOKEN;
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { clearSettingsCaches } = await import('../lib/settingsCache.js');
@@ -47,7 +48,9 @@ const HOUR = 3_600_000;
 
 if (reachable) {
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
 }
 
 const providers: string[] = [];
@@ -137,7 +140,7 @@ const row = async (id: string): Promise<ArticleRow & Record<string, unknown>> =>
 test('while the token is held, the claim passes over Claude stages and still takes the rest', { skip }, async () => {
   await holdTheToken();
   const onClaude = await queueArticle('sleekdrops', 'research');
-  const imageStage = await queueArticle('sleekdrops', 'image');
+  const choosingPhoto = await queueArticle('sleekdrops', 'image');
   const publishStage = await queueArticle('sleekdrops', 'publish');
   const onGemini = await queueArticle('peakodds', 'research');
   const before = await row(onClaude);
@@ -145,7 +148,7 @@ test('while the token is held, the claim passes over Claude stages and still tak
   const held = await stagesOnClaudeHold(PLATFORMS);
   assert.deepEqual(
     held.map((h) => `${h.platformId}:${h.stage}`).sort(),
-    ['angle', 'approve', 'assemble', 'edit', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
+    ['angle', 'approve', 'assemble', 'edit', 'image', 'keyword', 'outline', 'research', 'seo_review', 'write'].map((s) => `sleekdrops:${s}`).sort(),
     "SleekDrops' prompt stages on Claude - assemble's compliance repair runs on the editor's - and none of PeakOdds' Gemini ones",
   );
 
@@ -155,9 +158,24 @@ test('while the token is held, the claim passes over Claude stages and still tak
     if (!next) break;
     claimed.push(next.id);
   }
-  assert.deepEqual(claimed.sort(), [imageStage, publishStage, onGemini].sort());
+  assert.deepEqual(claimed.sort(), [publishStage, onGemini].sort());
+  assert.equal((await row(choosingPhoto)).status, 'queued', 'the photo is chosen on Claude too, so it waits as well');
   assert.deepEqual(await row(onClaude), before, 'the Claude stage waits in the queue exactly as it was');
   assert.equal(probesSent(), 1, 'the hold came from one probe and the claim read it, not another');
+});
+
+test('a site that draws its own artwork asks Claude for no photo, so its image stage does not wait', { skip }, async () => {
+  await holdTheToken();
+  await saveLlmSettings('peakodds', { prose_engine: 'claude' });
+  clearSettingsCaches();
+  const writing = await queueArticle('peakodds', 'write');
+  const atImage = await queueArticle('peakodds', 'image');
+
+  const held = await stagesOnClaudeHold(PLATFORMS);
+
+  assert.equal((await claimNext(PLATFORMS, held))?.id, atImage);
+  assert.equal(await claimNext(PLATFORMS, held), null);
+  assert.equal((await row(writing)).status, 'queued');
 });
 
 test('when the hold ends the next poll claims the Claude stage', { skip }, async () => {
@@ -276,7 +294,8 @@ test('the scout does not start while held; one that meets the hold mid-run goes 
     'SELECT status, summary FROM agent_sessions WHERE scout_run_id = $1',
     [id],
   );
-  assert.deepEqual(session, { status: 'failed', summary: 'scout paused for the Claude usage hold' });
+  assert.equal(session.status, 'failed');
+  assert.match(session.summary, /^scout paused for the Claude usage hold; searches: \d+ failed \(web access not set up\)$/);
 });
 
 // ── Social copy ─────────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OPERATOR_REPLY, signInOperator } from './signed-in';
 
 // The article drawer keeps keyboard focus while its actions run: the button
 // that was pressed turns disabled, and Tab must still land inside the drawer,
@@ -15,6 +16,8 @@ const article = (over: Record<string, unknown>) => ({
 const articles = [
   article({ hero_image_url: 'https://images.example/hero.jpg' }),
   article({ id: 'a2', title: 'Running article', slug: 'running-article', status: 'running', error: null, failure_class: null }),
+  article({ id: 'a3', title: 'Held article', slug: 'held-article', stage: 'publish', status: 'waiting_approval', error: null,
+    failure_class: null, approval_reason: 'Two prices are not in the research.' }),
 ];
 const detail = (a: ReturnType<typeof article>) => ({
   article: {
@@ -43,13 +46,16 @@ const offers = {
 };
 
 async function mockAgent(page: Page): Promise<void> {
-  await page.addInitScript(() => localStorage.setItem('sleekdrops_admin_token', 'test-token'));
+  await signInOperator(page);
   await page.route('**/api/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+    if (pathname === '/api/me') return json(OPERATOR_REPLY);
     if (pathname === '/api/platforms') {
       return json({ platforms: [{ id: 'sleekdrops', name: 'SleekDrops', monetisation: 'amazon', distribution_enabled: false,
-        site_url: 'https://sleekdrops.example', categories: [], post_types: [], editions: [] }] });
+        site_url: 'https://sleekdrops.example',
+        links: { production: { url: 'https://sleekdrops.example', branch: 'main' }, development: { url: null, branch: 'develop' } },
+        categories: [], post_types: [], editions: [] }] });
     }
     if (pathname === '/api/articles') return json({ articles });
     if (pathname === '/api/articles/a1/offers') return json(offers);
@@ -66,10 +72,14 @@ async function mockAgent(page: Page): Promise<void> {
 
 const focusInDrawer = (page: Page) => page.evaluate(() => !!document.activeElement?.closest('.drawer'));
 
-async function openArticle(page: Page, title: string): Promise<void> {
+async function openPipeline(page: Page): Promise<void> {
   await mockAgent(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Pipeline', exact: true }).or(page.getByRole('tab', { name: 'Pipeline' })).first().click();
+}
+
+async function openArticle(page: Page, title: string): Promise<void> {
+  await openPipeline(page);
   await page.locator('button.cardlet', { hasText: title }).click();
   await expect(page.getByRole('dialog', { name: title })).toBeVisible();
 }
@@ -138,6 +148,13 @@ test('a press outside a confirmation cancels it and hands focus back to its open
   await page.mouse.click(10, 10);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(rerun).toBeFocused();
+});
+
+test('a lane card says why it failed in red and what it waits for in amber', async ({ page }) => {
+  await openPipeline(page);
+  const card = (title: string) => page.locator('button.cardlet', { hasText: title });
+  await expect(card('Failed article').locator('.cardlet-reason.red')).toHaveText('The writer gave up.');
+  await expect(card('Held article').locator('.cardlet-reason.amber')).toHaveText('Two prices are not in the research.');
 });
 
 test('the hero alt text field in the panel is a 44px target', async ({ page }) => {

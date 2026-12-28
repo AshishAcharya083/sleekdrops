@@ -22,12 +22,15 @@ import {
   daySoFar,
 } from './dailyArticles.js';
 import { anyTopicEligible, pickerBackground, rotationTurn, topicCandidates } from './dailyTopics.js';
+import { DEAL_PRICE_CHECK_INTERVAL_MINUTES, dealPriceCheckTick } from './dealPriceChecks.js';
+import { DEAL_REBUILD_INTERVAL_MINUTES, dealRebuildTick } from './dealRebuild.js';
+import { DEAL_SCOUT_INTERVAL_MINUTES, dealScoutTick } from './dealScout.js';
 import { explainerRotationOn } from './explainerRotation.js';
 import { activePlatforms } from './platforms.js';
 import { requeueInPlace } from './retry.js';
 import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
-import { createArticleFromTopic } from './topicArticle.js';
+import { createArticleFromTopic, topicApprovedEvent } from './topicArticle.js';
 
 // Don't pile up suggestions nobody has triaged yet. Counted per platform, since
 // each platform's suggestions are triaged on their own; a platform's
@@ -175,16 +178,15 @@ async function chooseTopic(platform: Platform, day: DaySoFar, deps: SchedulerDep
  */
 async function commissionArticle(platform: Platform, choice: TopicChoice, deps: SchedulerDeps): Promise<string | null> {
   const settings = await dailySettings(platform.id);
+  const approval = { platformId: platform.id, topicId: choice.topic.id, from: 'suggested', dailyAuto: true } as const;
   const article = await withTransaction(async (client) => {
     await lockAdvisoryXact(client, 'daily-topic', platform.id);
     const day = await daySoFar(platform, client);
     if (day.retryId !== null || dailyPlan(settings, day).state !== 'due') return null;
-    return createArticleFromTopic(
-      { platformId: platform.id, topicId: choice.topic.id, from: 'suggested', dailyAuto: true },
-      client,
-    );
+    return createArticleFromTopic(approval, client);
   });
   if (article) {
+    const trackEvent = deps.trackEvent ?? sendEvent;
     const properties = {
       platform_id: platform.id,
       article_id: article.id,
@@ -193,7 +195,8 @@ async function commissionArticle(platform: Platform, choice: TopicChoice, deps: 
       picked_by: choice.pickedBy,
     };
     (deps.log ?? defaultLog).info('daily article scheduled', properties);
-    (deps.trackEvent ?? sendEvent)({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: platform.id, properties });
+    trackEvent({ name: AGENT_EVENTS.dailyArticleScheduled, distinctId: platform.id, properties });
+    trackEvent(topicApprovedEvent(approval, article, 'autopilot'));
   }
   // Recorded either way: the picker was paid for.
   if (choice.session) await insertFinishedSession({ ...choice.session, article_id: article?.id ?? null });
@@ -272,9 +275,29 @@ export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
   }
 }
 
-/** Run a scheduler tick every minute. Returns the function that stops it. */
+/**
+ * Run a scheduler tick every minute, and the deal rebuild check on its own
+ * cadence. Returns the function that stops both.
+ */
 export function startScheduler(): () => void {
-  const stop = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
-  defaultLog.info('scheduler started', { interval_ms: TICK_INTERVAL_MS });
-  return stop;
+  const stopScheduler = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
+  const dealRebuildIntervalMs = DEAL_REBUILD_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealRebuild = startTicker('deal-rebuild', dealRebuildIntervalMs, () => dealRebuildTick());
+  // The scout and the price checker only write deals; the deal rebuild tick picks their writes up.
+  const dealScoutIntervalMs = DEAL_SCOUT_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealScout = startTicker('deal-scout', dealScoutIntervalMs, () => dealScoutTick());
+  const dealPriceCheckIntervalMs = DEAL_PRICE_CHECK_INTERVAL_MINUTES * MINUTE_MS;
+  const stopDealPriceChecks = startTicker('deal-price-checks', dealPriceCheckIntervalMs, () => dealPriceCheckTick());
+  defaultLog.info('scheduler started', {
+    interval_ms: TICK_INTERVAL_MS,
+    deal_rebuild_interval_ms: dealRebuildIntervalMs,
+    deal_scout_interval_ms: dealScoutIntervalMs,
+    deal_price_check_interval_ms: dealPriceCheckIntervalMs,
+  });
+  return () => {
+    stopScheduler();
+    stopDealRebuild();
+    stopDealScout();
+    stopDealPriceChecks();
+  };
 }

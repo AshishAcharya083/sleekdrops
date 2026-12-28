@@ -9,12 +9,24 @@ import { AssemblyValidationError, runAssembler } from '../agents/assembler.js';
 import type { ApproverInput, ApproverReply, ClosingInput, ClosingReply } from '../agents/approver.js';
 import { promptContextFromSeed } from '../agents/context.js';
 import { ISSUE_PREFIX, MAX_CLAIM_ISSUES } from '../agents/seoReviewer.js';
+import { EDIT_REFUSED } from '../content/cuts.js';
+import { FoundFactLedger, sourceKey, withFoundFacts } from '../content/foundFacts.js';
+import { graphicBlockMarkdown, graphicBlocks } from '../content/graphics.js';
 import { COPIED_PASSAGE_RULES } from '../content/slop.js';
 import { ClaudeUsageHoldError } from '../llm/claudeUsage.js';
 import { UnusableJsonError, UsageTracker } from '../llm/index.js';
 import { withModelStub } from '../llm/modelStub.js';
+import { recordingLogger } from '../lib/recordingLogger.js';
 import { peakoddsSeed } from '../platform/peakodds/index.js';
-import { decideApproval, describeApproval } from './approval.js';
+import {
+  approvalEditCounts,
+  CHANGE_NAMED_MESSAGE,
+  CUT_NAMED_MESSAGE,
+  decideApproval,
+  describeApproval,
+  EDIT_REFUSED_MESSAGE,
+  EDITS_BREAK_PAGE_MESSAGE,
+} from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import type { ArticleRow, ContentBrief, ProductOffer, ResearchDossier, SeoReview, TopicRow } from './types.js';
 
@@ -39,11 +51,11 @@ const research = {
 } as unknown as ResearchDossier;
 
 const PRIZE = 'Prize money rises to $450 million.';
-const BODY = `The PGA Tour schedule for 2027 moves three events.[1]
+const BODY = `The PGA Tour schedule for 2027 moves three events.
 
 ## What changes
 
-The season opens in Hawaii on 7 January.[1] ${PRIZE}[1] It closes on 29 August.[1]
+The season opens in Hawaii on 7 January. ${PRIZE} It closes on 29 August.
 
 ## What it means for betting
 
@@ -123,7 +135,7 @@ const reply = ({ issues = [], problems = [], edits = [], ...fields }: Partial<Ap
   return { issues, problems, edits, canGoOut, summary: canGoOut ? 'Every fact on the page is in the research.' : '', ...fields };
 };
 const verdict = (fields: Partial<Verdict> = {}): Verdict => ({ number: 1, verdict: 'removed', quotes: [], why: '', ...fields });
-const cutPrize = { field: 'body' as const, original: `${PRIZE}[1]`, replacement: '' };
+const cutPrize = { field: 'body' as const, original: PRIZE, replacement: '' };
 
 /**
  * Decide with an approver that gives these answers in turn, the last one again
@@ -136,7 +148,9 @@ async function decideThen(
 ) {
   const readings: ApproverInput[] = [];
   const closings: ClosingInput[] = [];
+  const { log, lines } = recordingLogger();
   const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
     read: async (_ctx, input) => {
       readings.push(input);
       const answer = answers[Math.min(readings.length, answers.length) - 1];
@@ -148,7 +162,7 @@ async function decideThen(
       return closing(input);
     },
   });
-  return { ...result, readings, closings };
+  return { ...result, readings, closings, lines };
 }
 
 /** The same, where the page is settled without a closing check. */
@@ -196,6 +210,22 @@ test('a claim the research carries stands, in the words that carry it', async ()
   assert.equal((await decideThen(row, [reply({ issues: [shown] })], clears())).approval.decision, 'approved');
 });
 
+test('a fact the writer found and added to the research settles a claim like any fact research gathered', async () => {
+  const PURSES_URL = 'https://www.pgatour.com/news/2027-purses';
+  const found = 'Prize money rises to $450 million across the 2027 season.';
+  const settled = reply({ issues: [verdict({ verdict: 'supported', quotes: [found] })] });
+  const notYet = await decideThen(await article(), [settled], clears());
+  assert.notEqual(notYet.approval.decision, 'approved', 'not before the writer recorded it');
+
+  const ledger = new FoundFactLedger(research, ctx.platform, 'write');
+  const pagesRead = new Set([sourceKey(PURSES_URL) ?? '']);
+  ledger.record({ fact: found, sourceUrl: PURSES_URL, publisher: 'PGA Tour', date: '2026-12', tier: 'primary' }, pagesRead);
+  const row = await article({ research: withFoundFacts(research, ledger.outcome().facts) });
+
+  const { approval } = await decideThen(row, [settled], clears());
+  assert.equal(approval.decision, 'approved');
+});
+
 test('words of the research that can be about something else do not settle a claim on their own', async () => {
   const said = 'The Panthers are $1.85 to win.';
   const facts = ['The Broncos are $1.85 to win.', 'The Panthers are $2.05 to win.'].map((fact) => ({ ...research.facts[0], fact }));
@@ -235,10 +265,10 @@ test('an unsupported sentence is cut with its marker, and the page is read again
     clears(),
   );
   assert.equal(approval.decision, 'approved');
-  assert.deepEqual(approval.edits, [{ field: 'body', before: `${PRIZE}[1]`, after: '' }]);
+  assert.deepEqual(approval.edits, [{ field: 'body', before: PRIZE, after: '' }]);
   assert.equal(readings.length, 2);
   assert.ok(!readings[1].page.body.includes('450'), 'the second reading is of the page without it');
-  assert.equal(edited?.article.draft_md, row.draft_md?.replace(` ${PRIZE}[1]`, ''), 'and nothing else moved');
+  assert.equal(edited?.article.draft_md, row.draft_md?.replace(` ${PRIZE}`, ''), 'and nothing else moved');
   assert.equal(edited?.assembled.body, edited?.article.draft_md);
   assert.match(describeApproval(approval), /^approved after 1 edit: /);
 });
@@ -385,7 +415,7 @@ test('what the reviewer called serious is not settled while the page still has t
       const { reasons } = await decision(issue, cutElsewhere, reply({ issues: [settled] }));
       assert.match(reasons.join(), new RegExp(`called ${name}, but .*the page still says "${quoted}`), issue);
     }
-    const cutThere = { field: 'body' as const, original: ` ${quoted}.[1]`, replacement: '' };
+    const cutThere = { field: 'body' as const, original: ` ${quoted}.`, replacement: '' };
     const { approval, closings } = await decideThen(
       await article({ seo_review: failed([issue]) }),
       [{ ...cutElsewhere, edits: [cutThere] }, reply({ issues: [wrong.removed] })],
@@ -411,10 +441,7 @@ test('what the reviewer called serious is not settled while the page still has t
     assert.equal(approval.decision, 'approved', said);
     assert.deepEqual(closings.map(({ points }) => points), [[said]], 'so the closing check looks');
   }
-  for (const [said, original, replacement, left] of [
-    ['The season opens in Hawaii on 7 January', ' on 7 January', '', 'the season opens in'],
-    ['Hawaii on 7 January.[1]', '7 January.[1]', '7 January.', 'hawaii on 7 january'],
-  ]) {
+  for (const [said, original, replacement, left] of [['The season opens in Hawaii on 7 January', ' on 7 January', '', 'the season opens in']]) {
     const trimmed = { ...cutElsewhere, edits: [{ field: 'body' as const, original, replacement }] };
     const { reasons } = await decision(`It says "${said}", and it opens in Florida.`, trimmed, cosmetic);
     assert.match(reasons.join(), new RegExp(`called cosmetic, but .*the page still says "${left}`));
@@ -431,7 +458,7 @@ test('a serious point whose words cannot be looked up is put to the closing chec
   const answers = [
     reply({
       issues: [verdict({ verdict: 'open', why: 'The live page has another date.' })],
-      edits: [{ field: 'body', original: ' It closes on 29 August.[1]', replacement: '' }],
+      edits: [{ field: 'body', original: ' It closes on 29 August.', replacement: '' }],
     }),
     reply({ issues: [verdict()] }),
   ];
@@ -478,7 +505,7 @@ test('what the closing check refuses stays refused until the page changes', asyn
   const later = await decideThen(row, [{ ...cut, issues: settled.issues }, settled], once());
   assert.deepEqual([later.approval.decision, later.closings.length], ['held', 1], 'a page changed before it was asked is the page it refused');
 
-  const shorter = { field: 'body' as const, original: `${said}.[1]`, replacement: 'It closes in August.[1]' };
+  const shorter = { field: 'body' as const, original: `${said}.`, replacement: 'It closes in August.' };
   const open = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does.' })], edits: [shorter] });
   const cuts = await decideThen(row, [settled, open, reply({ issues: [verdict()] })], once());
   assert.deepEqual([cuts.approval.decision, cuts.closings.length], ['approved', 2]);
@@ -784,7 +811,7 @@ test('an edit that would swap one figure for another is refused, and the claim h
 });
 
 test('what it may cut is counted over every reading, against the page it was first given', async () => {
-  const more = { field: 'body' as const, original: 'The season opens in Hawaii on 7 January.[1]', replacement: '' };
+  const more = { field: 'body' as const, original: 'The season opens in Hawaii on 7 January. It closes on 29 August.', replacement: '' };
   const open = [verdict({ verdict: 'open', why: 'Not in the research.' })];
   const { approval, readings } = await decide(
     await article(),
@@ -826,7 +853,7 @@ test('on the last reading the closing check is asked once about each thing it ha
   const nowhere = claim('The purse is worth more than ever');
   const elsewhere = reply({
     issues: [verdict({ verdict: 'open', why: 'Not in the research.' })],
-    edits: [{ field: 'body', original: ' It closes on 29 August.[1]', replacement: '' }],
+    edits: [{ field: 'body', original: ' It closes on 29 August.', replacement: '' }],
   });
   const last = reply({ issues: [verdict(), verdict({ number: 2, verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] });
   assert.deepEqual(await lastPoints([nowhere, PRIZE_ISSUE], elsewhere, reply(), last), [
@@ -859,7 +886,7 @@ test('what the last answer says of the page as a whole is put to the closing che
 test('a short claim cut on the last reading is for the closing check, when its words also stand elsewhere', async () => {
   const short = claim('29 August', 'date');
   const row = await article({ outline: { ...brief, dek: 'Three events move before 29 August.' }, seo_review: failed([short]) });
-  const date = { field: 'body' as const, original: ' It closes on 29 August.[1]', replacement: '' };
+  const date = { field: 'body' as const, original: ' It closes on 29 August.', replacement: '' };
   const last = reply({ issues: [verdict({ verdict: 'open', why: 'The tour does, not the season.' })], edits: [date] });
   const { approval, closings } = await decideThen(row, [reply(), reply(), last], clears());
   assert.equal(approval.decision, 'approved');
@@ -877,7 +904,7 @@ test('the closing check is told when a figure cut in one place still stands in a
   assert.deepEqual(await pointsAfter(cutPrize, dek), [point]);
 
   // A figure the research has may stay wherever else it stands.
-  const date = { field: 'body' as const, original: ' It closes on 29 August.[1]', replacement: '' };
+  const date = { field: 'body' as const, original: ' It closes on 29 August.', replacement: '' };
   const dated = await article({ outline: { ...brief, dek: 'Three events move before 29 August.' }, seo_review: { ...failed([]), pass: true } });
   const last = reply({ problems: [{ quote: 'It closes on 29 August.', why: 'The tour does, not the season.' }], edits: [date] });
   const { closings } = await decideThen(dated, [reply({ issues: [verdict()] }), reply({ issues: [verdict()] }), last], clears());
@@ -897,7 +924,7 @@ test('the closing check holds the page unless it clears every line it was given'
   assert.equal(inTheChart.edits.length, 1, 'the cut it could make is made');
 
   const leans = await closed(clears({ number: 2, why: 'The next sentence says "that rise".' }));
-  assert.deepEqual(leans.reasons, [`The edit of "${cutPrize.original}" - The next sentence says "that rise".`]);
+  assert.deepEqual(leans.reasons, [`${CUT_NAMED_MESSAGE} "${cutPrize.original}" - The next sentence says "that rise".`]);
 
   for (const [name, closing] of Object.entries({
     'a line it left out': all(cleared(1)),
@@ -974,16 +1001,40 @@ test('a last cut that is refused holds the page, even when another one changed t
   const refused = await lastReading([place, day]);
   assert.equal(refused.decision, 'held');
   assert.deepEqual(refused.edits.map(({ before }) => before), [place.original]);
-  assert.match(refused.reasons.join('\n'), /^The edit of "on 7 January" was refused: it adds a figure/);
-  assert.match(refused.summary, /^1 point left after the last reading\. The edit of /);
+  const swapped = `${CHANGE_NAMED_MESSAGE} "${day.original}" to "${day.replacement}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.figure}.`;
+  assert.ok(refused.reasons.includes(swapped), refused.reasons.join('\n'));
+  assert.equal(refused.summary, `1 point left after the last reading. ${swapped}`);
   // With the day taken out instead of swapped, nothing is left to hold it for.
   assert.equal((await lastReading([place, { ...day, replacement: '' }])).decision, 'approved');
 });
 
-test('an edit that breaks the assembled page holds it, with what broke', async () => {
+test('a last graphic edit that is refused holds the page, even when another one changed the graphic', async () => {
+  const callout = {
+    type: 'callout',
+    title: 'The first event',
+    alt: 'Who the first event suits.',
+    sources: [{ label: 'PGA Tour', url: SCHEDULE_URL }],
+    assumptions: [],
+    data: { tone: 'note', text: 'Hawaii favours long hitters in the wind.' },
+  };
+  const wind = { field: 'graphic' as const, original: ' in the wind', replacement: '' };
+  const hitters = { ...wind, original: 'favours long hitters in the wind' };
+  const last = reply({ problems: [{ quote: hitters.original, why: 'The research does not say so.' }], edits: [wind, hitters] });
+  const { approval } = await decideThen(await pageWith(graphicBlockMarkdown(callout), [DEK_ISSUE]), [reply(), reply(), last], clears());
+  assert.equal(approval.decision, 'held');
+  assert.deepEqual(approval.edits.map(({ before }) => before), [wind.original]);
+  const notThere = `${CUT_NAMED_MESSAGE} "${hitters.original}" ${EDIT_REFUSED_MESSAGE} ${EDIT_REFUSED.notInGraphic}.`;
+  assert.ok(approval.reasons.includes(notThere), approval.reasons.join('\n'));
+});
+
+test('edits that keep breaking the assembled page hold it, with what broke', async () => {
   const row = await article();
+  const notes: string[][] = [];
   const { approval, edited } = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
-    read: async () => reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }),
+    read: async (_ctx, input) => {
+      notes.push([...input.notes]);
+      return reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] });
+    },
     assemble: async () => {
       throw new AssemblyValidationError(
         [{ message: 'the title is too long', rule: 'contract', field: 'title', repairable: false, hits: [] }],
@@ -991,18 +1042,64 @@ test('an edit that breaks the assembled page holds it, with what broke', async (
       );
     },
   });
+  const why = `${EDITS_BREAK_PAGE_MESSAGE} the title is too long.`;
+  assert.deepEqual(notes, [[], [why], [why]]);
   assert.equal(approval.decision, 'held');
-  assert.match(approval.summary, / An edit it asked for breaks the page: the title is too long\.$/);
-  assert.equal(approval.reasons.length, 1);
+  assert.deepEqual(approval.reasons, [`Not in the research: "${PRIZE}" - Not in the research.`, why]);
   assert.deepEqual([approval.edits, edited], [[], null], 'the page stays as it was');
 });
 
-test('a cut that leaves words the site may not print holds the page, and nothing is reworded to get past that', async () => {
+test('a cut that leaves words the site may not print is not made, and nothing is reworded to get past that', async () => {
   const row = await pageWith('It is a sure but small thing that he wins.');
   const edits = [{ field: 'body' as const, original: 'a sure but small thing', replacement: 'a sure thing' }];
   const { approval, edited } = await decide(row, reply({ edits }));
-  assert.match(approval.summary, /^An edit it asked for breaks the page: .*sure thing/i);
+  const [broke] = approval.reasons;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
+  assert.match(broke, /sure thing/i);
   assert.deepEqual([approval.decision, edited], ['held', null]);
+});
+
+test('a price cut from a graphic has to go from its text version too, and the approver is told when it did not', async () => {
+  const seenAt = '2026-12-24T19:30:00+11:00';
+  const url = 'https://odds.example.com/golf/winner';
+  const [first, second, third] = [
+    { label: 'Player A', decimalOdds: 4.5 },
+    { label: 'Player B', decimalOdds: 9.5 },
+    { label: 'Player C', decimalOdds: 11.5 },
+  ];
+  const odds = {
+    type: 'implied-chance-bar',
+    title: 'The shortest prices',
+    alt: 'Player A 4.50, Player B 9.50, Player C 11.50.',
+    sources: [{ label: 'Odds Example', url }],
+    assumptions: [],
+    data: { seenAt, timeZone: 'Australia/Sydney', selections: [first, second, third] },
+  };
+  const priceObservations = [first, second, third].map(({ label, decimalOdds }) => (
+    { product: label, value: decimalOdds, currency: 'unknown', retailer: 'Odds Example', dateChecked: '2026-12-24', sourceUrl: url, observedAt: seenAt }
+  ));
+  const row = { ...(await pageWith(graphicBlockMarkdown(odds), [claim('Player B 9.50', 'price')])), research: { ...research, priceObservations } };
+  const cut = (original: string) => ({ field: 'graphic' as const, original, replacement: '' });
+  const labels = [cut('Player B'), cut('Player C')];
+  const all = [...labels, cut(', Player B 9.50, Player C 11.50')];
+  const open = verdict({ verdict: 'open', why: 'Those prices are for another event.' });
+
+  const { approval, edited, readings } = await decideThen(
+    row,
+    [reply({ issues: [open], edits: labels }), reply({ issues: [open], edits: all }), reply({ issues: [verdict()] })],
+    clears(),
+  );
+  assert.equal(readings[1].page.body, readings[0].page.body, 'the first cuts were not kept');
+  const [broke] = readings[1].notes;
+  assert.ok(broke.startsWith(`${EDITS_BREAK_PAGE_MESSAGE} `), broke);
+  assert.match(
+    broke.slice(EDITS_BREAK_PAGE_MESSAGE.length),
+    /^ graphic 1 \(line \d+\): alt quotes 9\.5, .*; graphic 1 \(line \d+\): alt quotes 11\.5, /,
+  );
+  assert.equal(approval.decision, 'approved');
+  assert.deepEqual(approval.edits, all.map(({ field, original }) => ({ field, before: original, after: '' })));
+  const [block] = graphicBlocks(edited?.article.draft_md ?? '');
+  assert.deepEqual(JSON.parse(block.json ?? ''), { ...odds, alt: 'Player A 4.50.', data: { ...odds.data, selections: [first] } });
 });
 
 test('a picture described by the headline is described by the new one once a cut changes it', async () => {
@@ -1232,9 +1329,145 @@ test('the model is shown the page as it would be printed, beside the research', 
   );
   assert.ok(prompt.includes(`1. ${PRIZE_ISSUE}`));
   assert.ok(prompt.includes(`Title: ${brief.seoTitle}\nDek: ${brief.dek}\n`));
-  assert.ok(prompt.includes(`[1] PGA Tour, 2026-12-01: ${SCHEDULE_URL}`), 'the sources its markers number');
+  assert.ok(prompt.includes(`- PGA Tour, 2026-12-01: ${SCHEDULE_URL}`), 'the sources the page lists under the article');
   assert.ok(prompt.includes(PRIZE));
   assert.ok(prompt.includes('The Tour Championship finishes on 29 August 2027.'));
   const footer = ctx.edition.complianceFooter.trim();
   assert.ok(row.draft_md?.includes(footer) && !prompt.includes(footer), "the site's fixed footer is not its to judge");
+});
+
+// ── What is reported of the edits ───────────────────────────────────────────
+
+/** A graphic the approver can cut words from, and two cuts of it: the second asks for words the first took out. */
+const windCallout = {
+  type: 'callout',
+  title: 'The first event',
+  alt: 'Who the first event suits.',
+  sources: [{ label: 'PGA Tour', url: SCHEDULE_URL }],
+  assumptions: [],
+  data: { tone: 'note', text: 'Hawaii favours long hitters in the wind.' },
+};
+const cutWind = { field: 'graphic' as const, original: ' in the wind', replacement: '' };
+const cutHitters = { ...cutWind, original: 'favours long hitters in the wind' };
+const swapDay = { field: 'body' as const, original: 'on 7 January', replacement: 'on 6 January' };
+const brokenTitle = 'the title is too long';
+const breakingAssembly = async (): Promise<never> => {
+  throw new AssemblyValidationError([{ message: brokenTitle, rule: 'contract', field: 'title', repairable: false, hits: [] }], '');
+};
+
+test('each reading with a refused edit is one warn line of counts, and the decision counts them over every reading', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const result = await decideThen(
+    row,
+    [reply({ edits: [cutWind, swapDay] }), reply({ edits: [cutHitters] }), reply()],
+    clears(),
+  );
+  assert.deepEqual(result.approval.edits, [{ field: 'graphic', before: cutWind.original, after: '' }]);
+  assert.deepEqual(result.refusedEdits, [
+    { reading: 1, refused: 1, graphic: 0, brokePage: false },
+    { reading: 2, refused: 1, graphic: 1, brokePage: false },
+  ]);
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 1, edits_refused: 2, graphic_edits_refused: 1 });
+
+  const { lines } = result;
+  assert.deepEqual(lines, [
+    {
+      level: 'warn',
+      message: 'approval edits refused',
+      fields: {
+        operation: 'approval_edits',
+        outcome: 'refused',
+        article_id: row.id,
+        platform_id: 'peakodds',
+        reading: 1,
+        edits_refused: 1,
+        graphic_edits_refused: 0,
+        broke_page: false,
+      },
+    },
+    {
+      level: 'warn',
+      message: 'approval edits refused',
+      fields: {
+        operation: 'approval_edits',
+        outcome: 'refused',
+        article_id: row.id,
+        platform_id: 'peakodds',
+        reading: 2,
+        edits_refused: 1,
+        graphic_edits_refused: 1,
+        broke_page: false,
+      },
+    },
+  ]);
+  const printed = JSON.stringify(lines);
+  for (const words of [swapDay.original, swapDay.replacement, cutHitters.original, EDIT_REFUSED.figure, EDIT_REFUSED.notInGraphic]) {
+    assert.ok(!printed.includes(words), `the line never carries "${words}"`);
+  }
+});
+
+test('edits that break the assembled page together are each counted as refused, with the reading that asked for them', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
+  const result = await decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+    log,
+    read: async () => reply({ issues: [], edits: [cutPrize, cutWind] }),
+    close: async (_ctx, input) => clears()(input),
+    assemble: breakingAssembly,
+  });
+  assert.deepEqual(result.approval.edits, []);
+  assert.deepEqual(
+    result.refusedEdits,
+    [1, 2, 3].map((reading) => ({ reading, refused: 2, graphic: 1, brokePage: true })),
+  );
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 6, graphic_edits_refused: 3 });
+
+  assert.deepEqual(
+    lines.map(({ level, fields }) => [level, fields.reading, fields.edits_refused, fields.graphic_edits_refused, fields.broke_page]),
+    [
+      ['warn', 1, 2, 1, true],
+      ['warn', 2, 2, 1, true],
+      ['warn', 3, 2, 1, true],
+    ],
+  );
+  const printed = JSON.stringify(lines);
+  for (const words of [brokenTitle, PRIZE, cutWind.original.trim(), EDITS_BREAK_PAGE_MESSAGE]) {
+    assert.ok(!printed.includes(words), `the line never carries "${words}"`);
+  }
+});
+
+test('a refused edit is reported even when a later reading fails the stage', async () => {
+  const row = await pageWith(graphicBlockMarkdown(windCallout));
+  const { log, lines } = recordingLogger();
+  const answers = [reply({ edits: [cutWind, swapDay] }), new ClaudeUsageHoldError(new Date(), null)];
+  let readings = 0;
+  await assert.rejects(
+    decideApproval(ctx, row, null, [], 'approver-model', new UsageTracker(), {
+      log,
+      read: async () => {
+        const answer = answers[readings++];
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+      close: async (_ctx, input) => clears()(input),
+    }),
+    { name: 'ClaudeUsageHoldError' },
+  );
+  assert.deepEqual(
+    lines.map(({ level, message, fields }) => [level, message, fields.reading, fields.edits_refused]),
+    [['warn', 'approval edits refused', 1, 1]],
+  );
+});
+
+test('a decision with nothing refused reports no line and counts nothing refused', async () => {
+  const row = await article();
+  const result = await decideThen(
+    row,
+    [reply({ issues: [verdict({ verdict: 'open', why: 'Not in the research.' })], edits: [cutPrize] }), reply({ issues: [verdict()] })],
+    clears(),
+  );
+  assert.equal(result.approval.decision, 'approved');
+  assert.deepEqual(result.refusedEdits, []);
+  assert.deepEqual(result.lines, []);
+  assert.deepEqual(approvalEditCounts(result), { graphic_edits: 0, edits_refused: 0, graphic_edits_refused: 0 });
 });

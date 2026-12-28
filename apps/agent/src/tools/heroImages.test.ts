@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   MAX_HERO_IMAGE_BYTES,
   heroImageObjectName,
+  imageFingerprint,
   pipelineHeroObjectName,
   socialImageObjectName,
   readHeroImageUpload,
@@ -114,15 +115,23 @@ test('a social image is filed under its platform and channel with a name of its 
 });
 
 test('the pipeline hero for one slug gets a different path on each site', () => {
-  const sleekdrops = pipelineHeroObjectName('sleekdrops', 'carlton-vs-collingwood', 'image/jpeg');
-  const peakodds = pipelineHeroObjectName('peakodds', 'carlton-vs-collingwood', 'image/jpeg');
+  const sleekdrops = pipelineHeroObjectName('sleekdrops', 'carlton-vs-collingwood', 'image/jpeg', JPEG);
+  const peakodds = pipelineHeroObjectName('peakodds', 'carlton-vs-collingwood', 'image/jpeg', JPEG);
 
-  assert.equal(sleekdrops, 'heroes/sleekdrops/carlton-vs-collingwood.jpg');
-  assert.equal(peakodds, 'heroes/peakodds/carlton-vs-collingwood.jpg');
+  assert.equal(sleekdrops, `heroes/sleekdrops/carlton-vs-collingwood-${imageFingerprint(JPEG)}.jpg`);
+  assert.equal(peakodds, `heroes/peakodds/carlton-vs-collingwood-${imageFingerprint(JPEG)}.jpg`);
+});
+
+test('another picture for the same slug gets another path, the same picture the same one', () => {
+  const name = (data: Buffer) => pipelineHeroObjectName('sleekdrops', 'slug', 'image/jpeg', data);
+
+  assert.equal(name(JPEG), name(Buffer.from(JPEG)));
+  assert.notEqual(name(JPEG), name(Buffer.concat([JPEG, Buffer.from('.')])));
+  assert.match(imageFingerprint(JPEG), /^[0-9a-f]{12}$/);
 });
 
 test('a generated hero in a format the site does not list is stored as png', () => {
-  assert.equal(pipelineHeroObjectName('peakodds', 'slug', 'image/heic'), 'heroes/peakodds/slug.png');
+  assert.match(pipelineHeroObjectName('peakodds', 'slug', 'image/heic', JPEG), /^heroes\/peakodds\/slug-[0-9a-f]{12}\.png$/);
 });
 
 for (const [label, platformId] of [
@@ -137,7 +146,7 @@ for (const [label, platformId] of [
       /platform id must be lowercase letters, digits and hyphens/,
     );
     assert.throws(
-      () => pipelineHeroObjectName(platformId, 'slug', 'image/png'),
+      () => pipelineHeroObjectName(platformId, 'slug', 'image/png', PNG),
       /platform id must be lowercase letters, digits and hyphens/,
     );
   });

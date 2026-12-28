@@ -16,7 +16,7 @@ import sharp from 'sharp';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
 import { withEnv } from '../lib/testEnv.js';
 import { fakeGitHub } from '../tools/githubFake.js';
-import { call, TEST_ADMIN_TOKEN } from '../api/testClient.js';
+import { call, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import { debugToken, graphError, mockGraph, type Reply, type RecordedCall } from './providers/facebookGraphFake.js';
 
 const scratch = scratchDatabase('agent_meta_channels');
@@ -29,12 +29,12 @@ const SLEEKDROPS_TARGET_ENV = {
 };
 // config.ts reads the admin token as it is first imported, which this is.
 const { pool, q } = await withEnv(
-  { ...(reachable ? { DATABASE_URL: scratch.url } : {}), ...SLEEKDROPS_TARGET_ENV, ADMIN_TOKEN: TEST_ADMIN_TOKEN },
+  { ...(reachable ? { DATABASE_URL: scratch.url } : {}), ...SLEEKDROPS_TARGET_ENV },
   () => import('../db/pool.js'),
 );
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { insertArticle } = await import('../db/testFixtures.js');
+const { insertArticle, openPostingWindow } = await import('../db/testFixtures.js');
 const { executeStage } = await import('../pipeline/runner.js');
 const { UsageTracker } = await import('../llm/index.js');
 const { createApp } = await import('../api/server.js');
@@ -155,7 +155,7 @@ const renderer = createDatabaseRenderer({
 const sleepless = async () => {};
 registerProvider(createFacebookProvider({ fetch: graph.fetch, renderer, sleep: sleepless }));
 registerProvider(createInstagramProvider({ fetch: graph.fetch, renderer, sleep: sleepless }));
-const app = createApp({ metaSignIn: { app: APP, graph: createMetaSignInGraph({ fetch: graph.fetch }) } });
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH, metaSignIn: { app: APP, graph: createMetaSignInGraph({ fetch: graph.fetch }) } });
 
 /** The article's page once the rebuild has finished, as SEOHead renders it. */
 const livePage = {
@@ -167,7 +167,9 @@ const livePage = {
 before(async () => {
   if (!reachable) return;
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
 });
 
 after(async () => {

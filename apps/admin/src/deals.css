@@ -1,0 +1,26 @@
+/* Deals tab (pages/Deals.tsx). The table stacks through <ScrollTable stack> and
+   the settings sit in the shared settings panel; these rules only style the
+   cells and the save row. */
+
+.deals td { vertical-align: middle; }
+.deals td.deal-price { font-variant-numeric: tabular-nums; }
+.deals td.deal-checked { min-width: 150px; }
+.deal-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.deal-reason { font-size: 12.5px; }
+.deals-more { margin: 8px 0 0; font-size: 13px; }
+
+/* Inline with 15px above and below, like the slug link: a 44px hit area that leaves the row height alone. */
+.deal-retailer {
+  display: inline; padding: 15px 0; color: var(--ink); font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
+.deal-retailer:hover { color: var(--accent); }
+[data-site-accent='flare'] .deal-retailer:hover { color: var(--ink); text-decoration-color: var(--accent); }
+.deal-retailer .ext { margin-left: 2px; font-size: 12px; text-decoration: none; }
+
+.deals-save { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
+.deals-save .saved { color: var(--green); font-weight: 700; }
+
+@media (max-width: 900px) {
+  .deals td.deal-checked { min-width: 0; }
+}

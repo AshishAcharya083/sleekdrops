@@ -65,7 +65,7 @@ test('a re-seed leaves an operator who turned PeakOdds distribution on alone', {
 });
 
 test('PunterGang starts with house open spaces and its advertise address; SleekDrops has no settings', { skip }, async () => {
-  assert.deepEqual(await getAdvertising(PEAKODDS_PLATFORM_ID), { contact_email: 'imashish083@gmail.com', open_spaces: 'house' });
+  assert.deepEqual(await getAdvertising(PEAKODDS_PLATFORM_ID), { contact_email: 'contact@puntergang.com', open_spaces: 'house' });
   const { rows } = await pool.query("SELECT 1 FROM site_advertising WHERE platform_id = 'sleekdrops'");
   assert.equal(rows.length, 0);
 });

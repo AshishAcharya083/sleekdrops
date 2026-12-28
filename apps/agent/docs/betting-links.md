@@ -56,7 +56,8 @@ A site that has never saved any reads no email and `hide`.
 - `open_spaces` - `house` (a 'Your brand here' card with the contact email) or `hide` (nothing).
 
 `house` with no contact email is refused.
-PunterGang starts on `imashish083@gmail.com` and `house`: migration 030 seeds the row where the platform already exists, and the boot seed (`seedPlatforms`) adds it when it creates the platform.
+PunterGang starts on `contact@puntergang.com` and `house`: the boot seed (`seedPlatforms`) adds the row when it creates the platform.
+Migration 030 seeded the row with an earlier address where the platform already existed, and migration 038 moves a site still on that seeded address to `contact@puntergang.com`.
 Neither overwrites settings a site has saved.
 
 The publishable key may read `site_advertising`, as it reads `affiliate_links`, and may not write to it.

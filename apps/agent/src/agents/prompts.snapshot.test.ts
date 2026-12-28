@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 
 // No search, no published content and no image upload: every external read
 // fails fast and the agents fall through to their empty-evidence paths, which
@@ -46,17 +47,23 @@ const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
 const { runComplianceFixer } = await import('./complianceFixer.js');
 const { runGraphicFixer } = await import('./graphicFixer.js');
+const { draftDeal } = await import('./dealScout.js');
+const { SLEEKDROPS_DEAL_SOURCES } = await import('../platform/sleekdrops/deals.js');
 const { articleGraphicMenu, graphicBlockReports } = await import('../content/graphics.js');
 const { complianceReport } = await import('../content/compliance.js');
 const { peakoddsSeed } = await import('../platform/peakodds/index.js');
 const { selectShape, shapeRecord } = await import('../content/shapes.js');
 const { sleekdropsSeed } = await import('../platform/sleekdrops/index.js');
+const { socialCopyWriter, writeHeadline } = await import('../distribution/render/copy.js');
+const { channelSpec } = await import('../distribution/render/channels.js');
 
 import type { StubbedCall } from '../llm/modelStub.js';
 import type { ApproverInput } from './approver.js';
 import type { AssemblyProblem } from './assembler.js';
 import type { SweepDeps } from './researcher.js';
 import type { TopicPickerInput } from './topicPicker.js';
+import type { PublishedPostRow } from '../tools/contentStore.js';
+import { resolvesPublicly } from '../tools/publicAddressFake.js';
 import type {
   ApprovalEdit,
   ArticleRow,
@@ -70,6 +77,8 @@ import type {
 const SNAPSHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '__snapshots__', 'prompts');
 const UPDATE = process.env.UPDATE_PROMPT_SNAPSHOTS === '1';
 const MODEL = 'snapshot-model';
+/** A model on the one engine that offers record_fact, for the writing prompts that differ there. */
+const CLAUDE_MODEL = 'claude-snapshot-model';
 const ctx = promptContextFromSeed(sleekdropsSeed, 'au');
 
 /** 12:00 in Sydney, so the audience's day and the server's day agree. */
@@ -343,6 +352,9 @@ const replies: Array<[RegExp, string | (() => string)]> = [
   ],
   [/^Reword each flagged sentence/, '{"replacements": []}'],
   [/^Repair each graphic below/, '{"graphics": [{"block": 1, "graphic": null}]}'],
+  [/^Name the image searches[\s\S]*These searches found nothing/, '{"searches": [{"query": "Dyson V15 Detect", "of": "product"}]}'],
+  [/^Name the image searches/, '{"searches": [{"query": "Shark Detect Pro", "of": "product"}]}'],
+  [/^Pick the photograph/, '{"pick": null, "alt": null, "reason": "Every photo has words laid over it."}'],
   [/products/i, '{"products": []}'],
 ];
 
@@ -359,7 +371,9 @@ function render(calls: StubbedCall[], outcome: string): string {
   const blocks = calls.map((call, i) =>
     [
       `=== call ${i + 1}: ${call.kind} model=${call.model} temperature=${call.temperature ?? '-'} ` +
-        `maxTokens=${call.maxTokens ?? '-'} json=${call.jsonMode ?? false} search=${call.search ?? false}`,
+        `maxTokens=${call.maxTokens ?? '-'} json=${call.jsonMode ?? false} search=${call.search ?? false}` +
+        (call.recordFacts ? ' record_fact' : '') +
+        (call.images ? ` images=${call.images.map(({ label }) => label).join(', ')}` : ''),
       '--- system',
       call.system ?? '',
       '--- prompt',
@@ -475,6 +489,14 @@ test('write', async () => {
   await capture('write', () => runWriter(ctx, article({ outline: brief }), topic, MODEL, tracker()));
 });
 
+test('outline on claude', async () => {
+  await capture('outline-claude', () => runOutliner(ctx, article(), CLAUDE_MODEL, tracker()));
+});
+
+test('write on claude', async () => {
+  await capture('write-claude', () => runWriter(ctx, article({ outline: brief }), topic, CLAUDE_MODEL, tracker()));
+});
+
 /**
  * Run a review stage with the published corpus read through a stub that finds
  * nothing, so another test file's posts can never reach the scan, and return
@@ -510,43 +532,41 @@ test('seo_review', async () => {
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
 });
 
+const sentBackForEdit = (): ArticleRow =>
+  article({
+    outline: brief,
+    draft_md: draft,
+    structure_shape: shape,
+    feedback: 'Name the battery price.',
+    seo_review: {
+      score: 72,
+      pass: false,
+      dimensions: { evidence: 70 },
+      issues: [
+        { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
+        {
+          severity: 'high',
+          issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
+          fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
+        },
+        {
+          severity: 'high',
+          issue: 'Assembly - a table carries a forbidden column: "Rating"',
+          fix: 'Change the draft so it meets what this names.',
+        },
+      ],
+    } as never,
+  });
+
 test('edit', async () => {
-  const reads = await withEmptyCorpus(() =>
-    capture('edit', () =>
-      runEditor(
-        ctx,
-        article({
-          outline: brief,
-          draft_md: draft,
-          structure_shape: shape,
-          feedback: 'Name the battery price.',
-          seo_review: {
-            score: 72,
-            pass: false,
-            dimensions: { evidence: 70 },
-            issues: [
-              { severity: 'high', issue: 'Battery cost is missing', fix: 'Add the A$129 battery' },
-              {
-                severity: 'high',
-                issue: 'Keyword - primary keyword "best cordless stick vacuum australia" is missing from the first paragraph',
-                fix: 'Work "best cordless stick vacuum australia" into the first paragraph where it reads naturally.',
-              },
-              {
-                severity: 'high',
-                issue: 'Assembly - a table carries a forbidden column: "Rating"',
-                fix: 'Change the draft so it meets what this names.',
-              },
-            ],
-          } as never,
-        }),
-        MODEL,
-        tracker(),
-      ),
-    ),
-  );
+  const reads = await withEmptyCorpus(() => capture('edit', () => runEditor(ctx, sentBackForEdit(), MODEL, tracker())));
   assert.equal(reads.length, 1, 'one corpus read');
   assert.match(reads[0].sql, /FROM posts/);
   assert.ok((reads[0].params as unknown[]).includes('sleekdrops'), "scoped to SleekDrops' own posts");
+});
+
+test('edit on claude', async () => {
+  await withEmptyCorpus(() => capture('edit-claude', () => runEditor(ctx, sentBackForEdit(), CLAUDE_MODEL, tracker())));
 });
 
 test('approve', async () => {
@@ -581,8 +601,20 @@ test('approve', async () => {
   });
 });
 
+// Both rounds of looking for a photo, and the picture asked for when neither finds one.
 test('image', async () => {
-  await capture('image', () => runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image'));
+  const photo = (shade: number) => sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: shade, g: 90, b: 160 } } }).jpeg().toBuffer();
+  let shade = 0;
+  await capture('image', () =>
+    runImageAgent(ctx, article({ outline: brief }), MODEL, 'gemini-2.5-flash-image', tracker(), {
+      listPosts: async () => [{ slug: 'pet-shampoo', hero_image: null, hero_alt: 'A small shaggy dog in a bath' } as PublishedPostRow],
+      searchImages: async (query) => [
+        { url: `https://cdn.example/${encodeURIComponent(query)}.jpg`, page: 'https://www.example.com/page', description: `${query} | Example` },
+      ],
+      fetch: async () => new Response(new Uint8Array(await photo((shade += 40)))),
+      resolve: resolvesPublicly,
+    }),
+  );
 });
 
 // PeakOdds is the platform with compliance rules, so it is the one whose
@@ -770,6 +802,12 @@ test('puntergang write', async () => {
   await capture('puntergang-write', () => runWriter(puntergang, pgArticle({ outline: pgBrief }), null, MODEL, tracker()));
 });
 
+test('puntergang write on claude', async () => {
+  await capture('puntergang-write-claude', () =>
+    runWriter(puntergang, pgArticle({ outline: pgBrief }), null, CLAUDE_MODEL, tracker()),
+  );
+});
+
 test('puntergang seo_review', async () => {
   await withEmptyCorpus(() =>
     capture('puntergang-seo_review', () =>
@@ -797,6 +835,16 @@ test('puntergang edit', async () => {
                 issue: 'Readability - 6 paragraphs in a row from line 9 with no list, table or graphic between them.',
                 fix: 'Break the run so no more than 4 paragraphs follow each other.',
               },
+              {
+                severity: 'high',
+                issue: 'Betting term - the SEO title carries no betting term.',
+                fix: 'Work one of the betting terms into the SEO title where it reads naturally.',
+              },
+              {
+                severity: 'high',
+                issue: 'Citation marker - the draft carries 3 citation marker(s): [1] x2, [2].',
+                fix: 'Delete every bracketed number.',
+              },
             ],
           } as never,
         }),
@@ -805,6 +853,25 @@ test('puntergang edit', async () => {
       ),
     ),
   );
+});
+
+test('puntergang approve', async () => {
+  const input: ApproverInput = {
+    page: {
+      title: pgBrief.seoTitle,
+      dek: pgBrief.dek,
+      body: pgDraft,
+      tags: pgBrief.tags,
+      heroAlt: 'A football on a pitch.',
+      beside: {},
+      sources: [{ url: pgDossier.facts[0].sourceUrl, publisher: 'Premier League', date: '2026-11', tier: 'primary' }],
+    },
+    evidence: { summary: pgDossier.summary, facts: pgDossier.facts } as ApproverInput['evidence'],
+    issues: ['Unsupported specific - [number] "31 league goals" - The dossier has 31 goals in 17 matches.'],
+    mayEdit: true,
+    notes: [],
+  };
+  await capture('puntergang-approve', () => runApprover(puntergang, input, MODEL, tracker()));
 });
 
 test('puntergang scout', async () => {
@@ -873,4 +940,45 @@ test('puntergang graphics repair', async () => {
   await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
 });
 
+// The deal scout's draft of one JB Hi-Fi product page, read with its offer data.
+test('deal scout', async () => {
+  const [jbHiFi] = SLEEKDROPS_DEAL_SOURCES.retailers;
+  const page = {
+    url: 'https://www.jbhifi.com.au/products/dyson-v12-detect-slim-cordless-vacuum',
+    title: 'Dyson V12 Detect Slim Cordless Vacuum | JB Hi-Fi',
+    text: [
+      'Dyson V12 Detect Slim Cordless Vacuum',
+      'Was $1,199.00 Now $899.00',
+      'Laser reveals microscopic dust. Up to 60 minutes of run time.',
+      'In stock online. Free delivery on orders over $50.',
+    ].join('\n'),
+  };
+  await capture('deal_scout', () =>
+    draftDeal(ctx.platform, jbHiFi, page, SLEEKDROPS_DEAL_SOURCES.categorySlugs, MODEL, tracker()),
+  );
+});
+
 test('search tool instructions', () => pin('search_tools', `${VERIFICATION_INSTRUCTIONS}\n`));
+
+// The social copy for one channel, with and without the site's voice notes.
+const socialCopyRequest = {
+  platformId: 'sleekdrops',
+  title: 'The best cordless stick vacuums under $800',
+  dek: 'The Shark Detect Pro ran 61 minutes in eco mode; the Dyson V15 leads on suction.',
+  keyword: 'best cordless stick vacuum',
+  channel: channelSpec('instagram'),
+  budget: 180,
+};
+
+test('social copy', async () => {
+  await capture('social_copy', () => writeHeadline({ ...socialCopyRequest, voiceNotes: '' }, socialCopyWriter(MODEL)));
+});
+
+test('social copy with voice notes', async () => {
+  await capture('social_copy-voice', () =>
+    writeHeadline(
+      { ...socialCopyRequest, voiceNotes: 'Dry and practical, like a mate who read the spec sheets. Two short sentences at most.' },
+      socialCopyWriter(MODEL),
+    ),
+  );
+});

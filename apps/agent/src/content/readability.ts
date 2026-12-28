@@ -37,6 +37,8 @@ export const KEY_TAKEAWAYS = {
   kind: 'key-takeaways',
   heading: 'Key takeaways',
   minPoints: 3,
+  /** The fewest points the graphic is drawn with: edits may cut it down to this many. */
+  leastPoints: 2,
   maxPoints: 5,
   pointWords: 25,
 } as const;

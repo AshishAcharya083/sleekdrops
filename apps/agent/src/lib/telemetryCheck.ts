@@ -22,7 +22,7 @@ export const TELEMETRY_CHECK_TIMEOUT_MS = 120_000;
 const SELF_REQUEST_TIMEOUT_MS = 10_000;
 /** The wait between flushes while the tagged span has not been exported, and before re-sending a refused export. */
 const RETRY_INTERVAL_MS = 2_000;
-/** Answers from the admin API with no X-Platform header, so the request needs nothing but the token. */
+/** Answers from the admin API with no X-Platform header; its refusal of a request with no sign-in counts all the same. */
 const SELF_REQUEST_PATH = '/api/platforms';
 
 type ExportListener = (spans: readonly ReadableSpan[], result: ExportResult) => void;
@@ -69,10 +69,12 @@ export interface TracePipeline {
   flush(): Promise<void>;
 }
 
-/** Where the agent's own admin API answers, and the token it asks for (empty when it asks for none). */
+/**
+ * Where the agent's own admin API answers. The request carries no sign-in: any
+ * answer, a refusal included, ends a server span the check can watch for.
+ */
 export interface SelfRequestTarget {
   baseUrl: string;
-  adminToken: string;
 }
 
 export type TelemetryCheckResult =
@@ -144,11 +146,9 @@ async function sendSelfRequest(
   sessionId: string,
   fetchFn: typeof fetch,
 ): Promise<string | null> {
-  const headers: Record<string, string> = { [SESSION_HEADER]: sessionId };
-  if (target.adminToken) headers.Authorization = `Bearer ${target.adminToken}`;
   try {
     const response = await fetchFn(`${target.baseUrl}${SELF_REQUEST_PATH}`, {
-      headers,
+      headers: { [SESSION_HEADER]: sessionId },
       signal: AbortSignal.timeout(SELF_REQUEST_TIMEOUT_MS),
     });
     // Read to the end, so the server has finished the request and ended its span.

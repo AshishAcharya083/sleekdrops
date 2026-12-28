@@ -13,19 +13,29 @@
 // would cost the same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
-import { MONETISED_INTENTS } from '../content/contract.js';
+import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
+import { FACT_REFUSALS, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
 import { describeShapeSelection } from '../content/shapes.js';
 import { isSitePage } from '../content/sitePages.js';
 import { offersForArticle } from '../db/offers.js';
 import { getSetting, q } from '../db/pool.js';
 import { describeEnqueue, enqueuePublishedArticle } from '../distribution/queue.js';
 import { withDeadline } from '../lib/deadline.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
+import { countWords, proseLines } from '../lib/markdownText.js';
 import { plural } from '../lib/plural.js';
-import { AGENT_EVENTS, type AgentEvent, trackAgentEvent } from '../lib/productEvents.js';
+import {
+  AGENT_EVENTS,
+  type AgentEvent,
+  type ArticleEventProperties,
+  type FactsRefusedByReason,
+  trackAgentEvent,
+} from '../lib/productEvents.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
+import type { ClaudePoolDeps } from '../llm/claudePool.js';
 import { isClaudeUsageHold } from '../llm/claudeUsage.js';
 import {
   defaultGeminiModel,
@@ -35,13 +45,15 @@ import {
   llmSettings,
   platformImageModel,
   proseModel,
+  recordsFoundFacts,
   UsageTracker,
 } from '../llm/index.js';
 import { runAngleEditor } from '../agents/angleEditor.js';
 import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
+import { DEAL_SCOUT_AGENT } from '../agents/dealScout.js';
 import { runEditor } from '../agents/editor.js';
-import { runImageAgent } from '../agents/imageAgent.js';
+import { drawsOwnArtwork, runImageAgent } from '../agents/imageAgent.js';
 import { runKeywordStrategist } from '../agents/keywordStrategist.js';
 import { runOutliner } from '../agents/outliner.js';
 import { runPublisher } from '../agents/publisher.js';
@@ -49,8 +61,10 @@ import { runProductDiscovery, runResearcher } from '../agents/researcher.js';
 import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { TOPIC_PICKER_AGENT } from '../agents/topicPicker.js';
 import { runWriter } from '../agents/writer.js';
+import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { buildsAmazonLinks } from '../platform/types.js';
-import { decideApproval, describeApproval } from './approval.js';
+import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
+import { approvalEditCounts, decideApproval, describeApproval } from './approval.js';
 import { issuesToCarry } from './approvalIssues.js';
 import { stageBudgetSeconds } from './budgets.js';
 import {
@@ -79,7 +93,7 @@ import {
 import { scrubSecrets, stageTimeoutError } from './stageTimeout.js';
 import { type PublishMode, publishModeOf } from './publishMode.js';
 import { hasBeenLive, StageTimeoutError } from './types.js';
-import type { ArticleRow, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
+import type { ArticleRow, FactFindingStage, SeoReview, SessionStatus, Stage, TopicRow } from './types.js';
 
 const log = createLogger('pipeline');
 
@@ -110,6 +124,15 @@ export { STAGE_TIMEOUT_SECONDS } from './budgets.js';
 /** Stages that run deterministic code — no LLM chat, no model to pick. */
 export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
 
+/** Whether an article has its hero already: the operator's, or one an earlier pass stored. The image stage keeps it. */
+const hasHero = (article: ArticleRow): boolean => Boolean(article.hero_image_url || storedHeroImage(article.frontmatter));
+
+/** Whether this run needs a model. The image stage asks none about an article that has its hero, or on a site that draws its own artwork. */
+function needsModel(article: ArticleRow, stage: Exclude<Stage, 'done'>): boolean {
+  if (stage === 'image' && (hasHero(article) || drawsOwnArtwork(article.platform_id))) return false;
+  return !NO_LLM_AGENTS.has(STAGE_AGENT[stage]);
+}
+
 /** The agent whose model assemble rewords compliance breaches on. */
 export const ASSEMBLE_REPAIR_AGENT = 'editor';
 
@@ -131,6 +154,11 @@ export const BORROWED_MODEL_AGENT: Partial<Record<Exclude<Stage, 'done'>, string
  * stage is only as good as the one feeding it. A weaker scout picks the topics
  * everything downstream then spends its budget on, so leaving it on the cheap
  * model saved the least valuable tokens in the pipeline.
+ *
+ * The image agent was pinned to Gemini until every engine could be shown a
+ * photo: with no Gemini key each candidate failed its check, and articles went
+ * out with no hero. Only the picture it generates when no photo will do still
+ * needs that key, on the platform's image model.
  */
 export const ENGINE_AGENTS = new Set([
   'topic_scout',
@@ -143,15 +171,9 @@ export const ENGINE_AGENTS = new Set([
   'writer',
   'seo_reviewer',
   'editor',
+  'image_agent',
+  DEAL_SCOUT_AGENT,
 ]);
-
-/**
- * Pinned to Gemini whatever the toggle says. The image agent vision-checks
- * candidate photos and generates a hero when none is usable — that is a
- * capability boundary, not a preference, so it is not offered as a choice in
- * the admin panel either.
- */
-const GEMINI_ONLY_AGENTS = new Set(['image_agent']);
 
 /**
  * The model each of these agents runs on for this platform, without asking
@@ -165,17 +187,14 @@ export async function agentModels(platformId: string, agents: readonly string[])
   return new Map(
     agents.map((agent) => [
       agent,
-      GEMINI_ONLY_AGENTS.has(agent)
-        ? defaultGeminiModel(settings)
-        : overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings)),
+      overrides[agent] || (ENGINE_AGENTS.has(agent) ? proseModel(settings) : defaultGeminiModel(settings)),
     ]),
   );
 }
 
-export async function modelFor(agent: string, platformId: string): Promise<string> {
+export async function modelFor(agent: string, platformId: string, pool: ClaudePoolDeps = {}): Promise<string> {
   const settings = await llmSettings(platformId);
   const pick = (await agentModels(platformId, [agent])).get(agent)!;
-  if (GEMINI_ONLY_AGENTS.has(agent)) return pick;
 
   // A Claude pick without a credential used to degrade to Gemini and log a
   // warning nobody reads — so the panel said Opus 5 while every session row
@@ -185,7 +204,7 @@ export async function modelFor(agent: string, platformId: string): Promise<strin
   // Codex is held to the same rule, against the credential kind its platform
   // chose. Gemini still fails at its first call, as it always has.
   const engine = engineOf(pick);
-  if (engine !== 'gemini' && !(await engineConfigured(engine, platformId))) {
+  if (engine !== 'gemini' && !(await engineConfigured(engine, platformId, pool))) {
     throw new Error(`${agent} is set to run on ${pick}. ${engineNotConfigured(engine, settings)}`);
   }
   return pick;
@@ -349,14 +368,8 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
   let onCommitted: StageOutcome['onCommitted'];
 
   switch (stage) {
-    case 'research': {
-      const topic = await topicFor(article);
-      const dossier = await runResearcher(ctx, article, topic, model!, tracker);
-      await updateArticle(article, { research: JSON.stringify(dossier) });
-      summary = `${dossier.facts?.length ?? 0} facts, ${dossier.products?.length ?? 0} products, primary keyword "${dossier.keywords?.primary}"`;
-      next = { stage: 'keyword', status: 'queued' };
-      break;
-    }
+    case 'research':
+      return researchStage(article, ctx, model!, tracker);
     case 'keyword': {
       const topic = await topicFor(article);
       const plan = await runKeywordStrategist(ctx, article, topic, model!, tracker);
@@ -409,7 +422,7 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
       break;
     }
     case 'outline': {
-      const brief = await runOutliner(ctx, article, model!, tracker);
+      const { brief, found } = await runOutliner(ctx, article, model!, tracker);
       brief.slug = await uniqueSlug(article, brief.slug);
       // The shape goes in its own column as well as inside the brief: the
       // brief is what carries it into the writer and reviewer prompts, the
@@ -421,17 +434,32 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
         structure_shape: shape ? JSON.stringify(shape) : null,
         slug: brief.slug,
         title: brief.seoTitle,
+        ...researchWithFoundFacts(article, found),
       });
+      onCommitted = reportFoundFacts(article, 'outline', model!, found);
       summary = `"${brief.seoTitle}" — ${shape ? `${describeShapeSelection(shape)}, ` : ''}${brief.sections?.length ?? 0} sections, target ${brief.wordCountTarget} words`;
       next = { stage: 'write', status: 'queued' };
       break;
     }
     case 'write': {
       const topic = await topicFor(article);
-      const draft = await runWriter(ctx, article, topic, model!, tracker);
-      await updateArticle(article, { draft_md: draft });
+      const { body: draft, found } = await runWriter(ctx, article, topic, model!, tracker);
+      await updateArticle(article, { draft_md: draft, ...researchWithFoundFacts(article, found) });
+      const reportFound = reportFoundFacts(article, 'write', model!, found);
+      onCommitted = reportFound;
       summary = `draft written (${draft.split(/\s+/).length} words)`;
       next = { stage: 'seo_review', status: 'queued' };
+      if (PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
+        const words = countWords(proseLines(draft));
+        onCommitted = (trackEvent) => {
+          reportFound(trackEvent);
+          trackEvent({
+            name: AGENT_EVENTS.puntergangArticleWritten,
+            distinctId: article.id,
+            properties: { ...articleEventIds(article), words },
+          });
+        };
+      }
       break;
     }
     case 'seo_review': {
@@ -452,105 +480,220 @@ export const executeStage: StageExecutor = async (article, stage, model, tracker
     }
     case 'edit': {
       const revised = await runEditor(ctx, article, model!, tracker);
-      // The SEO title lives in the brief the assembler builds the page from,
-      // so a revised one goes back there, and onto the title the board shows.
-      const retitled =
-        revised.seoTitle && article.outline && revised.seoTitle !== article.outline.seoTitle
-          ? { outline: JSON.stringify({ ...article.outline, seoTitle: revised.seoTitle }), title: revised.seoTitle }
-          : {};
+      // The SEO title and meta description live in the brief the assembler
+      // builds the page from, so revised ones go back there, and a revised
+      // title onto the title the board shows.
+      const outline = article.outline;
+      const retitled = outline && revised.seoTitle && revised.seoTitle !== outline.seoTitle ? revised.seoTitle : null;
+      const redescribed = outline && revised.dek && revised.dek !== outline.dek ? revised.dek : null;
+      const briefChanges = outline && (retitled || redescribed)
+        ? {
+            outline: JSON.stringify({ ...outline, seoTitle: retitled ?? outline.seoTitle, dek: redescribed ?? outline.dek }),
+            ...(retitled ? { title: retitled } : {}),
+          }
+        : {};
       await updateArticle(
         article,
         {
           draft_md: revised.body,
-          ...retitled,
+          ...briefChanges,
+          ...researchWithFoundFacts(article, revised.found),
           revision_round: article.revision_round + 1,
           // Admin feedback is consumed by exactly one edit pass.
           feedback: null,
         },
         article.feedback ? ['feedback_applied_at'] : [],
       );
+      onCommitted = reportFoundFacts(article, 'edit', model!, revised.found);
       summary = `revision round ${article.revision_round + 1} applied${article.feedback ? ' (incl. admin feedback)' : ''}${
-        'title' in retitled ? `, SEO title now "${retitled.title}"` : ''
-      }`;
+        retitled ? `, SEO title now "${retitled}"` : ''
+      }${redescribed ? ', meta description revised' : ''}`;
       next = { stage: 'seo_review', status: 'queued' };
       break;
     }
     case 'assemble':
       return assembleStage(article, ctx, tracker);
-    case 'image': {
-      const existing = article.frontmatter ?? {};
-      // Every path that settles a hero also records where it came from.
-      // Provenance is a rights fact, not a note: distribution may upload an
-      // image we generated to a social network and may not upload a
-      // photograph the agent found on someone else's site, and that decision
-      // cannot be made by parsing this stage's summary line.
-      if (article.hero_image_url) {
-        // The operator dropped a file in the admin panel; the assembler has
-        // already stamped it into frontmatter. Searching would be waste.
-        await updateArticle(article, { hero_image_source: 'operator' });
-        summary = 'operator-supplied hero image — image search skipped';
-      } else if (existing.heroImage) {
-        summary = 'hero image already set — keeping it';
-      } else {
-        const image = await runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
-        if (image.heroImage) {
-          await updateArticle(article, {
-            frontmatter: JSON.stringify({
-              ...existing,
-              heroImage: image.heroImage,
-              heroAlt: image.heroAlt ?? undefined,
-            }),
-            hero_image_source: image.source,
-          });
-        }
-        summary = image.summary;
-      }
-      next = AFTER_IMAGE[await publishModeOf(article.platform_id)];
-      break;
-    }
+    case 'image':
+      return imageStage(article, ctx, model!, tracker);
     case 'approve':
       return approveStage(article, ctx, model!, tracker);
-    case 'publish': {
-      // Read before this pass stamps it: a republish, a retry and the
-      // editorial feedback loop all come back here with it set.
-      const firstPublish = article.published_at === null;
-      const result = await runPublisher(article);
-      await updateArticle(article, {}, ['published_at']);
-      if (article.topic_id) {
-        await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
-          article.topic_id,
-        ]);
-      }
-      // Social posting is enqueued, never sent from here. This stage is
-      // re-entered by a republish, by a retry-from-stage and by the editorial
-      // feedback loop, so a send would fire again for the same slug every
-      // time; the queue is unique on (slug, channel) and every later pass is a
-      // no-op. A draft enqueues nothing, on the same reading of the publish
-      // mode that keeps `dispatchContentUpdated` from firing for one.
-      const distribution = article.daily_auto
-        ? 'scheduled website article only'
-        : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
-      summary = `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`;
-      next = { stage: 'done', status: 'done' };
-      if (article.daily_auto === true && firstPublish && result.postStatus === 'published') {
-        onCommitted = (trackEvent) =>
-          trackEvent({
-            name: AGENT_EVENTS.dailyArticlePublished,
-            distinctId: article.platform_id,
-            properties: {
-              platform_id: article.platform_id,
-              article_id: article.id,
-              edition_id: article.edition_id,
-              post_type: article.post_type,
-            },
-          });
-      }
-      break;
-    }
+    case 'publish':
+      return publishStage(article);
   }
 
   return { next, summary, onCommitted };
 };
+
+/** The sites whose articles report the PunterGang funnel: a draft written, then the piece live for the first time. */
+const PUNTERGANG_FUNNEL_SITES: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID]);
+
+/** The ids every event about one article carries. */
+function articleEventIds(article: ArticleRow): ArticleEventProperties {
+  return {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    edition_id: article.edition_id,
+    post_type: article.post_type,
+  };
+}
+
+/** The research stage's seams: the researcher, so a test can give it any dossier without a model or the web, and the clock. */
+export interface ResearchStageDeps {
+  runResearcher?: typeof runResearcher;
+  now?: () => Date;
+}
+
+/**
+ * Research the topic and save the dossier that cleared the evidence gate. A
+ * dossier the gate turns down and a search that is down throw from the
+ * researcher and fail the stage; a saved one reports that its evidence was
+ * accepted once the move to the keyword stage is committed.
+ *
+ * Exported only so a test can drive it with its own researcher.
+ */
+export async function researchStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+  deps: ResearchStageDeps = {},
+): Promise<StageOutcome> {
+  const now = deps.now ?? (() => new Date());
+  const startedAt = now();
+  const topic = await topicFor(article);
+  const { dossier, secondSweep } = await (deps.runResearcher ?? runResearcher)(ctx, article, topic, model, tracker);
+  await updateArticle(article, { research: JSON.stringify(dossier) });
+  const accepted = {
+    ...articleEventIds(article),
+    facts: dossier.facts?.length ?? 0,
+    products: dossier.products?.length ?? 0,
+    second_sweep: secondSweep,
+    duration_ms: now().getTime() - startedAt.getTime(),
+  };
+  return {
+    next: { stage: 'keyword', status: 'queued' },
+    summary: `${accepted.facts} facts, ${accepted.products} products, primary keyword "${dossier.keywords?.primary}"`,
+    onCommitted: (trackEvent) =>
+      trackEvent({ name: AGENT_EVENTS.researchEvidenceAccepted, distinctId: article.id, properties: accepted }),
+  };
+}
+
+/** The publish stage's seam: the publisher, so a test can publish any platform's article without its site. */
+export interface PublishStageDeps {
+  runPublisher?: typeof runPublisher;
+}
+
+/**
+ * Push the article to its site, mark its topic approved and enqueue its social
+ * posts. A daily article, and any PunterGang article, going live for the first
+ * time reports it once the move to done is committed.
+ *
+ * Exported only so a test can drive it with its own publisher.
+ */
+export async function publishStage(article: ArticleRow, deps: PublishStageDeps = {}): Promise<StageOutcome> {
+  // Read before this pass stamps it: a republish, a retry and the
+  // editorial feedback loop all come back here with it set.
+  const firstPublish = article.published_at === null;
+  const result = await (deps.runPublisher ?? runPublisher)(article);
+  await updateArticle(article, {}, ['published_at']);
+  if (article.topic_id) {
+    await q("UPDATE topics SET status = 'approved', updated_at = now() WHERE id = $1", [
+      article.topic_id,
+    ]);
+  }
+  // Social posting is enqueued, never sent from here. This stage is
+  // re-entered by a republish, by a retry-from-stage and by the editorial
+  // feedback loop, so a send would fire again for the same slug every
+  // time; the queue is unique on (slug, channel) and every later pass is a
+  // no-op. A draft enqueues nothing, on the same reading of the publish
+  // mode that keeps `dispatchContentUpdated` from firing for one.
+  const distribution = article.daily_auto
+    ? 'scheduled website article only'
+    : describeEnqueue(await enqueuePublishedArticle(article, { postStatus: result.postStatus }));
+  const wentLive = firstPublish && result.postStatus === 'published';
+  const reported: AgentEvent[] = [];
+  if (wentLive && article.daily_auto === true) {
+    reported.push({
+      name: AGENT_EVENTS.dailyArticlePublished,
+      distinctId: article.platform_id,
+      properties: articleEventIds(article),
+    });
+  }
+  if (wentLive && PUNTERGANG_FUNNEL_SITES.has(article.platform_id)) {
+    reported.push({
+      name: AGENT_EVENTS.puntergangArticlePublished,
+      distinctId: article.id,
+      properties: { ...articleEventIds(article), daily_auto: article.daily_auto === true },
+    });
+  }
+  return {
+    next: { stage: 'done', status: 'done' },
+    summary: `${result.slug} → site as '${result.postStatus}'${result.dispatched ? ', site rebuild dispatched' : ''}; ${distribution}`,
+    onCommitted: reported.length > 0 ? (trackEvent) => reported.forEach((event) => trackEvent(event)) : undefined,
+  };
+}
+
+/**
+ * The first step of a stage's funnel, sent as the stage begins work rather
+ * than once its move is committed: it has to count the runs that go on to
+ * fail, or the funnel would only ever hold the ones that got through.
+ */
+function stageStartedEvent(article: ArticleRow, stage: Exclude<Stage, 'done'>): AgentEvent | null {
+  if (stage !== 'research') return null;
+  return { name: AGENT_EVENTS.researchStarted, distinctId: article.id, properties: articleEventIds(article) };
+}
+
+/**
+ * The research column with the facts a writing stage found added to its end,
+ * written in the same update as the stage's own output. Nothing when it found
+ * none.
+ */
+function researchWithFoundFacts(article: ArticleRow, { facts }: FoundFactsOutcome): { research?: string } {
+  if (facts.length === 0 || !article.research) return {};
+  return { research: JSON.stringify(withFoundFacts(article.research, facts)) };
+}
+
+/**
+ * What a writing stage reports once its move has landed: a line with the facts
+ * it found and those it was refused by why, and, when its engine was offered
+ * record_fact, the research_facts_found event with the same counts.
+ */
+function reportFoundFacts(
+  article: ArticleRow,
+  stage: FactFindingStage,
+  model: string,
+  { facts, refused }: FoundFactsOutcome,
+): NonNullable<StageOutcome['onCommitted']> {
+  const engine = engineOf(model);
+  const refusedByReason = Object.fromEntries(
+    FACT_REFUSALS.map((refusal) => [`refused_${refusal}`, refused[refusal]]),
+  ) as FactsRefusedByReason;
+  const reported = {
+    article_id: article.id,
+    platform_id: article.platform_id,
+    stage,
+    engine,
+    recorded: facts.length,
+    ...refusedByReason,
+  };
+  if (!recordsFoundFacts(model)) return () => log.info('found facts recorded', reported);
+  const found: AgentEvent = {
+    name: AGENT_EVENTS.researchFactsFound,
+    distinctId: article.id,
+    properties: {
+      ...articleEventIds(article),
+      stage,
+      engine,
+      recorded: facts.length,
+      refused: FACT_REFUSALS.reduce((total, refusal) => total + refused[refusal], 0),
+      ...refusedByReason,
+    },
+  };
+  return (trackEvent) => {
+    log.info('found facts recorded', reported);
+    trackEvent(found);
+  };
+}
 
 /**
  * Where an article with its image settled goes. A site that publishes on its
@@ -562,6 +705,80 @@ const AFTER_IMAGE: Record<PublishMode, StageOutcome['next']> = {
   auto: { stage: 'approve', status: 'queued' },
   draft: { stage: 'publish', status: 'queued' },
 };
+
+/** The image stage's seams: the image agent, so a test can give it any outcome without a model or the web, and the clock. */
+export interface ImageStageDeps {
+  runImageAgent?: typeof runImageAgent;
+  now?: () => Date;
+}
+
+/**
+ * Settle the article's hero: the operator's, one already stored, or what the
+ * image agent finds or makes. A run in which the agent looked for a photo
+ * reports that it did once its move is committed, and that a photo was found
+ * when one was stored.
+ *
+ * Exported only so a test can drive it with its own image agent.
+ */
+export async function imageStage(
+  article: ArticleRow,
+  ctx: PromptContext,
+  model: string,
+  tracker: UsageTracker,
+  deps: ImageStageDeps = {},
+): Promise<StageOutcome> {
+  const settled = async (summary: string, onCommitted?: StageOutcome['onCommitted']): Promise<StageOutcome> => ({
+    next: AFTER_IMAGE[await publishModeOf(article.platform_id)],
+    summary,
+    onCommitted,
+  });
+  // Every path that settles a hero also records where it came from.
+  // Provenance is a rights fact, not a note: distribution may upload an
+  // image we generated to a social network and may not upload a
+  // photograph the agent found on someone else's site, and that decision
+  // cannot be made by parsing this stage's summary line.
+  if (article.hero_image_url) {
+    // The operator dropped a file in the admin panel; the assembler has
+    // already stamped it into frontmatter. Searching would be waste.
+    await updateArticle(article, { hero_image_source: 'operator' });
+    return settled('operator-supplied hero image — image search skipped');
+  }
+  if (hasHero(article)) return settled('hero image already set — keeping it');
+
+  const now = deps.now ?? (() => new Date());
+  const startedAt = now();
+  const image = await (deps.runImageAgent ?? runImageAgent)(ctx, article, model, await platformImageModel(article.platform_id), tracker);
+  if (image.heroImage) {
+    await updateArticle(article, {
+      frontmatter: JSON.stringify({
+        ...(article.frontmatter ?? {}),
+        heroImage: image.heroImage,
+        heroAlt: image.heroAlt ?? undefined,
+      }),
+      hero_image_source: image.source,
+    });
+  }
+  const { webSearch } = image;
+  if (!webSearch) return settled(image.summary);
+
+  const durationMs = now().getTime() - startedAt.getTime();
+  const ids = { article_id: article.id, platform_id: article.platform_id };
+  return settled(image.summary, (trackEvent) => {
+    trackEvent({ name: AGENT_EVENTS.articleImageStageStarted, distinctId: article.id, occurredAt: startedAt, properties: ids });
+    if (image.heroImage && image.source === 'found') {
+      trackEvent({
+        name: AGENT_EVENTS.heroImageFound,
+        distinctId: article.id,
+        properties: {
+          ...ids,
+          searches: webSearch.searches,
+          photos_considered: webSearch.photosConsidered,
+          duration_ms: durationMs,
+        },
+      });
+    }
+  });
+}
 
 /**
  * Have the approver decide, and store what it decided with any words it took
@@ -575,7 +792,8 @@ async function approveStage(
   tracker: UsageTracker,
 ): Promise<StageOutcome> {
   const [topic, offers] = await Promise.all([topicFor(article), offersForArticle(article.id)]);
-  const { approval, edited } = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const decision = await decideApproval(ctx, article, topic, offers, model, tracker);
+  const { approval, edited } = decision;
   await updateArticle(article, {
     ...(edited ? assembledColumns(article, edited.article, edited.assembled) : {}),
     approval: JSON.stringify(approval),
@@ -588,6 +806,7 @@ async function approveStage(
     decision: approval.decision,
     review_passed: article.seo_review?.pass === true,
     edits: approval.edits.length,
+    ...approvalEditCounts(decision),
     reasons: approval.reasons.length,
     daily_auto: article.daily_auto === true,
   };
@@ -722,10 +941,11 @@ async function sendBackFromAssembly(article: ArticleRow, ctx: PromptContext, err
   };
 }
 
-/** Overridable seams: the clock, so a test can skip the backoff, and where product events go. */
+/** Overridable seams: the clock, so a test can skip the backoff, where product events go, and the token pool's Vault. */
 export interface StageDeps {
   sleep?: (ms: number) => Promise<void>;
   trackEvent?: (event: AgentEvent) => void;
+  pool?: ClaudePoolDeps;
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -778,9 +998,10 @@ async function runStageAttempts(
   let ctx: PromptContext;
   try {
     ctx = await resolvePromptContext(article.platform_id, article.edition_id);
-    model = NO_LLM_AGENTS.has(agent) ? null : await modelFor(agent, article.platform_id);
+    model = needsModel(article, stage) ? await modelFor(agent, article.platform_id, deps.pool) : null;
   } catch (err) {
     const message = scrubSecrets(err instanceof Error ? err.message : String(err));
+    const { failureClass } = classifyFailure(err);
     await q(
       `INSERT INTO agent_sessions (article_id, platform_id, agent, status, summary, error, attempt, ended_at)
        VALUES ($1, $6, $2, 'failed', $3, $4, $5, now())`,
@@ -789,11 +1010,19 @@ async function runStageAttempts(
     await finishArticle(article, {
       status: 'failed',
       error: message,
-      failure_class: classifyFailure(err).failureClass,
+      failure_class: failureClass,
       stage_attempts: 1,
       ...LEASE_RELEASED,
     });
-    console.error(`[pipeline] ${article.id} ${stage} could not start: ${message}`);
+    log.error('stage could not start', {
+      operation: 'run_stage',
+      outcome: 'failed',
+      article_id: article.id,
+      stage,
+      platform_id: article.platform_id,
+      failure_class: failureClass,
+      ...errorLogFields(err),
+    });
     span.fail(message);
     return;
   }
@@ -842,6 +1071,7 @@ async function runStageAttempts(
     for (let attempt = 1; ; attempt++) {
       const tracker = new UsageTracker();
       const trace = newLlmCallTrace();
+      const webUse = newWebUse();
       const attemptStartedAt = Date.now();
 
       const [session] = await q<{ id: string }>(
@@ -864,7 +1094,7 @@ async function runStageAttempts(
           [
             session.id,
             status,
-            summary,
+            summaryWithWebUse(summary, webUse),
             error ?? null,
             tracker.tokensInput,
             tracker.tokensOutput,
@@ -881,13 +1111,15 @@ async function runStageAttempts(
         // onwards - and so a claim that is already gone stops the run here
         // rather than after it has paid for another stage.
         if (holder && !(await renewLease(article.id, holder))) throw new LeaseLostError();
+        const started = attempt === 1 ? stageStartedEvent(article, stage) : null;
+        if (started) trackEvent(started);
 
         const { next, summary, onCommitted } = await withDeadline(
           budgetSeconds * 1000,
           () =>
             Promise.race([
               leaseLost,
-              withLlmCallTrace(trace, () => execute(current, stage, model, tracker, ctx)),
+              withWebUse(webUse, () => withLlmCallTrace(trace, () => execute(current, stage, model, tracker, ctx))),
             ]),
           () =>
             stageTimeoutError({
@@ -908,11 +1140,19 @@ async function runStageAttempts(
           stage_attempts: attempt,
           ...LEASE_RELEASED,
         });
-        if (committed) onCommitted?.(trackEvent);
-        console.log(
-          `[pipeline] ${article.id} ${stage} done → ${next.stage}/${next.status}: ${summary}` +
-            (attempt > 1 ? ` (recovered on attempt ${attempt})` : ''),
-        );
+        if (!committed) return;
+        onCommitted?.(trackEvent);
+        log.info('stage finished', {
+          operation: 'run_stage',
+          outcome: 'ok',
+          article_id: article.id,
+          stage,
+          platform_id: article.platform_id,
+          next_stage: next.stage,
+          next_status: next.status,
+          attempt,
+          duration_ms: Date.now() - startedAt,
+        });
         return;
       } catch (err) {
         if (err instanceof LeaseLostError) {
@@ -1007,7 +1247,17 @@ async function runStageAttempts(
             stage_attempts: attempt,
             ...LEASE_RELEASED,
           });
-          console.error(`[pipeline] ${article.id} ${stage} FAILED (${failureClass}): ${message}`);
+          log.error('stage failed', {
+            operation: 'run_stage',
+            outcome: 'failed',
+            article_id: article.id,
+            stage,
+            platform_id: article.platform_id,
+            failure_class: failureClass,
+            attempt,
+            duration_ms: Date.now() - startedAt,
+            ...errorLogFields(err),
+          });
           span.fail(message);
           return;
         }
@@ -1028,10 +1278,17 @@ async function runStageAttempts(
         }
 
         const delay = stageRetryDelayMs(attempt);
-        console.warn(
-          `[pipeline] ${article.id} ${stage} transient failure (${signal}) on attempt ${attempt}, ` +
-            `retrying in ${delay}ms: ${message}`,
-        );
+        log.warn('stage retrying after a transient failure', {
+          operation: 'run_stage',
+          outcome: 'failed',
+          article_id: article.id,
+          stage,
+          platform_id: article.platform_id,
+          signal,
+          attempt,
+          retry_in_ms: delay,
+          ...errorLogFields(err),
+        });
         await sleep(delay);
 
         // Re-read rather than retry against the row we claimed: a failed

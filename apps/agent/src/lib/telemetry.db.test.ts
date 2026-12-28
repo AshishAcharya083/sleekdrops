@@ -10,6 +10,7 @@ import { once } from 'node:events';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startIngestFake, type IngestRequest } from './telemetryIngestFake.js';
+import { TEST_ACCESS_TOKEN, TEST_AUTH_HEADER } from '../api/testClient.js';
 
 const { skip } = await import('../db/testDb.js');
 const { config } = await import('../config.js');
@@ -18,7 +19,6 @@ const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const SERVER_KEY = 'test-server-key-0a6d';
 /** The admin panel's browser key: set beside the server key, and never sent by the exporter. */
 const INGEST_KEY = 'test-ingest-key-5be1';
-const ADMIN_TOKEN = 'admin-token-header-value-93f0';
 const SESSION_ID = '0123456789abcdef0123456789ABCDEF';
 const QUERY_VALUE = 'query-string-value-41aa';
 const SQL_PARAMETER = 'sql-parameter-value-c27e';
@@ -85,7 +85,7 @@ async function startTestApp(env: Record<string, string>, fetchUrl: string): Prom
     ],
     {
       cwd: PACKAGE_ROOT,
-      env: { ...process.env, DATABASE_URL: config.databaseUrl, ADMIN_TOKEN, ...env },
+      env: { ...process.env, DATABASE_URL: config.databaseUrl, ...env },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
   );
@@ -161,7 +161,7 @@ before(async () => {
     `${receiver.url}/fetched?token=${FETCH_QUERY_VALUE}`,
   );
   const base = `http://127.0.0.1:${app.port}`;
-  const auth = { Authorization: `Bearer ${ADMIN_TOKEN}`, 'X-Platform': 'sleekdrops' };
+  const auth = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
   const replies = await Promise.all([
     fetch(`${base}/api/topics?status=${SQL_PARAMETER}&probe=${QUERY_VALUE}`, {
       headers: { ...auth, 'X-Devteam-Trace-Id': SESSION_ID, 'User-Agent': USER_AGENT, 'X-Probe': HEADER_VALUE },
@@ -313,7 +313,7 @@ test('exports no query string, header value or SQL parameter value', { skip }, (
     FAILING_SQL_PARAMETER,
     HEADER_VALUE,
     USER_AGENT,
-    ADMIN_TOKEN,
+    TEST_ACCESS_TOKEN,
     SERVER_KEY,
     INGEST_KEY,
   ]) {
@@ -344,7 +344,7 @@ for (const [name, env] of [
     const before = receiver.received.length;
     const app = await startTestApp(env, `${receiver.url}/fetched-while-off`);
     await fetch(`http://127.0.0.1:${app.port}/api/topics`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'X-Platform': 'sleekdrops' },
+      headers: { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' },
     });
     await app.stop();
 

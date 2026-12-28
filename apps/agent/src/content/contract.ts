@@ -58,6 +58,66 @@ export function todayIn(timeZone: string, now: Date = new Date()): string {
   }).format(now);
 }
 
+/** The hour of the day (0 to 23) the clocks in `timeZone` show at `now`. */
+export function hourIn(timeZone: string, now: Date = new Date()): number {
+  return Number(new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', hour: '2-digit' }).format(now));
+}
+
+/** How far ahead of UTC the clocks in `timeZone` are at `at`, in milliseconds. */
+function zoneOffsetMs(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
+  return wall - Math.floor(at.getTime() / 1000) * 1000;
+}
+
+/** The moment a calendar day (YYYY-MM-DD) begins in `timeZone`, as todayIn tells days apart. */
+export function dayStartsAt(day: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  const midnightUtc = Date.UTC(year, month - 1, date);
+  const guess = midnightUtc - zoneOffsetMs(timeZone, new Date(midnightUtc));
+  return new Date(midnightUtc - zoneOffsetMs(timeZone, new Date(guess)));
+}
+
+/**
+ * The moment the clocks in `timeZone` reach `hour` (0 to 24) on a calendar day
+ * (YYYY-MM-DD). Hour 24 is the next day's midnight. An hour the clocks skip on
+ * a daylight-saving change reads as the first moment after the jump.
+ */
+export function hourStartsAt(day: string, hour: number, timeZone: string): Date {
+  if (hour >= 24) return dayStartsAt(nextCalendarDay(day), timeZone);
+  const [year, month, date] = day.split('-').map(Number);
+  const wallUtc = Date.UTC(year, month - 1, date, hour);
+  const guess = wallUtc - zoneOffsetMs(timeZone, new Date(wallUtc));
+  return new Date(wallUtc - zoneOffsetMs(timeZone, new Date(guess)));
+}
+
+/** The calendar day after `day` (YYYY-MM-DD), whatever zone the day is reckoned in. */
+export function nextCalendarDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, date + 1));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
+}
+
+/** `value`'s canonical IANA name (e.g. "Australia/Melbourne"), or null when it names no time zone. */
+export function canonicalTimeZone(value: string): string | null {
+  try {
+    return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
 /** Today in Australia/Sydney: SleekDrops' day, for the callers that are not yet platform-aware. */
 export function todayInSydney(): string {
   return todayIn('Australia/Sydney');
@@ -449,6 +509,12 @@ export const frontmatterSchema = z.object({
 });
 
 export type Frontmatter = z.infer<typeof frontmatterSchema>;
+
+/** The hero image stored frontmatter carries; null when it carries none that can be published. */
+export function storedHeroImage(frontmatter: Record<string, unknown> | null): string | null {
+  const heroImage = frontmatterSchema.shape.heroImage.safeParse(frontmatter?.heroImage);
+  return heroImage.success ? (heroImage.data ?? null) : null;
+}
 
 /** The hero alt text stored frontmatter carries; null when it carries none. */
 export function storedHeroAlt(frontmatter: Record<string, unknown> | null): string | null {

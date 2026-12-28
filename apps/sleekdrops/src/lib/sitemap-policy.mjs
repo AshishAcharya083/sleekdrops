@@ -34,6 +34,15 @@ export function isIndexableTag(postCount) {
   return postCount >= MIN_TAG_POSTS;
 }
 
+/**
+ * True when the deals index should be indexed: while it lists at least one live
+ * deal. It stays out of the sitemap either way (see `filter` below), since what
+ * it lists changes daily.
+ */
+export function isIndexableDeals(liveDealCount) {
+  return liveDealCount > 0;
+}
+
 /** Same rule as `slugify` in ./format.ts; duplicated because this file is plain ESM. */
 export function slugify(text) {
   return String(text)

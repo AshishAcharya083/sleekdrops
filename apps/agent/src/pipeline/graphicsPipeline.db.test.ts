@@ -188,18 +188,18 @@ const arsenalTiles = (goals: number) => ({
 const footballDraft = [
   graphicBlockMarkdown(footballTakeaways),
   '## Where January transfer window team totals stand',
-  'January transfer window team totals start from where the clubs are now. The window opens on 1 January.[1]',
-  'Arsenal lead the scoring, with Chelsea next.[2]',
+  'January transfer window team totals start from where the clubs are now. The window opens on 1 January.',
+  'Arsenal lead the scoring, with Chelsea next, on the Premier League club stats.',
   graphicBlockMarkdown(goalBars),
   '## What it means for team totals',
-  'A signing needs time to settle. Arsenal start from a high base.[2]',
+  'A signing needs time to settle. Arsenal start from a high base.',
   graphicBlockMarkdown(arsenalTiles(33)),
   'Totals move slowly in the first month of a new signing.',
 ].join('\n\n');
 
 const footballBrief = {
-  seoTitle: 'January transfer window and Premier League team totals',
-  dek: 'What a new striker does to a team total in its first month, from the January transfer window dates and the goals each club has scored so far.',
+  seoTitle: 'January transfer window team totals: a betting guide',
+  dek: 'What a new striker does to team total markets in its first month, from the January transfer window dates and the goals each club has scored so far.',
   slug: 'graphics-pipeline-january-window-totals',
   kind: 'Season guide',
   searchIntent: 'Informational',

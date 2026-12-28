@@ -82,10 +82,10 @@ const canonicalUrl = postCanonicalUrl(post, Astro.site);
               </Fact>
             )
           }
-          <ShareLink url={canonicalUrl} noun={typeLabel.toLowerCase()} />
+          <ShareLink url={canonicalUrl} noun={typeLabel.toLowerCase()} post={post} edition={edition.id} />
         </Masthead>
         <div class="column">
-          <PostBody markdown={post.body} sources={post.sources} slug={post.slug} edition={edition} />
+          <PostBody markdown={post.body} slug={post.slug} edition={edition} />
           <SourceList sources={post.sources} edition={edition} />
           <OfferBoard layout="guide_end" placement="guide_end" edition={edition} sport={post.sport} />
         </div>

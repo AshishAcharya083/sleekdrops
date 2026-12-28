@@ -560,30 +560,51 @@ export function offersMetaSignIn(provider: string): boolean {
   return META_SIGN_IN_PROVIDERS.has(provider);
 }
 
-/** What Meta sent the operator back with. */
-export type MetaCallback =
-  | { kind: 'code'; code: string; state: string }
+/** What an identity provider sent the operator back with. */
+export type OAuthCallback<Code extends { kind: 'code' } = { kind: 'code'; code: string; state: string | null }> =
+  | Code
   | { kind: 'cancelled' }
   | { kind: 'failed'; message: string };
 
-/** Meta's answer when the operator closed the dialog or said no. */
-const META_CANCELLED_ERROR = 'access_denied';
+/** Every provider's answer (Meta's, and Google's through Supabase) when the operator closed the dialog or said no. */
+const CANCELLED_ERROR = 'access_denied';
 
-export const SIGN_IN_CANCELLED = 'Sign-in cancelled';
-
-/** The sign-in Meta sent the operator back with, or null when this page is not its callback. */
-export function readMetaCallback(location: Pick<Location, 'pathname' | 'search'>): MetaCallback | null {
-  if (location.pathname !== META_CALLBACK_PATH) return null;
+/**
+ * The redirect an identity provider sent this page load back with, or null
+ * when the page is not at that provider's callback path. The one parser for
+ * every sign-in the panel starts: each flow passes its own path and the
+ * sentence for a redirect with no code.
+ */
+export function readOAuthCallback(
+  location: Pick<Location, 'pathname' | 'search'>,
+  callbackPath: string,
+  noCodeMessage: string,
+): OAuthCallback | null {
+  if (location.pathname !== callbackPath) return null;
   const params = new URLSearchParams(location.search);
   const error = params.get('error');
-  if (error === META_CANCELLED_ERROR) return { kind: 'cancelled' };
+  if (error === CANCELLED_ERROR) return { kind: 'cancelled' };
   if (error) {
     return { kind: 'failed', message: params.get('error_description') || params.get('error_reason') || error };
   }
   const code = params.get('code');
-  const state = params.get('state');
-  if (code && state) return { kind: 'code', code, state };
-  return { kind: 'failed', message: 'Meta sent you back without a sign-in code.' };
+  if (code) return { kind: 'code', code, state: params.get('state') };
+  return { kind: 'failed', message: noCodeMessage };
+}
+
+/** What Meta sent the operator back with: its code always comes with the agent's state. */
+export type MetaCallback = OAuthCallback<{ kind: 'code'; code: string; state: string }>;
+
+export const SIGN_IN_CANCELLED = 'Sign-in cancelled';
+
+const META_NO_CODE_MESSAGE = 'Meta sent you back without a sign-in code.';
+
+/** The sign-in Meta sent the operator back with, or null when this page is not its callback. */
+export function readMetaCallback(location: Pick<Location, 'pathname' | 'search'>): MetaCallback | null {
+  const callback = readOAuthCallback(location, META_CALLBACK_PATH, META_NO_CODE_MESSAGE);
+  if (callback?.kind !== 'code') return callback;
+  const { code, state } = callback;
+  return state ? { kind: 'code', code, state } : { kind: 'failed', message: META_NO_CODE_MESSAGE };
 }
 
 /** "Not set on the agent: FACEBOOK_APP_ID and FACEBOOK_APP_SECRET. Set both, then restart it." */

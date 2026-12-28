@@ -3,11 +3,11 @@
 // wording repaired (complianceRepair.ts). The assemble stage and an
 // operator's test run of it both go through here, so a test shows the body
 // the pipeline would publish.
-import { type AssembledArticle, runAssembler } from '../agents/assembler.js';
+import { type AssembledArticle, AssemblyValidationError, runAssembler } from '../agents/assembler.js';
 import type { PromptContext } from '../agents/context.js';
 import type { UsageTracker } from '../llm/index.js';
 import { assembleWithRepair, type RepairedAssembly } from './complianceRepair.js';
-import { type CheckedGraphics, checkGraphicsWithRepair } from './graphicRepair.js';
+import { type CheckedGraphics, checkGraphicsWithRepair, graphicFaults } from './graphicRepair.js';
 import type { ArticleRow, ProductOffer } from './types.js';
 
 export interface CheckedAssembly extends RepairedAssembly {
@@ -55,10 +55,18 @@ export async function assembleWithCheckedGraphics(
 
 /**
  * A page that has been through the assembly above, assembled again once words
- * were cut from it. A cut never touches a graphic (content/cuts.ts), so there
- * are none to settle, and nothing is reworded: a repair would write into a page
- * that has been read. A breach is thrown, and the cut is not kept.
+ * were cut from it. Nothing is reworded and no graphic is repaired or dropped:
+ * that would change a page that has been read. A breach is thrown, and the cut
+ * is not kept. A graphic is in breach once a price is cut from its data and its
+ * alt still quotes it.
  */
-export function assembleAfterCuts(ctx: PromptContext, article: ArticleRow, offers: ProductOffer[]): Promise<AssembledArticle> {
+export async function assembleAfterCuts(ctx: PromptContext, article: ArticleRow, offers: ProductOffer[]): Promise<AssembledArticle> {
+  const faults = graphicFaults(ctx, article);
+  if (faults.length > 0) {
+    throw new AssemblyValidationError(
+      faults.map((message) => ({ message, rule: 'graphics', field: 'body', repairable: false, hits: [] })),
+      article.draft_md ?? '',
+    );
+  }
   return runAssembler(ctx, article, offers);
 }

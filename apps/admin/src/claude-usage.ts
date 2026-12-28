@@ -8,6 +8,7 @@
  * this only words them.
  */
 import type { ClaudeUsage, ClaudeUsageWindow } from './api';
+import { formatShare } from './format.ts';
 
 /** The time the line is read at, and the zone it is written in (the browser's, unless a test names one). */
 export interface UsageClock {
@@ -33,10 +34,6 @@ export function usageTime(iso: string, clock: UsageClock): string {
   return `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone }).format(at)} ${time}`;
 }
 
-function percent(share: number): string {
-  return `${Math.round(share * 100)}%`;
-}
-
 function windowPart(label: string, window: ClaudeUsageWindow | null, clock: UsageClock): string | null {
   if (!window) return null;
   if (window.resets_at && new Date(window.resets_at).getTime() <= clock.now.getTime()) {
@@ -44,7 +41,7 @@ function windowPart(label: string, window: ClaudeUsageWindow | null, clock: Usag
   }
   const used =
     window.utilization !== null
-      ? `${percent(window.utilization)} of ${label} window`
+      ? `${formatShare(window.utilization)} of ${label} window`
       : window.status === 'rejected'
         ? `${label} window at its limit`
         : `${label} window`;
@@ -75,7 +72,7 @@ export function claudeUsageNote(usage: ClaudeUsage, clock: UsageClock): string |
   if (usage.check_error) {
     return `The last check brought no reading (${usage.check_error}). Claude stages carry on meanwhile.`;
   }
-  const pause = `Claude stages pause at ${percent(usage.hold_at)} of either window, until it resets.`;
+  const pause = `Claude stages pause at ${formatShare(usage.hold_at)} of either window, until it resets.`;
   if (!usage.read_at) return `Read before the next Claude run, or check now. ${pause}`;
   const from = usage.read_from === 'run' ? 'from a run' : 'by a check';
   return `Read ${from} at ${usageTime(usage.read_at, clock)}. ${pause}`;

@@ -7,6 +7,10 @@ availability — and to catch anything in your context that is stale or wrong.
 Prefer the primary source (a manufacturer's spec page, a retailer's listing, a
 standards body) over any article about it.
 
+read_page cuts a long page short, often before the part you came for. Name what
+you are looking for in its find field and you get the parts of the page that
+mention it instead, with … where something is left out.
+
 A result or page shows the day it was published where that is known. That can be
 the day it first went up, not the day it last changed: an old news story is
 background, but a listing, a fixture or a table of rates can carry an old day

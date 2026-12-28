@@ -266,5 +266,5 @@ them.`,
       complianceFooter: GLOBAL_FOOTER,
     },
   ],
-  advertising: { contact_email: 'imashish083@gmail.com', open_spaces: 'house' },
+  advertising: { contact_email: 'contact@puntergang.com', open_spaces: 'house' },
 };

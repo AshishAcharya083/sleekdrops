@@ -8,7 +8,15 @@ on:
   # Its own event name, so a PeakOdds publish never redeploys SleekDrops.
   repository_dispatch:
     types: [peakodds-content-updated]
+  # promote-release.yml starts this run on main after it promotes a release,
+  # passing the release's tag so the build reports exactly that release.
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: The release this deploy reports, like v0.61.0. Empty names it from the nearest tag.
+        required: false
+        default: ''
+        type: string
 
 # One deploy at a time. A newer run waits rather than cancelling one that is
 # mid-upload, and only the newest waiting run is kept.
@@ -103,6 +111,7 @@ jobs:
         uses: ./.github/actions/release-values
         with:
           environment: production
+          version: ${{ inputs.release_version }}
 
       # With the switch on this deploy reports to the Production analytics
       # environment, so a missing key or host fails it here rather than

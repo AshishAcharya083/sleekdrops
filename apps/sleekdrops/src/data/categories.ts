@@ -4,6 +4,10 @@
  * Used for the category strip on the homepage, the category filter pages,
  * and the footer links. Keep in sync with the `category` enum in
  * src/content/config.ts — typos here fail the build there.
+ *
+ * Mirrors apps/agent/src/platform/sleekdrops/deals.ts (SLEEKDROPS_CATEGORY_SLUGS):
+ * the categories the agent's deal scout may file a deal under. Both sides'
+ * tests pin the same literal list of slugs.
  */
 
 export interface Category {

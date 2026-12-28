@@ -7,14 +7,26 @@
 // cookies. Markup is stripped and the text is capped, because this lands in a
 // model prompt and an uncapped page would eat the context window the evidence
 // needs.
+import { BOT_USER_AGENT } from '../lib/botUserAgent.js';
 import { errorText } from '../lib/errorText.js';
+import { excerpt } from '../lib/excerpt.js';
+import { httpStatusErrorOf } from '../lib/httpStatusError.js';
 import { createLogger } from '../lib/log.js';
+import { productOffers, type ProductOffer } from './productOffer.js';
+import { checkPublicAddress, checkRedirectedTo, fetchPublic, type PublicAddressDeps } from './publicAddress.js';
 import { type WebAccess, webAccess } from './webAccess.js';
+import { notePage } from './webUse.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_HTML_BYTES = 2_000_000;
-const MAX_TEXT_CHARS = 12_000;
-const TRUNCATED_NOTE = `\n\n[truncated at ${MAX_TEXT_CHARS} characters]`;
+/** How much of a page is returned to be shown as it is. */
+export const PAGE_TEXT_CHARS = 12_000;
+/** Practically all of it, for a caller that picks its parts: few pages hold more text. */
+const WHOLE_PAGE_CHARS = 60_000;
+/** How much of a note on a page is quoted. */
+const NOTE_CHARS = 300;
+/** A heading's opening tag, with the breaks and tags before its first word. */
+const HEADING_OPENS = /<h([1-6])(?=[\s>])[^<>]*>(?:\s|<(?!\/h)[^<>]*>)*/gi;
 
 const log = createLogger('webpage');
 
@@ -28,9 +40,19 @@ export interface PageRead {
   readAt: string;
 }
 
-export interface PageReadDeps {
+/** A page for a caller that picks its parts (lib/passages.ts). */
+export interface WholePage extends PageRead {
+  /** What to say of the page whichever parts are picked: that it was cut, or may be incomplete. */
+  notes?: string[];
+}
+
+/** A product page with the offers its markup states beside its text. */
+export interface OfferPage extends PageRead {
+  offers: ProductOffer[];
+}
+
+export interface PageReadDeps extends PublicAddressDeps {
   webAccess?: WebAccess;
-  fetch?: typeof fetch;
   now?: () => number;
 }
 
@@ -76,6 +98,8 @@ export function htmlToText(html: string): { title: string; text: string } {
     // Whole elements whose contents are never prose.
     .replace(/<(script|style|noscript|svg|template|iframe)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    // A heading keeps its rank, which tells what stands under it from what stands under the next.
+    .replace(HEADING_OPENS, (_tag, level: string) => `\n${'#'.repeat(Number(level))} `)
     // Block boundaries become line breaks so headings don't fuse into the body.
     .replace(/<\/(p|div|section|article|h[1-6]|li|tr|br)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -99,6 +123,59 @@ function decodeTitle(raw: string): string {
  * claim checked out.
  */
 export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promise<PageRead> {
+  const { notes, ...page } = await fetchPage(url, PAGE_TEXT_CHARS, deps);
+  return { ...page, text: [page.text, ...inBrackets(notes)].join('\n\n') };
+}
+
+/** The same for a caller that picks its parts: practically the whole page, with its notes apart from its text. */
+export async function fetchWholePage(url: string, deps: PageReadDeps = {}): Promise<WholePage> {
+  return fetchPage(url, WHOLE_PAGE_CHARS, deps);
+}
+
+/**
+ * Read a product page for its price: its text and the offers its markup
+ * states. Always read directly, by the agent itself, now: the offers are in
+ * the markup web access does not return, and web access answers from pages it
+ * keeps for hours, where a price has to be read today. A page that answers
+ * with an HTTP error throws HttpStatusError carrying its status.
+ */
+export async function fetchOfferPage(url: string, deps: PageReadDeps = {}): Promise<OfferPage> {
+  let hasText = false;
+  try {
+    const parsed = await checkedPageUrl(url, deps);
+    const { url: readUrl, html } = await readHtml(parsed, deps);
+    const { title, text } = htmlToText(html);
+    hasText = text.trim() !== '';
+    return {
+      url: readUrl.toString(),
+      title,
+      text: text.slice(0, WHOLE_PAGE_CHARS),
+      readAt: new Date((deps.now ?? Date.now)()).toISOString(),
+      offers: productOffers(html),
+    };
+  } finally {
+    notePage(hasText);
+  }
+}
+
+/** A page's notes as they are shown behind its text. */
+export function inBrackets(notes: WholePage['notes'] = []): string[] {
+  return notes.map((note) => `[${excerpt(note, NOTE_CHARS)}]`);
+}
+
+async function fetchPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
+  let hasText = false;
+  try {
+    const page = await readPublicPage(url, maxChars, deps);
+    hasText = page.text.trim() !== '';
+    return page;
+  } finally {
+    notePage(hasText);
+  }
+}
+
+/** The address of a page that may be read: a web URL whose host is public. */
+async function checkedPageUrl(url: string, deps: PublicAddressDeps): Promise<URL> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -108,57 +185,92 @@ export async function fetchPageText(url: string, deps: PageReadDeps = {}): Promi
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`only http(s) URLs can be read, got ${parsed.protocol}`);
   }
+  await checkPublicAddress(parsed, deps);
+  return parsed;
+}
+
+async function readPublicPage(url: string, maxChars: number, deps: PageReadDeps): Promise<WholePage> {
+  // Before either reader: web access would read an internal address on its own network.
+  const parsed = await checkedPageUrl(url, deps);
 
   const client = deps.webAccess ?? webAccess;
-  const fromService = client.ready() ? await readThroughWebAccess(client, parsed) : null;
-  const page = fromService ?? (await readDirectly(parsed, deps.fetch ?? fetch));
+  const fromService = client.ready() ? await readThroughWebAccess(client, parsed, maxChars, deps) : null;
+  const page = fromService ?? (await readDirectly(parsed, maxChars, deps));
   return { readAt: new Date((deps.now ?? Date.now)()).toISOString(), ...page };
 }
 
-/** A page as one of the two readers returns it: without a time of its own it was read just now. */
-type ReadText = Omit<PageRead, 'readAt'> & Partial<Pick<PageRead, 'readAt'>>;
+/**
+ * What tells the product a page is about, or null while web access is not there
+ * to ask. It alone can tell, so there is no direct read to fall back on.
+ */
+export function productReader(deps: PageReadDeps = {}): WebAccess['readProduct'] | null {
+  const client = deps.webAccess ?? webAccess;
+  if (!client.ready()) return null;
+  return async (url) => {
+    await checkPublicAddress(new URL(url), deps);
+    return client.readProduct(url);
+  };
+}
 
-async function readThroughWebAccess(client: WebAccess, url: URL): Promise<ReadText | null> {
-  const answer = await client.readPage(url.toString(), MAX_TEXT_CHARS).catch((err: unknown) => {
+/** A page as one of the two readers returns it: without a time of its own it was read just now. */
+type ReadText = Omit<WholePage, 'readAt'> & Partial<Pick<WholePage, 'readAt'>>;
+
+const cutAt = (maxChars: number) => `truncated at ${maxChars} characters`;
+
+async function readThroughWebAccess(
+  client: WebAccess,
+  url: URL,
+  maxChars: number,
+  deps: PublicAddressDeps,
+): Promise<ReadText | null> {
+  const answer = await client.readPage(url.toString(), maxChars).catch((err: unknown) => {
     log.warn('web access page read failed; reading the page directly', { host: url.hostname, error: errorText(err) });
     return null;
   });
   if (!answer) return null;
   if ('unreadable' in answer) throw new Error(answer.unreadable);
   const { content, truncated, warnings, ...page } = answer.page;
-  const notes = warnings.map((warning) => `\n\n[${warning}]`).join('');
-  return { ...page, text: content + notes + (truncated ? TRUNCATED_NOTE : '') };
+  // Web access follows a page's redirects on its own, so where it ended up is checked after.
+  if (URL.canParse(page.url)) await checkRedirectedTo(new URL(page.url), deps);
+  return { ...page, text: content, notes: truncated ? [...warnings, cutAt(maxChars)] : warnings };
 }
 
-async function readDirectly(parsed: URL, request: typeof fetch): Promise<ReadText> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await request(parsed.toString(), {
-      signal: controller.signal,
-      redirect: 'follow',
+async function readDirectly(parsed: URL, maxChars: number, deps: PublicAddressDeps): Promise<ReadText> {
+  const { url, html } = await readHtml(parsed, deps);
+  const { title, text } = htmlToText(html);
+  return {
+    url: url.toString(),
+    title,
+    text: text.slice(0, maxChars),
+    notes: text.length > maxChars ? [cutAt(maxChars)] : [],
+  };
+}
+
+/** A page's markup, read by the agent itself through the public-address guard, and where it came from. */
+async function readHtml(parsed: URL, deps: PublicAddressDeps): Promise<{ url: URL; html: string }> {
+  const { response: res, url } = await fetchPublic(
+    parsed,
+    {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; SleekDropsBot/1.0; +https://sleekdrops.com)',
+        'User-Agent': BOT_USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
       },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${parsed.hostname}`);
-
-    const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
-    if (contentType && !/^text\/|\+xml$|^application\/(xhtml|xml|json)$/.test(contentType)) {
-      throw new Error(`${parsed.hostname} served ${contentType}, which has no text to read`);
-    }
-
-    const body = await res.arrayBuffer();
-    const html = Buffer.from(body.byteLength > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body)
-      .toString('utf8');
-    const { title, text } = htmlToText(html);
-    return {
-      url: res.url || parsed.toString(),
-      title,
-      text: text.length > MAX_TEXT_CHARS ? text.slice(0, MAX_TEXT_CHARS) + TRUNCATED_NOTE : text,
-    };
-  } finally {
-    clearTimeout(timer);
+    },
+    deps,
+  );
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw httpStatusErrorOf(parsed.hostname, 'page read', res.status, '');
   }
+
+  const contentType = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+  if (contentType && !/^text\/|\+xml$|^application\/(xhtml|xml|json)$/.test(contentType)) {
+    throw new Error(`${parsed.hostname} served ${contentType}, which has no text to read`);
+  }
+
+  const body = await res.arrayBuffer();
+  const html = Buffer.from(body.byteLength > MAX_HTML_BYTES ? body.slice(0, MAX_HTML_BYTES) : body)
+    .toString('utf8');
+  return { url, html };
 }

@@ -6,10 +6,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { withEnv } from '../lib/testEnv.js';
-import { call, TEST_ADMIN_TOKEN } from './testClient.js';
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 import { poolSkip } from '../db/testProbe.js';
-
-process.env.ADMIN_TOKEN = TEST_ADMIN_TOKEN;
 
 const { pool, q, withTransaction } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -27,7 +25,7 @@ import type { SocialProvider } from '../distribution/types.js';
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-const app = createApp();
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
 
 // The reply fields these tests read, as each route's contract states them.
 interface ErrorReply {
@@ -42,6 +40,7 @@ interface PlatformsReply {
     id: string;
     monetisation: string;
     distribution_enabled: boolean;
+    deals_enabled: boolean;
     site_url: string | null;
     links: { production: SiteLinkReply; development: SiteLinkReply };
   }>;
@@ -232,6 +231,8 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
       },
       // No distribution_enabled row: off.
       distribution_enabled: false,
+      // A betting site offers no deals.
+      deals_enabled: false,
       categories: ['AFL', 'NRL'],
       post_types: ['preview', 'guide'],
       editions: [
@@ -242,6 +243,7 @@ test('GET /api/platforms lists every platform and its editions without X-Platfor
     const sleekdrops = body.platforms.find((p) => p.id === SLEEKDROPS);
     assert.equal(sleekdrops?.monetisation, 'amazon');
     assert.equal(sleekdrops?.distribution_enabled, true);
+    assert.equal(sleekdrops?.deals_enabled, true);
   });
 });
 

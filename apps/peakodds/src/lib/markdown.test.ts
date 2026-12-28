@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { citedTextHtml, graphicSourcesHtml, renderBody, renderMarkdown, sourceAnchorId, splitCitations, type BodySegment } from './markdown.ts';
-import type { PostSource } from './posts.ts';
+import { citedTextHtml, graphicSourcesHtml, renderBody, renderMarkdown, type BodySegment } from './markdown.ts';
 
 test('a GitHub-flavoured picks table renders as an HTML table', async () => {
   const html = await renderMarkdown(
@@ -19,58 +18,61 @@ test('a GitHub-flavoured picks table renders as an HTML table', async () => {
   assert.match(html, /<td>1\.85<\/td>/);
 });
 
-test('a citation marker for one of the post’s sources links to its row in the sources list', async () => {
-  const html = await renderMarkdown('Chasing sides scored 4.1 more runs.[2]', { sourceCount: 3 });
+test('every citation marker leaves the body with the space before it, in range or not', async () => {
+  const html = await renderMarkdown(
+    ['Chasing sides scored 4.1 more runs.[2] The toss mattered less [1][3].', '', '- A figure we no longer list [5], then more.', '', '[0] is no source and [999] is none either.'].join('\n'),
+  );
   assert.equal(
     html,
-    '<p>Chasing sides scored 4.1 more runs.<sup class="citation"><a href="#source-2" aria-label="Source 2" data-citation="2">[2]</a></sup></p>',
+    [
+      '<p>Chasing sides scored 4.1 more runs. The toss mattered less.</p>',
+      '<ul>',
+      '<li>A figure we no longer list, then more.</li>',
+      '</ul>',
+      '<p> is no source and is none either.</p>',
+    ].join('\n'),
   );
 });
 
-test('a marker with no matching source, or in code or a link, stays plain text', async () => {
+test('a bracketed number in code, keyboard text, sample output or a link, or of four digits, stays as written', async () => {
   const html = await renderMarkdown(
-    'A figure we no longer list.[5] See `items[1]` and [the rule [1]](https://example.com/rule).',
-    { sourceCount: 2 },
+    'See `items[1]`, <kbd>F[2]</kbd>, <samp>out[3]</samp> and [the rule [1]](https://example.com/rule) from [2026].\n\n```\nscores[4] = 9\n```',
   );
-  assert.doesNotMatch(html, /citation/);
-  assert.match(html, /no longer list\.\[5\]/);
-  assert.match(html, /<code>items\[1\]<\/code>/);
-  assert.match(html, /<a href="https:\/\/example\.com\/rule">the rule \[1\]<\/a>/);
+  assert.equal(
+    html,
+    [
+      '<p>See <code>items[1]</code>, <kbd>F[2]</kbd>, <samp>out[3]</samp> and <a href="https://example.com/rule">the rule [1]</a> from [2026].</p>',
+      '<pre><code>scores[4] = 9',
+      '</code></pre>',
+    ].join('\n'),
+  );
 });
 
-test('a post with no sources keeps every bracketed number as written', async () => {
-  assert.equal(await renderMarkdown('An aside [1] nobody cited.'), '<p>An aside [1] nobody cited.</p>');
+test('markers go around emphasis and in table cells as they do in a paragraph', async () => {
+  const html = await renderMarkdown(['**Swans by 12** [3], at home.', '', '| Market | Price |', '| --- | --- |', '| Head to head [1] | 1.85 [2] |'].join('\n'));
+  assert.match(html, /<p><strong>Swans by 12<\/strong>, at home\.<\/p>/);
+  assert.match(html, /<td>Head to head<\/td>/);
+  assert.match(html, /<td>1\.85<\/td>/);
 });
 
-// [repo.mirrored-code]: apps/sleekdrops/src/lib/rehype-citations.test.ts pins
-// the SleekDrops copy of splitCitations to these same examples, so a change to
-// either copy fails until both agree. A number is a citation link to that
-// source, a string is text, and null means the text is left untouched.
-const CITATION_EXAMPLES: readonly [string, number, readonly (string | number)[] | null][] = [
-  ['Both agree.[1] And the third.[3] End.', 3, ['Both agree.', 1, ' And the third.', 3, ' End.']],
-  ['[1][2]', 2, [1, 2]],
-  ['Owners disagree.[4]', 1, null],
-  ['[0] is not a source, [12] is.', 12, ['[0] is not a source, ', 12, ' is.']],
-  ['A year [2026] is never a marker.', 999, null],
-  ['No markers here at all.', 4, null],
+// [repo.mirrored-code]: apps/sleekdrops/src/lib/rehype-citations.test.ts runs
+// these same examples through the SleekDrops copy of the marker grammar, which
+// links a marker for one of the post's sources. Here every marker is taken out
+// with the space before it. Keep both tables identical: a change to either
+// copy's grammar fails until both agree. In the linked column a number is a
+// citation link to that source, a string is text, and null means untouched.
+const CITATION_EXAMPLES: readonly { value: string; sourceCount: number; linked: readonly (string | number)[] | null; stripped: string }[] = [
+  { value: 'Both agree.[1] And the third.[3] End.', sourceCount: 3, linked: ['Both agree.', 1, ' And the third.', 3, ' End.'], stripped: 'Both agree. And the third. End.' },
+  { value: '[1][2]', sourceCount: 2, linked: [1, 2], stripped: '' },
+  { value: 'Owners disagree.[4]', sourceCount: 1, linked: null, stripped: 'Owners disagree.' },
+  { value: '[0] is not a source, [12] is.', sourceCount: 12, linked: ['[0] is not a source, ', 12, ' is.'], stripped: ' is not a source, is.' },
+  { value: 'Runs per over rose [2].', sourceCount: 2, linked: ['Runs per over rose ', 2, '.'], stripped: 'Runs per over rose.' },
+  { value: 'A year [2026] is never a marker.', sourceCount: 999, linked: null, stripped: 'A year [2026] is never a marker.' },
+  { value: 'No markers here at all.', sourceCount: 4, linked: null, stripped: 'No markers here at all.' },
 ];
 
-test('splitCitations matches the SleekDrops copy on the shared examples', () => {
-  for (const [value, sourceCount, expected] of CITATION_EXAMPLES) {
-    const split = splitCitations(value, sourceCount);
-    const shape = split?.map((node) => {
-      if (node.type === 'text') return node.value;
-      const link = node.children?.[0];
-      assert.equal(node.tagName, 'sup');
-      assert.deepEqual(node.properties, { className: ['citation'] });
-      const number = Number(link?.properties?.['data-citation']);
-      assert.deepEqual(link?.properties, { href: `#${sourceAnchorId(number)}`, 'aria-label': `Source ${number}`, 'data-citation': String(number) });
-      assert.deepEqual(link?.children, [{ type: 'text', value: `[${number}]` }]);
-      return number;
-    });
-    assert.deepEqual(shape ?? null, expected, value);
-  }
-  assert.equal(sourceAnchorId(3), 'source-3');
+test('graphic text loses its markers on the examples shared with the SleekDrops copy', () => {
+  for (const { value, stripped } of CITATION_EXAMPLES) assert.equal(citedTextHtml(value), stripped, value);
 });
 
 // ------------------------------------------------------------ graphic blocks
@@ -103,7 +105,7 @@ const graphicFence = (block: unknown): string => fenced(JSON.stringify(block));
 
 async function renderWithWarnings(markdown: string): Promise<{ segments: readonly BodySegment[]; warnings: string[] }> {
   const warnings: string[] = [];
-  const segments = await renderBody(markdown, { slug: 'january-window', sourceCount: 1 }, { warn: (message) => warnings.push(message) });
+  const segments = await renderBody(markdown, { slug: 'january-window' }, { warn: (message) => warnings.push(message) });
   return { segments, warnings };
 }
 
@@ -114,13 +116,20 @@ test('a valid block of every drawn type becomes a graphic segment where it sat i
     assert.deepEqual(
       segments.map((segment) => (segment.kind === 'html' ? segment.html : segment.graphic.type)),
       [
-        '<p>Before.<sup class="citation"><a href="#source-1" aria-label="Source 1" data-citation="1">[1]</a></sup></p>',
+        '<p>Before.</p>',
         type,
         '<p>After.</p>',
       ],
       type,
     );
   }
+});
+
+test('a graphic block reaches its renderer exactly as written, markers and all', async () => {
+  const block = { ...DRAWN_BLOCKS['bar-chart'], data: { unit: '%', bars: [{ label: 'Full match [1]', value: 9.1 }, { label: 'Plays 45', value: 4.5 }] } };
+  const { segments } = await renderWithWarnings(['Before [1].', '', graphicFence(block)].join('\n'));
+  assert.equal(segments[0].kind === 'html' && segments[0].html, '<p>Before.</p>');
+  assert.deepEqual(segments[1].kind === 'graphic' && segments[1].graphic.data, block.data);
 });
 
 test('a block with bad JSON, a schema failure or an unknown type is left out with one warning each', async () => {
@@ -163,30 +172,15 @@ test('renderMarkdown strips every graphic block, valid or not, and never shows o
   assert.equal(html, '<p>Text.</p>\n<p>More.</p>');
 });
 
-test('graphic text is escaped and its citation markers link as they do in prose', () => {
-  assert.equal(
-    citedTextHtml('Fewer <b>goals</b> & "shots".[2] [9]', 2),
-    'Fewer &lt;b&gt;goals&lt;/b&gt; &amp; &quot;shots&quot;.<sup class="citation"><a href="#source-2" aria-label="Source 2" data-citation="2">[2]</a></sup> [9]',
-  );
-  assert.equal(citedTextHtml('No sources [1]', 0), 'No sources [1]');
+test('graphic text is escaped and loses its citation markers as prose does', () => {
+  assert.equal(citedTextHtml('Fewer <b>goals</b> & "shots".[2] [9]'), 'Fewer &lt;b&gt;goals&lt;/b&gt; &amp; &quot;shots&quot;.');
 });
 
-test('a graphic source cites the post source with its address, or links its own address when the post does not list it', () => {
-  const postSources: PostSource[] = [
-    { url: 'https://www.premierleague.com/transfers', publisher: 'Premier League', date: null },
-    { url: 'https://theanalyst.com/x', publisher: 'Opta Analyst', date: '2026-12' },
-  ];
+test('a graphic source links its label to its own address, never with a marker', () => {
   assert.equal(
-    graphicSourcesHtml(
-      [
-        { label: 'Opta', url: 'https://theanalyst.com/x' },
-        { label: 'IFAB <Laws>', url: 'https://www.theifab.com/laws' },
-        { label: 'PunterGang' },
-      ],
-      postSources,
-    ),
+    graphicSourcesHtml([{ label: 'Opta [2]', url: 'https://theanalyst.com/x' }, { label: 'IFAB <Laws>', url: 'https://www.theifab.com/laws' }, { label: 'PunterGang [1]' }]),
     [
-      'Opta<sup class="citation"><a href="#source-2" aria-label="Source 2" data-citation="2">[2]</a></sup>',
+      '<a href="https://theanalyst.com/x" target="_blank" rel="nofollow noopener noreferrer">Opta<span class="visually-hidden"> (opens in a new tab)</span></a>',
       '<a href="https://www.theifab.com/laws" target="_blank" rel="nofollow noopener noreferrer">IFAB &lt;Laws&gt;<span class="visually-hidden"> (opens in a new tab)</span></a>',
       'PunterGang',
     ].join(', '),

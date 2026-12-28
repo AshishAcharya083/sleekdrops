@@ -9,6 +9,7 @@ import {
   graphicBlocks,
   graphicMenuText,
   graphicProblems,
+  graphicTexts,
   graphicTypesFor,
   graphicTypesOffered,
   graphicTypesOn,
@@ -25,6 +26,7 @@ import {
   SURFACE_SPORTS,
   SURFACES,
   rewriteGraphicBlocks,
+  rewriteGraphicTexts,
   takeawaysAsList,
 } from './graphics.js';
 import type { GraphicCheckContext, GraphicEvidence, GraphicPlatform } from './graphics.js';
@@ -699,6 +701,91 @@ test('a graphic left open is replaced up to the blank line that ends its JSON, n
     '',
     'The rest of the piece.',
   ].join('\n'));
+});
+
+test("a graphic's words are its title, its text version and what its data prints", () => {
+  assert.deepEqual(graphicTexts(TWO_BLOCKS), [
+    takeaways.title,
+    takeaways.alt,
+    ...takeaways.data.points,
+    worm.title,
+    worm.alt,
+    'Over',
+    'Team A',
+    'Team B',
+    'Wicket',
+  ]);
+  assert.deepEqual(graphicTexts(fenced({ ...takeaways, type: 'pie-chart' })), [], 'a graphic no site draws prints nothing');
+});
+
+/** What a page with this one graphic keeps of it once these texts are cut; null when the graphic went. */
+function withoutTexts(graphic: unknown, ...texts: string[]): unknown {
+  const body = rewriteGraphicTexts(`Before.\n\n${fenced(graphic)}\n\nAfter.`, (printed) => (texts.includes(printed) ? '' : undefined));
+  assert.match(body, /^Before\.\n\n[^]*After\.$/);
+  const [block] = graphicBlocks(body);
+  return block ? JSON.parse(block.json ?? '') : null;
+}
+
+test('a text is changed where it stands, and the rest of the page is left as written', () => {
+  const [marker] = worm.data.markers;
+  const renamed = { ...worm, data: { ...worm.data, markers: [{ ...marker, label: 'Out' }] } };
+  assert.equal(
+    rewriteGraphicTexts(TWO_BLOCKS, (printed) => (printed === 'Wicket' ? 'Out' : undefined)),
+    TWO_BLOCKS.replace(fenced(worm), graphicBlockMarkdown(renamed)),
+  );
+  assert.equal(rewriteGraphicTexts(TWO_BLOCKS, () => undefined), TWO_BLOCKS);
+  const unknown = fenced({ ...takeaways, type: 'pie-chart' });
+  assert.equal(rewriteGraphicTexts(unknown, () => ''), unknown, 'a graphic no site draws is not touched');
+});
+
+test('a text that is cut takes along only what cannot do without it', () => {
+  const tiles = PUNTERGANG_BLOCKS['stat-tiles'];
+  const [wins, points] = tiles.data.tiles;
+  const noteless = { label: points.label, value: points.value, unit: points.unit };
+  assert.deepEqual(withoutTexts(tiles, 'Home and away'), { ...tiles, data: { tiles: [wins, noteless] } });
+  assert.deepEqual(withoutTexts(tiles, 'Points a game'), { ...tiles, data: { tiles: [wins] } }, 'a tile goes with its label');
+  assert.deepEqual(withoutTexts(tiles, 'Wins', 'Home and away'), { ...tiles, data: { tiles: [noteless] } });
+  assert.deepEqual(withoutTexts(tiles, 'pts'), { ...tiles, data: { tiles: [wins] } }, 'a unit goes with the figure it measures');
+
+  const steps = PUNTERGANG_BLOCKS.steps;
+  const three = { ...steps, data: { steps: [...steps.data.steps, { label: 'Clubs file their lists', when: '3 February' }] } };
+  assert.deepEqual(withoutTexts(three, 'Window opens', '1 January', '3 February'), {
+    ...steps,
+    data: { steps: [steps.data.steps[1], { label: 'Clubs file their lists' }] },
+  });
+
+  const [battery] = specs.data.rows;
+  const twoRows = { ...specs, data: { ...specs.data, rows: [battery, { label: 'Weight', values: ['640 g', '900 g'] }] } };
+  assert.deepEqual(withoutTexts(twoRows, '900 g'), specs, 'a row has a value for every product or goes');
+  const rows = twoRows.data.rows.map(({ label, values: [splash, wave] }) => ({ label, values: [splash, 'Unknown', wave] }));
+  const [splash, wave] = specs.data.products;
+  const threeProducts = { ...twoRows, data: { products: [splash, 'Drift', wave], rows } };
+  assert.deepEqual(withoutTexts(threeProducts, 'Drift'), twoRows, 'a product takes its value out of every row');
+
+  assert.deepEqual(withoutTexts(worm, 'Wicket'), { ...worm, data: { ...worm.data, markers: [] } });
+  const [dot, second, wicket] = pitchMap.data.marks;
+  assert.deepEqual(withoutTexts(pitchMap, 'Dot'), { ...pitchMap, data: { ...pitchMap.data, marks: [wicket] } });
+  assert.deepEqual(withoutTexts(pitchMap, 'Wicket', 'Bowled'), { ...pitchMap, data: { ...pitchMap.data, marks: [dot, second] } });
+});
+
+test('a graphic goes with a text it is nothing without', () => {
+  for (const graphic of [takeaways, worm, specs, snapshot]) {
+    assert.equal(withoutTexts(graphic, graphic.title), null, `the title of ${graphic.type}`);
+    assert.equal(withoutTexts(graphic, graphic.alt), null, `the text version of ${graphic.type}`);
+  }
+  assert.equal(withoutTexts(takeaways, takeaways.data.points[0]), null, 'one point is no list');
+  assert.equal(withoutTexts(specs, '12 h'), null, 'its only row');
+  assert.equal(withoutTexts(specs, 'Splash'), null, 'one product is no comparison');
+  assert.equal(withoutTexts(bars, 'runs'), null, 'the unit of every bar');
+  const oneTile = { ...PUNTERGANG_BLOCKS['stat-tiles'], data: { tiles: [{ label: 'Points a game', value: 82, unit: 'pts' }] } };
+  assert.equal(withoutTexts(oneTile, 'pts'), null, 'the unit of its only tile');
+  const unmarked = { ...worm, data: { ...worm.data, markers: [] } };
+  assert.equal(withoutTexts(unmarked, 'Team B'), null, 'a chart of two sides says something else with one');
+  const sum = PUNTERGANG_BLOCKS['worked-example'];
+  const longer = { ...sum, data: { ...sum.data, lines: [...sum.data.lines, { label: 'Less the stake', working: '$18.50 − $10' }] } };
+  assert.equal(withoutTexts(longer, 'Less the stake'), null, 'a sum without one of its lines is wrong');
+  const points = [...takeaways.data.points, 'A third point.'];
+  assert.equal(withoutTexts({ ...takeaways, data: { points } }, points[0], points[2]), null, 'either point can go, not both');
 });
 
 test("an edit to the prose never reaches a graphic's JSON", () => {

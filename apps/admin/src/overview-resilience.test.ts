@@ -1,6 +1,6 @@
 /**
  * The Overview tab used to return early on any poll error, so a single failed
- * 4s poll - a transient 500, or a 401 after the admin token was cleared - threw
+ * 4s poll - a transient 500, or a 401 after the sign-in ended - threw
  * away the payload it had just rendered and left the operator's landing screen
  * as one banner. Every other tab already rendered the banner above the data it
  * was holding.
@@ -108,6 +108,8 @@ test('every polling tab is covered by that guarantee', () => {
     [
       'BettingLinks.tsx',
       'Channels.tsx',
+      'ClaudeTokenPool.tsx',
+      'Deals.tsx',
       'Offers.tsx',
       'Overview.tsx',
       'Pipeline.tsx',

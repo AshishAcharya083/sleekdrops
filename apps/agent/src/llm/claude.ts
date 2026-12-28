@@ -13,15 +13,17 @@
 //                  evidence and answers from it.
 //   verifying    — `search: true`. The model gets live web search and a page
 //                  reader (llm/searchTools.ts) and several turns to use them
-//                  before it answers. Only the stages that check facts ask for
-//                  this; the writer and editor never do.
+//                  before it answers. Every stage agent asks for this; the
+//                  outliner, writer and editor also get record_fact
+//                  (`recordFacts`), which adds a fact from a page they read to
+//                  the research.
 //
 // Isolation is deliberate in both shapes: no built-in tools, no filesystem
 // settings, no MCP config beyond the one server we pass, and a cwd outside any
 // repo — so a CLAUDE.md or a ~/.claude/settings.json on the host can never
 // change what a published article says.
 import { tmpdir } from 'node:os';
-import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { config } from '../config.js';
 import { withDeadline } from '../lib/deadline.js';
 import {
@@ -31,8 +33,8 @@ import {
   resetFromLimitText,
   type RateLimitInfo,
 } from './claudeUsage.js';
-import { VERIFY_TOOLS, verificationServer } from './searchTools.js';
-import type { AuthMode, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
+import { FACT_FINDING_TOOLS, VERIFY_TOOLS, verificationServer } from './searchTools.js';
+import type { AuthMode, ChatImage, ChatOptions, CredentialSource, LlmResult, LlmSettings } from './index.js';
 
 /**
  * Turn budget when search is on. Generous enough for a handful of searches and
@@ -53,6 +55,13 @@ const SEARCH_MAX_TURNS = 24;
  * so the only thing extra turns buy is the model finishing its sentence.
  */
 const SINGLE_SHOT_MAX_TURNS = 6;
+
+/**
+ * The most one reply may run to, its thinking included. Left to itself the CLI
+ * stops a reply at 32,000, and the edit of a long article with graphics gets
+ * there.
+ */
+const MAX_OUTPUT_TOKENS = 64_000;
 
 /**
  * Wall-clock allowance for one call.
@@ -131,7 +140,7 @@ export const CLAUDE_NOT_CONFIGURED =
  * when the caller actually asked to verify something.
  */
 export function queryOptions(
-  opts: Pick<ChatOptions, 'system' | 'search'>,
+  opts: Pick<ChatOptions, 'system' | 'search' | 'recordFacts'>,
   model: string,
   env: Record<string, string>,
 ) {
@@ -143,12 +152,43 @@ export function queryOptions(
     // beyond the search server below.
     tools: [],
     ...(opts.search
-      ? { mcpServers: { verify: verificationServer() }, allowedTools: VERIFY_TOOLS }
+      ? {
+          mcpServers: { verify: verificationServer({}, { recordFacts: opts.recordFacts }) },
+          allowedTools: opts.recordFacts ? FACT_FINDING_TOOLS : VERIFY_TOOLS,
+        }
       : { allowedTools: [] }),
     strictMcpConfig: true,
     settingSources: [], // ignore ~/.claude and any project settings
-    env,
+    env: { ...env, CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(MAX_OUTPUT_TOKENS) },
     cwd: tmpdir(), // keep the CLI away from any repo's CLAUDE.md/settings
+  };
+}
+
+/**
+ * What a run is asked. The SDK takes a picture only as message content, so a
+ * prompt with pictures goes in as a stream of one message.
+ */
+export function claudePrompt(text: string, images: readonly ChatImage[] = []): string | AsyncIterable<SDKUserMessage> {
+  return images.length === 0 ? text : messageWithImages(text, images);
+}
+
+async function* messageWithImages(text: string, images: readonly ChatImage[]): AsyncGenerator<SDKUserMessage> {
+  yield {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.flatMap(({ label, jpeg }) => [
+          { type: 'text' as const, text: label },
+          {
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: jpeg.toString('base64') },
+          },
+        ]),
+        { type: 'text', text },
+      ],
+    },
   };
 }
 
@@ -176,6 +216,36 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
 }
 
 /**
+ * Anthropic refused the credential the run signed in with (HTTP 401 or 403).
+ * Worded as any other error the run returned; the class is what lets chat()
+ * skip a refused pool token instead of retrying on it.
+ */
+export class ClaudeCredentialRejectedError extends Error {
+  override readonly name = 'ClaudeCredentialRejectedError';
+
+  constructor(
+    readonly httpStatus: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function isClaudeCredentialRejected(err: unknown): err is ClaudeCredentialRejectedError {
+  return (
+    err instanceof ClaudeCredentialRejectedError || (err instanceof Error && err.name === 'ClaudeCredentialRejectedError')
+  );
+}
+
+/** An answer that came in more than one message, of which a run's result has only the last. */
+export class EngineAnswerCutError extends Error {
+  override readonly name = 'EngineAnswerCutError';
+  constructor() {
+    super('Claude engine had its answer cut off at its output limit');
+  }
+}
+
+/**
  * Read one run's messages to its answer. Split out of claudeChat so the
  * stream's handling, the usage limit above all, can be driven by a test
  * without a credential or a CLI.
@@ -186,6 +256,11 @@ function usageLimit(info: RateLimitInfo | null, text: string | null): ClaudeUsag
  * subscription's usage limit - the run's last rate-limit reading said
  * rejected, or the text says the limit was hit - it is a ClaudeUsageLimitError
  * carrying the reset, so the work can wait for it rather than fail.
+ *
+ * A reply that meets the output limit is finished by the CLI in a second
+ * message, and the run's `result` is then that message alone: an edit once put
+ * the last nine tokens of an article in place of the article. An answer in more
+ * than one message is therefore an EngineAnswerCutError, and chat() asks again.
  */
 export async function readClaudeRun(
   messages: AsyncIterable<SDKMessage>,
@@ -193,11 +268,19 @@ export async function readClaudeRun(
 ): Promise<LlmResult> {
   let limit: RateLimitInfo | null = null;
   const limitMet = () => isAtLimit(limit?.status);
+  /** The messages the answer is in: those with text since the last tool call. */
+  const answeredIn = new Set<string>();
   try {
     for await (const message of messages) {
       if (message.type === 'rate_limit_event') {
         limit = message.rate_limit_info;
         run.hooks?.onRateLimit?.(message.rate_limit_info);
+        continue;
+      }
+      if (message.type === 'assistant') {
+        const { id, content } = message.message;
+        if (content.some((block) => block.type === 'tool_use')) answeredIn.clear();
+        else if (content.some((block) => block.type === 'text')) answeredIn.add(id);
         continue;
       }
       if (message.type !== 'result') continue;
@@ -212,9 +295,14 @@ export async function readClaudeRun(
       if (message.is_error) {
         if (limitMet() || isUsageLimitText(message.result)) throw usageLimit(limit, message.result);
         const status = message.api_error_status ? ` (HTTP ${message.api_error_status})` : '';
-        throw new Error(`Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`);
+        const text = `Claude engine returned an error${status}: ${(message.result ?? '').slice(0, 300)}`;
+        if (message.api_error_status === 401 || message.api_error_status === 403) {
+          throw new ClaudeCredentialRejectedError(message.api_error_status, text);
+        }
+        throw new Error(text);
       }
       if (!message.result) throw new Error('Claude engine returned an empty completion');
+      if (answeredIn.size > 1) throw new EngineAnswerCutError();
       const usage = message.usage;
       return {
         text: message.result,
@@ -242,12 +330,16 @@ export async function readClaudeRun(
   throw new Error('Claude engine ended without a result message');
 }
 
+/**
+ * One Claude run. It signs in with `credential`, a pool token chat() chose,
+ * or else the credential the platform's settings resolve to.
+ */
 export async function claudeChat(
   opts: ChatOptions,
   settings: LlmSettings,
   hooks: ClaudeRunHooks = {},
+  credential: ClaudeCredential | null = resolveClaudeCredential(settings),
 ): Promise<LlmResult> {
-  const credential = resolveClaudeCredential(settings);
   if (!credential) throw new Error(claudeNotConfigured(settings.claude_auth));
 
   // Exactly one Anthropic credential in the child env: an inherited API key
@@ -259,7 +351,7 @@ export async function claudeChat(
   env[credential.envName] = credential.value;
 
   // Note: opts.maxTokens has no effect here. The Agent SDK exposes no output
-  // budget, so the model's own default cap (64K on Opus 5) applies. It is a
+  // budget per call, so MAX_OUTPUT_TOKENS applies to every one. It is a
   // Gemini-engine hint only — don't rely on it to bound a Claude reply.
   const model = opts.model.replace(/^anthropic\//, '');
   const prompt = opts.jsonMode
@@ -268,7 +360,7 @@ export async function claudeChat(
 
   const abort = new AbortController();
   const run = query({
-    prompt,
+    prompt: claudePrompt(prompt, opts.images),
     options: { ...queryOptions(opts, model, env), abortController: abort },
   });
 

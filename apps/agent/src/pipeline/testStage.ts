@@ -20,6 +20,7 @@ import { runSeoReviewer } from '../agents/seoReviewer.js';
 import { runWriter } from '../agents/writer.js';
 import { describeLlmCall, newLlmCallTrace, withLlmCallTrace } from '../llm/callTrace.js';
 import { platformImageModel, UsageTracker } from '../llm/index.js';
+import { newWebUse, summaryWithWebUse, withWebUse } from '../tools/webUse.js';
 import { decideApproval } from './approval.js';
 import { assembleWithCheckedGraphics } from './checkedAssembly.js';
 import { parseStageParam, type StageParse } from './retry.js';
@@ -80,21 +81,25 @@ const callAgent: StageCall = async function (
 ): Promise<unknown> {
   switch (stage) {
     case 'research':
-      return runResearcher(ctx, article, await topicFor(article), model!, tracker);
+      return (await runResearcher(ctx, article, await topicFor(article), model!, tracker)).dossier;
     case 'keyword':
       return runKeywordStrategist(ctx, article, await topicFor(article), model!, tracker);
     case 'angle':
       return runAngleEditor(ctx, article, await topicFor(article), model!, tracker);
     case 'outline':
-      return runOutliner(ctx, article, model!, tracker);
+      return (await runOutliner(ctx, article, model!, tracker)).brief;
     case 'write':
-      return runWriter(ctx, article, await topicFor(article), model!, tracker);
+      return (await runWriter(ctx, article, await topicFor(article), model!, tracker)).body;
     case 'seo_review':
       return runSeoReviewer(ctx, article, model!, tracker);
     case 'edit': {
-      // Shown as the markdown it is, with a revised SEO title above it as the editor wrote it.
+      // Shown as the markdown it is, with a revised SEO title and meta description above it as the editor wrote them.
       const revised = await runEditor(ctx, article, model!, tracker);
-      return revised.seoTitle ? `SEO title: ${revised.seoTitle}\n\n${revised.body}` : revised.body;
+      const fields = [
+        revised.seoTitle ? `SEO title: ${revised.seoTitle}` : '',
+        revised.dek ? `Meta description: ${revised.dek}` : '',
+      ].filter(Boolean);
+      return [...fields, revised.body].join('\n\n');
     }
     case 'assemble': {
       // The same graphics check and repair the pipeline runs, on a copy: nothing it changes is stored.
@@ -104,7 +109,7 @@ const callAgent: StageCall = async function (
       return assembled;
     }
     case 'image':
-      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id));
+      return runImageAgent(ctx, article, model!, await platformImageModel(article.platform_id), tracker);
     case 'approve':
       // The decision and any edits, on a copy: nothing is stored and nothing moves on.
       return (await decideApproval(ctx, article, await topicFor(article), await offersForArticle(article.id), model!, tracker))
@@ -197,10 +202,11 @@ export async function runTestStage(
 
   const budgetSeconds = stageBudgetSeconds(stage);
   const trace = newLlmCallTrace();
+  const webUse = newWebUse();
   try {
     const output = await withDeadline(
       budgetSeconds * 1000,
-      () => withLlmCallTrace(trace, () => call(article, stage, model, tracker, ctx)),
+      () => withWebUse(webUse, () => withLlmCallTrace(trace, () => call(article, stage, model, tracker, ctx))),
       () =>
         stageTimeoutError({
           agent,
@@ -216,7 +222,7 @@ export async function runTestStage(
       agent,
       model,
       'done',
-      `${stage} test run - nothing written to the article`,
+      summaryWithWebUse(`${stage} test run - nothing written to the article`, webUse),
       null,
       tracker,
       startedAt,
@@ -244,9 +250,10 @@ export async function runTestStage(
       agent,
       model,
       timedOut ? 'timed_out' : 'failed',
-      timedOut
-        ? `${stage} test timed out - nothing was written to the article`
-        : `${stage} test failed`,
+      summaryWithWebUse(
+        timedOut ? `${stage} test timed out - nothing was written to the article` : `${stage} test failed`,
+        webUse,
+      ),
       failure.message,
       tracker,
       startedAt,

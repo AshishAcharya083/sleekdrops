@@ -8,6 +8,7 @@
 // every item it touches ends in a public post, so nothing here retries
 // forever, and nothing that fails writes what it was authenticating with.
 import { config } from '../config.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { type JobSpan, withJobSpan } from '../lib/telemetry.js';
 import { databaseErrorSummary } from '../lib/telemetryPrivacy.js';
@@ -25,6 +26,7 @@ import { purgeExpiredSignIns } from './metaSignIn.js';
 import { getProvider, registeredProviders } from './providers.js';
 import {
   articleUrl,
+  channelPostTimes,
   claimNextItem,
   holdItem,
   markFailed,
@@ -32,6 +34,7 @@ import {
   recoverStrandedItems,
   releaseItem,
   releaseItemForHold,
+  rescheduleItem,
   retriesExhausted,
   retryDelaySeconds,
   startPostAttempt,
@@ -47,6 +50,9 @@ import {
   type PageFetcher,
 } from './readiness.js';
 import { socialCopyModel } from './render/copy.js';
+import { nextPostingSlot } from './schedule.js';
+import { socialPostingFor } from './socialPosting.js';
+import { loadPlatform } from '../platform/registry.js';
 import {
   itemSpanAttributes,
   PermanentProviderError,
@@ -65,12 +71,20 @@ const MAX_ITEMS_PER_TICK = 5;
  * What happened to one item.
  *
  * 'waiting' is the readiness gate still closed, or an unspent wait for a hold
- * or a network allowance; 'retry' a spent attempt that has more, 'blocked' a
- * connection that cannot post at all until an operator acts, 'held' an item a
- * provider's ladder parked for one. Returned rather than only logged so the
- * loop is testable without reading the database back.
+ * or a network allowance; 'scheduled' an item put back for the next slot its
+ * site's posting hours, daily limit and gap leave free; 'retry' a spent
+ * attempt that has more, 'blocked' a connection that cannot post at all until
+ * an operator acts, 'held' an item a provider's ladder parked for one.
+ * Returned rather than only logged so the loop is testable without reading the
+ * database back.
  */
-export type ItemOutcome = 'posted' | 'waiting' | 'retry' | 'failed' | 'blocked' | 'held';
+export const ITEM_OUTCOMES = ['posted', 'waiting', 'scheduled', 'retry', 'failed', 'blocked', 'held'] as const;
+
+export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
+
+export function isItemOutcome(value: unknown): value is ItemOutcome {
+  return typeof value === 'string' && (ITEM_OUTCOMES as readonly string[]).includes(value);
+}
 
 /** Everything the loop touches that a test needs to stand in for. */
 export interface DistributionDeps {
@@ -93,6 +107,18 @@ async function copyHeldUntil(platformId: string): Promise<Date | null> {
 
 function holdMessage(until: Date): string {
   return `waiting for the Claude subscription's usage to reset: the social copy is written after ${until.toISOString()}`;
+}
+
+/**
+ * When this item may go out under its site's setup as it stands now, against
+ * what its channel has already posted. Read at every claim, so a changed
+ * window reaches items already waiting, and a retry's backoff never lands it
+ * outside the posting hours.
+ */
+async function postingSlot(item: DistributionItem, platformId: string, now: () => Date): Promise<Date> {
+  const setting = await socialPostingFor(await loadPlatform(platformId));
+  const taken = await channelPostTimes(item.channelConnectionId, { queued: false, exceptItemId: item.id });
+  return nextPostingSlot(setting, taken, { now });
 }
 
 function secondsUntil(until: Date, now: Date): number {
@@ -138,6 +164,22 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     return 'failed';
   }
   span.setAttributes({ platform_id: connection.platform_id });
+
+  // Before anything is spent: an item outside its site's posting hours, or
+  // over its daily limit or gap, waits for its slot without using an attempt.
+  const slot = await postingSlot(item, connection.platform_id, now);
+  if (slot.getTime() > now().getTime()) {
+    await rescheduleItem(item.id, slot);
+    span.setAttributes({ scheduled_at: slot.toISOString() });
+    log.info('distribution item waits for its posting slot', {
+      platform_id: connection.platform_id,
+      queue_item_id: item.id,
+      slug: item.slug,
+      provider: item.provider,
+      scheduled_at: slot.toISOString(),
+    });
+    return 'scheduled';
+  }
 
   const accessToken = await resolveCredential(
     connection.platform_id,
@@ -339,16 +381,18 @@ export function startDistributionWorker(): void {
     if (ticking) return;
     ticking = true;
     void distributionTick()
-      .catch((err) => console.error('[distribution] tick failed:', err))
+      .catch((err: unknown) =>
+        log.error('distribution tick failed', { operation: 'distribution_tick', outcome: 'failed', ...errorLogFields(err) }),
+      )
       .finally(() => {
         ticking = false;
       });
   }, config.distribution.pollMs);
   interval.unref();
-  console.log(
-    `[distribution] queue worker polling every ${config.distribution.pollMs}ms ` +
-      `(readiness window ${READINESS_WINDOW_SECONDS}s)`,
-  );
+  log.info('distribution worker started', {
+    poll_ms: config.distribution.pollMs,
+    readiness_window_seconds: READINESS_WINDOW_SECONDS,
+  });
 }
 
 export function stopDistributionWorker(): void {

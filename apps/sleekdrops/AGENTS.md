@@ -11,6 +11,7 @@ The technical handbook for the **sleekdrops** Astro site. Read this before editi
 │  Supabase: SleekDrops (ofcujovpxfoxvpfkszmf) │
 │  ├── posts            (status='published')   │
 │  ├── affiliate_links  (/go/<slug> map)       │
+│  ├── deals            (status='live')        │
 │  └── storage: images  (hero images, public)  │
 └──────────────────────┬───────────────────────┘
                        │ Data API query (prebuild)
@@ -30,7 +31,7 @@ The technical handbook for the **sleekdrops** Astro site. Read this before editi
 └──────────────────────────────────────────────┘
 ```
 
-**Build flow:** `pnpm build` → `prebuild` runs `fetch-content.mjs` (queries Supabase for published posts → `src/content/blog/`, affiliate links → `.content-cache/affiliate-links.json`, and enforces body guardrails: no raw merchant URLs, every `/go/<slug>` must exist in `affiliate_links`) → `generate-redirects.mjs` (writes `public/_redirects`) → `generate-ads-txt.mjs` (writes `public/ads.txt` on production builds: the AdSense record from `PUBLIC_ADSENSE_CLIENT` plus Journey by Mediavine's issued file from `ads/ads.txt` or `ADS_TXT_URL`, while the site applies to both - see `ads/README.md`) → `generate-llms-txt.mjs` (writes `public/llms.txt` + `public/llms-full.txt` from the content collection) → `generate-robots.mjs` (writes `public/robots.txt`; only a `PUBLIC_SITE_ENV=production` build gets the sitemap line and the llms.txt pointers, every other build noindexes itself) → `astro check && astro build` → `check-anchors.mjs` (fails the build on any in-page anchor in `dist/` with no matching element).
+**Build flow:** `pnpm build` → `prebuild` runs `fetch-content.mjs` (queries Supabase for published posts → `src/content/blog/`, affiliate links → `.content-cache/affiliate-links.json`, live deals → `.content-cache/deals.json`, and enforces body guardrails: no raw merchant URLs, every `/go/<slug>` must exist in `affiliate_links`) → `generate-redirects.mjs` (writes `public/_redirects`) → `generate-ads-txt.mjs` (writes `public/ads.txt` on production builds: the AdSense record from `PUBLIC_ADSENSE_CLIENT` plus Journey by Mediavine's issued file from `ads/ads.txt` or `ADS_TXT_URL`, while the site applies to both - see `ads/README.md`) → `generate-llms-txt.mjs` (writes `public/llms.txt` + `public/llms-full.txt` from the content collection) → `generate-robots.mjs` (writes `public/robots.txt`; only a `PUBLIC_SITE_ENV=production` build gets the sitemap line and the llms.txt pointers, every other build noindexes itself) → `astro check && astro build` → `check-anchors.mjs` (fails the build on any in-page anchor in `dist/` with no matching element).
 
 Every generated file lives in `public/` and is gitignored — they are per-environment build output, not source.
 
@@ -43,7 +44,7 @@ Every generated file lives in `public/` and is gitignored — they are per-envir
 - **Framework:** Astro 4 (static output, Cloudflare Pages adapter).
 - **Styling:** Plain CSS with design tokens (no Tailwind). Tokens in [src/styles/tokens.css](src/styles/tokens.css); resets/utilities in [src/styles/global.css](src/styles/global.css). Components own their styles via `<style>` blocks.
 - **Content:** Astro [content collections](https://docs.astro.build/en/guides/content-collections/). Markdown files are reconstructed from Supabase rows at build time into `src/content/blog/` and validated against the Zod schema in [src/content/config.ts](src/content/config.ts).
-- **Data:** Static TypeScript modules under [src/data/](src/data/) for authors, categories, deals, and promos. Posts, products, and affiliate destinations live in Supabase (`posts`, `affiliate_links`).
+- **Data:** Static TypeScript modules under [src/data/](src/data/) for authors, categories and promos. Posts, products, affiliate destinations and deals live in Supabase (`posts`, `affiliate_links`, `deals`); [src/data/deals.ts](src/data/deals.ts) reads the deals fetch-content.mjs cached.
 - **TypeScript:** Strict mode. Path aliases: `@components/*`, `@layouts/*`, `@data/*`, `@lib/*`, `@styles/*`.
 
 ---
@@ -71,7 +72,7 @@ sleekdrops/
 │   │   ├── categories.ts           # Six categories with blurbs + intros
 │   │   ├── site.ts                 # Site name + description (pages and llms.txt)
 │   │   ├── categories-types.ts     # Shared CategorySlug / CategoryName unions
-│   │   ├── deals.ts                # Daily affiliate deals (the "drops")
+│   │   ├── deals.ts                # Live deals (the "drops") from .content-cache
 │   │   └── promos.ts               # Promo codes
 │   ├── layouts/
 │   ├── lib/
@@ -107,7 +108,8 @@ sleekdrops/
 | Adding/editing a blog post | Supabase `posts` table — INSERT/UPDATE row, then dispatch `content-updated` |
 | Adding an affiliate redirect | Supabase `affiliate_links` table |
 | Adding an author | `src/data/authors.ts` (here) |
-| Adding a deal or promo | `src/data/deals.ts` or `src/data/promos.ts` (here) |
+| Adding a deal | Supabase `deals` table, written by the agent (`apps/agent/src/db/deals.ts`) |
+| Adding a promo | `src/data/promos.ts` (here) |
 | Adjusting brand colour, font, spacing | `src/styles/tokens.css` |
 | Adding a new page | `src/pages/<route>.astro` |
 | Adding a new component | `src/components/<namespace>/<Name>.astro` |

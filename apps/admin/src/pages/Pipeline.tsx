@@ -58,10 +58,12 @@ import {
   ScrollTable,
   ToneBadge,
 } from '../components';
+import { cardReason } from '../card-reason';
 import { dailyPlanNote } from '../daily-plan';
 import { failureBadge, failureNote, RUN_AGAIN_BY_ITSELF } from '../failure';
 import { primaryAction, type PrimaryAction } from '../primary-action';
 import { sentBackNote, WRITE_LANE_STAGES } from '../send-back';
+import { sessionSummaryText } from '../session-columns';
 import { HeroImageField } from '../HeroImageField';
 import { usePlatform, usePoll } from '../hooks';
 import { Offers } from './Offers';
@@ -178,8 +180,7 @@ function LaneCard({
   onOpen: () => void;
 }) {
   const sentBack = sentBackNote(article, maxRewriteRounds);
-  const heldFor = article.status === 'waiting_approval' ? article.approval_reason : null;
-  const reason = article.error ?? sentBack?.reason ?? heldFor;
+  const reason = cardReason(article, sentBack);
   return (
     <button type="button" className="cardlet" data-article-id={article.id} onClick={onOpen}>
       {article.title}
@@ -193,7 +194,7 @@ function LaneCard({
         {article.seo_score && <ToneBadge value={{ tone: 'neutral', label: `SEO ${article.seo_score}` }} />}
         {article.hero_image_url && <ToneBadge value={{ tone: 'violet', label: 'hero' }} />}
       </span>
-      {reason && <span className="cardlet-reason">{reason.slice(0, 120)}</span>}
+      {reason && <span className={`cardlet-reason ${reason.tone}`}>{reason.text}</span>}
     </button>
   );
 }
@@ -1645,7 +1646,7 @@ function AttemptHistory({
                             />
                           </td>
                           <td className="mono">{fmtCost(s.cost_usd)}</td>
-                          <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
+                          <td className="muted result">{sessionSummaryText(s)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1705,7 +1706,7 @@ function AttemptHistory({
                     <td>
                       <Badge value={s.status} />
                     </td>
-                    <td className="muted result">{s.error ?? s.summary ?? '…'}</td>
+                    <td className="muted result">{sessionSummaryText(s)}</td>
                     <td className="mono">{fmtCost(s.cost_usd)}</td>
                     <td>
                       <Elapsed

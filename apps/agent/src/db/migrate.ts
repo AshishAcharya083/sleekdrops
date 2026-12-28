@@ -5,6 +5,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { errorLogFields } from '../lib/errorText.js';
+import { createLogger } from '../lib/log.js';
 import {
   databaseConnectionHint,
   isDatabaseConnectionError,
@@ -16,6 +18,8 @@ import {
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
+const log = createLogger('migrate');
+
 export interface MigrateOptions {
   /** Apply only the migrations named before this file: an upgrade test's starting schema. */
   readonly before?: string;
@@ -26,7 +30,7 @@ export async function migrate({ before }: MigrateOptions = {}): Promise<void> {
     .filter((f) => f.endsWith('.sql') && (before === undefined || f < before))
     .sort();
   for (const file of files) {
-    if (await applyOnce(file)) console.log(`[migrate] applied ${file}`);
+    if (await applyOnce(file)) log.info('migration applied', { operation: 'migrate', outcome: 'ok', migration: file });
   }
 }
 
@@ -60,9 +64,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   waitForDatabase()
     .then(() => migrate())
     .then(() => pool.end())
-    .catch((err) => {
-      if (isDatabaseConnectionError(err)) console.error(`[migrate] ${databaseConnectionHint(err)}`);
-      console.error('[migrate] failed:', err);
+    .catch((err: unknown) => {
+      log.error('migrations failed', {
+        operation: 'migrate',
+        outcome: 'failed',
+        hint: isDatabaseConnectionError(err) ? databaseConnectionHint(err) : undefined,
+        ...errorLogFields(err),
+      });
       process.exit(1);
     });
 }

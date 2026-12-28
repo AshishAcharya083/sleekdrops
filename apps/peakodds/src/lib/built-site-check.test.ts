@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { editionHref } from '../data/editions.ts';
 import {
   calculatorBuildProblems,
+  productionOriginProblems,
   rawGraphicProblems,
   searchPageProblems,
   sitemapEntries,
@@ -373,4 +374,18 @@ test('a page printing a known graphic block as raw text is named, however its ma
     '/global/paragraph shows a raw stat-tiles graphic block instead of drawing it',
     '/au/paragraph-entities shows a raw key-takeaways graphic block instead of drawing it',
   ]);
+});
+
+test('a production build on a pages.dev address is named, since the pages.dev noindex rule would de-list it', () => {
+  for (const origin of ['https://puntergang.pages.dev', 'https://develop.puntergang.pages.dev']) {
+    assert.deepEqual(productionOriginProblems(new URL(origin), true), [
+      `PEAKODDS_SITE_URL is ${origin}, a pages.dev address: the pages.dev noindex rule in public/_headers would de-list this production build. Serve production from its custom domain.`,
+    ]);
+  }
+});
+
+test('a production build on its custom domain, or a preview build on pages.dev, passes the origin check', () => {
+  assert.deepEqual(productionOriginProblems(new URL('https://puntergang.com'), true), []);
+  assert.deepEqual(productionOriginProblems(new URL('https://notpages.dev'), true), []);
+  assert.deepEqual(productionOriginProblems(new URL('https://develop.puntergang.pages.dev'), false), []);
 });

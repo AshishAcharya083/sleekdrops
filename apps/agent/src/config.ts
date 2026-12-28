@@ -131,6 +131,13 @@ export const config = {
    */
   supabase: {
     url: baseUrl(env('SUPABASE_URL')),
+    /**
+     * The project's publishable (anon) key. Not a secret: the admin panel
+     * signs operators in with it, and the agent sends it when it checks their
+     * session (tools/supabaseAuth.ts). Without it, or the URL, admin sign-in is
+     * not configured and every admin API route answers 503.
+     */
+    publishableKey: env('SUPABASE_PUBLISHABLE_KEY').trim(),
     // The service_role key, or a new-style sb_secret_… key. A credential.
     serviceRoleKey: env('SUPABASE_SERVICE_ROLE_KEY'),
     imagesBucket: env('SUPABASE_IMAGES_BUCKET', 'images'),
@@ -184,7 +191,6 @@ export const config = {
     bodyLinkCap: wholeNumber('FACEBOOK_BODY_LINK_CAP', 2),
   },
 
-  adminToken: env('ADMIN_TOKEN'),
   port: Number(env('PORT', '8787')),
   workerConcurrency: Number(env('WORKER_CONCURRENCY', '2')),
   pollMs: Number(env('POLL_MS', '5000')),

@@ -38,7 +38,7 @@ const { recordSpans } = await import('../lib/telemetryTesting.js');
 const { recordingLogger } = await import('../lib/recordingLogger.js');
 const { migrate } = await import('../db/migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
-const { insertArticle } = await import('../db/testFixtures.js');
+const { insertArticle, openPostingWindow } = await import('../db/testFixtures.js');
 const { claimNextItem, DISTRIBUTION_GATE_SETTING, enqueuePublishedArticle } = await import('./queue.js');
 const { registerProvider, unregisterProvider } = await import('./providers.js');
 const { distributionTick, processItem } = await import('./worker.js');
@@ -48,7 +48,9 @@ const { PermanentProviderError, ProviderHoldError } = await import('./types.js')
 
 if (reachable) {
   await migrate();
+  await openPostingWindow('sleekdrops');
   await seedPlatforms();
+  await openPostingWindow('peakodds');
   await setSetting('sleekdrops', DISTRIBUTION_GATE_SETTING, true);
 }
 

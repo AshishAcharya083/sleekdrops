@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 import type { PlatformSeed } from './types.js';
 
 const FIRST_PLATFORM_MIGRATION = '018_platforms.sql';
@@ -16,7 +17,6 @@ if (reachable) {
   // Everything imported below connects through this.
   process.env.DATABASE_URL = scratch.url;
 }
-process.env.ADMIN_TOKEN = 'test-admin-token';
 
 const { getSetting, pool, q, setSetting } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
@@ -27,7 +27,7 @@ const { SLEEKDROPS_PLATFORM_ID, sleekdropsSeed } = await import('./sleekdrops/in
 const { createApp } = await import('../api/server.js');
 const { sqlState } = await import('../db/testFixtures.js');
 
-const AUTH = { Authorization: 'Bearer test-admin-token', 'Content-Type': 'application/json' };
+const AUTH = { ...TEST_AUTH_HEADER, 'Content-Type': 'application/json' };
 
 /** The pre-018 rows, by table, so the backfill can be checked row for row. */
 const legacy: Record<string, string[]> = {};
@@ -176,7 +176,7 @@ test('platform_id and edition_id are required, with no default to fall back on',
   const columns = await q<{ table_name: string; column_name: string; is_nullable: string; column_default: string | null }>(
     `SELECT table_name, column_name, is_nullable, column_default FROM information_schema.columns
       WHERE table_schema = 'public' AND column_name IN ('platform_id', 'edition_id')
-      ORDER BY table_name, column_name`,
+      ORDER BY table_name COLLATE "C", column_name COLLATE "C"`,
   );
   const tagged = columns.filter((c) => !['editions', 'platform_profile_versions'].includes(c.table_name));
   assert.deepEqual(
@@ -189,6 +189,11 @@ test('platform_id and edition_id are required, with no default to fall back on',
       'articles.platform_id',
       'channel_connections.platform_id',
       'channel_sign_ins.platform_id',
+      'deal_price_checks.platform_id',
+      'deal_scout_leases.platform_id',
+      'deal_scouted_pages.platform_id',
+      'deal_watch_items.platform_id',
+      'deals.platform_id',
       'posts.edition_id',
       'posts.platform_id',
       'product_offers.platform_id',
@@ -428,7 +433,7 @@ test('a loaded platform cannot be mutated under other callers', { skip }, async 
 });
 
 test('the admin API tags manual topics and the articles approvals create with SleekDrops', { skip }, async () => {
-  const app = createApp();
+  const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
   const headers = { ...AUTH, 'X-Platform': 'sleekdrops' };
   const created = await app.fetch(
     new Request('http://localhost/api/topics/manual', {

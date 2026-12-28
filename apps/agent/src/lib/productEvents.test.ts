@@ -7,7 +7,11 @@ import assert from 'node:assert/strict';
 import {
   AGENT_EVENTS,
   EVENTS_INGEST_TIMEOUT_MS,
+  isTopicApprovedBy,
+  isTopicApprovedFrom,
   isTopicPickedBy,
+  TOPIC_APPROVED_BY,
+  TOPIC_APPROVED_FROM,
   TOPIC_PICKED_BY,
   trackAgentEvent,
   type AgentEvent,
@@ -80,6 +84,14 @@ test('with no release version the event reports the short commit, as the spans d
 
   const [request] = ingest.received.slice(before);
   assert.deepEqual(JSON.parse(request.body).events[0].context, { app_version: '0123456', commit_sha: COMMIT });
+});
+
+test('an event that happened before it was sent keeps the moment it happened', async () => {
+  const before = ingest.received.length;
+  await trackAgentEvent({ ...SENT_BACK, occurredAt: new Date('2026-12-18T05:58:30.000Z') }, deps(ingest.url));
+
+  const { sent_at, events } = JSON.parse(ingest.received.slice(before)[0].body);
+  assert.deepEqual([sent_at, events[0].timestamp], ['2026-12-18T06:00:00.000Z', '2026-12-18T05:58:30.000Z']);
 });
 
 test('with an empty host or server key nothing is sent and nothing is logged', async () => {
@@ -188,6 +200,9 @@ const EVENT_PROPERTIES = {
     'decision',
     'review_passed',
     'edits',
+    'graphic_edits',
+    'edits_refused',
+    'graphic_edits_refused',
     'reasons',
     'daily_auto',
     'app_source',
@@ -208,6 +223,69 @@ const EVENT_PROPERTIES = {
     'app_source',
   ],
   [AGENT_EVENTS.dailyArticlePublished]: ['platform_id', 'article_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.scoutRunCompleted]: [
+    'scout_run_id',
+    'platform_id',
+    'edition_id',
+    'topics_found',
+    'duration_ms',
+    'searches_web_access',
+    'searches_searxng',
+    'recent_period_searches',
+    'recent_period_fallbacks',
+    'app_source',
+  ],
+  [AGENT_EVENTS.topicApproved]: [
+    'topic_id',
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'scout_run_id',
+    'approved_by',
+    'from',
+    'app_source',
+  ],
+  [AGENT_EVENTS.articleImageStageStarted]: ['article_id', 'platform_id', 'app_source'],
+  [AGENT_EVENTS.heroImageFound]: ['article_id', 'platform_id', 'searches', 'photos_considered', 'duration_ms', 'app_source'],
+  [AGENT_EVENTS.researchStarted]: ['article_id', 'platform_id', 'edition_id', 'post_type', 'app_source'],
+  [AGENT_EVENTS.researchEvidenceAccepted]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'facts',
+    'products',
+    'second_sweep',
+    'duration_ms',
+    'app_source',
+  ],
+  [AGENT_EVENTS.puntergangArticleWritten]: ['article_id', 'platform_id', 'edition_id', 'post_type', 'words', 'app_source'],
+  [AGENT_EVENTS.puntergangArticlePublished]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'daily_auto',
+    'app_source',
+  ],
+  [AGENT_EVENTS.researchFactsFound]: [
+    'article_id',
+    'platform_id',
+    'edition_id',
+    'post_type',
+    'stage',
+    'engine',
+    'recorded',
+    'refused',
+    'refused_unread_source',
+    'refused_limit_reached',
+    'app_source',
+  ],
+  [AGENT_EVENTS.dealRebuildDispatched]: ['platform_id', 'reason', 'app_source'],
+  [AGENT_EVENTS.dealPublished]: ['platform_id', 'deal_id', 'retailer_id', 'category_slug', 'has_was_price', 'app_source'],
+  [AGENT_EVENTS.dealRefused]: ['platform_id', 'retailer_id', 'check', 'failed_checks', 'app_source'],
+  [AGENT_EVENTS.dealTakenDown]: ['platform_id', 'deal_id', 'reason', 'app_source'],
 } satisfies { [Name in AgentEventName]: readonly (keyof AgentEventProperties[Name] | 'app_source')[] };
 
 /** Where AGENT_EVENTS and the doc disagree: a missing section, an undocumented event, or different properties. */
@@ -228,6 +306,13 @@ function taxonomyDrift(doc: string): string[] {
 test('only the picker or the waiting order picks a topic', () => {
   for (const by of TOPIC_PICKED_BY) assert.equal(isTopicPickedBy(by), true, by);
   for (const value of ['operator', 'Agent', '', null, undefined]) assert.equal(isTopicPickedBy(value), false, String(value));
+});
+
+test('a topic is approved only by a person or the autopilot, from a suggestion or a draft', () => {
+  for (const by of TOPIC_APPROVED_BY) assert.equal(isTopicApprovedBy(by), true, by);
+  for (const value of ['agent', 'Person', '', null, undefined]) assert.equal(isTopicApprovedBy(value), false, String(value));
+  for (const from of TOPIC_APPROVED_FROM) assert.equal(isTopicApprovedFrom(from), true, from);
+  for (const value of ['approved', 'Draft', '', null, undefined]) assert.equal(isTopicApprovedFrom(value), false, String(value));
 });
 
 test('every event in AGENT_EVENTS is documented with its properties, and every documented event is in AGENT_EVENTS', () => {

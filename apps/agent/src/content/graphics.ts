@@ -166,7 +166,9 @@ const issue = (ctx: z.RefinementCtx, path: (string | number)[], message: string)
 
 // ------------------------------------------------------------------ data schemas
 
-const keyTakeawaysData = z.object({ points: z.array(text(200)).min(2).max(5) }).strict();
+const keyTakeawaysData = z
+  .object({ points: z.array(text(200)).min(KEY_TAKEAWAYS.leastPoints).max(KEY_TAKEAWAYS.maxPoints) })
+  .strict();
 
 const statTilesData = z
   .object({
@@ -948,7 +950,7 @@ function fitProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
  * them. Every data schema above names its fields so: a field not listed here
  * holds a figure when it is a number and printed text when it is a string.
  */
-type FieldRole = 'position' | 'odds' | 'price' | 'score' | 'derived' | 'label' | 'code';
+type FieldRole = 'position' | 'odds' | 'price' | 'score' | 'derived' | 'label' | 'code' | 'unit';
 
 const FIELD_ROLES: Readonly<Record<string, FieldRole>> = {
   x: 'position',
@@ -969,10 +971,12 @@ const FIELD_ROLES: Readonly<Record<string, FieldRole>> = {
   date: 'code',
   seenAt: 'code',
   timeZone: 'code',
+  /** Printed words, but part of the figure they measure: without them, or with others, it is another figure. */
+  unit: 'unit',
 };
 
 /** Words a site prints but that are no figure of their own to ground. */
-const PRINTED_ROLES: ReadonlySet<FieldRole | null> = new Set([null, 'derived', 'label']);
+const PRINTED_ROLES: ReadonlySet<FieldRole | null> = new Set([null, 'derived', 'label', 'unit']);
 
 interface Field {
   path: string;
@@ -989,11 +993,15 @@ function fieldsOf(value: unknown, path: string, key: string): Field[] {
 
 const dataFields = (graphic: Graphic): Field[] => fieldsOf(graphic.data, 'data', 'data');
 
+/** What a printed text is to an edit: words that can be cut or shortened, or the unit of a drawn figure. */
+export type GraphicTextKind = 'words' | 'unit';
+
 interface PrintedText {
   path: string;
   text: string;
   /** Whether its numbers must be grounded: not arithmetic over other figures, nor a short legend label. */
   checked: boolean;
+  kind: GraphicTextKind;
 }
 
 /** The text a graphic prints: its title, its text version and the words in its data. */
@@ -1002,9 +1010,14 @@ function printedText(graphic: Graphic): PrintedText[] {
     (field): field is Field & { value: string } => PRINTED_ROLES.has(field.role) && typeof field.value === 'string',
   );
   return [
-    { path: 'title', text: graphic.title, checked: true },
-    { path: 'alt', text: graphic.alt, checked: true },
-    ...data.map((field) => ({ path: field.path, text: field.value, checked: field.role === null })),
+    { path: 'title', text: graphic.title, checked: true, kind: 'words' },
+    { path: 'alt', text: graphic.alt, checked: true, kind: 'words' },
+    ...data.map((field) => ({
+      path: field.path,
+      text: field.value,
+      checked: field.role === null || field.role === 'unit',
+      kind: field.role === 'unit' ? ('unit' as const) : ('words' as const),
+    })),
   ];
 }
 
@@ -1187,4 +1200,88 @@ function wordingProblems(graphic: Graphic, ctx: GraphicCheckContext): string[] {
   const sourceUrls = graphic.sources.flatMap((source) => (source.url ? [source.url] : []));
   problems.push(...complianceReport(checked, ctx.compliance, { sourceUrls }).map((problem) => problem.message));
   return problems;
+}
+
+// ------------------------------------------------------------------ changing its words
+
+/** Lists read as a whole: a sum without one of its lines, or a chart without one of its series, says something else. */
+const READ_TOGETHER: ReadonlySet<string> = new Set(['lines', 'series']);
+
+/** Every text the graphics in a body print, in order. */
+export function graphicTexts(body: string): string[] {
+  return graphicBlocks(body).flatMap((block) => {
+    const graphic = publishableGraphic(block.json);
+    return graphic ? printedText(graphic).map((printed) => printed.text) : [];
+  });
+}
+
+/** What changes in a graphic, by path: the new words of a text, or null for what is taken out. */
+type GraphicChanges = ReadonlyMap<string, string | null>;
+
+function withChanges(value: unknown, changes: GraphicChanges, path: readonly string[] = []): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  const kept = Object.entries(value).flatMap(([key, item]) => {
+    const change = changes.get([...path, key].join('.'));
+    return change === null ? [] : [[key, change ?? withChanges(item, changes, [...path, key])] as const];
+  });
+  return Array.isArray(value) ? kept.map(([, item]) => item) : Object.fromEntries(kept);
+}
+
+/** A product of a comparison and its value in every row, which go together; none for any other text. */
+function productWith(graphic: Graphic, path: string): string[][] {
+  const product = /^data\.products\.(\d+)$/.exec(path)?.[1];
+  if (graphic.type !== 'spec-comparison' || product === undefined) return [];
+  return [[path, ...graphic.data.rows.map((_, row) => `data.rows.${row}.values.${product}`)]];
+}
+
+/**
+ * The paths of the least the graphic can lose with this text: the text alone,
+ * or what it belongs to. A unit never goes alone: it goes with the tile it
+ * measures, or with the whole chart. Null when that least is the graphic.
+ */
+function lostWith(graphic: Graphic, { path, kind }: PrintedText): string[] | null {
+  const keys = path.split('.');
+  const parts = keys
+    .map((_, i) => keys.slice(0, keys.length - i))
+    .slice(kind === 'unit' ? 1 : 0)
+    .filter((part) => !READ_TOGETHER.has(part.at(-2) ?? ''))
+    .map((part) => [part.join('.')]);
+  const canGo = (paths: readonly string[]): boolean =>
+    parseGraphic(withChanges(graphic, new Map(paths.map((each) => [each, null])))).ok;
+  return [...productWith(graphic, path), ...parts].find(canGo) ?? null;
+}
+
+/**
+ * The body with `change` applied to every text its graphics print. It returns
+ * the text to put there, '' to take it out, or undefined to leave it; a unit
+ * can only be left or taken out. What cannot do without a text goes with it:
+ * the tile, row or step it belongs to, a product's value in every row or, when
+ * the catalogue has no such graphic without it, the whole graphic.
+ */
+export function rewriteGraphicTexts(
+  body: string,
+  change: (printed: string, kind: GraphicTextKind) => string | undefined,
+): string {
+  return rewriteGraphicBlocks(body, (block) => {
+    const graphic = publishableGraphic(block.json);
+    if (graphic === null) return undefined;
+    const changes = new Map<string, string | null>();
+    let graphicGoes = false;
+    for (const printed of printedText(graphic)) {
+      const words = change(printed.text, printed.kind);
+      if (words === undefined) continue;
+      if (words !== '') {
+        if (printed.kind === 'unit') throw new Error(`the unit at ${printed.path} of a graphic can only be taken out`);
+        changes.set(printed.path, words);
+        continue;
+      }
+      const lost = lostWith(graphic, printed);
+      if (lost === null) graphicGoes = true;
+      else for (const path of lost) changes.set(path, null);
+    }
+    if (graphicGoes) return '';
+    if (changes.size === 0) return undefined;
+    const parsed = parseGraphic(withChanges(graphic, changes));
+    return parsed.ok ? graphicBlockMarkdown(parsed.graphic) : '';
+  });
 }

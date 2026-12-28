@@ -14,9 +14,8 @@
 //
 // dailyPlan decides all of that from the numbers alone. The scheduler acts on
 // its answer and the panel prints it, so the two cannot disagree.
-import type pg from 'pg';
 import { z } from 'zod';
-import { getSetting, pool } from '../db/pool.js';
+import { getSetting, pool, type Queryable } from '../db/pool.js';
 import { HOUR_MS } from '../lib/timeUnits.js';
 import type { Platform } from '../platform/types.js';
 import { ELIGIBLE_TOPICS_SQL, eligibleTopicsParams } from './dailyTopics.js';
@@ -214,10 +213,10 @@ interface DaySoFarRow {
  * What this site's own articles have done today. `db` is the transaction the
  * answer has to hold in; the pool when it is only being read.
  */
-export async function daySoFar(platform: Platform, db: pg.Pool | pg.PoolClient = pool): Promise<DaySoFar> {
+export async function daySoFar(platform: Platform, db: Queryable = pool): Promise<DaySoFar> {
   const [home] = platform.editions;
   if (!home) throw new Error(`platform ${platform.id} has no edition to take its day from`);
-  const { rows } = await (db as pg.Pool).query<DaySoFarRow>(
+  const { rows } = await db.query<DaySoFarRow>(
     `WITH day AS (
        SELECT date_trunc('day', now(), $5) AS starts_at,
               ((now() AT TIME ZONE $5)::date + 1)::timestamp AT TIME ZONE $5 AS ends_at

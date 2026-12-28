@@ -163,6 +163,14 @@ test('an enqueue explains itself in one line for the session log', () => {
     describeEnqueue({ created: 0, alreadyQueued: 2, skipped: null }),
     'queued for 0 channel(s), 2 already queued',
   );
+  assert.equal(
+    describeEnqueue({ created: 0, alreadyQueued: 0, skipped: 'filtered', filter: { field: 'post_type', value: 'roundup' } }),
+    'not distributed (post type roundup not selected)',
+  );
+  assert.equal(
+    describeEnqueue({ created: 0, alreadyQueued: 0, skipped: 'filtered', filter: { field: 'category', value: 'Home' } }),
+    'not distributed (category Home not selected)',
+  );
 });
 
 // ── Token staleness ────────────────────────────────────────────────────────
@@ -210,7 +218,7 @@ test("a channel's secret name can only name a channel secret", () => {
   // The agent's own configuration, even under the network's prefix.
   assert.equal(isChannelTokenRef('facebook-app-secret', 'facebook'), false);
   assert.equal(isChannelTokenRef('FACEBOOK_GRAPH_VERSION', 'facebook'), false);
-  for (const platform of ['ADMIN_TOKEN', 'database-url', 'ANTHROPIC_API_KEY', 'github-token']) {
+  for (const platform of ['SUPABASE_SERVICE_ROLE_KEY', 'database-url', 'ANTHROPIC_API_KEY', 'github-token']) {
     assert.equal(isChannelTokenRef(platform, 'facebook'), false, platform);
   }
   assert.equal(isChannelTokenRef('facebook', 'facebook'), false, 'a bare prefix names nothing');

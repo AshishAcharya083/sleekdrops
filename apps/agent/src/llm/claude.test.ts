@@ -4,10 +4,24 @@
 // can read the host's files or settings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { queryOptions, readClaudeRun } from './claude.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import sharp from 'sharp';
+import {
+  claudePrompt,
+  ClaudeCredentialRejectedError,
+  EngineAnswerCutError,
+  isClaudeCredentialRejected,
+  queryOptions,
+  readClaudeRun,
+} from './claude.js';
 import { isUsageLimitError } from './claudeUsage.js';
-import { READ_PAGE_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
+import { FoundFactLedger } from '../content/foundFacts.js';
+import { READ_PAGE_TOOL, RECORD_FACT_TOOL, VERIFY_TOOLS, WEB_SEARCH_TOOL } from './searchTools.js';
 
 const env = { PATH: '/usr/bin' };
 
@@ -36,10 +50,18 @@ test('a verifying stage gets the search tools and room to use them', () => {
   assert.ok('mcpServers' in options, 'the search server has to be attached');
 });
 
+const recordFacts = new FoundFactLedger(null, { id: 'sleekdrops', monetisation: 'amazon' }, 'write');
+
+test('a writing stage that may add what it finds is also allowed record_fact, and nothing hosted', () => {
+  const options = queryOptions({ search: true, recordFacts }, 'claude-opus-5', env);
+  assert.deepEqual(options.allowedTools, [WEB_SEARCH_TOOL, READ_PAGE_TOOL, RECORD_FACT_TOOL]);
+  assert.ok(options.allowedTools.every((tool) => tool.startsWith('mcp__verify__')), 'no hosted WebSearch or WebFetch');
+});
+
 test('search adds tools without opening the built-in set', () => {
   // The MCP server is the complete list of what an agent can do. If the
   // built-in preset ever leaked in, a stage could read files and run commands.
-  for (const opts of [{}, { search: true }]) {
+  for (const opts of [{}, { search: true }, { search: true, recordFacts }]) {
     assert.deepEqual(queryOptions(opts, 'claude-opus-5', env).tools, []);
   }
 });
@@ -173,9 +195,163 @@ test('an error result that is not the limit is thrown as an error, not returned 
   assert.equal(answer.text, 'still answered');
 });
 
+test('an error result Anthropic answered 401 or 403 is a refused credential, and any other status a plain error', async () => {
+  for (const status of [401, 403]) {
+    await assert.rejects(
+      readClaudeRun(stream(result({ is_error: true, api_error_status: status, result: 'Invalid bearer token' })), run()),
+      (err: unknown) => {
+        assert.ok(err instanceof ClaudeCredentialRejectedError);
+        assert.equal(err.httpStatus, status);
+        assert.equal(err.message, `Claude engine returned an error (HTTP ${status}): Invalid bearer token`);
+        return true;
+      },
+    );
+  }
+  for (const status of [400, 500, undefined]) {
+    await assert.rejects(
+      readClaudeRun(stream(result({ is_error: true, api_error_status: status, result: 'API Error' })), run()),
+      (err: unknown) => {
+        assert.ok(err instanceof Error && !isClaudeCredentialRejected(err) && !isUsageLimitError(err), String(status));
+        return true;
+      },
+    );
+  }
+});
+
 test('a failed run with no limit reading keeps its own message', async () => {
   await assert.rejects(
     readClaudeRun(stream({ type: 'result', subtype: 'error_max_turns', is_error: true, usage: USAGE }), run()),
     /hit its 6-turn budget before answering/,
   );
+});
+
+/** One message of a run, as the SDK hands it on: a block at a time, all under the message's id. */
+function reply(id: string, block: StreamMessage): StreamMessage {
+  return { type: 'assistant', parent_tool_use_id: null, message: { id, content: [block] } };
+}
+
+const text = (words: string): StreamMessage => ({ type: 'text', text: words });
+
+test('an answer finished in a second message is refused, never taken for its last part', async () => {
+  const cut = [reply('msg_8', text('The first half, cut in the mid')), reply('msg_9', text('dle.')), result({ result: 'dle.' })];
+  const searched = [reply('msg_1', text('Let me look.')), reply('msg_1', { type: 'tool_use' }), ...cut];
+  for (const messages of [cut, searched]) {
+    await assert.rejects(readClaudeRun(stream(...messages), run()), EngineAnswerCutError);
+  }
+});
+
+test('what comes before the answer does not make it one in pieces', async () => {
+  const thinking = reply('msg_1', { type: 'thinking' });
+  const search = [reply('msg_1', text('Let me look.')), reply('msg_1', { type: 'tool_use' }), reply('msg_2', text('One more.')), reply('msg_2', { type: 'tool_use' })];
+  for (const before of [[thinking], search, [...search, reply('msg_3', { type: 'thinking' })]]) {
+    const answer = await readClaudeRun(stream(...before, reply('msg_3', text('The answer.')), result({ result: 'The answer.' })), run());
+    assert.equal(answer.text, 'The answer.');
+  }
+});
+
+type ContentBlock = { type: string; text?: string; source?: { media_type: string; data: string } };
+
+interface MessagesRequest {
+  max_tokens: number;
+  messages: Array<{ content: ContentBlock[] }>;
+}
+
+/**
+ * A stand-in for Anthropic's API on this machine: keeps each request, and
+ * answers it with `text`. With `cut` the first reply of a run ends at the
+ * output limit.
+ */
+async function messagesStub(text: string, { cut = false } = {}) {
+  const asked: MessagesRequest[] = [];
+  const events = (id: string, stopReason: string) => [
+    ['message_start', { message: { id, type: 'message', role: 'assistant', model: 'claude-opus-5', content: [], usage: { input_tokens: 9, output_tokens: 1 } } }],
+    ['content_block_start', { index: 0, content_block: { type: 'text', text: '' } }],
+    ['content_block_delta', { index: 0, delta: { type: 'text_delta', text } }],
+    ['content_block_stop', { index: 0 }],
+    ['message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 4 } }],
+    ['message_stop', {}],
+  ] as const;
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      if (!req.url?.startsWith('/v1/messages')) return void res.writeHead(404).end('{}');
+      const request = JSON.parse(body) as MessagesRequest;
+      asked.push(request);
+      const answer = events(`msg_${asked.length}`, cut && request.messages.length === 1 ? 'max_tokens' : 'end_turn');
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(answer.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''));
+    });
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  return { asked, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => server.close() };
+}
+
+/** The bundled CLI's answer to `prompt`, with only the stand-in at `url` to ask: anything else it tries goes to a proxy on a port nothing listens on. */
+async function askCli(url: string, system: string, prompt: ReturnType<typeof claudePrompt>) {
+  const home = await mkdtemp(join(tmpdir(), 'claude-test-'));
+  const nowhere = 'http://127.0.0.1:9';
+  const cliEnv = {
+    PATH: process.env.PATH ?? '',
+    HOME: home,
+    ANTHROPIC_API_KEY: 'sk-ant-test-key-not-real',
+    ANTHROPIC_BASE_URL: url,
+    HTTPS_PROXY: nowhere,
+    HTTP_PROXY: nowhere,
+    NO_PROXY: '127.0.0.1',
+  };
+  try {
+    const options = queryOptions({ system }, 'claude-opus-5', cliEnv);
+    return await readClaudeRun(query({ prompt, options }), { model: 'claude-opus-5', turnBudget: options.maxTurns });
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+}
+
+test('a prompt with no pictures is the text itself', () => {
+  assert.equal(claudePrompt('Write the intro.'), 'Write the intro.');
+  assert.equal(claudePrompt('Write the intro.', []), 'Write the intro.');
+});
+
+test('the bundled CLI sends the model every picture as it was given, each after its label, then the prompt', async () => {
+  // The CLI reads each picture before it sends it, and one it cannot read
+  // reaches the model as a line of text saying so, with no error anywhere.
+  const pictures = await Promise.all(
+    [10, 200].map((shade) =>
+      sharp({ create: { width: 768, height: 432, channels: 3, background: { r: shade, g: 90, b: 160 } } }).jpeg().toBuffer(),
+    ),
+  );
+  const stub = await messagesStub('{"pick": 2}');
+  try {
+    const images = pictures.map((jpeg, i) => ({ label: `Photo ${i + 1}`, jpeg }));
+    const answer = await askCli(stub.url, 'You are the picture editor.', claudePrompt('Pick one.', images));
+
+    assert.equal(answer.text, '{"pick": 2}');
+    // The CLI also asks for a title for the session, and adds the date to the prompt.
+    const sent = stub.asked.map(({ messages }) => messages[0].content).find((content) => content.at(-1)?.text === 'Pick one.');
+    assert.ok(sent, 'no request ended in the prompt');
+    assert.deepEqual(
+      sent.filter(({ text }) => !text?.startsWith('<system-reminder>')).map(({ type, text, source }) => (source ? [type, source.media_type, source.data] : [type, text])),
+      [
+        ['text', 'Photo 1'],
+        ['image', 'image/jpeg', pictures[0].toString('base64')],
+        ['text', 'Photo 2'],
+        ['image', 'image/jpeg', pictures[1].toString('base64')],
+        ['text', 'Pick one.'],
+      ],
+    );
+  } finally {
+    stub.close();
+  }
+});
+
+test('the bundled CLI gives a reply twice its own output limit, and one it had to finish in a second message is refused', async () => {
+  const stub = await messagesStub('Half an article.', { cut: true });
+  try {
+    await assert.rejects(askCli(stub.url, 'You are the editor.', 'Write it.'), EngineAnswerCutError);
+    const run = stub.asked.filter(({ messages }) => messages.length > 1);
+    assert.deepEqual(run.map((request) => request.max_tokens), [64_000]);
+  } finally {
+    stub.close();
+  }
 });

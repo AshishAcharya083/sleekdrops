@@ -55,8 +55,9 @@ export async function verifyAmazonProductUrl(url: string): Promise<VerifiedAsin 
 }
 
 /**
- * The search term the /go/ resolver uses when it has no region ASIN. Brand +
- * product name, de-duplicated (names often already start with the brand).
+ * What a product is searched for as: brand + product name, de-duplicated (names
+ * often already start with the brand). The /go/ resolver uses it when it has no
+ * region ASIN, and the image agent to look for the product's picture.
  */
 export function productSearchTerm(product: { name: string; brand?: string | null }): string {
   const name = product.name.trim();

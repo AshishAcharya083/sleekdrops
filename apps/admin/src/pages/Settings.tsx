@@ -26,10 +26,12 @@ import type {
   LlmSettings,
   ProseEngine,
   Settings,
+  SocialPostingReply,
 } from '../api';
-import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
+import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH, SOCIAL_POSTING_PATH } from '../api';
 import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
+import { rollbackBadge, type RollbackState } from '../claude-pool';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
 import { autoArticlesBlocker, MAX_AUTO_ARTICLES_PER_DAY } from '../daily-plan';
 import {
@@ -37,11 +39,13 @@ import {
   BusyButton,
   DisclosurePanel,
   Field,
+  FieldGroup,
   Panel,
   ToneBadge,
+  UnsavedBadge,
   type FieldControlProps,
 } from '../components';
-import { useAction, usePlatform, usePoll } from '../hooks';
+import { useAction, useFieldErrors, usePlatform, usePoll } from '../hooks';
 import { IMAGE_MODEL_LABELS, IMAGE_MODELS, isImageModel, shownImageModel } from '../image-models';
 import { authFromChoice, codexLoginProblem, engineBadge, engineReady, shownAuth } from '../settings-engines';
 import { settingsSavedProps } from '../settings-saved';
@@ -53,11 +57,29 @@ import {
   type PendingCredentials,
   type SettingsPanel,
 } from '../settings-panels';
+import {
+  END_HOURS,
+  fromSocialPosting,
+  hourLabel,
+  isSocialPostingDirty,
+  postingAwaitsGamblingRules,
+  postTypeLabel,
+  socialPostingErrors,
+  socialPostingRefusal,
+  socialPostingSaveBody,
+  START_HOURS,
+  toggleChoice,
+  VOICE_NOTES_MAX_CHARS,
+  type SocialPostingDraft,
+  type SocialPostingField,
+} from '../social-posting';
 import { AGENT_LABELS, AGENTS } from '../stages';
+import { ClaudeTokenPool } from './ClaudeTokenPool';
 import { PlatformProfileEditor } from './PlatformProfile';
 
 const SOURCE_LABEL: Record<string, string> = {
   'admin-settings': 'set here in Settings',
+  'token-pool': 'from the Claude token pool',
   'env-oauth-token': 'from CLAUDE_CODE_OAUTH_TOKEN',
   'env-api-key': 'from an API key in the environment',
   'env-auth-file': 'from CODEX_AUTH_JSON',
@@ -85,9 +107,16 @@ interface AdvertisingForm {
   draft: AdvertisingDraft;
 }
 
+/** The Social posting form against what is saved, and what the site may pick from. */
+interface SocialPostingForm {
+  saved: SocialPostingDraft;
+  draft: SocialPostingDraft;
+  choices: SocialPostingReply['choices'];
+}
+
 /** One write's outcome in the save bar, or the reason nothing was sent. */
 interface ReportLine {
-  key: 'settings' | 'advertising' | 'blocked';
+  key: 'settings' | 'advertising' | 'social' | 'blocked';
   tone: 'ok' | 'warn' | 'fail';
   subject: string;
   text: string;
@@ -137,6 +166,23 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   // Stays until the next edit, so a failed rebuild request cannot fade unread.
   const [report, setReport] = useState<ReportLine[] | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const socialPoll = usePoll<SocialPostingReply>(SOCIAL_POSTING_PATH, 30_000);
+  // The operator's edits; null shows what is saved.
+  const [socialDraft, setSocialDraft] = useState<SocialPostingDraft | null>(null);
+  // As with Advertising, a save's reply stands in for the poll it made stale.
+  const [socialSave, setSocialSave] = useState<{ reply: SocialPostingReply; over: SocialPostingReply | null } | null>(
+    null,
+  );
+  const [socialRefusal, setSocialRefusal] = useState<{ field: SocialPostingField; message: string } | null>(null);
+  const savedSocial = socialSave && socialSave.over === socialPoll.data ? socialSave.reply : socialPoll.data;
+  const social: SocialPostingForm | null = savedSocial
+    ? (() => {
+        const saved = fromSocialPosting(savedSocial.social_posting, savedSocial.choices);
+        return { saved, draft: socialDraft ?? saved, choices: savedSocial.choices };
+      })()
+    : null;
+  const socialDirty = social !== null && isSocialPostingDirty(social.draft, social.saved);
+  const socialFields = useFieldErrors<SocialPostingField>(social ? socialPostingErrors(social.draft) : {});
 
   const loadSettings = useCallback(() => {
     setLoadErr(null);
@@ -180,6 +226,12 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
   };
 
   const save = async () => {
+    if (socialDirty && !socialFields.submit()) {
+      setReport([
+        { key: 'social', tone: 'fail', subject: 'Nothing saved.', text: 'Fix the fields marked in Social posting.' },
+      ]);
+      return;
+    }
     const problem = advertising ? advertisingProblem(advertising.draft, exampleEmail) : null;
     if (advertising && problem) {
       setEmailError(problem);
@@ -190,6 +242,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       return;
     }
     const advertisingWrite = advertisingDirty ? advertising.draft : null;
+    const socialWrite = socialDirty ? social.draft : null;
     setReport(null);
     // `engines`, `llm_credentials` and `claude_usage` are derived
     // server-side and read-only; the API ignores them, but sending back a
@@ -202,7 +255,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       claude_usage: _usage,
       ...writable
     } = settings;
-    const [settingsResult, advertisingResult] = await Promise.allSettled([
+    const [settingsResult, advertisingResult, socialResult] = await Promise.allSettled([
       api<Settings>(SETTINGS_PATH, {
         method: 'PUT',
         body: JSON.stringify({ ...writable, llm: { ...writable.llm, ...pending } }),
@@ -211,6 +264,12 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         ? api<AdvertisingSaveReply>(ADVERTISING_PATH, {
             method: 'PUT',
             body: JSON.stringify(advertisingSaveBody(advertisingWrite)),
+          })
+        : null,
+      socialWrite
+        ? api<SocialPostingReply>(SOCIAL_POSTING_PATH, {
+            method: 'PUT',
+            body: JSON.stringify(socialPostingSaveBody(socialWrite)),
           })
         : null,
     ]);
@@ -252,6 +311,29 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       lines.push({ key: 'advertising', tone: 'fail', subject: 'Advertising', text: `not saved: ${refusal}` });
     }
 
+    if (socialResult.status === 'fulfilled' && socialResult.value) {
+      const reply = socialResult.value;
+      setSocialSave({ reply, over: socialPoll.data });
+      setSocialDraft(null);
+      setSocialRefusal(null);
+      socialPoll.refresh();
+      track(EVENTS.socialPostingSaved, {
+        post_types: reply.social_posting.post_types.length,
+        categories: reply.social_posting.categories.length,
+        daily_limit: reply.social_posting.daily_limit,
+        min_gap_minutes: reply.social_posting.min_gap_minutes,
+        hashtags: reply.social_posting.hashtags.length,
+      });
+      lines.push({ key: 'social', tone: 'ok', subject: 'Social posting', text: 'saved.' });
+    } else if (socialResult.status === 'rejected') {
+      captureError(socialResult.reason, { action: ACTIONS.socialPostingSave, surface: SURFACES.settings });
+      const error = toApiError(socialResult.reason);
+      const refusal = agentRefusalText(error);
+      // A refused value is shown on the field it names; an outage is not the field's fault.
+      setSocialRefusal(error.kind === 'request' ? socialPostingRefusal(refusal) : null);
+      lines.push({ key: 'social', tone: 'fail', subject: 'Social posting', text: `not saved: ${refusal}` });
+    }
+
     setReport(lines);
   };
 
@@ -287,6 +369,14 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
     // Once a problem is shown, it follows the typing until it is fixed.
     if (emailError !== null) setEmailError(advertisingProblem(draft, exampleEmail));
   };
+  const editSocial = (patch: Partial<SocialPostingDraft>) => {
+    if (!social) return;
+    setReport(null);
+    setSocialRefusal(null);
+    setSocialDraft({ ...social.draft, ...patch });
+  };
+  const socialError = (field: SocialPostingField) =>
+    socialFields.shown(field) ?? (socialRefusal?.field === field ? socialRefusal.message : undefined);
   const credentialField = (
     key: LlmCredentialKey,
     label: string,
@@ -331,8 +421,9 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
       <Panel title="Article writing" unsaved={unsaved('writing')}>
         <p className="panel-help">
           The engine every stage that writes or judges the article runs on: topic scout, topic picker,
-          researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor and
-          approver. The image agent always runs on Gemini.
+          researcher, keyword strategist, angle editor, outliner, writer, SEO reviewer, editor, approver
+          and the image agent, which looks for a real photo on the web and picks one. Making a picture,
+          for an article that no photo suits, always takes a Gemini key.
         </p>
         <div className="fields">
           <Field id="settings-prose-engine" label="Every article stage uses">
@@ -347,7 +438,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
                   Claude - best judgement and prose, on your Claude plan or an API key
                 </option>
                 <option value="codex">OpenAI Codex - on your ChatGPT plan or an OpenAI API key</option>
-                <option value="gemini">Gemini - same engine as the image agent</option>
+                <option value="gemini">Gemini - the engine that also makes pictures</option>
               </select>
             )}
           </Field>
@@ -371,14 +462,21 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           of failing.
           <Readiness engine="claude" readiness={engines?.claude} />
         </p>
-        {settings.claude_usage && (
-          <ClaudeUsageRow
-            usage={settings.claude_usage}
-            onChecked={(claude_usage) =>
-              setSettings((current) => (current ? { ...current, claude_usage } : current))
-            }
-          />
-        )}
+        <ClaudeTokenPool
+          rollbackRow={(rollback) => (
+            <>
+              {settings.claude_usage && (
+                <ClaudeUsageRow
+                  usage={settings.claude_usage}
+                  rollback={rollback}
+                  onChecked={(claude_usage) =>
+                    setSettings((current) => (current ? { ...current, claude_usage } : current))
+                  }
+                />
+              )}
+            </>
+          )}
+        />
         <div className="fields">
           <Field id="settings-claude-auth" label="Sign in with">
             {(control) => (
@@ -472,13 +570,11 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
         status={engineStatus('gemini', 'api_key')}
       >
         <p className="panel-help">
-          Runs the image agent - vision-checking candidate photos and generating a hero with the image
-          model below when none is usable, which is why that one stage is pinned here - plus every
-          other stage when the engine above says so. Social cards for channel posts are generated with
-          the same image model. Goes through Google ADK, with Google Search grounding on the stages
-          that verify facts. Where a GCP service account runs the agent (Vertex ADC) the key is
-          optional. Values are stored in the platform database - set ADMIN_TOKEN if the API is
-          reachable by others.
+          Makes the pictures: a hero, with the image model below, for an article no photo from the web
+          suits, and the social cards for channel posts. Without a key those articles go out without a
+          hero. Runs every article stage as well when the engine above says so. Goes through Google ADK,
+          with Google Search grounding on the stages that verify facts. Where a GCP service account runs
+          the agent (Vertex ADC) the key is optional. Values are stored in the platform database.
           <Readiness engine="gemini" readiness={engines?.gemini} />
         </p>
         <div className="fields">
@@ -648,7 +744,7 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
 
       <DisclosurePanel
         title="Distribution"
-        unsaved={unsaved('distribution')}
+        unsaved={unsaved('distribution') || socialDirty}
         status={<ToneBadge value={distributionBadge(settings.distribution_enabled ?? false)} />}
       >
         <p className="panel-help">
@@ -688,6 +784,17 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
             />
           ))}
         </div>
+        <SocialPostingSection
+          siteName={platform.name}
+          awaitsGamblingRules={postingAwaitsGamblingRules(platform)}
+          form={social}
+          error={socialPoll.error}
+          unsaved={socialDirty}
+          fieldError={socialError}
+          onEdit={editSocial}
+          onTouch={socialFields.touch}
+          onRetry={socialPoll.refresh}
+        />
       </DisclosurePanel>
 
       <DisclosurePanel
@@ -699,8 +806,6 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           Empty = the engine defaults above. Model ids route the engine too: claude-* runs on Claude,
           gpt-* (and o3-style or codex-* ids) on OpenAI Codex, and anything else on Gemini - so you
           can put any single agent on any engine here, signed in the way that engine is set to above.
-          The image agent is not listed: it needs Gemini's vision and image generation and always
-          runs there.
         </p>
         <div className="fields">
           {AGENTS.map((agent) => (
@@ -842,6 +947,253 @@ function AdvertisingPanel({
   );
 }
 
+/** What, when and how the site posts to its channels, loaded and saved on its own route. */
+function SocialPostingSection({
+  siteName,
+  awaitsGamblingRules,
+  form,
+  error,
+  unsaved,
+  fieldError,
+  onEdit,
+  onTouch,
+  onRetry,
+}: {
+  siteName: string;
+  awaitsGamblingRules: boolean;
+  form: SocialPostingForm | null;
+  error: ApiError | null;
+  unsaved: boolean;
+  fieldError: (field: SocialPostingField) => string | undefined;
+  onEdit: (patch: Partial<SocialPostingDraft>) => void;
+  onTouch: (field: SocialPostingField) => void;
+  onRetry: () => void;
+}) {
+  const ids = {
+    postTypes: useId(),
+    categories: useId(),
+    hours: useId(),
+    timeZone: useId(),
+    dailyLimit: useId(),
+    gap: useId(),
+    voice: useId(),
+    hashtags: useId(),
+    networks: useId(),
+  };
+  return (
+    <section className="social-posting" aria-labelledby={`${ids.postTypes}-heading`}>
+      <h3 className="sub-h social-posting-h" id={`${ids.postTypes}-heading`}>
+        Social posting <UnsavedBadge unsaved={unsaved} />
+      </h3>
+      {awaitsGamblingRules && (
+        <p className="panel-help">
+          Posting for {siteName} stays off until its gambling rules for social posts are added. Voice notes do not
+          replace those rules.
+        </p>
+      )}
+      {error && (
+        <div className="panel-error">
+          <ApiErrorBanner error={error} onRetry={onRetry} />
+        </div>
+      )}
+      {!form && !error && (
+        <p className="muted panel-loading" role="status">
+          Loading…
+        </p>
+      )}
+      {form && (
+        <div className="fields">
+          <ChoiceGroup
+            id={ids.postTypes}
+            legend="Post types"
+            choices={form.choices.post_types}
+            label={postTypeLabel}
+            selected={form.draft.post_types}
+            error={fieldError('post_types')}
+            onChange={(post_types) => onEdit({ post_types })}
+          />
+          <ChoiceGroup
+            id={ids.categories}
+            legend="Categories"
+            choices={form.choices.categories}
+            selected={form.draft.categories}
+            error={fieldError('categories')}
+            onChange={(categories) => onEdit({ categories })}
+          />
+          <div className="fields-row">
+            <FieldGroup id={ids.hours} legend="Posting hours" error={fieldError('start_hour') ?? fieldError('end_hour')}>
+              <div className="hours-row">
+                <select
+                  className="select"
+                  aria-label="Posting starts"
+                  value={form.draft.start_hour}
+                  onChange={(e) => onEdit({ start_hour: Number(e.target.value) })}
+                  onBlur={() => onTouch('start_hour')}
+                >
+                  {START_HOURS.map((hour) => (
+                    <option key={hour} value={hour}>
+                      {hourLabel(hour)}
+                    </option>
+                  ))}
+                </select>
+                <span className="to" aria-hidden="true">
+                  to
+                </span>
+                <select
+                  className="select"
+                  aria-label="Posting ends"
+                  value={form.draft.end_hour}
+                  onChange={(e) => onEdit({ end_hour: Number(e.target.value) })}
+                  onBlur={() => onTouch('start_hour')}
+                >
+                  {END_HOURS.map((hour) => (
+                    <option key={hour} value={hour}>
+                      {hourLabel(hour)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </FieldGroup>
+            <Field id={ids.timeZone} label="Time zone" error={fieldError('time_zone')}>
+              {(control) => (
+                <input
+                  {...control}
+                  className="input"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={form.draft.time_zone}
+                  onChange={(e) => onEdit({ time_zone: e.target.value })}
+                  onBlur={() => onTouch('time_zone')}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="fields-row">
+            <Field id={ids.dailyLimit} label="Daily limit per account" hint="1 to 24" error={fieldError('daily_limit')}>
+              {(control) => (
+                <div className="unit-row">
+                  <input
+                    {...control}
+                    className="input num"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={24}
+                    value={form.draft.daily_limit}
+                    onChange={(e) => onEdit({ daily_limit: e.target.value })}
+                    onBlur={() => onTouch('daily_limit')}
+                  />
+                  <span className="unit">posts</span>
+                </div>
+              )}
+            </Field>
+            <Field id={ids.gap} label="Minimum gap between posts" hint="0 to 720" error={fieldError('min_gap_minutes')}>
+              {(control) => (
+                <div className="unit-row">
+                  <input
+                    {...control}
+                    className="input num"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={720}
+                    value={form.draft.min_gap_minutes}
+                    onChange={(e) => onEdit({ min_gap_minutes: e.target.value })}
+                    onBlur={() => onTouch('min_gap_minutes')}
+                  />
+                  <span className="unit">minutes</span>
+                </div>
+              )}
+            </Field>
+          </div>
+          <Field
+            id={ids.voice}
+            label={
+              <>
+                Voice notes{' '}
+                <span className={form.draft.voice_notes.trim().length > VOICE_NOTES_MAX_CHARS ? 'count over' : 'count'}>
+                  {form.draft.voice_notes.trim().length} / {VOICE_NOTES_MAX_CHARS}
+                </span>
+              </>
+            }
+            error={fieldError('voice_notes')}
+          >
+            {(control) => (
+              <textarea
+                {...control}
+                className="textarea compact"
+                placeholder="How captions for this site should sound"
+                value={form.draft.voice_notes}
+                onChange={(e) => onEdit({ voice_notes: e.target.value })}
+                onBlur={() => onTouch('voice_notes')}
+              />
+            )}
+          </Field>
+          <Field id={ids.hashtags} label="Hashtags" hint="Up to 30, separated by spaces" error={fieldError('hashtags')}>
+            {(control) => (
+              <input
+                {...control}
+                className="input"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="#hashtag"
+                value={form.draft.hashtags}
+                onChange={(e) => onEdit({ hashtags: e.target.value })}
+                onBlur={() => onTouch('hashtags')}
+              />
+            )}
+          </Field>
+          <ChoiceGroup
+            id={ids.networks}
+            legend="Add hashtags on"
+            choices={form.choices.networks}
+            selected={form.draft.hashtag_networks}
+            label={providerLabel}
+            error={fieldError('hashtag_networks')}
+            onChange={(hashtag_networks) => onEdit({ hashtag_networks })}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A grid of checkboxes under one legend, kept in the order the choices are offered. */
+function ChoiceGroup({
+  id,
+  legend,
+  choices,
+  selected,
+  label = (choice) => choice,
+  error,
+  onChange,
+}: {
+  id: string;
+  legend: string;
+  choices: readonly string[];
+  selected: readonly string[];
+  label?: (choice: string) => string;
+  error?: string;
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <FieldGroup id={id} legend={legend} error={error}>
+      <div className="check-grid">
+        {choices.map((choice) => (
+          <label key={choice} className="placement-option compact">
+            <input
+              type="checkbox"
+              checked={selected.includes(choice)}
+              onChange={(e) => onChange(toggleChoice(selected, choice, e.target.checked, choices))}
+            />
+            <span>{label(choice)}</span>
+          </label>
+        ))}
+      </div>
+    </FieldGroup>
+  );
+}
+
 function PlacementField({
   id,
   label,
@@ -874,8 +1226,20 @@ function PlacementField({
  * The Claude subscription token's usage and hold, with "Check usage now". A
  * check replaces only the usage, so edits on the page that are not saved yet
  * stay as they are.
+ *
+ * With the token pool shown, `rollback` labels it as the rollback in use while
+ * the site runs on it (rotation off, or no pool to rotate across), or standing
+ * by. The row is otherwise the same in both, so the rollback's usage stays in view.
  */
-function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (usage: ClaudeUsage) => void }) {
+function ClaudeUsageRow({
+  usage,
+  rollback,
+  onChecked,
+}: {
+  usage: ClaudeUsage;
+  rollback: RollbackState | null;
+  onChecked: (usage: ClaudeUsage) => void;
+}) {
   const [checking, setChecking] = useState(false);
   const [checkErr, setCheckErr] = useState<string | null>(null);
   const clock = { now: new Date() };
@@ -898,6 +1262,7 @@ function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (
 
   return (
     <div className="usage-row">
+      {rollback && <ToneBadge value={rollbackBadge(rollback)} />}
       <span role="status" className={usage.hold_until ? 'usage-line held' : 'usage-line'}>
         {claudeUsageLine(usage, clock)}
       </span>

@@ -15,7 +15,7 @@ import {
   editionMarket,
   moneyExample,
   siteContext,
-  SOURCE_DISCIPLINE_BY_MODE,
+  sourceDiscipline,
   verificationRules,
   withAgentGoal,
 } from './context.js';
@@ -73,7 +73,7 @@ export function scoutRequest(
       'scout',
       [
         siteContext(ctx),
-        SOURCE_DISCIPLINE_BY_MODE[platform.monetisation],
+        sourceDiscipline(platform),
         verificationRules(ctx.edition, platform),
       ].join('\n\n'),
     ),

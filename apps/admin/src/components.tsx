@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { EVENTS, track, type EventProps, type LiveLinkTarget } from './analytics';
 import { elapsedSeconds, fmtCost, fmtTime, fmtTokens, type Session } from './api';
 import { describeApiError, type ApiError } from './api-error';
 import { FOCUSABLE, nextFocusIndex } from './dialog-focus';
@@ -242,7 +243,7 @@ export function Stat(
 /**
  * The banner every polling tab shows when a request fails. It renders above the
  * data the tab is already holding rather than replacing it, and the sentence
- * comes from the failure's kind, so a rejected admin token, a stopped agent and
+ * comes from the failure's kind, so a refused sign-in, a stopped agent and
  * a 5xx never read as the same problem.
  *
  * `onRetry` puts the retry beside the sentence that explains what failed,
@@ -286,6 +287,39 @@ export function BusyButton({
     <button {...rest} type={type} className={className} disabled={busy || disabled} aria-busy={busy || undefined}>
       {busy ? busyLabel : children}
     </button>
+  );
+}
+
+/**
+ * A link that opens a live page outside the panel in a new tab, says so to
+ * assistive tech, and reports the Live Link Opened event with `opened`.
+ */
+export function LiveLink({
+  href,
+  opened,
+  className,
+  children,
+}: {
+  href: string;
+  opened: EventProps & { target: LiveLinkTarget };
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      className={className}
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={() => track(EVENTS.liveLinkOpened, opened)}
+    >
+      {children}
+      {'\u2060'}
+      <span className="ext" aria-hidden="true">
+        ↗
+      </span>
+      <span className="sr"> (opens in a new tab)</span>
+    </a>
   );
 }
 
@@ -691,6 +725,47 @@ export function ScrollTable({
   );
 }
 
+/**
+ * An on/off control that acts at once, such as a site's rotation: a checkbox
+ * with the switch role, so its state is announced as on or off. Disabled and
+ * announced as busy while its change is in flight.
+ */
+export function Switch({
+  checked,
+  onChange,
+  children,
+  label,
+  disabled = false,
+  busy = false,
+  small = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** The words beside the switch. */
+  children: ReactNode;
+  /** A name naming the row it belongs to, where the words beside it do not. */
+  label?: string;
+  disabled?: boolean;
+  busy?: boolean;
+  small?: boolean;
+}) {
+  return (
+    <label className={small ? 'switch small' : 'switch'}>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled || busy}
+        aria-busy={busy || undefined}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="track" aria-hidden="true" />
+      {children}
+    </label>
+  );
+}
+
 /** One choice of a ToggleGroup; `trailing` renders after its label, such as a count. */
 export interface ToggleOption<T extends string> {
   value: T;
@@ -858,7 +933,7 @@ export function StaleNote({ stale }: { stale: boolean }) {
 }
 
 /** The amber mark on a form section that holds edits not saved yet. */
-function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
+export function UnsavedBadge({ unsaved }: { unsaved: boolean }) {
   return unsaved ? <span className="badge amber">Unsaved</span> : null;
 }
 

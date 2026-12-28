@@ -464,10 +464,10 @@ Search evidence for the thin strata:
 
 ## INDEPENDENT EXPERT REVIEWS EVIDENCE - reviewers who publish a test protocol, so the number can be checked - GSMArena (Battery Life Test 2.0 at a fixed 200 nits, and measured peak brightness); Notebookcheck (spectrophotometer display measurements and sustained-load runs); DXOMARK (published phone and laptop scoring protocols); DisplayMate (display shoot-outs with the instrument and screen settings named); iFixit (teardowns - what is actually inside, measured and photographed); RTINGS (bench tests with the rig and settings published beside the result); CHOICE (ICRT lab tests - real, but published weeks to months after launch); plus dated hands-on coverage where something was actually measured. benchmark runs (Geekbench, 3DMark) count only when the device name and the build are cited with the score, and never as a quality verdict. Canstar Blue is a paid-panel brand survey, not a test: file it as an aggregator, never as a tested claim. wearables are the weak case: no lab publishes sensor accuracy inside the launch window. Peer-reviewed validation of a prior generation of the same sensor platform is citable as platform-level evidence, attributed to the platform and the study - never as a model-level accuracy figure for the device this piece is about
 
-### Search: "Best cordless stick vacuums gsmarena review battery test screen brightness"
+### Search: "Best cordless stick vacuums independent test results measured"
 (no results)
 
-### Search: "Best cordless stick vacuums notebookcheck OR dxomark OR displaymate OR ifixit measured"
+### Search: "Best cordless stick vacuums expert review analysis findings"
 (no results)
 
 ## OWNER REVIEWS AND LONG-TERM COMPLAINTS EVIDENCE - ProductReview.com.au, Choice member reliability surveys, Whirlpool Forums and OzBargain for tech, Bunnings verified-purchase reviews for home, Reddit, "after 6 months", "stopped working", warranty and return experiences

@@ -43,8 +43,12 @@ test('the article cell names the article, a topic search, or nothing', () => {
   assert.equal(sessionArticleText(session()), '—');
 });
 
-test('the summary cell prefers the error, then the summary, then an ellipsis', () => {
-  assert.equal(sessionSummaryText(session({ error: 'boom', summary: 'wrote it' })), 'boom');
+test('the summary cell shows the error, then the summary, or an ellipsis when it has neither', () => {
+  assert.equal(
+    sessionSummaryText(session({ error: 'Evidence is too thin.', summary: 'research failed; searches: 21 by SearXNG' })),
+    'Evidence is too thin.\nresearch failed; searches: 21 by SearXNG',
+  );
+  assert.equal(sessionSummaryText(session({ error: 'process restarted mid-run' })), 'process restarted mid-run');
   assert.equal(sessionSummaryText(session({ summary: 'wrote it' })), 'wrote it');
   assert.equal(sessionSummaryText(session()), '…');
 });

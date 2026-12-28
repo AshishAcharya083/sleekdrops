@@ -15,17 +15,18 @@
 // lapses is that the process holding it stopped - a redeploy, a memory kill, a
 // scale-in - and that process never got to spend the stage's budget.
 //
-// While the Claude subscription token's usage hold is on (llm/claudeUsage.ts),
-// the claim passes over every queued stage that would run on it and takes the
-// rest - a Gemini stage, a publish - as usual. The stages it passes over stay
-// queued exactly as they are, and the first poll after the hold ends claims
-// them again.
+// While a platform's Claude runs are held (llm/claudeUsage.ts) - on every
+// pool token, or on the single subscription token - the claim passes over each
+// of its queued stages that would run on Claude and takes the rest - a Gemini
+// stage, a publish - as usual. The stages it passes over stay queued exactly
+// as they are, and the first poll after the hold ends claims them again.
 import { randomUUID } from 'node:crypto';
+import { drawsOwnArtwork } from '../agents/imageAgent.js';
 import { config } from '../config.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
 import { q } from '../db/pool.js';
-import type { UsageGateOptions } from '../llm/claudeUsage.js';
-import { claudeMayStart, claudeUsageApplies, engineOf } from '../llm/index.js';
+import { claudeMayStart, claudeUsageApplies, engineOf, type ClaudeGateOptions } from '../llm/index.js';
 import { admitClaimed, dropStartedEvents, stageMayStartSql } from './eventWindow.js';
 import { STAGE_LEASE_SECONDS } from './lease.js';
 import { activePlatforms } from './platforms.js';
@@ -125,9 +126,11 @@ async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
 
 /**
  * The stages of these platforms the Claude usage hold keeps waiting: every
- * stage whose model runs on Claude, on a platform whose Claude runs sign in
- * with the subscription token. Empty while there is no hold, and always empty
- * for a platform on an API key.
+ * stage whose model runs on Claude, on a platform whose Claude runs are held -
+ * on the token pool while every pool token is, or on the single subscription
+ * token while it is. Each platform is asked on its own, since one may rotate
+ * across the pool while another runs on the single token. Always empty for a
+ * platform on an API key.
  *
  * A reading older than the freshness allowance is checked first, with one
  * probe - but only when one of these stages is actually queued, so an idle
@@ -135,22 +138,22 @@ async function stagesQueued(stages: readonly HeldStage[]): Promise<boolean> {
  */
 export async function stagesOnClaudeHold(
   platformIds: readonly string[],
-  options: UsageGateOptions = {},
+  options: ClaudeGateOptions = {},
 ): Promise<HeldStage[]> {
-  const onClaude: HeldStage[] = [];
+  const held: HeldStage[] = [];
   for (const platformId of platformIds) {
     if (!(await claudeUsageApplies(platformId))) continue;
     const models = await agentModels(platformId, PROMPT_STAGES.map(modelAgent));
-    for (const stage of PROMPT_STAGES) {
-      if (engineOf(models.get(modelAgent(stage)) ?? '') === 'claude') onClaude.push({ platformId, stage });
-    }
+    const onClaude: HeldStage[] = PROMPT_STAGES.filter(
+      (stage) =>
+        !(stage === 'image' && drawsOwnArtwork(platformId)) &&
+        engineOf(models.get(modelAgent(stage)) ?? '') === 'claude',
+    ).map((stage) => ({ platformId, stage }));
+    if (onClaude.length === 0) continue;
+    const open = await claudeMayStart(platformId, { ...options, needed: () => stagesQueued(onClaude) });
+    if (!open) held.push(...onClaude);
   }
-  if (onClaude.length === 0) return [];
-  const open = await claudeMayStart(onClaude[0].platformId, {
-    ...options,
-    needed: () => stagesQueued(onClaude),
-  });
-  return open ? [] : onClaude;
+  return held;
 }
 
 /**
@@ -338,7 +341,16 @@ async function tick(): Promise<void> {
     if (!(await admitClaimed(article))) return;
     active += 1;
     void runStage(article)
-      .catch((err) => console.error('[worker] runStage crashed:', err))
+      .catch((err: unknown) =>
+        log.error('stage run crashed', {
+          operation: 'run_stage',
+          outcome: 'failed',
+          article_id: article.id,
+          stage: article.stage,
+          platform_id: article.platform_id,
+          ...errorLogFields(err),
+        }),
+      )
       .finally(() => {
         active -= 1;
       });
@@ -347,10 +359,16 @@ async function tick(): Promise<void> {
 
 export function startWorker(): void {
   stopped = false;
-  console.log(`[worker] ${workerId} polling every ${config.pollMs}ms (concurrency ${config.workerConcurrency})`);
+  log.info('pipeline worker started', {
+    worker_id: workerId,
+    poll_ms: config.pollMs,
+    concurrency: config.workerConcurrency,
+  });
   poller = setInterval(() => {
     const running: Promise<void> = tick()
-      .catch((err) => console.error('[worker] tick failed:', err))
+      .catch((err: unknown) =>
+        log.error('worker tick failed', { operation: 'worker_tick', outcome: 'failed', worker_id: workerId, ...errorLogFields(err) }),
+      )
       .finally(() => inFlightTicks.delete(running));
     inFlightTicks.add(running);
   }, config.pollMs);
@@ -410,7 +428,7 @@ export async function releaseHeldClaims(holder: string = workerId): Promise<numb
  */
 export async function recoverStranded(): Promise<void> {
   const recovered = await reapExpiredLeases();
-  if (recovered > 0) console.log(`[worker] recovered ${recovered} stranded article(s)`);
+  if (recovered > 0) log.info('stranded articles recovered', { operation: 'recover_stranded', outcome: 'ok', articles: recovered });
   // A session left open on an article that is no longer running - reaped,
   // cancelled, or recovered by another instance - can never be closed by the
   // process that opened it, so it would show as a live run forever.

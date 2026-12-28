@@ -4,11 +4,12 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { poolSkip } from '../db/testProbe.js';
+import { TEST_AUTH_HEADER, TEST_OPERATOR_AUTH } from '../api/testClient.js';
 
-process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.SITE_URL = 'https://sleekdrops.com';
 
 const { pool, q } = await import('../db/pool.js');
+const { openPostingWindow } = await import('../db/testFixtures.js');
 const { migrate } = await import('../db/migrate.js');
 const { createApp } = await import('../api/server.js');
 const { enqueuePublishedArticle } = await import('./queue.js');
@@ -19,10 +20,13 @@ import type { DistributableArticle } from './types.js';
 const skip = await poolSkip(pool);
 const reachable = skip === false;
 
-if (reachable) await migrate();
+if (reachable) {
+  await migrate();
+  await openPostingWindow('sleekdrops');
+}
 
-const app = createApp();
-const AUTH = { Authorization: 'Bearer test-admin-token', 'X-Platform': 'sleekdrops' };
+const app = createApp({ operatorAuth: TEST_OPERATOR_AUTH });
+const AUTH = { ...TEST_AUTH_HEADER, 'X-Platform': 'sleekdrops' };
 const PROVIDER = `stub-admin-${randomUUID().slice(0, 8)}`;
 const SECRET_VALUE = 'a-page-token-nobody-should-see';
 process.env.CHANNEL_STUB_ADMIN_TOKEN_REF = SECRET_VALUE;

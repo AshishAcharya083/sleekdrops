@@ -19,7 +19,11 @@ import { config } from '../config.js';
 import { excerpt } from './excerpt.js';
 import { createLogger, type Logger } from './log.js';
 import { serviceVersionOf, type TelemetrySettings } from './telemetry.js';
-import type { ApprovalDecision, ArticleRow } from '../pipeline/types.js';
+import type { DealCheck } from '../content/dealChecks.js';
+import type { FactRefusal } from '../content/foundFacts.js';
+import type { DealTakeDownReason } from '../db/deals.js';
+import type { ProseEngine } from '../llm/index.js';
+import type { ApprovalDecision, ArticleRow, FactFindingStage } from '../pipeline/types.js';
 
 export const AGENT_EVENTS = {
   assemblySentBack: 'assembly_sent_back',
@@ -28,6 +32,19 @@ export const AGENT_EVENTS = {
   dailyAutoTopicEnabled: 'daily_auto_topic_enabled',
   dailyArticleScheduled: 'daily_article_scheduled',
   dailyArticlePublished: 'daily_article_published',
+  scoutRunCompleted: 'scout_run_completed',
+  topicApproved: 'topic_approved',
+  articleImageStageStarted: 'article_image_stage_started',
+  heroImageFound: 'hero_image_found',
+  researchStarted: 'research_started',
+  researchEvidenceAccepted: 'research_evidence_accepted',
+  puntergangArticleWritten: 'puntergang_article_written',
+  puntergangArticlePublished: 'puntergang_article_published',
+  researchFactsFound: 'research_facts_found',
+  dealRebuildDispatched: 'deal_rebuild_dispatched',
+  dealPublished: 'deal_published',
+  dealRefused: 'deal_refused',
+  dealTakenDown: 'deal_taken_down',
 } as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[keyof typeof AGENT_EVENTS];
@@ -70,6 +87,12 @@ export interface AgentEventProperties {
     review_passed: boolean;
     /** Sentences the approver cut or reworded. */
     edits: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits: number;
+    /** Edits it asked for that were not made, over every reading; each edit of a batch that broke the page counts. */
+    edits_refused: number;
+    /** Of those, the ones inside a graphic. */
+    graphic_edits_refused: number;
     /**
      * Points it left for a person to settle; 0 when it approved, or held the article without a reading or on an
      * answer that could not be used. When an edit broke the page, what was still open, which can be none.
@@ -84,8 +107,122 @@ export interface AgentEventProperties {
     scout_interval_hours: number;
     worker_enabled: boolean;
   };
-  [AGENT_EVENTS.dailyArticleScheduled]: DailyArticleProperties & { picked_by: TopicPickedBy };
-  [AGENT_EVENTS.dailyArticlePublished]: DailyArticleProperties;
+  [AGENT_EVENTS.dailyArticleScheduled]: ArticleEventProperties & { picked_by: TopicPickedBy };
+  [AGENT_EVENTS.dailyArticlePublished]: ArticleEventProperties;
+  [AGENT_EVENTS.scoutRunCompleted]: {
+    scout_run_id: string;
+    platform_id: string;
+    edition_id: string;
+    topics_found: number;
+    duration_ms: number;
+    /** Searches web access answered. */
+    searches_web_access: number;
+    /** Searches SearXNG answered. */
+    searches_searxng: number;
+    /** Queries searched within the recent period they name ("this week", "this month"). */
+    recent_period_searches: number;
+    /** Of those, how many were asked again without the period, because it found nothing or failed. */
+    recent_period_fallbacks: number;
+  };
+  [AGENT_EVENTS.topicApproved]: Pick<ArticleRow, 'edition_id' | 'post_type'> & {
+    topic_id: string;
+    article_id: string;
+    platform_id: string;
+    /** The scout run that found the topic; null for a topic a person wrote. */
+    scout_run_id: string | null;
+    approved_by: TopicApprovedBy;
+    /** What the topic was before: a scout's suggestion or a person's draft. */
+    from: TopicApprovedFrom;
+  };
+  [AGENT_EVENTS.articleImageStageStarted]: {
+    article_id: string;
+    platform_id: string;
+  };
+  [AGENT_EVENTS.heroImageFound]: {
+    article_id: string;
+    platform_id: string;
+    /** Image searches run, over every round. */
+    searches: number;
+    /** Photos good enough to show the model, over every round. */
+    photos_considered: number;
+    /** From the image agent's start to the stored hero. */
+    duration_ms: number;
+  };
+  [AGENT_EVENTS.researchStarted]: ArticleEventProperties;
+  [AGENT_EVENTS.researchEvidenceAccepted]: ArticleEventProperties & {
+    /** Facts in the saved dossier. */
+    facts: number;
+    /** Products in the saved dossier. */
+    products: number;
+    /** Whether the first sweep fell short and a targeted second sweep cleared the evidence gate. */
+    second_sweep: boolean;
+    /** From the research stage's start to its dossier being saved. */
+    duration_ms: number;
+  };
+  [AGENT_EVENTS.puntergangArticleWritten]: ArticleEventProperties & {
+    /** Words in the draft's prose. */
+    words: number;
+  };
+  [AGENT_EVENTS.puntergangArticlePublished]: ArticleEventProperties & {
+    /** Whether the site started the article on its own. */
+    daily_auto: boolean;
+  };
+  [AGENT_EVENTS.researchFactsFound]: ArticleEventProperties &
+    FactsRefusedByReason & {
+      stage: FactFindingStage;
+      engine: ProseEngine;
+      /** Facts record_fact filed into the research. */
+      recorded: number;
+      /** Facts record_fact turned away, for every reason. */
+      refused: number;
+    };
+  [AGENT_EVENTS.dealRebuildDispatched]: {
+    platform_id: string;
+    reason: DealRebuildReason;
+  };
+  [AGENT_EVENTS.dealPublished]: {
+    platform_id: string;
+    deal_id: string;
+    /** The allowed retailer's id, from the platform's deal sources. */
+    retailer_id: string;
+    category_slug: string;
+    /** Whether the deal shows a was-price our own checks back. */
+    has_was_price: boolean;
+  };
+  [AGENT_EVENTS.dealRefused]: {
+    platform_id: string;
+    retailer_id: string;
+    /** The first check the candidate failed, in DEAL_CHECKS order. */
+    check: DealCheck;
+    /** Every check it failed, in DEAL_CHECKS order. */
+    failed_checks: DealCheck[];
+  };
+  [AGENT_EVENTS.dealTakenDown]: {
+    platform_id: string;
+    deal_id: string;
+    reason: DealTakeDownReason;
+  };
+}
+
+/** How many facts record_fact turned away for each reason, one `refused_<reason>` count per FACT_REFUSALS entry. */
+export type FactsRefusedByReason = { [Refusal in FactRefusal as `refused_${Refusal}`]: number };
+
+/** Who turned a topic into an article: a person in the admin panel, or the site's daily scheduler. */
+export const TOPIC_APPROVED_BY = ['person', 'autopilot'] as const;
+
+export type TopicApprovedBy = (typeof TOPIC_APPROVED_BY)[number];
+
+export function isTopicApprovedBy(value: unknown): value is TopicApprovedBy {
+  return TOPIC_APPROVED_BY.some((by) => by === value);
+}
+
+/** The topic statuses an article can be started from. */
+export const TOPIC_APPROVED_FROM = ['suggested', 'draft'] as const;
+
+export type TopicApprovedFrom = (typeof TOPIC_APPROVED_FROM)[number];
+
+export function isTopicApprovedFrom(value: unknown): value is TopicApprovedFrom {
+  return TOPIC_APPROVED_FROM.some((from) => from === value);
 }
 
 /** Who chose a daily article's topic: the topic picker, or the order the topics wait in. */
@@ -97,14 +234,35 @@ export function isTopicPickedBy(value: unknown): value is TopicPickedBy {
   return TOPIC_PICKED_BY.some((by) => by === value);
 }
 
-/** The ids of one daily article, as its scheduled and published events carry them. */
-export type DailyArticleProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
+/**
+ * Why a deals site was rebuilt: a live deal new to its build, one gone from
+ * it, one shown with another price, was-price or expiry, or live deals
+ * re-checked well after the check times the build shows.
+ */
+export const DEAL_REBUILD_REASONS = ['added', 'removed', 'repriced', 'check_refresh'] as const;
+
+export type DealRebuildReason = (typeof DEAL_REBUILD_REASONS)[number];
+
+export function isDealRebuildReason(value: unknown): value is DealRebuildReason {
+  return DEAL_REBUILD_REASONS.some((reason) => reason === value);
+}
+
+/** The ids of one article, as the events about it carry them. */
+export type ArticleEventProperties = Pick<ArticleRow, 'platform_id' | 'edition_id' | 'post_type'> & {
   article_id: string;
 };
 
-/** One event: its name, the distinct id it counts under, and its properties. */
+/**
+ * One event: its name, the distinct id it counts under, its properties, and
+ * when it happened when that was before it is sent, as a stage's start is.
+ */
 export type AgentEvent = {
-  [Name in AgentEventName]: { name: Name; distinctId: string; properties: AgentEventProperties[Name] };
+  [Name in AgentEventName]: {
+    name: Name;
+    distinctId: string;
+    properties: AgentEventProperties[Name];
+    occurredAt?: Date;
+  };
 }[AgentEventName];
 
 export interface ProductEventDeps {
@@ -127,15 +285,15 @@ export async function trackAgentEvent(event: AgentEvent, deps: ProductEventDeps 
   const log = deps.log ?? defaultLog;
   const fetchImpl = deps.fetch ?? fetch;
   const now = deps.now ?? (() => new Date());
-  const timestamp = now().toISOString();
+  const sentAt = now().toISOString();
   const body = {
-    sent_at: timestamp,
+    sent_at: sentAt,
     events: [
       {
         event_id: (deps.mintEventId ?? randomUUID)(),
         name: event.name,
         distinct_id: event.distinctId,
-        timestamp,
+        timestamp: event.occurredAt?.toISOString() ?? sentAt,
         context: releaseContext(settings),
         properties: { ...event.properties, app_source: APP_SOURCE },
       },

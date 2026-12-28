@@ -13,7 +13,7 @@
 import { claimTier, cohortRaterFor } from './claims.js';
 import { isCalendarDate } from '../lib/calendarDate.js';
 import { hostLabel } from '../lib/hostLabel.js';
-import type { ResearchDossier } from '../pipeline/types.js';
+import { isFactFindingStage, type ResearchDossier } from '../pipeline/types.js';
 
 /**
  * Where a claim came from, and therefore what it is worth. Mirrors
@@ -31,6 +31,8 @@ export interface DossierFact {
   tier?: SourceTier;
   date?: string | null;
   publisher?: string | null;
+  /** The stage that found it by live search; read back from stored research, so checked before it is trusted. */
+  foundBy?: unknown;
 }
 
 /**
@@ -206,26 +208,30 @@ export function articleSources(
     });
   }
 
-  for (const fact of facts) {
-    const parsed = parseSourceUrl(fact.sourceUrl);
-    if (parsed === null) continue;
-    const url = parsed.toString();
-    if (seen.has(url)) continue;
-    seen.add(url);
-    const publisher = fact.publisher?.trim() || hostLabel(parsed);
-    // A URL with no hostname to fall back on (http:///path) would leave the
-    // reader an unattributed row, which is worse than one fewer source.
-    if (!publisher) continue;
-    const date = statedDate(fact.date);
-    const tier = statedTier(fact.tier);
-    sources.push({
-      url,
-      publisher,
-      ...(date ? { date } : {}),
-      ...(tier ? { tier } : {}),
-      ...(measurements.get(url) ?? {}),
-    });
-  }
+  const addFactRows = (rows: readonly DossierFact[]): void => {
+    for (const fact of rows) {
+      const parsed = parseSourceUrl(fact.sourceUrl);
+      if (parsed === null) continue;
+      const url = parsed.toString();
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const publisher = fact.publisher?.trim() || hostLabel(parsed);
+      // A URL with no hostname to fall back on (http:///path) would leave the
+      // reader an unattributed row, which is worse than one fewer source.
+      if (!publisher) continue;
+      const date = statedDate(fact.date);
+      const tier = statedTier(fact.tier);
+      sources.push({
+        url,
+        publisher,
+        ...(date ? { date } : {}),
+        ...(tier ? { tier } : {}),
+        ...(measurements.get(url) ?? {}),
+      });
+    }
+  };
+
+  addFactRows(facts.filter((fact) => !isFactFindingStage(fact.foundBy)));
 
   // A page that measured something cites the measurement, so a tester the
   // facts never happened to quote still belongs in the list. Appended rather
@@ -258,6 +264,10 @@ export function articleSources(
     seen.add(parsed.href);
     sources.push({ url: parsed.href, publisher: hostLabel(parsed) });
   }
+
+  // A fact a writing stage found by search was numbered after every source
+  // above when it was recorded, and the draft cites it by that number.
+  addFactRows(facts.filter((fact) => isFactFindingStage(fact.foundBy)));
 
   return sources;
 }
@@ -319,6 +329,11 @@ export function stripUnresolvedCitations(body: string, sourceCount: number): str
     const position = Number(index);
     return position >= 1 && position <= sourceCount ? marker : '';
   });
+}
+
+/** Every citation marker in the text, in order, as written: "[3]". */
+export function citationMarkers(text: string): string[] {
+  return [...text.matchAll(CITATION_MARKER)].map(([marker]) => marker.trim());
 }
 
 /** Every source index the body actually cites, in ascending order. */

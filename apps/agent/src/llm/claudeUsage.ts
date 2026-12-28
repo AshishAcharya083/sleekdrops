@@ -18,17 +18,20 @@
 // attempt counted, and the worker carries on at its first poll after the
 // reset.
 //
-// One state, in shared_settings under `claude_usage`, so every agent process
-// and the admin panel read the same reading and the same hold. Only a
-// subscription token (sk-ant-oat...) is read or held: an API key is billed per
-// token and has no windows to wait for. Nothing here writes, logs or returns
-// the token; the state keeps only a short one-way id of it (usageTokenId), so
-// what a replaced token saw never lands on the token that replaced it.
+// One state per token, in shared_settings, so every agent process and the
+// admin panel read the same reading and the same hold: the single token's
+// under `claude_usage`, and each pool token's in its own record
+// (llm/claudePool.ts). tokenUsage() works on either. Only a subscription token
+// (sk-ant-oat...) is read or held: an API key is billed per token and has no
+// windows to wait for. Nothing here writes, logs or returns the token; a state
+// keeps only a short one-way id of it (usageTokenId), so what a replaced token
+// saw never lands on the token that replaced it.
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { config } from '../config.js';
-import { getSharedSetting, withTransaction } from '../db/pool.js';
-import { createLogger } from '../lib/log.js';
+import { changeSharedSetting, getSharedSetting } from '../db/pool.js';
+import { errorLogFields } from '../lib/errorText.js';
+import { createLogger, type Logger } from '../lib/log.js';
 
 const log = createLogger('claude-usage');
 
@@ -66,6 +69,9 @@ const PROBE_TIMEOUT_MS = 15_000;
  * finds the real reset.
  */
 export const UNKNOWN_RESET_HOLD_MS = 15 * 60_000;
+
+/** The reason of a hold a probe's 429 started, until the time Anthropic gave in retry-after. */
+export const RETRY_LATER_HOLD_REASON = 'Anthropic asked to retry later';
 
 /** A Claude subscription OAuth token, as `claude setup-token` mints it. An API key is not one. */
 export function isSubscriptionToken(value: string | null | undefined): value is string {
@@ -269,6 +275,32 @@ export function isClaudeUsageHold(err: unknown): err is ClaudeUsageHoldError {
   return err instanceof ClaudeUsageHoldError || (err instanceof Error && err.name === 'ClaudeUsageHoldError');
 }
 
+/** The line a loop logs when the Claude usage hold hands its work back. */
+export const USAGE_HOLD_MESSAGE = 'claude work handed back for the usage hold';
+
+/** How a loop hands its work back when the Claude usage hold stops it. */
+export interface UsageHoldHandBack {
+  /** Puts the work back where it waits, unspent: no attempt counted, nothing failed. */
+  release: () => Promise<void>;
+  log: Logger;
+  /** The ids of the work, for the hold line. */
+  fields: Record<string, unknown>;
+  /** The job span the work ran in, if any. */
+  span?: { setAttributes(attributes: Record<string, string>): void };
+}
+
+/**
+ * The one reaction to a Claude usage hold met mid-work: the work goes back
+ * unspent, its span carries claude_usage_hold_until, and one warn line says
+ * until when.
+ */
+export async function handBackForUsageHold(err: ClaudeUsageHoldError, handBack: UsageHoldHandBack): Promise<void> {
+  await handBack.release();
+  const holdUntil = err.until.toISOString();
+  handBack.span?.setAttributes({ claude_usage_hold_until: holdUntil });
+  handBack.log.warn(USAGE_HOLD_MESSAGE, { ...handBack.fields, hold_until: holdUntil });
+}
+
 /** Why and until when the token should be held, by one reading. */
 export interface UsageHold {
   until: Date;
@@ -350,62 +382,35 @@ export function readingStale(
   return now.getTime() - last > freshMinutes * 60_000;
 }
 
-/** The usage state as every process shares it. */
-export function readClaudeUsage(): Promise<ClaudeUsageState> {
-  return getSharedSetting<ClaudeUsageState>(CLAUDE_USAGE_SETTING, {});
+/**
+ * Where one subscription token's usage state is kept: the single token's
+ * `claude_usage` row, or one pool token's record (llm/claudePool.ts).
+ */
+export interface UsageRecord {
+  read(): Promise<ClaudeUsageState>;
+  /**
+   * Change the state under a row lock, so two processes writing at once cannot
+   * put back what the other wrote. `change` returns the state it was given to
+   * leave it unwritten.
+   */
+  change(
+    change: (state: ClaudeUsageState) => ClaudeUsageState,
+  ): Promise<{ before: ClaudeUsageState; after: ClaudeUsageState }>;
+  /** What names the record on its log lines: never any part of the token. */
+  logFields: Readonly<Record<string, string>>;
+  /**
+   * Whether a probe answered 429 with a retry-after and no reading holds the
+   * token until then. Off for the single token, which runs as it always has.
+   */
+  holdsOnRetryAfter?: boolean;
 }
 
-/**
- * Change the state under a row lock, so two processes writing at once cannot
- * put back what the other wrote, and say so when a hold starts or ends: once,
- * by whichever process made the change.
- */
-async function changeUsage(
-  change: (state: ClaudeUsageState) => ClaudeUsageState,
-  now: Date,
-): Promise<ClaudeUsageState> {
-  const { before, after } = await withTransaction(async (client) => {
-    await client.query(
-      `INSERT INTO shared_settings (key, value, updated_at) VALUES ($1, '{}'::jsonb, now())
-       ON CONFLICT (key) DO NOTHING`,
-      [CLAUDE_USAGE_SETTING],
-    );
-    const { rows } = await client.query<{ value: ClaudeUsageState }>(
-      'SELECT value FROM shared_settings WHERE key = $1 FOR UPDATE',
-      [CLAUDE_USAGE_SETTING],
-    );
-    const current = rows[0]?.value ?? {};
-    const next = change(current);
-    if (next !== current) {
-      await client.query('UPDATE shared_settings SET value = $2::jsonb, updated_at = now() WHERE key = $1', [
-        CLAUDE_USAGE_SETTING,
-        JSON.stringify(next),
-      ]);
-    }
-    return { before: current, after: next };
-  });
-  noteChange(before, after, now);
-  return after;
-}
-
-/**
- * changeUsage for what one token saw or did. Left alone when the state is
- * another token's: this token was replaced, by a save or by a process that
- * holds the new one, and what it says is about a token nothing runs on any
- * more. Otherwise the state is stamped with the token's id.
- */
-function changeUsageFor(
-  token: string,
-  change: (state: ClaudeUsageState) => ClaudeUsageState,
-  now: Date,
-): Promise<ClaudeUsageState> {
-  const id = usageTokenId(token);
-  return changeUsage((state) => {
-    if (!ownedBy(state, id)) return state;
-    const next = change(state);
-    return next === state || next.tokenId === id ? next : { ...next, tokenId: id };
-  }, now);
-}
+/** The single token's record: one row every process and the admin panel share. */
+const SINGLE_TOKEN_RECORD: UsageRecord = {
+  read: () => getSharedSetting<ClaudeUsageState>(CLAUDE_USAGE_SETTING, {}),
+  change: (change) => changeSharedSetting<ClaudeUsageState>(CLAUDE_USAGE_SETTING, change),
+  logFields: {},
+};
 
 function usageFields(state: ClaudeUsageState): Record<string, unknown> {
   return {
@@ -416,15 +421,16 @@ function usageFields(state: ClaudeUsageState): Record<string, unknown> {
   };
 }
 
-function noteChange(before: ClaudeUsageState, after: ClaudeUsageState, now: Date): void {
+function noteChange(record: UsageRecord, before: ClaudeUsageState, after: ClaudeUsageState, now: Date): void {
   const had = before.holdUntil ?? null;
   const has = after.holdUntil ?? null;
   const wasOn = activeHold(before, now) !== null;
   if (had && (has === null || (!wasOn && has !== had))) {
-    log.info('claude usage hold ended', { held_until: had, ...usageFields(after) });
+    log.info('claude usage hold ended', { ...record.logFields, held_until: had, ...usageFields(after) });
   }
   if (has && has !== had && !wasOn && activeHold(after, now)) {
     log.warn('claude usage hold started', {
+      ...record.logFields,
       until: has,
       reason: after.holdReason ?? undefined,
       ...usageFields(after),
@@ -432,6 +438,7 @@ function noteChange(before: ClaudeUsageState, after: ClaudeUsageState, now: Date
   }
   if (!before.checkError && after.checkError) {
     log.warn('claude usage check failed; runs carry on without a fresh reading', {
+      ...record.logFields,
       error: after.checkError,
       credential_rejected: after.credentialRejected ?? false,
     });
@@ -442,116 +449,6 @@ function noteChange(before: ClaudeUsageState, after: ClaudeUsageState, now: Date
 function mergeWindow(previous: UsageWindow | null | undefined, next: UsageWindow): UsageWindow {
   if (next.utilization !== null || !previous || previous.resetAt !== next.resetAt) return next;
   return { ...next, utilization: previous.utilization };
-}
-
-/**
- * Take a reading into the state. A probe reads both windows, so it replaces
- * what was known and decides the hold outright: it can start one, move it,
- * or end it. A run's reading names one window, so it is merged in, and it may
- * start or extend a hold but never end one: a reply generated before the
- * limit was met can arrive after the hold it would wrongly lift.
- */
-export function recordUsageReading(
-  reading: UsageReading,
-  from: ReadingSource,
-  token: string,
-  now: Date = new Date(),
-  holdAt: number = config.claude.usageHoldAt,
-): Promise<ClaudeUsageState> {
-  return changeUsageFor(token, (state) => {
-    const next: ClaudeUsageState = {
-      ...state,
-      readAt: now.toISOString(),
-      readFrom: from,
-      checkError: null,
-      credentialRejected: false,
-    };
-    if (from === 'probe') {
-      next.fiveHour = reading.fiveHour;
-      next.sevenDay = reading.sevenDay;
-      next.overall = reading.overall;
-      next.checkedAt = now.toISOString();
-    } else {
-      if (reading.fiveHour) next.fiveHour = mergeWindow(state.fiveHour, reading.fiveHour);
-      if (reading.sevenDay) next.sevenDay = mergeWindow(state.sevenDay, reading.sevenDay);
-      if (reading.overall) next.overall = reading.overall;
-    }
-    const hold = holdFor(next, now, holdAt);
-    const current = activeHold(state, now);
-    if (from === 'probe') {
-      next.holdUntil = hold?.until.toISOString() ?? null;
-      next.holdReason = hold?.reason ?? null;
-    } else if (hold && (!current || hold.until.getTime() > current.getTime())) {
-      next.holdUntil = hold.until.toISOString();
-      next.holdReason = hold.reason;
-    }
-    return next;
-  }, now);
-}
-
-/** A probe that brought no reading. It never starts a hold, and never ends one: it knows nothing. */
-function recordCheckFailure(failure: ProbeFailure, token: string, now: Date): Promise<ClaudeUsageState> {
-  return changeUsageFor(
-    token,
-    (state) => ({
-      ...state,
-      checkedAt: now.toISOString(),
-      checkError: failure.error,
-      credentialRejected: failure.credentialRejected,
-    }),
-    now,
-  );
-}
-
-/**
- * End a hold whose time has passed. A row lock and a compare on the hold it
- * read, so of every process that notices at once, one ends it and logs it.
- */
-async function endHoldIfOver(state: ClaudeUsageState, now: Date): Promise<ClaudeUsageState> {
-  if (!state.holdUntil || activeHold(state, now)) return state;
-  const expired = state.holdUntil;
-  return changeUsage(
-    (current) =>
-      current.holdUntil === expired ? { ...current, holdUntil: null, holdReason: null } : current,
-    now,
-  );
-}
-
-/** The state as it stands now, with a hold that has run out ended. */
-export async function currentClaudeUsage(now: Date = new Date()): Promise<ClaudeUsageState> {
-  return endHoldIfOver(await readClaudeUsage(), now);
-}
-
-/**
- * Start over, for a token that was replaced or cleared: the readings and hold
- * were the old token's. The state is stamped with `token`, the one in use from
- * now on, so a process whose settings cache still holds the old one, or a run
- * that started on it, cannot write the old token's limit back.
- */
-export function resetClaudeUsage(token: string | null, now: Date = new Date()): Promise<ClaudeUsageState> {
-  const fresh: ClaudeUsageState = token ? { tokenId: usageTokenId(token) } : {};
-  return changeUsage((state) => (isDeepStrictEqual(state, fresh) ? state : fresh), now);
-}
-
-/**
- * Make the state this token's when it is another token's and this is the
- * token saved now (`savedToken`, read past every settings cache): the token
- * changed with no save to start the state over, as when
- * CLAUDE_CODE_OAUTH_TOKEN is replaced and the agent restarted, so the state is
- * the stale one. False when this token is the stale one, as in a process
- * whose settings cache still holds a token that was replaced: it neither
- * probes with it nor holds on it, and its cache catches up within seconds.
- */
-export async function claimUsageState(
-  token: string,
-  savedToken: (() => Promise<string | null>) | undefined,
-  now: Date = new Date(),
-): Promise<boolean> {
-  const id = usageTokenId(token);
-  if (ownedBy(await readClaudeUsage(), id)) return true;
-  if (!savedToken || (await savedToken()) !== token) return false;
-  await changeUsage((state) => (ownedBy(state, id) ? state : { tokenId: id }), now);
-  return true;
 }
 
 /** A probe that brought a reading back: a 200, or a 429 that is itself the reading. */
@@ -567,6 +464,8 @@ export interface ProbeFailure {
   httpStatus: number | null;
   error: string;
   credentialRejected: boolean;
+  /** When a 429 with no usage headers said to try again, as an ISO timestamp. */
+  retryAt?: string | null;
 }
 
 export type ProbeOutcome = ProbeReading | ProbeFailure;
@@ -584,7 +483,7 @@ function describeFetchError(err: unknown): string {
 }
 
 /** A token fit to send as a header: one line of printable characters, no spaces. */
-const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
+export const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 
 /**
  * Send the probe and read what comes back. Only the headers are read. A 429
@@ -595,6 +494,7 @@ const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 export async function probeClaudeUsage(
   token: string,
   fetchImpl: typeof fetch = globalThis.fetch,
+  now: Date = new Date(),
 ): Promise<ProbeOutcome> {
   if (!SENDABLE_TOKEN.test(token)) {
     return {
@@ -641,32 +541,23 @@ export async function probeClaudeUsage(
     httpStatus: response.status,
     error: `Anthropic answered ${response.status} with no usage headers`,
     credentialRejected: false,
+    retryAt: response.status === 429 ? retryAfter(response.headers.get('retry-after'), now) : null,
   };
+}
+
+/** A retry-after header, in seconds or as an HTTP date, as an ISO timestamp; null when it is neither. */
+export function retryAfter(raw: string | null, now: Date): string | null {
+  const text = raw?.trim() ?? '';
+  if (/^\d+$/.test(text)) return new Date(now.getTime() + Number(text) * 1000).toISOString();
+  // Every HTTP-date form starts with the day's name; Date.parse alone would take '1.5' for a date in 2001.
+  const at = /^[A-Za-z]{3}/.test(text) ? Date.parse(text) : Number.NaN;
+  return Number.isNaN(at) ? null : new Date(at).toISOString();
 }
 
 /** Options for anything that may probe. `fetch` and `now` are there for the tests. */
 export interface UsageCheckOptions {
   now?: () => Date;
   fetch?: typeof fetch;
-}
-
-let checking: Promise<ProbeOutcome> | null = null;
-
-/**
- * Probe once and keep what it says. Single-flight in each process: callers
- * that arrive while a probe is out share its answer instead of sending more.
- */
-export function checkClaudeUsage(token: string, options: UsageCheckOptions = {}): Promise<ProbeOutcome> {
-  checking ??= (async () => {
-    const outcome = await probeClaudeUsage(token, options.fetch);
-    const at = options.now?.() ?? new Date();
-    if (outcome.ok) await recordUsageReading(outcome.reading, 'probe', token, at);
-    else await recordCheckFailure(outcome, token, at);
-    return outcome;
-  })().finally(() => {
-    checking = null;
-  });
-  return checking;
 }
 
 export interface UsageGateOptions extends UsageCheckOptions {
@@ -683,135 +574,434 @@ export interface UsageGateOptions extends UsageCheckOptions {
   savedToken?: () => Promise<string | null>;
 }
 
-/**
- * Whether a Claude run on the subscription token may start now: no while a
- * hold is on. A reading older than the freshness allowance is refreshed with
- * one probe first, unless a run has brought a fresher one. A probe that brings
- * no reading leaves the gate open - a check that failed proves nothing about
- * the token, and stopping every Claude run on it would be the outage this
- * exists to prevent.
- */
+/** The usage, hold and probe of one subscription token, kept in one record. */
+export interface TokenUsage {
+  /** The state as every process shares it. */
+  read(): Promise<ClaudeUsageState>;
+  /** The state as it stands now, with a hold that has run out ended. */
+  current(now?: Date): Promise<ClaudeUsageState>;
+  /** Start over for `token`, the one in use from now on; null clears the record. */
+  reset(token: string | null, now?: Date): Promise<ClaudeUsageState>;
+  /** Make the record this token's when the record is another token's and `savedToken` says this one is current. */
+  claim(token: string, savedToken: (() => Promise<string | null>) | undefined, now?: Date): Promise<boolean>;
+  /** Take a reading into the record, starting, moving or ending the hold. */
+  recordReading(
+    reading: UsageReading,
+    from: ReadingSource,
+    token: string,
+    now?: Date,
+    holdAt?: number,
+  ): Promise<ClaudeUsageState>;
+  /** Probe once and keep what it says. Single-flight per record in each process. */
+  check(token: string, options?: UsageCheckOptions): Promise<ProbeOutcome>;
+  /** When the hold keeping a run off the token ends, after refreshing a stale reading; null when a run may start. */
+  holdUntil(token: string, options?: UsageGateOptions): Promise<Date | null>;
+  /** Throw a ClaudeUsageHoldError while the token is held. */
+  assertNoHold(token: string, now?: Date): Promise<void>;
+  /** Hold the token after a run met its limit, and say until when. */
+  holdForLimit(
+    limit: { resetAt: Date | null },
+    token: string,
+    options?: UsageCheckOptions,
+  ): Promise<{ until: Date; reason: string }>;
+  /** Mark the token refused by Anthropic, as a 401/403 to a run says it is. */
+  reject(token: string, httpStatus: number, now?: Date): Promise<ClaudeUsageState>;
+  /** Keep a reading a run reported, coalesced. Never throws. */
+  noteRunReading(info: RateLimitInfo, token: string, now?: Date): Promise<void>;
+}
+
+/** The usage of the token whose state `record` keeps. */
+export function tokenUsage(record: UsageRecord): TokenUsage {
+  async function change(
+    update: (state: ClaudeUsageState) => ClaudeUsageState,
+    now: Date,
+  ): Promise<ClaudeUsageState> {
+    const { before, after } = await record.change(update);
+    noteChange(record, before, after, now);
+    return after;
+  }
+
+  /**
+   * change() for what one token saw or did. Left alone when the state is
+   * another token's: this token was replaced, by a save or by a process that
+   * holds the new one, and what it says is about a token nothing runs on any
+   * more. Otherwise the state is stamped with the token's id.
+   */
+  function changeFor(
+    token: string,
+    update: (state: ClaudeUsageState) => ClaudeUsageState,
+    now: Date,
+  ): Promise<ClaudeUsageState> {
+    const id = usageTokenId(token);
+    return change((state) => {
+      if (!ownedBy(state, id)) return state;
+      const next = update(state);
+      return next === state || next.tokenId === id ? next : { ...next, tokenId: id };
+    }, now);
+  }
+
+  /**
+   * Take a reading into the state. A probe reads both windows, so it replaces
+   * what was known and decides the hold outright: it can start one, move it,
+   * or end it. A run's reading names one window, so it is merged in, and it may
+   * start or extend a hold but never end one: a reply generated before the
+   * limit was met can arrive after the hold it would wrongly lift.
+   */
+  function recordReading(
+    reading: UsageReading,
+    from: ReadingSource,
+    token: string,
+    now: Date = new Date(),
+    holdAt: number = config.claude.usageHoldAt,
+  ): Promise<ClaudeUsageState> {
+    return changeFor(
+      token,
+      (state) => {
+        const next: ClaudeUsageState = {
+          ...state,
+          readAt: now.toISOString(),
+          readFrom: from,
+          checkError: null,
+          credentialRejected: false,
+        };
+        if (from === 'probe') {
+          next.fiveHour = reading.fiveHour;
+          next.sevenDay = reading.sevenDay;
+          next.overall = reading.overall;
+          next.checkedAt = now.toISOString();
+        } else {
+          if (reading.fiveHour) next.fiveHour = mergeWindow(state.fiveHour, reading.fiveHour);
+          if (reading.sevenDay) next.sevenDay = mergeWindow(state.sevenDay, reading.sevenDay);
+          if (reading.overall) next.overall = reading.overall;
+        }
+        const hold = holdFor(next, now, holdAt);
+        const current = activeHold(state, now);
+        if (from === 'probe') {
+          next.holdUntil = hold?.until.toISOString() ?? null;
+          next.holdReason = hold?.reason ?? null;
+        } else if (hold && (!current || hold.until.getTime() > current.getTime())) {
+          next.holdUntil = hold.until.toISOString();
+          next.holdReason = hold.reason;
+        }
+        return next;
+      },
+      now,
+    );
+  }
+
+  /**
+   * A probe that brought no reading. It never ends a hold: it knows nothing.
+   * It starts one only on a record that holds on a provider's retry-after,
+   * until the time Anthropic gave.
+   */
+  function recordCheckFailure(failure: ProbeFailure, token: string, now: Date): Promise<ClaudeUsageState> {
+    return changeFor(
+      token,
+      (state) => {
+        const next: ClaudeUsageState = {
+          ...state,
+          checkedAt: now.toISOString(),
+          checkError: failure.error,
+          credentialRejected: failure.credentialRejected,
+        };
+        const retryAt = record.holdsOnRetryAfter && failure.retryAt ? new Date(failure.retryAt) : null;
+        const on = activeHold(state, now);
+        if (retryAt && retryAt.getTime() > now.getTime() && (!on || retryAt.getTime() > on.getTime())) {
+          next.holdUntil = retryAt.toISOString();
+          next.holdReason = RETRY_LATER_HOLD_REASON;
+        }
+        return next;
+      },
+      now,
+    );
+  }
+
+  /**
+   * End a hold whose time has passed. A row lock and a compare on the hold it
+   * read, so of every process that notices at once, one ends it and logs it.
+   */
+  async function endHoldIfOver(state: ClaudeUsageState, now: Date): Promise<ClaudeUsageState> {
+    if (!state.holdUntil || activeHold(state, now)) return state;
+    const expired = state.holdUntil;
+    return change(
+      (current) => (current.holdUntil === expired ? { ...current, holdUntil: null, holdReason: null } : current),
+      now,
+    );
+  }
+
+  async function current(now: Date = new Date()): Promise<ClaudeUsageState> {
+    return endHoldIfOver(await record.read(), now);
+  }
+
+  /**
+   * Start over, for a token that was replaced or cleared: the readings and hold
+   * were the old token's. The state is stamped with `token`, the one in use
+   * from now on, so a process whose cache still holds the old one, or a run
+   * that started on it, cannot write the old token's limit back.
+   */
+  function reset(token: string | null, now: Date = new Date()): Promise<ClaudeUsageState> {
+    const fresh: ClaudeUsageState = token ? { tokenId: usageTokenId(token) } : {};
+    return change((state) => (isDeepStrictEqual(state, fresh) ? state : fresh), now);
+  }
+
+  /**
+   * Make the state this token's when it is another token's and this is the
+   * token saved now (`savedToken`, read past every cache): the token changed
+   * with no save to start the state over, as when CLAUDE_CODE_OAUTH_TOKEN is
+   * replaced and the agent restarted, so the state is the stale one. False
+   * when this token is the stale one, as in a process whose settings cache
+   * still holds a token that was replaced: it neither probes with it nor holds
+   * on it, and its cache catches up within seconds.
+   */
+  async function claim(
+    token: string,
+    savedToken: (() => Promise<string | null>) | undefined,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    const id = usageTokenId(token);
+    if (ownedBy(await record.read(), id)) return true;
+    if (!savedToken || (await savedToken()) !== token) return false;
+    await change((state) => (ownedBy(state, id) ? state : { tokenId: id }), now);
+    return true;
+  }
+
+  let checking: Promise<ProbeOutcome> | null = null;
+
+  /**
+   * Probe once and keep what it says. Single-flight in each process: callers
+   * that arrive while a probe is out share its answer instead of sending more.
+   */
+  function check(token: string, options: UsageCheckOptions = {}): Promise<ProbeOutcome> {
+    checking ??= (async () => {
+      const at = options.now?.() ?? new Date();
+      const outcome = await probeClaudeUsage(token, options.fetch, at);
+      if (outcome.ok) await recordReading(outcome.reading, 'probe', token, at);
+      else await recordCheckFailure(outcome, token, at);
+      return outcome;
+    })().finally(() => {
+      checking = null;
+    });
+    return checking;
+  }
+
+  /**
+   * Take the next check for this process, while the reading is still stale:
+   * the time of the check is written first, under the row lock, so a caller
+   * here or in another process that reads the state after this one does not
+   * send a probe of its own.
+   */
+  async function claimStaleCheck(token: string, at: Date): Promise<boolean> {
+    let claimed = false;
+    await changeFor(
+      token,
+      (state) => {
+        if (!readingStale(state, at)) return state;
+        claimed = true;
+        return { ...state, checkedAt: at.toISOString() };
+      },
+      at,
+    );
+    return claimed;
+  }
+
+  let refreshing: Promise<void> | null = null;
+
+  /** One probe for a stale reading, unless another caller has just taken it. */
+  function refreshStale(token: string, options: UsageCheckOptions): Promise<void> {
+    refreshing ??= (async () => {
+      if (!(await claimStaleCheck(token, options.now?.() ?? new Date()))) return;
+      await check(token, options);
+    })().finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  }
+
+  /**
+   * When the hold keeping a run off the token ends; null while a run may
+   * start. A reading older than the freshness allowance is refreshed with one
+   * probe first, unless a run has brought a fresher one. A probe that brings
+   * no reading leaves the gate open - a check that failed proves nothing about
+   * the token, and stopping every Claude run on it would be the outage this
+   * exists to prevent.
+   */
+  async function holdUntil(token: string, options: UsageGateOptions = {}): Promise<Date | null> {
+    const now = options.now ?? (() => new Date());
+    let state = await current(now());
+    if (!ownedBy(state, usageTokenId(token))) {
+      if (!(await claim(token, options.savedToken, now()))) return null;
+      state = usageFor(await record.read(), token);
+    }
+    const held = activeHold(state, now());
+    if (held) return held;
+    if (!readingStale(state, now())) return null;
+    if (options.needed && !(await options.needed())) return null;
+    await refreshStale(token, options);
+    return activeHold(usageFor(await record.read(), token), now());
+  }
+
+  async function assertNoHold(token: string, now: Date = new Date()): Promise<void> {
+    const state = usageFor(await current(now), token);
+    const until = activeHold(state, now);
+    if (until) throw new ClaudeUsageHoldError(until, state.holdReason ?? null);
+  }
+
+  /**
+   * Hold the token after a run met its limit, and say until when. The reset
+   * the run was told wins; without one a probe is asked for it; without that
+   * the hold lasts UNKNOWN_RESET_HOLD_MS and the next check finds out. The
+   * limit was met, so this holds even when a probe says the windows have room:
+   * a run on a model with a limit of its own can be refused while the windows
+   * are not.
+   */
+  async function holdForLimit(
+    limit: { resetAt: Date | null },
+    token: string,
+    options: UsageCheckOptions = {},
+  ): Promise<{ until: Date; reason: string }> {
+    const now = options.now ?? (() => new Date());
+    let until = limit.resetAt && limit.resetAt.getTime() > now().getTime() ? limit.resetAt : null;
+    if (!until && ownedBy(await record.read(), usageTokenId(token))) {
+      await check(token, options);
+      until = activeHold(usageFor(await record.read(), token), now());
+    }
+    const hold = until ?? new Date(now().getTime() + UNKNOWN_RESET_HOLD_MS);
+    const reason = 'a run reached the usage limit';
+    const state = await changeFor(
+      token,
+      (state) => {
+        const on = activeHold(state, now());
+        if (on && on.getTime() >= hold.getTime()) return state;
+        return { ...state, holdUntil: hold.toISOString(), holdReason: reason };
+      },
+      now(),
+    );
+    // A token replaced while its run was out holds only that run's work, not the new token.
+    const mine = usageFor(state, token);
+    return { until: activeHold(mine, now()) ?? hold, reason: mine.holdReason ?? reason };
+  }
+
+  function reject(token: string, httpStatus: number, now: Date = new Date()): Promise<ClaudeUsageState> {
+    return recordCheckFailure(
+      {
+        ok: false,
+        httpStatus,
+        error: `Anthropic refused the subscription token (${httpStatus})`,
+        credentialRejected: true,
+      },
+      token,
+      now,
+    );
+  }
+
+  let pendingRunReading: { reading: UsageReading; token: string; at: Date } | null = null;
+  let savingRunReadings: Promise<void> | null = null;
+
+  /**
+   * Keep a reading a run reported. A run reports one on every reply, so the
+   * writes are coalesced: one at a time in each process, and the newest
+   * reading waiting replaces any older one. Never throws - a reading that
+   * cannot be saved must not fail the run that brought it.
+   */
+  function noteRunReading(info: RateLimitInfo, token: string, now: Date = new Date()): Promise<void> {
+    const reading = readingFromRateLimitInfo(info);
+    if (!reading) return savingRunReadings ?? Promise.resolve();
+    pendingRunReading = { reading, token, at: now };
+    savingRunReadings ??= (async () => {
+      while (pendingRunReading) {
+        const next = pendingRunReading;
+        pendingRunReading = null;
+        try {
+          await recordReading(next.reading, 'run', next.token, next.at);
+        } catch (err) {
+          log.warn('claude usage reading from a run was not saved', { ...record.logFields, ...errorLogFields(err) });
+        }
+      }
+    })().finally(() => {
+      savingRunReadings = null;
+    });
+    return savingRunReadings;
+  }
+
+  return {
+    read: () => record.read(),
+    current,
+    reset,
+    claim,
+    recordReading,
+    check,
+    holdUntil,
+    assertNoHold,
+    holdForLimit,
+    reject,
+    noteRunReading,
+  };
+}
+
+/** The single subscription token's usage: the token in llm_credentials or CLAUDE_CODE_OAUTH_TOKEN. */
+const singleToken = tokenUsage(SINGLE_TOKEN_RECORD);
+
+/** The usage state as every process shares it. */
+export function readClaudeUsage(): Promise<ClaudeUsageState> {
+  return singleToken.read();
+}
+
+/** The state as it stands now, with a hold that has run out ended. */
+export function currentClaudeUsage(now: Date = new Date()): Promise<ClaudeUsageState> {
+  return singleToken.current(now);
+}
+
+export function recordUsageReading(
+  reading: UsageReading,
+  from: ReadingSource,
+  token: string,
+  now: Date = new Date(),
+  holdAt: number = config.claude.usageHoldAt,
+): Promise<ClaudeUsageState> {
+  return singleToken.recordReading(reading, from, token, now, holdAt);
+}
+
+export function resetClaudeUsage(token: string | null, now: Date = new Date()): Promise<ClaudeUsageState> {
+  return singleToken.reset(token, now);
+}
+
+export function claimUsageState(
+  token: string,
+  savedToken: (() => Promise<string | null>) | undefined,
+  now: Date = new Date(),
+): Promise<boolean> {
+  return singleToken.claim(token, savedToken, now);
+}
+
+export function checkClaudeUsage(token: string, options: UsageCheckOptions = {}): Promise<ProbeOutcome> {
+  return singleToken.check(token, options);
+}
+
+/** Whether a Claude run on the single subscription token may start now: no while a hold is on. */
 export async function usageAllowsStart(token: string, options: UsageGateOptions = {}): Promise<boolean> {
   return (await usageHoldUntil(token, options)) === null;
 }
 
 /** usageAllowsStart, as when the hold that keeps a run from starting ends; null when it may start. */
-export async function usageHoldUntil(token: string, options: UsageGateOptions = {}): Promise<Date | null> {
-  const now = options.now ?? (() => new Date());
-  let state = await currentClaudeUsage(now());
-  if (!ownedBy(state, usageTokenId(token))) {
-    if (!(await claimUsageState(token, options.savedToken, now()))) return null;
-    state = usageFor(await readClaudeUsage(), token);
-  }
-  const held = activeHold(state, now());
-  if (held) return held;
-  if (!readingStale(state, now())) return null;
-  if (options.needed && !(await options.needed())) return null;
-  await refreshStaleUsage(token, options);
-  return activeHold(usageFor(await readClaudeUsage(), token), now());
-}
-
-/**
- * Take the next check for this process, while the reading is still stale: the
- * time of the check is written first, under the row lock, so a caller here or
- * in another process that reads the state after this one does not send a
- * probe of its own.
- */
-async function claimStaleCheck(token: string, at: Date): Promise<boolean> {
-  let claimed = false;
-  await changeUsageFor(
-    token,
-    (state) => {
-      if (!readingStale(state, at)) return state;
-      claimed = true;
-      return { ...state, checkedAt: at.toISOString() };
-    },
-    at,
-  );
-  return claimed;
-}
-
-let refreshing: Promise<void> | null = null;
-
-/** One probe for a stale reading, unless another caller has just taken it. */
-function refreshStaleUsage(token: string, options: UsageCheckOptions): Promise<void> {
-  refreshing ??= (async () => {
-    if (!(await claimStaleCheck(token, options.now?.() ?? new Date()))) return;
-    await checkClaudeUsage(token, options);
-  })().finally(() => {
-    refreshing = null;
-  });
-  return refreshing;
+export function usageHoldUntil(token: string, options: UsageGateOptions = {}): Promise<Date | null> {
+  return singleToken.holdUntil(token, options);
 }
 
 /** Throw a ClaudeUsageHoldError when this token is held. The guard in front of every Claude call on it. */
-export async function assertNoUsageHold(token: string, now: Date = new Date()): Promise<void> {
-  const state = usageFor(await currentClaudeUsage(now), token);
-  const until = activeHold(state, now);
-  if (until) throw new ClaudeUsageHoldError(until, state.holdReason ?? null);
+export function assertNoUsageHold(token: string, now: Date = new Date()): Promise<void> {
+  return singleToken.assertNoHold(token, now);
 }
 
-/**
- * Hold the token after a run met its limit, and say until when. The reset the
- * run was told wins; without one a probe is asked for it; without that the
- * hold lasts UNKNOWN_RESET_HOLD_MS and the next check finds out. The limit was
- * met, so this holds even when a probe says the windows have room: a run on a
- * model with a limit of its own can be refused while the windows are not.
- */
-export async function holdForUsageLimit(
+export function holdForUsageLimit(
   limit: { resetAt: Date | null },
   token: string,
   options: UsageCheckOptions = {},
 ): Promise<{ until: Date; reason: string }> {
-  const now = options.now ?? (() => new Date());
-  let until = limit.resetAt && limit.resetAt.getTime() > now().getTime() ? limit.resetAt : null;
-  if (!until && ownedBy(await readClaudeUsage(), usageTokenId(token))) {
-    await checkClaudeUsage(token, options);
-    until = activeHold(usageFor(await readClaudeUsage(), token), now());
-  }
-  const hold = until ?? new Date(now().getTime() + UNKNOWN_RESET_HOLD_MS);
-  const reason = 'a run reached the usage limit';
-  const state = await changeUsageFor(
-    token,
-    (current) => {
-      const on = activeHold(current, now());
-      if (on && on.getTime() >= hold.getTime()) return current;
-      return { ...current, holdUntil: hold.toISOString(), holdReason: reason };
-    },
-    now(),
-  );
-  // A token replaced while its run was out holds only that run's work, not the new token.
-  const mine = usageFor(state, token);
-  return { until: activeHold(mine, now()) ?? hold, reason: mine.holdReason ?? reason };
+  return singleToken.holdForLimit(limit, token, options);
 }
 
-let pendingRunReading: { reading: UsageReading; token: string; at: Date } | null = null;
-let savingRunReadings: Promise<void> | null = null;
-
-/**
- * Keep a reading a run reported. A run reports one on every reply, so the
- * writes are coalesced: one at a time in each process, and the newest reading
- * waiting replaces any older one. Never throws - a reading that cannot be
- * saved must not fail the run that brought it.
- */
 export function noteRunReading(info: RateLimitInfo, token: string, now: Date = new Date()): Promise<void> {
-  const reading = readingFromRateLimitInfo(info);
-  if (!reading) return savingRunReadings ?? Promise.resolve();
-  pendingRunReading = { reading, token, at: now };
-  savingRunReadings ??= (async () => {
-    while (pendingRunReading) {
-      const next = pendingRunReading;
-      pendingRunReading = null;
-      try {
-        await recordUsageReading(next.reading, 'run', next.token, next.at);
-      } catch (err) {
-        log.warn('claude usage reading from a run was not saved', { error: err });
-      }
-    }
-  })().finally(() => {
-    savingRunReadings = null;
-  });
-  return savingRunReadings;
+  return singleToken.noteRunReading(info, token, now);
 }
 
 /** One window as the admin panel shows it. */
