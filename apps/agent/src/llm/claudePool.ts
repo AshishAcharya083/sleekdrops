@@ -190,7 +190,6 @@ export function rotationEnabled(platformId: string): Promise<boolean> {
 /** Turn rotation on or off for this site, leaving the rest of its `llm` row as it is. */
 export async function setRotation(platformId: string, on: boolean, deps: ClaudePoolDeps = {}): Promise<void> {
   await mergeSetting(platformId, LLM_SETTING, { [CLAUDE_POOL_ROTATION]: on }, []);
-  clearSettingsCaches();
   (deps.log ?? defaultLog).info('claude pool rotation set', { platform_id: platformId, rotation: on });
 }
 
