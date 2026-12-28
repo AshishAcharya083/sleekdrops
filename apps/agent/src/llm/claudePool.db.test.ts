@@ -360,6 +360,13 @@ test('the site runs on the single token while the pool or Vault cannot be read, 
   assert.equal((await poolUsageView(deps)).readable, false);
 });
 
+test('a saved pool with no token leaves the site on the single token rather than waiting', { skip }, async () => {
+  await savePool([]);
+  const { deps } = poolSetUp({});
+  assert.deepEqual(await choosePoolToken('sleekdrops', deps), { kind: 'legacy', reason: 'the token pool is empty' });
+  assert.deepEqual(await poolGate('sleekdrops', {}, deps), { route: 'legacy', reason: 'the token pool is empty' });
+});
+
 test('rotation is on unless a site turned it off, and an off survives a settings save and a redeploy', { skip }, async () => {
   assert.equal(await rotationEnabled('sleekdrops'), true, 'no row: on');
   await saveLlmSettings('sleekdrops', { prose_engine: 'claude' });
@@ -393,7 +400,13 @@ test('rotation is on unless a site turned it off, and an off survives a settings
 
 test('tokens are added to pool Vault secrets up to the limit, and removed with their secret and usage', { skip }, async () => {
   const vault = vaultFake();
-  const deps: ClaudePoolDeps = { vault: vault.vault, log: recordingLogger().log };
+  const probes = usageProbeFake();
+  for (let n = 1; n <= 7; n++) {
+    probes.answer(`sk-ant-oat01-added-${n}-test-only`, () =>
+      usageReply({ used: 0.1, resetsAt: at(HOUR_MS) }, { used: 0.1, resetsAt: at(DAY_MS) }),
+    );
+  }
+  const deps: ClaudePoolDeps = { vault: vault.vault, fetch: probes.fetch, now: () => T0, log: recordingLogger().log };
   const added = [];
   for (let n = 1; n <= poolModule.POOL_TOKEN_LIMIT; n++) {
     added.push(await addPoolToken({ name: `Claude 0${n}`, token: `sk-ant-oat01-added-${n}-test-only` }, deps));

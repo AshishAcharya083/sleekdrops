@@ -80,6 +80,21 @@ import { SESSION_HEADER } from '../lib/telemetrySession.js';
 import { clearSettingsCaches } from '../lib/settingsCache.js';
 import { isThisMachine } from '../lib/thisMachine.js';
 import {
+  addPoolToken,
+  addPoolTokenSchema,
+  checkPoolToken,
+  poolPanelView,
+  poolRotationSchema,
+  poolTokenEnabledSchema,
+  PoolTokenError,
+  removePoolToken,
+  replacePoolToken,
+  replacePoolTokenSchema,
+  setPoolTokenEnabled,
+  setRotation,
+  type ClaudePoolDeps,
+} from '../llm/claudePool.js';
+import {
   checkClaudeUsageNow,
   claudeUsageForPanel,
   engineStatus,
@@ -355,7 +370,8 @@ function domainRefusal(c: Context<ApiEnv>, err: unknown): Response {
     err instanceof BettingLinkError ||
     err instanceof AdvertisingError ||
     err instanceof DealAdminError ||
-    err instanceof OperatorSignatureError
+    err instanceof OperatorSignatureError ||
+    err instanceof PoolTokenError
   ) {
     return c.json({ error: err.message }, err.status);
   }
@@ -596,6 +612,8 @@ export interface AppOptions {
   metaSignIn?: MetaSignInDeps;
   /** How an operator's session is checked - Supabase and the allow-list unless a test supplies its own. */
   operatorAuth?: OperatorAuthDeps;
+  /** The Vault and usage probe the Claude token pool uses - the real ones unless a test supplies its own. */
+  claudePool?: ClaudePoolDeps;
 }
 
 export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
@@ -2000,6 +2018,88 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       );
     }
     return c.json({ claude_usage: usage });
+  });
+
+  // ── Claude token pool ────────────────────────────────────────────────────
+  // The pool's tokens are shared by every site; the rotation switch is this
+  // site's own. Every reply is the pool as this site's Settings shows it, and
+  // none carries any part of a token: a value goes in through Add or Replace
+  // and only ever comes back out of Vault for the run that signs in with it.
+  const poolDeps = options.claudePool ?? {};
+  const poolReply = async (c: Context<ApiEnv>, status: 200 | 201 = 200) =>
+    c.json({ claude_pool: await poolPanelView(c.get('platform').id, poolDeps) }, status);
+  // A refused change leaves its one outcome line too, naming the entry, never the value.
+  const poolRefusal = (c: Context<ApiEnv>, err: unknown, change: string, id: string | null): Response => {
+    if (!(err instanceof PoolTokenError)) return domainRefusal(c, err);
+    log.info('claude pool change refused', { change, pool_token_id: id, code: err.code });
+    return err.code === 'not_found' ? notFound(c, 'pool token') : domainRefusal(c, err);
+  };
+
+  app.get('/api/settings/claude-pool', (c) => poolReply(c));
+
+  // The switch saves an explicit value for this site only; with none saved
+  // the site rotates. The next job reads it.
+  app.put('/api/settings/claude-pool/rotation', async (c) => {
+    const parsed = poolRotationSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    await setRotation(c.get('platform').id, parsed.data.rotation, poolDeps);
+    return poolReply(c);
+  });
+
+  app.post('/api/settings/claude-pool/tokens', async (c) => {
+    const parsed = addPoolTokenSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await addPoolToken(parsed.data, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'add', null);
+    }
+    return poolReply(c, 201);
+  });
+
+  app.put('/api/settings/claude-pool/tokens/:id', async (c) => {
+    const id = c.req.param('id');
+    const parsed = replacePoolTokenSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await replacePoolToken({ id, token: parsed.data.token }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'replace', id);
+    }
+    return poolReply(c);
+  });
+
+  app.put('/api/settings/claude-pool/tokens/:id/enabled', async (c) => {
+    const id = c.req.param('id');
+    const parsed = poolTokenEnabledSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: describeIssue('', parsed.error.issues[0]) }, 400);
+    try {
+      await setPoolTokenEnabled({ id, enabled: parsed.data.enabled }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'switch', id);
+    }
+    return poolReply(c);
+  });
+
+  app.delete('/api/settings/claude-pool/tokens/:id', async (c) => {
+    const id = c.req.param('id');
+    try {
+      await removePoolToken({ id }, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'remove', id);
+    }
+    return poolReply(c);
+  });
+
+  // "Check usage now" for one pool token: one probe, whatever its last reading says.
+  app.post('/api/settings/claude-pool/tokens/:id/check', async (c) => {
+    const id = c.req.param('id');
+    try {
+      await checkPoolToken(id, poolDeps);
+    } catch (err) {
+      return poolRefusal(c, err, 'check', id);
+    }
+    return poolReply(c);
   });
 
   // ── Platforms and their profiles ─────────────────────────────────────────

@@ -70,6 +70,9 @@ const PROBE_TIMEOUT_MS = 15_000;
  */
 export const UNKNOWN_RESET_HOLD_MS = 15 * 60_000;
 
+/** The reason of a hold a probe's 429 started, until the time Anthropic gave in retry-after. */
+export const RETRY_LATER_HOLD_REASON = 'Anthropic asked to retry later';
+
 /** A Claude subscription OAuth token, as `claude setup-token` mints it. An API key is not one. */
 export function isSubscriptionToken(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.startsWith('sk-ant-oat');
@@ -705,7 +708,7 @@ export function tokenUsage(record: UsageRecord): TokenUsage {
         const on = activeHold(state, now);
         if (retryAt && retryAt.getTime() > now.getTime() && (!on || retryAt.getTime() > on.getTime())) {
           next.holdUntil = retryAt.toISOString();
-          next.holdReason = 'Anthropic asked to retry later';
+          next.holdReason = RETRY_LATER_HOLD_REASON;
         }
         return next;
       },
