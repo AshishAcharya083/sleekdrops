@@ -87,7 +87,6 @@ export function ClaudeTokenPool({ rollbackRow }: { rollbackRow: (state: Rollback
       <div className="pool-rotation">
         <Switch
           checked={rotation.checked}
-          disabled={rotation.disabled}
           busy={action.busy === 'rotation'}
           onChange={switchRotation}
         >

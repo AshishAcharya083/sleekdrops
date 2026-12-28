@@ -10,6 +10,7 @@ import {
   poolTokenInUse,
   poolTokenNote,
   poolUnavailableLine,
+  rollbackBadge,
   rollbackState,
   rotationSwitch,
 } from './claude-pool.ts';
@@ -174,33 +175,39 @@ test('with every usable token paused, the list says when Claude stages carry on'
   );
 });
 
-test('the rotation switch reads on by default, and is off and disabled while there is no pool to rotate across', () => {
+test('the rotation switch always shows the saved choice, on unless turned off, and can be flipped', () => {
   assert.deepEqual(rotationSwitch(pool(), 'SleekDrops'), {
     checked: true,
-    disabled: false,
     note: 'Turn off to return SleekDrops to the single token.',
   });
   assert.deepEqual(rotationSwitch(pool({ rotation: false, runs_on: 'single_token' }), 'SleekDrops'), {
     checked: false,
-    disabled: false,
-    note: null,
-  });
-  assert.deepEqual(rotationSwitch(pool({ tokens: [], runs_on: 'single_token' }), 'SleekDrops'), {
-    checked: false,
-    disabled: true,
-    note: 'Add a token to turn this on.',
-  });
-  assert.deepEqual(rotationSwitch(pool({ readable: false, runs_on: 'single_token' }), 'SleekDrops'), {
-    checked: false,
-    disabled: true,
     note: null,
   });
 });
 
-test('the single token is the rollback in use only while the site does not run on the pool', () => {
+test('with no pool to rotate across, the switch still shows the saved choice', () => {
+  assert.deepEqual(rotationSwitch(pool({ tokens: [], runs_on: 'single_token' }), 'SleekDrops'), {
+    checked: true,
+    note: 'Runs use the single token until a token is added.',
+  });
+  assert.deepEqual(rotationSwitch(pool({ readable: false, runs_on: 'single_token' }), 'SleekDrops'), {
+    checked: true,
+    note: null,
+  });
+  assert.deepEqual(rotationSwitch(pool({ readable: false, rotation: false, runs_on: 'single_token' }), 'SleekDrops'), {
+    checked: false,
+    note: null,
+  });
+});
+
+test('the single token is labelled the rollback in use only while the site does not run on the pool', () => {
   assert.equal(rollbackState(pool()), 'standby');
   assert.equal(rollbackState(pool({ rotation: false, runs_on: 'single_token' })), 'in_use');
   assert.equal(rollbackState(pool({ readable: false, runs_on: 'single_token' })), 'in_use');
+  assert.equal(rollbackState(pool({ tokens: [], runs_on: 'single_token' })), 'in_use');
+  assert.deepEqual(rollbackBadge('in_use'), { tone: 'amber', label: 'Rollback in use' });
+  assert.deepEqual(rollbackBadge('standby'), { tone: 'neutral', label: 'Rollback standing by' });
 });
 
 test('an unreadable pool says why and that Claude jobs run on the single token', () => {
@@ -221,6 +228,20 @@ test('the pool section sits in the Claude engine panel, ahead of its fields, wit
   assert.ok(pool !== -1, 'the Claude engine panel renders the pool');
   assert.ok(pool < panel.indexOf('<div className="fields">'), 'before the sign-in fields');
   assert.match(panel.slice(pool), /rollbackRow=\{\(rollback\) => \([\s\S]*?<ClaudeUsageRow[\s\S]*?rollback=\{rollback\}/);
+});
+
+test('the single token keeps its usage line and Check usage now whether its rollback is in use or standing by', () => {
+  const start = settingsPage.indexOf('function ClaudeUsageRow(');
+  const row = settingsPage.slice(start, settingsPage.indexOf('\n}\n', start));
+  assert.equal(row.match(/\n {2}return \(/g)?.length, 1, 'one row for both states');
+  assert.doesNotMatch(row, /rollback === /);
+  assert.match(row, /\{rollback && <ToneBadge value=\{rollbackBadge\(rollback\)\} \/>\}/);
+});
+
+test('the rotation switch is never disabled, so a rollback can be saved while there is no pool', () => {
+  const rotationSwitchMarkup = poolPage.slice(poolPage.indexOf('<Switch'), poolPage.indexOf('</Switch>'));
+  assert.match(rotationSwitchMarkup, /onChange=\{switchRotation\}/);
+  assert.doesNotMatch(rotationSwitchMarkup, /disabled=/);
 });
 
 test('Remove asks first; switching, checking and the rotation switch run at once', () => {

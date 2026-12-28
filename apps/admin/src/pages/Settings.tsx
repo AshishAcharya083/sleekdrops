@@ -30,7 +30,7 @@ import type {
 import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
 import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
-import { ROLLBACK_BADGE, type RollbackState } from '../claude-pool';
+import { rollbackBadge, type RollbackState } from '../claude-pool';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
 import { autoArticlesBlocker, MAX_AUTO_ARTICLES_PER_DAY } from '../daily-plan';
 import {
@@ -882,9 +882,9 @@ function PlacementField({
  * check replaces only the usage, so edits on the page that are not saved yet
  * stay as they are.
  *
- * With the token pool shown, `rollback` labels it as the rollback: in use while
- * the site runs on it (rotation off, or no pool to rotate across), and only
- * that one line while it stands by. Null (the pool not loaded) draws it as before.
+ * With the token pool shown, `rollback` labels it as the rollback in use while
+ * the site runs on it (rotation off, or no pool to rotate across), or standing
+ * by. The row is otherwise the same in both, so the rollback's usage stays in view.
  */
 function ClaudeUsageRow({
   usage,
@@ -915,21 +915,9 @@ function ClaudeUsageRow({
     }
   };
 
-  const rollbackBadge = rollback && <ToneBadge value={ROLLBACK_BADGE} />;
-  if (rollback === 'standby') {
-    return (
-      <div className="usage-row">
-        {rollbackBadge}
-        <span className="usage-line">
-          <b>Single token</b> · not in use while rotation is on
-        </span>
-      </div>
-    );
-  }
-
   return (
     <div className="usage-row">
-      {rollbackBadge}
+      {rollback && <ToneBadge value={rollbackBadge(rollback)} />}
       <span role="status" className={usage.hold_until ? 'usage-line held' : 'usage-line'}>
         {claudeUsageLine(usage, clock)}
       </span>

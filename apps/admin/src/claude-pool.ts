@@ -139,35 +139,35 @@ export function poolHeldLine(pool: ClaudePool, clock: UsageClock): string | null
 /** The site's "Rotate across the token pool" switch as drawn. */
 export interface RotationSwitch {
   checked: boolean;
-  disabled: boolean;
   /** A few words under the switch, or null. */
   note: string | null;
 }
 
 /**
- * On while the site rotates; off and disabled while there is no pool to
- * rotate across (none saved, or one that cannot be read), whatever is saved.
+ * Always the site's saved choice (on unless turned off), so an operator can
+ * save a lasting rollback even while there is no pool to rotate across. While
+ * the switch is on but the site runs on the single token, the note says why;
+ * an unreadable pool says so in its own line instead.
  */
 export function rotationSwitch(pool: ClaudePool, siteName: string): RotationSwitch {
-  const usable = pool.readable && pool.tokens.length > 0;
-  if (!usable) {
-    return { checked: false, disabled: true, note: pool.readable ? 'Add a token to turn this on.' : null };
-  }
-  return {
-    checked: pool.rotation,
-    disabled: false,
-    note: pool.rotation ? `Turn off to return ${siteName} to the single token.` : null,
-  };
+  if (!pool.rotation) return { checked: false, note: null };
+  if (!pool.readable) return { checked: true, note: null };
+  if (pool.tokens.length === 0) return { checked: true, note: 'Runs use the single token until a token is added.' };
+  return { checked: true, note: `Turn off to return ${siteName} to the single token.` };
 }
-
-/** The pill on the single token's row while the pool is shown. */
-export const ROLLBACK_BADGE: ToneBadgeValue = { tone: 'gray', label: 'Rollback' };
 
 /** Whether the single token is the rollback in use, or standing by while the site rotates. */
 export type RollbackState = 'in_use' | 'standby';
 
 export function rollbackState(pool: ClaudePool): RollbackState {
   return pool.runs_on === 'single_token' ? 'in_use' : 'standby';
+}
+
+/** The pill on the single token's row: "Rollback in use" while the site runs on it, a quiet "Standing by" otherwise. */
+export function rollbackBadge(state: RollbackState): ToneBadgeValue {
+  return state === 'in_use'
+    ? { tone: 'amber', label: 'Rollback in use' }
+    : { tone: 'neutral', label: 'Rollback standing by' };
 }
 
 /** The pill beside the pool-unavailable line. */
