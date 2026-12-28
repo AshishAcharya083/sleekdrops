@@ -71,6 +71,12 @@ test('every Live Link Opened target is documented on its event', () => {
   for (const target of mapValues('LIVE_LINK_TARGETS')) assert.match(section[1], new RegExp(`\`${target}\``));
 });
 
+test('every Claude pool token action is documented on its event', () => {
+  const section = /\n### Claude Pool Token Actioned\n([\s\S]*?)(?=\n### )/.exec(doc);
+  assert.ok(section, 'no "### Claude Pool Token Actioned" section in docs/analytics-events.md');
+  for (const action of mapValues('CLAUDE_POOL_TOKEN_ACTIONS')) assert.match(section[1], new RegExp(`\`${action}\``));
+});
+
 test('every rebuild status is documented on the event that reports it', () => {
   const section = /\n### Deal Taken Down\n([\s\S]*?)(?=\n### )/.exec(doc);
   assert.ok(section, 'no "### Deal Taken Down" section in docs/analytics-events.md');

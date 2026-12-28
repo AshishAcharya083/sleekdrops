@@ -1,0 +1,70 @@
+/* The Claude token pool inside the Claude engine panel (pages/ClaudeTokenPool.tsx):
+   the site's rotation switch, the single token's rollback row, one card per
+   pool token with its two usage meters, and the Add form. */
+
+.pool-rotation {
+  display: grid; margin-top: 16px; padding: 6px 14px 10px; border: 1px solid var(--border-strong);
+  border-radius: 10px; background: var(--panel-2);
+}
+.pool-rotation .pool-note { margin: 0 0 0 50px; }
+.usage-row .badge { flex: none; }
+
+.pool-sub-h {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 22px 0 0; padding-top: 14px;
+  border-top: 1.5px solid var(--border); color: var(--text-2); font: 400 12px/1.3 var(--font-type);
+  letter-spacing: 0.1em; text-transform: uppercase;
+}
+.pool-sub-h .sum-meta { color: var(--muted); letter-spacing: 0.06em; text-transform: none; }
+
+.pool-list { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.pool-card {
+  display: grid; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border-strong);
+  border-radius: 10px; background: var(--panel-2);
+}
+/* Last known good: hatched and dashed like the channel list; StaleNote says why. */
+.pool-list.stale .pool-card {
+  border-style: dashed;
+  background: repeating-linear-gradient(
+    -45deg, var(--panel), var(--panel) 8px, var(--panel-2) 8px, var(--panel-2) 16px
+  );
+}
+.pool-card.in-use { border: 1.5px solid var(--ink); background: var(--panel); }
+.pool-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.pool-id { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: 1 1 240px; min-width: 0; }
+.pool-name { margin: 0; font: 800 15px/1.3 var(--font-body); overflow-wrap: anywhere; }
+.pool-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+.pool-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+.pool-meter { display: grid; gap: 5px; min-width: 0; }
+.pool-meter-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pool-meter-label {
+  color: var(--muted); font: 400 11.5px/1.3 var(--font-type); letter-spacing: 0.1em; text-transform: uppercase;
+}
+.pool-meter-top b { font-size: 14.5px; }
+.pool-bar { height: 10px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--panel); overflow: hidden; }
+.pool-bar i { display: block; height: 100%; background: var(--green); }
+.pool-bar i.warn { background: var(--amber); }
+.pool-bar i.full { background: var(--red); }
+.pool-meter-reset { color: var(--text-2); font-size: 13px; }
+
+.pool-note { margin: 0; color: var(--muted); font-size: 13px; }
+.pool-note.err { color: var(--red); }
+.pool-note.held { color: var(--amber); }
+
+.pool-replace { display: grid; gap: 12px; padding-top: 12px; border-top: 1.5px solid var(--border); }
+.pool-replace .fields { margin-top: 0; }
+.pool-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 16px; }
+.pool-replace .pool-actions { margin-top: 0; }
+.pool-actions .why { color: var(--muted); font-size: 13px; }
+
+/* At desk width the actions line up under the field controls, past the 230px label column. */
+@media (min-width: 901px) {
+  .pool-actions { padding-left: 248px; }
+}
+
+@media (max-width: 520px) {
+  .pool-meters { grid-template-columns: 1fr; }
+  .pool-acts { width: 100%; margin-left: 0; }
+  .pool-acts .btn { flex: 1 1 auto; }
+  .pool-actions .btn { flex: 1 1 100%; }
+}

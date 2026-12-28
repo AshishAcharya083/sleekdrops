@@ -30,6 +30,7 @@ import type {
 import { ADVERTISING_PATH, api, CLAUDE_USAGE_CHECK_PATH, SETTINGS_PATH } from '../api';
 import { agentRefusalText, describeApiError, toApiError, type ApiError } from '../api-error';
 import { providerLabel } from '../channels';
+import { ROLLBACK_BADGE, type RollbackState } from '../claude-pool';
 import { claudeUsageLine, claudeUsageNote, claudeUsageOutcome } from '../claude-usage';
 import { autoArticlesBlocker, MAX_AUTO_ARTICLES_PER_DAY } from '../daily-plan';
 import {
@@ -54,6 +55,7 @@ import {
   type SettingsPanel,
 } from '../settings-panels';
 import { AGENT_LABELS, AGENTS } from '../stages';
+import { ClaudeTokenPool } from './ClaudeTokenPool';
 import { PlatformProfileEditor } from './PlatformProfile';
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -373,14 +375,21 @@ function PipelineSettings({ onSaved }: { onSaved?: () => void }) {
           of failing.
           <Readiness engine="claude" readiness={engines?.claude} />
         </p>
-        {settings.claude_usage && (
-          <ClaudeUsageRow
-            usage={settings.claude_usage}
-            onChecked={(claude_usage) =>
-              setSettings((current) => (current ? { ...current, claude_usage } : current))
-            }
-          />
-        )}
+        <ClaudeTokenPool
+          rollbackRow={(rollback) => (
+            <>
+              {settings.claude_usage && (
+                <ClaudeUsageRow
+                  usage={settings.claude_usage}
+                  rollback={rollback}
+                  onChecked={(claude_usage) =>
+                    setSettings((current) => (current ? { ...current, claude_usage } : current))
+                  }
+                />
+              )}
+            </>
+          )}
+        />
         <div className="fields">
           <Field id="settings-claude-auth" label="Sign in with">
             {(control) => (
@@ -872,8 +881,20 @@ function PlacementField({
  * The Claude subscription token's usage and hold, with "Check usage now". A
  * check replaces only the usage, so edits on the page that are not saved yet
  * stay as they are.
+ *
+ * With the token pool shown, `rollback` labels it as the rollback: in use while
+ * the site runs on it (rotation off, or no pool to rotate across), and only
+ * that one line while it stands by. Null (the pool not loaded) draws it as before.
  */
-function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (usage: ClaudeUsage) => void }) {
+function ClaudeUsageRow({
+  usage,
+  rollback,
+  onChecked,
+}: {
+  usage: ClaudeUsage;
+  rollback: RollbackState | null;
+  onChecked: (usage: ClaudeUsage) => void;
+}) {
   const [checking, setChecking] = useState(false);
   const [checkErr, setCheckErr] = useState<string | null>(null);
   const clock = { now: new Date() };
@@ -894,8 +915,21 @@ function ClaudeUsageRow({ usage, onChecked }: { usage: ClaudeUsage; onChecked: (
     }
   };
 
+  const rollbackBadge = rollback && <ToneBadge value={ROLLBACK_BADGE} />;
+  if (rollback === 'standby') {
+    return (
+      <div className="usage-row">
+        {rollbackBadge}
+        <span className="usage-line">
+          <b>Single token</b> · not in use while rotation is on
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="usage-row">
+      {rollbackBadge}
       <span role="status" className={usage.hold_until ? 'usage-line held' : 'usage-line'}>
         {claudeUsageLine(usage, clock)}
       </span>
