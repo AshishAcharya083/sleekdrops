@@ -113,6 +113,14 @@ test('a probe at the limit starts a hold until the reset; a later probe with roo
   }
 });
 
+test("the single token is not held on a 429's retry-after: the hold waits for a reading", { skip }, async () => {
+  const busy = probes(() => new Response('{}', { status: 429, headers: { 'retry-after': '1800' } }));
+  await usage.checkClaudeUsage(TOKEN, { now: () => T0, fetch: busy.fetchImpl });
+  const state = await usage.readClaudeUsage();
+  assert.equal(state.checkError, 'Anthropic answered 429 with no usage headers');
+  assert.equal(state.holdUntil ?? null, null);
+});
+
 test('a hold ends by itself at the reset, and only one caller ends it', { skip }, async () => {
   await usage.checkClaudeUsage(TOKEN, { now: () => T0, fetch: probes(atLimit).fetchImpl });
   const logged = captureConsole(['log', 'warn', 'error']);

@@ -10,6 +10,7 @@ import { withEnv } from '../lib/testEnv.js';
 import { recordingLogger } from '../lib/recordingLogger.js';
 import { captureConsole } from '../lib/captureConsole.js';
 import { HOUR_MS, MINUTE_MS, DAY_MS } from '../lib/timeUnits.js';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 const scratch = scratchDatabase('agent_claude_pool');
 if (reachable) await scratch.create();
@@ -103,6 +104,26 @@ function poolSetUp(used: Partial<Record<TokenId, number>>, now: () => Date = () 
   return { ids, vault, probes, deps, lines };
 }
 
+async function poolUsageRow(): Promise<{ lastUsedId?: string | null; tokens?: Record<string, { holdUntil?: string | null }> }> {
+  const [row] = await q<{ value: { lastUsedId?: string | null } }>('SELECT value FROM shared_settings WHERE key = $1', [
+    CLAUDE_POOL_USAGE_SETTING,
+  ]);
+  return row?.value ?? {};
+}
+
+/** Wait until `count` statements on this file's database are waiting for a lock another transaction holds. */
+async function untilLockWaiters(count: number): Promise<void> {
+  for (let tries = 0; tries < 2000; tries++) {
+    const [{ waiting }] = await q<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+    );
+    if (waiting >= count) return;
+    await nextTurn();
+  }
+  assert.fail(`${count} statements never waited on the pool usage row`);
+}
+
 function tokenOf(choice: PoolChoice): string {
   assert.equal(choice.kind, 'token', `expected a token, got ${JSON.stringify(choice)}`);
   return choice.kind === 'token' ? choice.id : '';
@@ -117,6 +138,7 @@ test('a run takes the pool token with the most allowance left, by the fuller of 
   );
 
   assert.equal(tokenOf(await choosePoolToken('sleekdrops', deps)), 'claude-03');
+  assert.equal((await poolUsageRow()).lastUsedId, 'claude-03', 'the choice is remembered for the next tie');
   for (const id of ['claude-01', 'claude-02', 'claude-03'] as const) {
     assert.equal(probes.probesWith(TOKENS[id]), 1, `${id}'s stale reading is probed once before the run`);
   }
@@ -170,6 +192,66 @@ test('concurrent runs choose under the row lock: a limit two runs meet holds the
   assert.equal(record.value.tokens['claude-01'].holdUntil, reset.toISOString());
   assert.ok(record.value.tokens['claude-02'].readAt, "claude-02's reading survived every concurrent write");
   assert.equal(tokenOf(await choosePoolToken('sleekdrops', deps)), 'claude-02');
+});
+
+test("a choice made while a limit's hold is being written waits for it, chooses around it and keeps it", { skip }, async () => {
+  await savePool([{ id: 'claude-01' }, { id: 'claude-02' }]);
+  const { deps } = poolSetUp({ 'claude-01': 0.1, 'claude-02': 0.3 });
+  const first = await choosePoolToken('sleekdrops', deps);
+  assert.equal(tokenOf(first), 'claude-01');
+  if (first.kind !== 'token') return;
+  const reset = at(2 * HOUR_MS);
+
+  // Another transaction holds the row, so the hold and then the choice queue on it in that order.
+  const locker = await pool.connect();
+  let choosing: Promise<PoolChoice> | undefined;
+  let holding: Promise<unknown> | undefined;
+  try {
+    await locker.query('BEGIN');
+    await locker.query('SELECT value FROM shared_settings WHERE key = $1 FOR UPDATE', [CLAUDE_POOL_USAGE_SETTING]);
+    holding = holdPoolTokenForLimit('sleekdrops', first, { resetAt: reset }, deps);
+    await untilLockWaiters(1);
+    choosing = choosePoolToken('sleekdrops', deps);
+    await untilLockWaiters(2);
+  } finally {
+    await locker.query('COMMIT');
+    locker.release();
+  }
+  await holding;
+  const chosen = await choosing;
+
+  assert.equal(tokenOf(chosen), 'claude-02', 'the choice saw the hold written before it');
+  const record = await poolUsageRow();
+  assert.equal(record.tokens?.['claude-01'].holdUntil, reset.toISOString(), 'the hold survived the choice');
+  assert.equal(record.lastUsedId, 'claude-02');
+});
+
+test('a token Anthropic asks to retry later is held until the time it gave, skipped meanwhile and taken again after', { skip }, async () => {
+  await savePool([{ id: 'claude-01' }, { id: 'claude-02' }]);
+  let now = T0;
+  const { deps, probes } = poolSetUp({ 'claude-01': 0.1, 'claude-02': 0.5 }, () => now);
+  const busy = (retryAfter: string) => () => new Response('{}', { status: 429, headers: { 'retry-after': retryAfter } });
+  const holdOf = async (id: TokenId) => (await poolUsageView(deps)).tokens.find((token) => token.id === id)?.usage.hold_until;
+  const retryAt = at(30 * MINUTE_MS);
+  probes.answer(TOKENS['claude-01'], busy('1800'));
+
+  assert.equal(tokenOf(await choosePoolToken('sleekdrops', deps)), 'claude-02');
+  assert.equal(await holdOf('claude-01'), retryAt.toISOString());
+
+  now = at(10 * MINUTE_MS);
+  probes.answer(TOKENS['claude-01'], busy('60'));
+  await poolModule.checkPoolToken('claude-01', deps);
+  assert.equal(await holdOf('claude-01'), retryAt.toISOString(), 'a sooner retry time does not shorten the hold');
+  probes.answer(TOKENS['claude-02'], busy(at(-MINUTE_MS).toUTCString()));
+  await poolModule.checkPoolToken('claude-02', deps);
+  assert.equal(await holdOf('claude-02'), null, 'a retry time already past holds nothing');
+  assert.equal(tokenOf(await choosePoolToken('sleekdrops', deps)), 'claude-02');
+
+  now = at(31 * MINUTE_MS);
+  probes.answer(TOKENS['claude-01'], () =>
+    usageReply({ used: 0.05, resetsAt: at(4 * HOUR_MS) }, { used: 0.05, resetsAt: at(3 * DAY_MS) }),
+  );
+  assert.equal(tokenOf(await choosePoolToken('sleekdrops', deps)), 'claude-01');
 });
 
 test('a token at the hold share is held until its window resets, then taken again', { skip }, async () => {

@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { config } from '../config.js';
 import { changeSharedSetting, getSharedSetting } from '../db/pool.js';
+import { errorLogFields } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 
 const log = createLogger('claude-usage');
@@ -490,6 +491,7 @@ export const SENDABLE_TOKEN = /^[\x21-\x7e]+$/;
 export async function probeClaudeUsage(
   token: string,
   fetchImpl: typeof fetch = globalThis.fetch,
+  now: Date = new Date(),
 ): Promise<ProbeOutcome> {
   if (!SENDABLE_TOKEN.test(token)) {
     return {
@@ -536,7 +538,7 @@ export async function probeClaudeUsage(
     httpStatus: response.status,
     error: `Anthropic answered ${response.status} with no usage headers`,
     credentialRejected: false,
-    retryAt: response.status === 429 ? retryAfter(response.headers.get('retry-after'), new Date()) : null,
+    retryAt: response.status === 429 ? retryAfter(response.headers.get('retry-after'), now) : null,
   };
 }
 
@@ -544,7 +546,8 @@ export async function probeClaudeUsage(
 export function retryAfter(raw: string | null, now: Date): string | null {
   const text = raw?.trim() ?? '';
   if (/^\d+$/.test(text)) return new Date(now.getTime() + Number(text) * 1000).toISOString();
-  const at = text === '' ? Number.NaN : Date.parse(text);
+  // Every HTTP-date form starts with the day's name; Date.parse alone would take '1.5' for a date in 2001.
+  const at = /^[A-Za-z]{3}/.test(text) ? Date.parse(text) : Number.NaN;
   return Number.isNaN(at) ? null : new Date(at).toISOString();
 }
 
@@ -767,8 +770,8 @@ export function tokenUsage(record: UsageRecord): TokenUsage {
    */
   function check(token: string, options: UsageCheckOptions = {}): Promise<ProbeOutcome> {
     checking ??= (async () => {
-      const outcome = await probeClaudeUsage(token, options.fetch);
       const at = options.now?.() ?? new Date();
+      const outcome = await probeClaudeUsage(token, options.fetch, at);
       if (outcome.ok) await recordReading(outcome.reading, 'probe', token, at);
       else await recordCheckFailure(outcome, token, at);
       return outcome;
@@ -908,7 +911,7 @@ export function tokenUsage(record: UsageRecord): TokenUsage {
         try {
           await recordReading(next.reading, 'run', next.token, next.at);
         } catch (err) {
-          log.warn('claude usage reading from a run was not saved', { ...record.logFields, error: err });
+          log.warn('claude usage reading from a run was not saved', { ...record.logFields, ...errorLogFields(err) });
         }
       }
     })().finally(() => {
