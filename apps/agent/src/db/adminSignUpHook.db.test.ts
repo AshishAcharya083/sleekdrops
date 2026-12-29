@@ -5,16 +5,14 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { withEnv } from '../lib/testEnv.js';
 import { reachable, scratchDatabase, skip } from './scratchDatabase.js';
 
 const scratch = scratchDatabase('agent_admin_sign_up_hook');
-if (reachable) {
-  await scratch.create();
-  // Everything imported below connects through this.
-  process.env.DATABASE_URL = scratch.url;
-}
-
-const { pool, q } = await import('./pool.js');
+if (reachable) await scratch.create();
+// The pool binds its target when first imported, so it, and everything imported
+// after it, keeps the scratch database once withEnv restores DATABASE_URL.
+const { pool, q } = await withEnv(reachable ? { DATABASE_URL: scratch.url } : {}, () => import('./pool.js'));
 const { migrate } = await import('./migrate.js');
 const { asAnon, asAuthenticated, asSupabaseAuth, ensureDataApiRoles, ensureSupabaseAuthRole } = await import(
   './testFixtures.js'
