@@ -7,7 +7,8 @@
 // An accepted check is remembered for at most OPERATOR_CHECK_TTL_MS per token,
 // so the panel's polling does not ask Supabase on every request, while a
 // deleted allow-list row or a signed-out session stops working within about a
-// minute. Refusals are never remembered.
+// minute. Refusals are never remembered. Each fresh acceptance is logged once
+// by Supabase user id, never by email, so who got in and when can be traced.
 import { createHash } from 'node:crypto';
 import type { MiddlewareHandler } from 'hono';
 import { isAdminOperator } from '../db/adminOperators.js';
@@ -73,6 +74,7 @@ export function operatorAuth(deps: OperatorAuthDeps = {}): MiddlewareHandler<Api
     });
     forgetExpired();
     accepted.set(key, { operator, expiresAtMs: now() + OPERATOR_CHECK_TTL_MS });
+    log.info('admin sign-in accepted', { supabase_user_id: operator.userId });
     return operator;
   }
 

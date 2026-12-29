@@ -39,6 +39,7 @@ import {
   SESSION_ENDED_MESSAGE,
   SIGN_IN_CALLBACK_PATH,
   SIGN_IN_NO_CODE_MESSAGE,
+  signInCallbackError,
   signInFailureText,
   type OperatorCheck,
 } from './sign-in';
@@ -68,6 +69,13 @@ type Tab = (typeof TABS)[number];
 
 /** The tab the panel opens on. main.tsx boots analytics with it before render. */
 export const INITIAL_TAB: Tab = 'Overview';
+
+/** How a return from Google that brought no code is reported. */
+const CALLBACK_OUTCOMES: Record<Exclude<OAuthCallback, { kind: 'code' }>['kind'], OperatorSignInOutcome> = {
+  cancelled: OPERATOR_SIGN_IN_OUTCOMES.cancelled,
+  not_allowed: OPERATOR_SIGN_IN_OUTCOMES.notAllowed,
+  failed: OPERATOR_SIGN_IN_OUTCOMES.failed,
+};
 
 export function App() {
   // Both sign-in redirects are read once, before the address bar is cleared.
@@ -117,10 +125,9 @@ export function App() {
         fail(signInFailureText(e));
       });
     } else {
-      if (signInCallback?.kind === 'cancelled') reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.cancelled);
-      if (signInCallback?.kind === 'failed') {
-        reportSignIn(OPERATOR_SIGN_IN_OUTCOMES.failed);
-        setSignInError(signInFailureText(signInCallback.message));
+      if (signInCallback) {
+        reportSignIn(CALLBACK_OUTCOMES[signInCallback.kind]);
+        setSignInError(signInCallbackError(signInCallback));
       }
       operatorSession.current().then(settle, (e: unknown) => {
         captureError(e, { action: ACTIONS.operatorCheck, surface: SURFACES.signIn });

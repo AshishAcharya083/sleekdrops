@@ -133,24 +133,49 @@ export async function ensureDataApiRoles(): Promise<void> {
 
 /** Run `sql` as the publishable key (role anon) in a transaction that is rolled back. */
 export async function asAnon<T extends QueryResultRow>(sql: string): Promise<T[]> {
-  return asDataApiRole<T>('anon', sql);
+  return asRoleRolledBack<T>('anon', sql);
 }
 
 /**
  * Run `sql` as any signed-in Supabase user (role authenticated) in a
- * transaction that is rolled back: every Google account that signs in to the
- * admin, allowed or not, reaches the Data API as this role.
+ * transaction that is rolled back: every Supabase account that signs in - one
+ * created before the admin sign-up hook, or in a project where it is off -
+ * reaches the Data API as this role.
  */
 export async function asAuthenticated<T extends QueryResultRow>(sql: string): Promise<T[]> {
-  return asDataApiRole<T>('authenticated', sql);
+  return asRoleRolledBack<T>('authenticated', sql);
 }
 
-async function asDataApiRole<T extends QueryResultRow>(role: 'anon' | 'authenticated', sql: string): Promise<T[]> {
+/**
+ * Create Supabase Auth's own role (supabase_auth_admin) when missing, so a
+ * migration's grants for an auth hook run here as on Supabase. Cluster-wide
+ * and left in place, like the Data API roles.
+ */
+export async function ensureSupabaseAuthRole(): Promise<void> {
+  await q(
+    `DO $$
+     BEGIN
+       CREATE ROLE supabase_auth_admin NOLOGIN;
+     EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+     END $$`,
+  );
+}
+
+/** Run `sql` as Supabase Auth calls an auth hook (role supabase_auth_admin) in a transaction that is rolled back. */
+export async function asSupabaseAuth<T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+  return asRoleRolledBack<T>('supabase_auth_admin', sql, params);
+}
+
+async function asRoleRolledBack<T extends QueryResultRow>(
+  role: 'anon' | 'authenticated' | 'supabase_auth_admin',
+  sql: string,
+  params: unknown[] = [],
+): Promise<T[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL ROLE ${role}`);
-    return (await client.query<T>(sql)).rows;
+    return (await client.query<T>(sql, params)).rows;
   } finally {
     await client.query('ROLLBACK');
     client.release();

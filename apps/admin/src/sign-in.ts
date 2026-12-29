@@ -9,6 +9,7 @@
  */
 
 import type { ApiError } from './api-error';
+import type { OAuthCallback } from './channels';
 
 /** Where Supabase sends the operator back to after Google, on the panel's own origin. */
 export const SIGN_IN_CALLBACK_PATH = '/auth/callback';
@@ -78,6 +79,25 @@ export function authRefusalForStatus(status: number): AuthRefusal | null {
 export function signInFailureText(failure: unknown): string {
   const detail = (typeof failure === 'string' ? failure : failure instanceof Error ? failure.message : '').trim();
   return detail ? `Sign-in did not finish: ${detail}` : 'Sign-in did not finish. Try again.';
+}
+
+/** Shown when the admin sign-up hook refused the Google account before Supabase created a user for it. */
+export const NOT_ON_ALLOW_LIST_MESSAGE = 'This Google account is not on the admin allow-list.';
+
+/**
+ * The sign-in screen's sentence for a return from Google that brought no code:
+ * none for a sign-in the operator cancelled, the allow-list refusal, or the
+ * provider's own words.
+ */
+export function signInCallbackError(callback: Exclude<OAuthCallback, { kind: 'code' }>): string | null {
+  switch (callback.kind) {
+    case 'cancelled':
+      return null;
+    case 'not_allowed':
+      return NOT_ON_ALLOW_LIST_MESSAGE;
+    case 'failed':
+      return signInFailureText(callback.message);
+  }
 }
 
 export const SIGN_IN_NOT_CONFIGURED = 'Admin sign-in is not configured on this server.';

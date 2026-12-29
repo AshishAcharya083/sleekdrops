@@ -1201,9 +1201,26 @@ needs the Google provider turned on (Authentication → Sign In / Providers) and
 `<panel origin>/auth/callback` in Authentication → URL Configuration →
 Redirect URLs, for each address the panel is opened at
 (`http://localhost:8787/auth/callback` locally; the Vite dev server's page has
-no sign-in settings, so sign in on the page the agent serves). Anyone with a
-Google account can still finish the Google step and appear under Supabase's
-Auth users; the allow-list is what keeps them out of the admin.
+no sign-in settings, so sign in on the page the agent serves).
+
+The allow-list also stops sign-ups before Supabase creates anyone, through
+the Before User Created hook `public.hook_before_user_created` (migration
+042). It lets a new Supabase user be created only for a Google sign-in whose
+email is in `admin_operators` (case does not matter). It refuses any other
+email, any other provider and a sign-in with no email with a 403, so a
+stranger never gets a Supabase user or a session. The panel then shows "This
+Google account is not on the admin allow-list." on the sign-in screen. Only
+Supabase Auth's own role may run the function or read the list for it. Each
+newly accepted token is logged once as `admin sign-in accepted` with its
+`supabase_user_id`, never the email.
+
+The hook does nothing until it is switched on, once in each Supabase project
+an admin environment signs in through (an Owner or Administrator does it):
+Authentication → Hooks → Add hook → Before User Created, choose Postgres,
+schema `public`, function `hook_before_user_created`, and save. It does not
+remove users created before it was switched on: delete any you do not
+recognise under Authentication → Users. The server check above stays the
+backstop for those users and for any project where the hook is off.
 
 `pnpm db:up` gives you a throwaway local database, and publishing against it
 writes that database's `posts` table - nothing reaches the live site. Point

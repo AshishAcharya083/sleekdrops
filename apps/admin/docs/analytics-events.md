@@ -336,7 +336,7 @@ Owning screen: `App.tsx` (the sign-in card in `OperatorGate.tsx`).
 
 ### Operator Sign-In Completed
 
-The operator came back from Google: the agent let them in, refused the account, Google reported the sign-in cancelled, or it failed (an error from Google or Supabase, or a code Supabase would not exchange).
+The operator came back from Google: the agent let them in, the agent or Supabase's admin sign-up hook refused the account (`not_allowed`), Google reported the sign-in cancelled, or it failed (an error from Google or Supabase, or a code Supabase would not exchange).
 It fires once per return from Google, not when a kept session is restored.
 
 | Property | Type | Notes |
