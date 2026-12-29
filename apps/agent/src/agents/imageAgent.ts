@@ -9,7 +9,8 @@
 //      a picture, falling back to Nano Banana once when that model fails.
 // Whatever wins is uploaded to our own Supabase Storage bucket and the public
 // URL goes into frontmatter (heroImage/heroAlt) — never a hotlink to someone
-// else's server.
+// else's server. A site whose posts carry drawn art instead gets its picture
+// from the art director (agents/artDirector.ts).
 //
 // This stage degrades, never blocks: any failure but the Claude usage hold,
 // which the stage waits out, returns heroImage null and the site keeps
@@ -41,6 +42,7 @@ import {
   type WebPhoto,
   type WebPhotoDeps,
 } from '../tools/webPhotos.js';
+import { runArtDirector, usesArtDirector } from './artDirector.js';
 import { agentGoalBlock, withAgentGoal, type PromptContext } from './context.js';
 import type { HeroImageSource } from '../distribution/types.js';
 import type { ArticleRow } from '../pipeline/types.js';
@@ -361,6 +363,8 @@ export async function runImageAgent(
       'skipped — Supabase Storage not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY); cover fill will render instead',
     );
   }
+
+  if (usesArtDirector(ctx.platform.id)) return runArtDirector(ctx, article, model, imageModel, tracker, deps);
 
   const uploadImage = deps.uploadImage ?? uploadPublicImage;
   const slug = article.slug ?? article.id;

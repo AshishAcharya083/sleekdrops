@@ -179,6 +179,13 @@ take more than half of it. The model looks at up to twelve of them side by side 
 picks one, or says why none will do. Then it searches once more. An article without
 a photo still goes out, and its image stage says what failed.
 
+**PunterGang art.** PunterGang gets drawn art, not web photos, from the art director (`src/agents/artDirector.ts`).
+A model writes one scene from the article's brief, asked to differ from the concepts on the site's latest 12 posts.
+The image model draws it in the house style kept in `src/platform/peakodds/artStyle.ts`: a halftone sports poster with anonymous athletes, no text, logos or real people.
+`checkGeneratedImage` vets every drawing against the site's bans, a rejected one is redrawn once, and art that still fails leaves the post without art.
+`backfillPostArt(platformId, limit)` in `src/pipeline/postArtBackfill.ts` gives published posts with no picture their art, a few at a time, oldest event first.
+PunterGang stays out of the image stage until its pages can show the art.
+
 **Hero images by hand.** When you want another picture than the image agent's
 pick, three admin surfaces take a dropped image file (JPEG/PNG/WebP,
 ≤ 10 MB), vetted by magic bytes — not by the content type the browser claims —

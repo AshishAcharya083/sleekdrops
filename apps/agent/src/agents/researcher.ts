@@ -39,6 +39,7 @@ import {
 import { COVERS_RULE } from '../content/claims.js';
 import { parseOffsetTimestamp } from '../content/contract.js';
 import {
+  editionEventTime,
   editionMarket,
   type EditionMarket,
   moneyExample,
@@ -770,16 +771,7 @@ const EVENT_START_SHAPE = `"eventStart": {"startsAt": string (ISO 8601 date-time
  * and a price that cannot be is left out rather than hedged in.
  */
 export function eventBoundRules(startsAt: Date, edition: Edition): string {
-  const local = new Intl.DateTimeFormat(edition.locale, {
-    timeZone: edition.timeZone,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(startsAt);
+  const local = editionEventTime(startsAt, edition);
   return `EVENT-BOUND PIECE. It previews an event the topic says starts at
 ${startsAt.toISOString()} (${local}). Everything below is cited to the minute:
 - "eventStart" is required: the start time as a source you opened states it,

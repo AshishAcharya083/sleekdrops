@@ -1,4 +1,4 @@
-// Every SleekDrops agent prompt, and PeakOdds' guide and compliance repair prompts, pinned byte for byte.
+// Every SleekDrops agent prompt, and PeakOdds' guide, compliance repair and art prompts, pinned byte for byte.
 //
 // Each case drives a real agent entry point with fixed inputs, a fixed clock
 // and a model stub that records what the agent sent - system text and prompt -
@@ -45,6 +45,7 @@ const { runWriter } = await import('./writer.js');
 const { runSeoReviewer } = await import('./seoReviewer.js');
 const { runEditor } = await import('./editor.js');
 const { runImageAgent } = await import('./imageAgent.js');
+const { runArtDirector } = await import('./artDirector.js');
 const { runComplianceFixer } = await import('./complianceFixer.js');
 const { runGraphicFixer } = await import('./graphicFixer.js');
 const { draftDeal } = await import('./dealScout.js');
@@ -383,12 +384,12 @@ function render(calls: StubbedCall[], outcome: string): string {
   return `${blocks.join('\n\n')}\n\n=== outcome: ${outcome}\n`;
 }
 
-async function capture(name: string, run: () => Promise<unknown>): Promise<void> {
+async function capture(name: string, run: () => Promise<unknown>, stub = stubbed): Promise<void> {
   const calls: StubbedCall[] = [];
   mock.timers.enable({ apis: ['Date'], now: NOW });
   let outcome = 'ok';
   try {
-    await withModelStub(stubbed(calls), run);
+    await withModelStub(stub(calls), run);
   } catch (err) {
     outcome = `threw: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`;
   } finally {
@@ -938,6 +939,45 @@ test('puntergang graphics repair', async () => {
     (report) => ({ block: report.index + 1, json: report.block.json, problems: report.problems }),
   );
   await capture('puntergang-graphics_repair', () => runGraphicFixer(puntergang, menu, failing, pgDossier, MODEL, tracker()));
+});
+
+// PunterGang's art: the concept, the drawing, a check that turns it down, the
+// drawing again told why, and the check that passes it.
+test('puntergang art', async () => {
+  const drawing = (
+    await sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: 255, g: 90, b: 31 } } }).png().toBuffer()
+  ).toString('base64');
+  const verdicts = [
+    '{"accept": false, "reason": "The scoreboard behind the striker shows letters."}',
+    '{"accept": true, "reason": "Anonymous figures in plain kits, and no text."}',
+  ];
+  const art = (calls: StubbedCall[]) => async (call: StubbedCall): Promise<string> => {
+    calls.push(call);
+    if (call.kind === 'image') return drawing;
+    if (call.images) return verdicts.shift() ?? assert.fail('the picture was checked a third time');
+    return JSON.stringify({
+      concept: 'A striker in red rises above two defenders for a header, the ball a halftone sun against a stormy sky.',
+      alt: 'A footballer heading the ball between two defenders under a stormy sky',
+    });
+  };
+  await capture(
+    'puntergang-art',
+    () =>
+      runArtDirector(
+        puntergang,
+        pgArticle({ outline: pgBrief, event_starts_at: new Date('2027-01-01T15:00:00.000Z') }),
+        MODEL,
+        'gemini-2.5-flash-image',
+        tracker(),
+        {
+          listPosts: async () => [
+            { slug: 'ashes-fifth-test', hero_image: null, hero_alt: 'AI illustration: A fast bowler mid-stride under grey skies' } as PublishedPostRow,
+          ],
+          uploadImage: async (name) => `https://storage.example/${name}`,
+        },
+      ),
+    art,
+  );
 });
 
 // The deal scout's draft of one JB Hi-Fi product page, read with its offer data.
