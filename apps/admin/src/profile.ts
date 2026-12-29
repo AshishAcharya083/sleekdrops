@@ -11,7 +11,7 @@
  * profile.test.ts).
  */
 
-/** Agents that may carry a goal: the scout plus every stage up to the image. */
+/** Agents that may carry a goal: the scout plus every stage that prompts a model, up to the image. */
 export const AGENT_GOALS = [
   { id: 'scout', label: 'Topic scout' },
   { id: 'research', label: 'Researcher' },
@@ -21,7 +21,6 @@ export const AGENT_GOALS = [
   { id: 'write', label: 'Writer' },
   { id: 'seo_review', label: 'SEO reviewer' },
   { id: 'edit', label: 'Editor' },
-  { id: 'assemble', label: 'Assembler' },
   { id: 'image', label: 'Image agent' },
 ] as const;
 

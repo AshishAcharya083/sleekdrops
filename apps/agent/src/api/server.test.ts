@@ -430,13 +430,15 @@ test('a profile save that is not the contracted shape is refused before anything
   }
 });
 
-test('a profile save naming an unknown agent is refused', async () => {
-  const { res } = await call(
-    '/api/platform/profile',
-    profilePut({ base_version: 1, author: 'Ana', profile: { ...EDITABLE, agent_goals: { publish: 'x' } } }),
-  );
-  assert.equal(res.status, 400);
-  assert.deepEqual(await res.json(), { error: 'unknown agent id: publish' });
+test('a profile save naming an unknown agent, or the retired assembler, is refused', async () => {
+  for (const agent of ['publish', 'assemble']) {
+    const { res } = await call(
+      '/api/platform/profile',
+      profilePut({ base_version: 1, author: 'Ana', profile: { ...EDITABLE, agent_goals: { [agent]: 'x' } } }),
+    );
+    assert.equal(res.status, 400, agent);
+    assert.deepEqual(await res.json(), { error: `unknown agent id: ${agent}` });
+  }
 });
 
 test('a profile save naming another platform\'s edition is refused', async () => {

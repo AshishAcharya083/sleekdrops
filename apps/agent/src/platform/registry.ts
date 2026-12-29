@@ -4,9 +4,9 @@
 // one.
 import { q } from '../db/pool.js';
 import {
-  type AgentId,
   type Edition,
   isMonetisationMode,
+  offeredAgentGoals,
   type Platform,
   type PublishTargetRef,
   type TopicClass,
@@ -47,7 +47,7 @@ interface PlatformDbRow {
   blocked_link_domains: string[];
   blocked_topics: TopicClass[];
   scout_queries: string[];
-  agent_goals: Partial<Record<AgentId, string>>;
+  agent_goals: Record<string, string>;
   publish_target: PublishTargetRef;
   profile_version: number | null;
 }
@@ -119,7 +119,7 @@ function toPlatform(row: PlatformDbRow, editions: Edition[]): Platform {
     blockedLinkDomains: row.blocked_link_domains,
     blockedTopics: row.blocked_topics,
     scoutQueries: row.scout_queries,
-    agentGoals: row.agent_goals,
+    agentGoals: offeredAgentGoals(row.agent_goals),
     publishTarget: row.publish_target,
     profileVersion: row.profile_version,
     editions,

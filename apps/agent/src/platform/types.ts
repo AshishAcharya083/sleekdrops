@@ -30,7 +30,11 @@ export function offersDeals(mode: MonetisationMode): boolean {
   return mode === 'amazon';
 }
 
-/** Agent ids that may carry a goal: 'scout' plus every Stage except 'approve' | 'publish' | 'done'. */
+/**
+ * Agent ids that may carry a goal: 'scout' plus every Stage that sends a model
+ * a prompt the goal is added to - not 'assemble', which is deterministic, nor
+ * 'approve' | 'publish' | 'done'.
+ */
 export type AgentId =
   | 'scout'
   | 'research'
@@ -40,8 +44,31 @@ export type AgentId =
   | 'write'
   | 'seo_review'
   | 'edit'
-  | 'assemble'
   | 'image';
+export const AGENT_IDS: readonly AgentId[] = [
+  'scout',
+  'research',
+  'keyword',
+  'angle',
+  'outline',
+  'write',
+  'seo_review',
+  'edit',
+  'image',
+];
+
+export function isAgentId(value: unknown): value is AgentId {
+  return AGENT_IDS.some((agent) => agent === value);
+}
+
+/**
+ * The goals stored for agents that still carry one. A goal kept under an id no
+ * longer offered (an operator's 'assemble' goal from before it was retired)
+ * is dropped, so it never reaches a prompt, the profile API or the panel.
+ */
+export function offeredAgentGoals(stored: Readonly<Record<string, string>>): Partial<Record<AgentId, string>> {
+  return Object.fromEntries(Object.entries(stored).filter(([agent]) => isAgentId(agent)));
+}
 
 /** A class of topic a platform does not cover - see topicRules.ts. */
 export type TopicClass = 'racing';

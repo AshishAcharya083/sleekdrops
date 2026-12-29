@@ -36,7 +36,7 @@ function profile(overrides: Partial<EditableProfile> = {}): EditableProfile {
 test('the goals offered are exactly the agents the API accepts', () => {
   assert.deepEqual(
     AGENT_GOALS.map((g) => g.id),
-    ['scout', 'research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'assemble', 'image'],
+    ['scout', 'research', 'keyword', 'angle', 'outline', 'write', 'seo_review', 'edit', 'image'],
   );
 });
 

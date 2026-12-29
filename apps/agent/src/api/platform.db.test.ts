@@ -70,7 +70,7 @@ interface ProfileVersionReply {
   version: number;
   author: string;
   created_at: string;
-  profile: unknown;
+  profile: { agent_goals: Record<string, string> };
 }
 
 /** A platform of this file's own, so nothing here touches another test's rows. */
@@ -659,4 +659,44 @@ test("one platform's profile history is not another's", { skip }, async () => {
   });
   assert.equal(refused.status, 400);
   assert.deepEqual(refused.body, { error: `edition nz does not belong to ${OTHER}` });
+});
+
+test('a goal stored under a retired agent id is read as no goal, and the next save writes it away', { skip }, async () => {
+  const retired = { assemble: 'Reject the article on any bookmaker link, my own words.' };
+  await q(
+    `UPDATE platform_profile_versions
+        SET profile = jsonb_set(profile, '{agent_goals}', profile->'agent_goals' || $2::jsonb)
+      WHERE platform_id = $1 AND version = 2`,
+    [OTHER, JSON.stringify(retired)],
+  );
+  await q(`UPDATE platforms SET agent_goals = agent_goals || $2::jsonb WHERE id = $1`, [OTHER, JSON.stringify(retired)]);
+  clearPlatformCache();
+  const goals = { write: 'Explain every pick.', research: 'Cite a price source.' };
+
+  const current = await call<ProfileVersionReply>(app, OTHER, '/api/platform/profile');
+  assert.deepEqual(current.body.profile.agent_goals, goals);
+  const history = await call<{ versions: ProfileVersionReply[] }>(app, OTHER, '/api/platform/profile/versions');
+  assert.deepEqual(history.body.versions[0].profile.agent_goals, goals);
+  assert.deepEqual((await loadPlatform(OTHER)).agentGoals, goals);
+
+  const saved = await call<ProfileVersionReply>(app, OTHER, '/api/platform/profile', {
+    method: 'PUT',
+    body: { base_version: 2, author: 'Ana Editor', profile: current.body.profile },
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    await q(
+      `SELECT p.agent_goals AS in_force, v.profile->'agent_goals' AS versioned
+         FROM platforms p JOIN platform_profile_versions v ON v.id = p.profile_version
+        WHERE p.id = $1`,
+      [OTHER],
+    ),
+    [{ in_force: goals, versioned: goals }],
+  );
+  const [earlier] = await q<{ assemble: string }>(
+    `SELECT profile->'agent_goals'->>'assemble' AS assemble FROM platform_profile_versions
+      WHERE platform_id = $1 AND version = 2`,
+    [OTHER],
+  );
+  assert.equal(earlier.assemble, retired.assemble, 'the earlier version keeps what it was saved with');
 });
