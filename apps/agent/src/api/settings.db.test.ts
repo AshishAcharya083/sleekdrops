@@ -25,11 +25,12 @@ delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
 
 const { pool, q } = await import('../db/pool.js');
 const { migrate } = await import('../db/migrate.js');
-const { seedPlatforms } = await import('../platform/profiles.js');
+const { PLATFORM_SEEDS, seedPlatforms } = await import('../platform/profiles.js');
 const { generateImage } = await import('../llm/genai.js');
 const { llmCredentials, platformImageModel, replaceStoredCodexLogin } = await import('../llm/index.js');
 const { createApp } = await import('./server.js');
 const { AGENT_EVENTS } = await import('../lib/productEvents.js');
+const { maxRevisionRounds } = await import('../pipeline/revisionRounds.js');
 
 import type { GenaiClient } from '../llm/genai.js';
 import type { CredentialKey, CredentialStatus, EngineStatus, LlmSettings } from '../llm/index.js';
@@ -423,4 +424,63 @@ test('the explainer rotation starts on for PunterGang and off elsewhere, and onl
   const on = await saveSettings('sleekdrops', { explainer_rotation: true });
   assert.equal(on.body.explainer_rotation, true);
   assert.equal((await readSettings('peakodds')).body.explainer_rotation, false, "each site's own");
+});
+
+test("every seeded site's settings, read back as GET gives them, save unchanged", { skip }, async () => {
+  for (const { platform } of PLATFORM_SEEDS) {
+    const read = await call<Record<string, unknown>>(app, platform.id, '/api/settings');
+    assert.equal(read.status, 200);
+    const saved = await call(app, platform.id, '/api/settings', { method: 'PUT', body: read.body });
+    assert.equal(saved.status, 200, `${platform.id}: ${JSON.stringify(saved.body)}`);
+  }
+});
+
+/** The stored row for `key` on SleekDrops, as jsonb gives it back; undefined with none. */
+async function storedSetting(key: string): Promise<unknown> {
+  const [row] = await q<{ value: unknown }>(
+    "SELECT value FROM settings WHERE platform_id = 'sleekdrops' AND key = $1",
+    [key],
+  );
+  return row?.value;
+}
+
+test('a value of the wrong shape for a pipeline setting is refused, naming the key, and nothing is saved', { skip }, async () => {
+  const refusals: [string, unknown][] = [
+    ['max_revision_rounds', 6],
+    ['max_revision_rounds', 2.5],
+    ['max_revision_rounds', '3'],
+    ['worker_enabled', 'false'],
+    ['distribution_enabled', 'true'],
+    ['scout_interval_hours', -1],
+    ['scout_interval_hours', 169],
+    ['models', { writer: 5 }],
+    ['models', { writer: '' }],
+  ];
+  for (const [key, value] of refusals) {
+    const before = await storedSetting(key);
+    const refused = await call<{ error: string }>(app, 'sleekdrops', '/api/settings', {
+      method: 'PUT',
+      body: { [key]: value, publish_mode: 'draft' },
+    });
+    assert.equal(refused.status, 400, `${key}: ${JSON.stringify(value)}`);
+    assert.match(refused.body.error, new RegExp(`^${key}`));
+    assert.deepEqual(await storedSetting(key), before, `${key} is left as it was`);
+    assert.notEqual(await storedSetting('publish_mode'), 'draft', 'a refused save writes nothing');
+  }
+});
+
+test('every scout interval the panel offers saves', { skip }, async () => {
+  for (const hours of [0, 6, 12, 24, 72, 168]) {
+    const reply = await saveSettings('sleekdrops', { scout_interval_hours: hours });
+    assert.equal(reply.status, 200, String(hours));
+    assert.equal(await storedSetting('scout_interval_hours'), hours);
+  }
+});
+
+test('a max_revision_rounds stored out of range is run and shown as the default', { skip }, async () => {
+  await q("UPDATE settings SET value = '9'::jsonb WHERE platform_id = 'sleekdrops' AND key = 'max_revision_rounds'");
+  assert.equal(await storedSetting('max_revision_rounds'), 9);
+  const read = await call<{ max_revision_rounds: unknown }>(app, 'sleekdrops', '/api/settings');
+  assert.equal(read.body.max_revision_rounds, 2);
+  assert.equal(await maxRevisionRounds('sleekdrops'), 2);
 });

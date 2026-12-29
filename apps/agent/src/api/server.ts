@@ -5,6 +5,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
+import type { z } from 'zod';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { config } from '../config.js';
@@ -64,6 +65,8 @@ import { placementPerformance } from '../distribution/insights.js';
 import { getProvider, registeredProviders } from '../distribution/providers.js';
 import {
   DEFAULT_PLACEMENT_SETTING,
+  DISTRIBUTION_GATE_SETTING,
+  distributionGateSchema,
   getItem,
   itemsForArticle,
   placementSettingKey,
@@ -131,8 +134,14 @@ import {
   dailyPublishingOn,
 } from '../pipeline/dailyArticles.js';
 import { isPublishMode, PUBLISH_MODES, PUBLISH_MODE_SETTING, publishModeOf } from '../pipeline/publishMode.js';
-import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds } from '../pipeline/revisionRounds.js';
-import { dailyAutoTopicEnabledEvent } from '../pipeline/scheduler.js';
+import { WORKER_ENABLED_SETTING, workerEnabledSchema } from '../pipeline/platforms.js';
+import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds, maxRevisionRoundsSchema } from '../pipeline/revisionRounds.js';
+import { MODELS_SETTING, modelsSchema } from '../pipeline/runner.js';
+import {
+  dailyAutoTopicEnabledEvent,
+  SCOUT_INTERVAL_HOURS_SETTING,
+  scoutIntervalHoursSchema,
+} from '../pipeline/scheduler.js';
 import {
   currentProfileVersion,
   listProfileVersions,
@@ -332,6 +341,18 @@ function platformSettings(platformId: string): Promise<Array<{ key: string; valu
     platformId,
   ]);
 }
+
+/** The plain settings keys PUT /api/settings saves, each with the check its value must pass first. */
+const CHECKED_SETTINGS: ReadonlyArray<readonly [string, z.ZodType]> = [
+  [AUTO_ARTICLES_PER_DAY_SETTING, autoArticlesPerDaySchema],
+  [EXPLAINER_ROTATION_SETTING, explainerRotationSchema],
+  [MODELS_SETTING, modelsSchema],
+  [MAX_REVISION_ROUNDS_SETTING, maxRevisionRoundsSchema],
+  [MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, maxAssemblyRewriteRoundsSchema],
+  [WORKER_ENABLED_SETTING, workerEnabledSchema],
+  [SCOUT_INTERVAL_HOURS_SETTING, scoutIntervalHoursSchema],
+  [DISTRIBUTION_GATE_SETTING, distributionGateSchema],
+];
 
 /**
  * What GET and PUT /api/settings answer: the platform's settings, its own
@@ -773,7 +794,7 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
         async () => {
           const [publishMode, workerEnabled] = await Promise.all([
             publishModeOf(platformId),
-            getSetting(platformId, 'worker_enabled', true),
+            getSetting(platformId, WORKER_ENABLED_SETTING, true),
           ]);
           return { publishMode, workerEnabled };
         },
@@ -1997,37 +2018,17 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       }
       llm = parsed.data;
     }
-    if (AUTO_ARTICLES_PER_DAY_SETTING in body) {
-      const parsed = autoArticlesPerDaySchema.safeParse(body[AUTO_ARTICLES_PER_DAY_SETTING]);
-      if (!parsed.success) {
-        return c.json({ error: describeIssue(AUTO_ARTICLES_PER_DAY_SETTING, parsed.error.issues[0]) }, 400);
-      }
-    }
-    if (EXPLAINER_ROTATION_SETTING in body) {
-      const parsed = explainerRotationSchema.safeParse(body[EXPLAINER_ROTATION_SETTING]);
-      if (!parsed.success) {
-        return c.json({ error: describeIssue(EXPLAINER_ROTATION_SETTING, parsed.error.issues[0]) }, 400);
-      }
-    }
-    if (MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING in body) {
-      const parsed = maxAssemblyRewriteRoundsSchema.safeParse(body[MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING]);
-      if (!parsed.success) {
-        return c.json({ error: describeIssue(MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING, parsed.error.issues[0]) }, 400);
-      }
+    for (const [key, schema] of CHECKED_SETTINGS) {
+      if (!(key in body)) continue;
+      const parsed = schema.safeParse(body[key]);
+      if (!parsed.success) return c.json({ error: describeIssue(key, parsed.error.issues[0]) }, 400);
     }
     if (PUBLISH_MODE_SETTING in body && !isPublishMode(body[PUBLISH_MODE_SETTING])) {
       return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
     }
     const allowed = [
-      AUTO_ARTICLES_PER_DAY_SETTING,
-      EXPLAINER_ROTATION_SETTING,
-      'models',
+      ...CHECKED_SETTINGS.map(([key]) => key),
       PUBLISH_MODE_SETTING,
-      MAX_REVISION_ROUNDS_SETTING,
-      MAX_ASSEMBLY_REWRITE_ROUNDS_SETTING,
-      'worker_enabled',
-      'scout_interval_hours',
-      'distribution_enabled',
       ...placementKeys,
     ];
     const dailyWasOn = await dailyPublishingOn(platformId);
