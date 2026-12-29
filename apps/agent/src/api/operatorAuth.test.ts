@@ -87,6 +87,19 @@ test('an allowed Google operator is served, and /api/me answers only their email
   assert.deepEqual(listChecks, [EMAIL], 'the allow-list is asked with the lower-cased email');
 });
 
+test('each newly accepted sign-in is logged once by Supabase user id, never by email or token', async () => {
+  const { app, lines, advanceMs } = harness();
+  const accepted = { level: 'info', message: 'admin sign-in accepted', fields: { supabase_user_id: OPERATOR.id } };
+  assert.equal((await get(app, '/api/me')).status, 200);
+  assert.equal((await get(app, '/api/me')).status, 200);
+  assert.deepEqual(lines, [accepted], 'a cached check is not logged again');
+  advanceMs(OPERATOR_CHECK_TTL_MS);
+  assert.equal((await get(app, '/api/me')).status, 200);
+  assert.deepEqual(lines, [accepted, accepted]);
+  const logged = JSON.stringify(lines).toLowerCase();
+  assert.ok(!logged.includes(EMAIL) && !logged.includes(TOKEN), 'the email or the token reached a log line');
+});
+
 test('a request with no token is a 401 and Supabase is never asked', async () => {
   const { app, lookups, lines } = harness();
   for (const authorization of [null, '', 'Basic abc', 'Bearer ']) {
