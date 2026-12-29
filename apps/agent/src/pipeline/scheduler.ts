@@ -1,6 +1,7 @@
 // The clock: queues each site's topic search when it is due, and starts the
 // site's own articles on the plan in dailyArticles.ts. A site set to no
 // articles a day only gets the searches, and a person picks from them.
+import { z } from 'zod';
 import { runTopicPicker, TOPIC_PICKER_AGENT, type PickableTopic } from '../agents/topicPicker.js';
 import { getSetting, lockAdvisoryXact, q, withTransaction } from '../db/pool.js';
 import { type FinishedSession, insertFinishedSession } from '../db/sessions.js';
@@ -26,7 +27,7 @@ import { DEAL_PRICE_CHECK_INTERVAL_MINUTES, dealPriceCheckTick } from './dealPri
 import { DEAL_REBUILD_INTERVAL_MINUTES, dealRebuildTick } from './dealRebuild.js';
 import { DEAL_SCOUT_INTERVAL_MINUTES, dealScoutTick } from './dealScout.js';
 import { explainerRotationOn } from './explainerRotation.js';
-import { activePlatforms } from './platforms.js';
+import { activePlatforms, WORKER_ENABLED_SETTING } from './platforms.js';
 import { requeueInPlace } from './retry.js';
 import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
@@ -38,6 +39,12 @@ import { createArticleFromTopic, topicApprovedEvent } from './topicArticle.js';
 const MAX_PENDING_SUGGESTIONS = 30;
 
 const TICK_INTERVAL_MS = 60_000;
+
+/** The per-platform setting for how many hours apart the topic scout runs on its own; 0 never. */
+export const SCOUT_INTERVAL_HOURS_SETTING = 'scout_interval_hours';
+
+/** What it may be saved as: whole hours, from never up to once a week. */
+export const scoutIntervalHoursSchema = z.number().int().min(0).max(168);
 
 /** How soon a site that starts its own articles searches again once it has no topic left to pick. */
 const EMPTY_SCOUT_INTERVAL_HOURS = 6;
@@ -70,8 +77,8 @@ export async function dailyAutoTopicEnabledEvent(platformId: string): Promise<Ag
     properties: {
       platform_id: platformId,
       articles_per_day: await autoArticlesPerDay(platformId),
-      scout_interval_hours: Number(await getSetting<number>(platformId, 'scout_interval_hours', 24)),
-      worker_enabled: (await getSetting(platformId, 'worker_enabled', true)) === true,
+      scout_interval_hours: Number(await getSetting<number>(platformId, SCOUT_INTERVAL_HOURS_SETTING, 24)),
+      worker_enabled: (await getSetting(platformId, WORKER_ENABLED_SETTING, true)) === true,
     },
   };
 }
@@ -212,7 +219,7 @@ export async function scheduleScout(
   now: Date = new Date(),
   deps: SchedulerDeps = {},
 ): Promise<string[]> {
-  const hours = await getSetting<number>(platform.id, 'scout_interval_hours', 24);
+  const hours = await getSetting<number>(platform.id, SCOUT_INTERVAL_HOURS_SETTING, 24);
   if (!hours || hours <= 0) return [];
   if (await hasPendingScoutRuns(platform.id)) return [];
 

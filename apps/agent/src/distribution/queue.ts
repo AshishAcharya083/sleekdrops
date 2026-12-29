@@ -15,6 +15,7 @@
 // platform with no gate row is off: distribution is something a platform is
 // switched on for, never something it inherits.
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { siteTargetFor, type ResolvedPublishTarget } from '../platform/publishTarget.js';
@@ -82,6 +83,9 @@ export function articleUrl(target: SiteTarget, slug: string): string {
 
 /** The settings key of a platform's distribution gate. A missing row means off. */
 export const DISTRIBUTION_GATE_SETTING = 'distribution_enabled';
+
+/** What the gate may be saved as: only a boolean true opens it. */
+export const distributionGateSchema = z.boolean();
 
 /** Whether `platformId` may distribute at all. Off unless its gate row says true. */
 export async function distributionEnabled(platformId: string): Promise<boolean> {

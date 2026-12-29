@@ -13,6 +13,7 @@
 // would cost the same budget again to learn nothing. A run that meets the Claude
 // subscription's usage hold is neither: it goes back to the queue as it stands,
 // with no attempt counted, and waits for the reset (llm/claudeUsage.ts).
+import { z } from 'zod';
 import { MONETISED_INTENTS, storedHeroImage } from '../content/contract.js';
 import { comparesProducts, NoProductsError, withDiscoveredProducts } from '../content/evidence.js';
 import { FACT_REFUSALS, type FoundFactsOutcome, withFoundFacts } from '../content/foundFacts.js';
@@ -175,6 +176,12 @@ export const ENGINE_AGENTS = new Set([
   DEAL_SCOUT_AGENT,
 ]);
 
+/** The per-platform setting overriding the model an agent runs on, by agent id. */
+export const MODELS_SETTING = 'models';
+
+/** What it may be saved as: agent ids to the model id each runs on. */
+export const modelsSchema = z.record(z.string(), z.string().min(1));
+
 /**
  * The model each of these agents runs on for this platform, without asking
  * whether its engine can sign in: what the worker reads to tell which queued
@@ -183,7 +190,7 @@ export const ENGINE_AGENTS = new Set([
  */
 export async function agentModels(platformId: string, agents: readonly string[]): Promise<Map<string, string>> {
   const settings = await llmSettings(platformId);
-  const overrides = await getSetting<Record<string, string>>(platformId, 'models', {});
+  const overrides = await getSetting<Record<string, string>>(platformId, MODELS_SETTING, {});
   return new Map(
     agents.map((agent) => [
       agent,
