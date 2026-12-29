@@ -5,6 +5,7 @@ import {
   authRefusalForStatus,
   operatorScreen,
   SIGN_IN_CALLBACK_PATH,
+  signInCallbackError,
   signInFailureText,
   type OperatorAuthState,
 } from './sign-in.ts';
@@ -78,4 +79,10 @@ test("a sign-in Google or Supabase did not finish is told in the provider's word
   assert.equal(signInFailureText('Unable to exchange external code'), 'Sign-in did not finish: Unable to exchange external code');
   assert.equal(signInFailureText(new Error('  ')), 'Sign-in did not finish. Try again.');
   assert.equal(signInFailureText({ unexpected: true }), 'Sign-in did not finish. Try again.');
+});
+
+test('a return from Google without a code shows the allow-list refusal, the provider\'s words, or nothing for a cancel', () => {
+  assert.equal(signInCallbackError({ kind: 'not_allowed' }), 'This Google account is not on the admin allow-list.');
+  assert.equal(signInCallbackError({ kind: 'failed', message: 'server_error' }), 'Sign-in did not finish: server_error');
+  assert.equal(signInCallbackError({ kind: 'cancelled' }), null);
 });

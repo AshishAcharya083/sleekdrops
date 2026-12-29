@@ -560,14 +560,27 @@ export function offersMetaSignIn(provider: string): boolean {
   return META_SIGN_IN_PROVIDERS.has(provider);
 }
 
-/** What an identity provider sent the operator back with. */
+/**
+ * What an identity provider sent the operator back with. `not_allowed` is the
+ * admin sign-up hook refusing a Google account that is not on the allow-list.
+ */
 export type OAuthCallback<Code extends { kind: 'code' } = { kind: 'code'; code: string; state: string | null }> =
   | Code
   | { kind: 'cancelled' }
+  | { kind: 'not_allowed' }
   | { kind: 'failed'; message: string };
 
 /** Every provider's answer (Meta's, and Google's through Supabase) when the operator closed the dialog or said no. */
 const CANCELLED_ERROR = 'access_denied';
+
+/**
+ * The marker in the admin sign-up hook's refusal, which Supabase passes on as
+ * the redirect's error_description under whatever error code it chooses.
+ * Mirrors apps/agent/src/db/migrations/042_admin_sign_up_hook.sql
+ * (hook_before_user_created); adminSignUpHook.db.test.ts pins the hook's
+ * message and channels.test.ts this marker.
+ */
+export const ADMIN_ALLOW_LIST_REFUSAL_MARKER = 'admin_allow_list_refused';
 
 /**
  * The redirect an identity provider sent this page load back with, or null
@@ -583,17 +596,17 @@ export function readOAuthCallback(
   if (location.pathname !== callbackPath) return null;
   const params = new URLSearchParams(location.search);
   const error = params.get('error');
+  const description = params.get('error_description');
+  if (description?.includes(ADMIN_ALLOW_LIST_REFUSAL_MARKER)) return { kind: 'not_allowed' };
   if (error === CANCELLED_ERROR) return { kind: 'cancelled' };
-  if (error) {
-    return { kind: 'failed', message: params.get('error_description') || params.get('error_reason') || error };
-  }
+  if (error) return { kind: 'failed', message: description || params.get('error_reason') || error };
   const code = params.get('code');
   if (code) return { kind: 'code', code, state: params.get('state') };
   return { kind: 'failed', message: noCodeMessage };
 }
 
 /** What Meta sent the operator back with: its code always comes with the agent's state. */
-export type MetaCallback = OAuthCallback<{ kind: 'code'; code: string; state: string }>;
+export type MetaCallback = Exclude<OAuthCallback<{ kind: 'code'; code: string; state: string }>, { kind: 'not_allowed' }>;
 
 export const SIGN_IN_CANCELLED = 'Sign-in cancelled';
 
@@ -602,6 +615,8 @@ const META_NO_CODE_MESSAGE = 'Meta sent you back without a sign-in code.';
 /** The sign-in Meta sent the operator back with, or null when this page is not its callback. */
 export function readMetaCallback(location: Pick<Location, 'pathname' | 'search'>): MetaCallback | null {
   const callback = readOAuthCallback(location, META_CALLBACK_PATH, META_NO_CODE_MESSAGE);
+  // Only the Supabase admin sign-up hook sends the allow-list marker; Meta never does.
+  if (callback?.kind === 'not_allowed') return { kind: 'failed', message: META_NO_CODE_MESSAGE };
   if (callback?.kind !== 'code') return callback;
   const { code, state } = callback;
   return state ? { kind: 'code', code, state } : { kind: 'failed', message: META_NO_CODE_MESSAGE };

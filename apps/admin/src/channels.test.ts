@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  ADMIN_ALLOW_LIST_REFUSAL_MARKER,
   bulkOutcomeMessage,
   BULK_OUTCOME_TONE,
   candidateBadge,
@@ -416,6 +417,21 @@ test('a provider error is cancelled for access_denied and otherwise told in its 
   });
   assert.deepEqual(readGoogle('?error=server_error&error_reason=user_denied'), { kind: 'failed', message: 'user_denied' });
   assert.deepEqual(readGoogle('?error=server_error'), { kind: 'failed', message: 'server_error' });
+});
+
+test('the admin sign-up hook\'s refusal is told apart from a cancel, whatever error code carries it', () => {
+  // Mirrors the message of hook_before_user_created in apps/agent/src/db/migrations/042_admin_sign_up_hook.sql.
+  assert.equal(ADMIN_ALLOW_LIST_REFUSAL_MARKER, 'admin_allow_list_refused');
+  const refusal = encodeURIComponent('admin_allow_list_refused: this Google account is not on the admin allow-list');
+  for (const error of ['access_denied', 'server_error', 'invalid_request']) {
+    assert.deepEqual(readGoogle(`?error=${error}&error_code=422&error_description=${refusal}`), { kind: 'not_allowed' }, error);
+  }
+  assert.deepEqual(readGoogle('?error=access_denied&error_description=allow-list'), { kind: 'cancelled' });
+  assert.deepEqual(
+    readMetaCallback({ pathname: META_CALLBACK_PATH, search: `?error=access_denied&error_description=${refusal}` }),
+    { kind: 'failed', message: 'Meta sent you back without a sign-in code.' },
+    'Meta never sends the marker, so its flow has no allow-list outcome',
+  );
 });
 
 test('a callback with neither a code nor an error fails with the flow\'s wording instead of signing anyone in', () => {
