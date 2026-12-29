@@ -35,6 +35,12 @@ function wholeNumber(key: string, fallback: number): number {
   return Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
+/** A whole number of at least 1 from the environment, or the fallback. */
+function positiveWholeNumber(key: string, fallback: number): number {
+  const value = Number(env(key, String(fallback)));
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 /**
  * A share of something from the environment, as a fraction in (0, 1], or the
  * fallback. Written either way: 0.95 and 95 both mean 95%, as Anthropic's own
@@ -191,9 +197,10 @@ export const config = {
     bodyLinkCap: wholeNumber('FACEBOOK_BODY_LINK_CAP', 2),
   },
 
-  port: Number(env('PORT', '8787')),
-  workerConcurrency: Number(env('WORKER_CONCURRENCY', '2')),
-  pollMs: Number(env('POLL_MS', '5000')),
+  // Zero is valid: the operating system picks a free port.
+  port: wholeNumber('PORT', 8787),
+  workerConcurrency: positiveWholeNumber('WORKER_CONCURRENCY', 2),
+  pollMs: positiveNumber('POLL_MS', 5000),
   /**
    * The Cloud Run revision this process belongs to, set by Cloud Run itself.
    * Part of the worker id, so a claim that lapsed names the deploy it was lost
