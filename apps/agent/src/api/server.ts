@@ -2002,29 +2002,31 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     const platformId = c.get('platform').id;
     const body = (await c.req.json()) as Record<string, unknown>;
     const placementKeys = await placementSettingKeys(platformId);
+    const refuse = (setting: string, error: string) => {
+      log.info('settings refused', { platform_id: platformId, setting, outcome: 'refused', status: 400 });
+      return c.json({ error }, 400);
+    };
     // Checked before anything is written, so a bad placement cannot land half
     // a save.
     for (const key of placementKeys) {
-      if (key in body && !isLinkPlacement(body[key])) {
-        return c.json({ error: `${key} must be first_comment | in_body` }, 400);
-      }
+      if (key in body && !isLinkPlacement(body[key])) return refuse(key, `${key} must be first_comment | in_body`);
     }
     let llm: LlmSettings | undefined;
     if (LLM_SETTING in body) {
       const parsed = llmSettingsSchema.safeParse(body[LLM_SETTING]);
       if (!parsed.success) {
         const [issue] = parsed.error.issues;
-        return c.json({ error: `${[LLM_SETTING, ...issue.path].join('.')}: ${issue.message}` }, 400);
+        return refuse(LLM_SETTING, `${[LLM_SETTING, ...issue.path].join('.')}: ${issue.message}`);
       }
       llm = parsed.data;
     }
     for (const [key, schema] of CHECKED_SETTINGS) {
       if (!(key in body)) continue;
       const parsed = schema.safeParse(body[key]);
-      if (!parsed.success) return c.json({ error: describeIssue(key, parsed.error.issues[0]) }, 400);
+      if (!parsed.success) return refuse(key, describeIssue(key, parsed.error.issues[0]));
     }
     if (PUBLISH_MODE_SETTING in body && !isPublishMode(body[PUBLISH_MODE_SETTING])) {
-      return c.json({ error: `publish_mode must be ${PUBLISH_MODES.join(' | ')}` }, 400);
+      return refuse(PUBLISH_MODE_SETTING, `publish_mode must be ${PUBLISH_MODES.join(' | ')}`);
     }
     const allowed = [
       ...CHECKED_SETTINGS.map(([key]) => key),
