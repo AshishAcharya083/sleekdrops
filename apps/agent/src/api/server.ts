@@ -630,6 +630,8 @@ export function isLoopbackOrigin(origin: string): boolean {
   return isThisMachine(url);
 }
 
+export const UNKNOWN_API_ROUTE_ERROR = 'no admin API route at that path';
+
 export interface AppOptions {
   /** How an X-Platform id is resolved - the registry unless a test supplies one. */
   loadPlatform?: PlatformLoader;
@@ -2206,6 +2208,10 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
       return domainRefusal(c, err);
     }
   });
+
+  // Without this, a GET no route answers falls through to the panel's page and
+  // a 200 of HTML that the panel's res.json() cannot parse.
+  app.all('/api/*', (c) => c.json({ error: UNKNOWN_API_ROUTE_ERROR }, 404));
 
   // ── Admin SPA (built apps/admin) ─────────────────────────────────────────
   const adminDist = options.adminDist ?? ADMIN_DIST;
