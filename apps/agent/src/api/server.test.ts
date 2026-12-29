@@ -17,47 +17,9 @@ const { SESSION_HEADER } = await import('../lib/telemetrySession.js');
 const { PLATFORM_HEADER } = await import('./platform.js');
 const { UnknownPlatformError } = await import('../platform/registry.js');
 const { SIGN_IN_REQUIRED_ERROR } = await import('../lib/operatorAccess.js');
+const { fixturePlatform } = await import('../platform/testPlatform.js');
 
 type Platform = import('../platform/types.js').Platform;
-
-function fixturePlatform(id: string, overrides: Partial<Platform> = {}): Platform {
-  return {
-    id,
-    name: id,
-    bylineName: `${id} Editorial Team`,
-    brandText: `${id} brand`,
-    audience: `${id} readers`,
-    categories: ['Tech', 'Home'],
-    postTypes: ['article', 'guide'],
-    articleShapes: [],
-    editorialRules: 'Be accurate.',
-    monetisation: 'amazon',
-    blockedLinkDomains: [],
-    blockedTopics: [],
-    scoutQueries: [],
-    agentGoals: {},
-    publishTarget: {
-      githubRepoEnv: 'GITHUB_REPO',
-      siteUrlEnv: 'SITE_URL',
-      rebuildHookEnv: null,
-      dispatchEventType: 'content-updated',
-    },
-    profileVersion: 1,
-    editions: [
-      {
-        id: 'au',
-        platformId: id,
-        name: 'Australia',
-        timeZone: 'Australia/Sydney',
-        currency: 'AUD',
-        locale: 'en-AU',
-        scoutQueries: [],
-        complianceFooter: '',
-      },
-    ],
-    ...overrides,
-  };
-}
 
 // The database points nowhere, so platforms resolve from fixtures - as they
 // would from the registry's cache on a server that has answered before.
