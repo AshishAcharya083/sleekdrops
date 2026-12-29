@@ -34,11 +34,10 @@ import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { listPosts } from '../tools/contentStore.js';
 import { pipelineHeroObjectName } from '../tools/heroImages.js';
 import { uploadPublicImage } from '../tools/storage.js';
-import { quoteUntrusted, withAgentGoal, type PromptContext } from './context.js';
+import { editionEventTime, quoteUntrusted, withAgentGoal, type PromptContext } from './context.js';
 import { eventStartOf } from './researcher.js';
 import type { ImageResult } from './imageAgent.js';
 import type { ArticleRow } from '../pipeline/types.js';
-import type { Edition } from '../platform/types.js';
 
 const defaultLog = createLogger('art-director');
 
@@ -183,8 +182,7 @@ export async function drawPostArt(
   };
   try {
     const concept = await writeConcept(run, await recentConcepts(run));
-    const drawn = await drawCheckedArt(run, concept.concept);
-    const { image, rejections } = drawn;
+    const { image, rejections } = await drawCheckedArt(run, concept.concept);
     if (!image) {
       return giveUp(run, `no art: the drawing was turned down ${DRAWS} times (${rejections.join(' | ')})`, { rejections });
     }
@@ -239,26 +237,13 @@ function artDirector({ platform }: PromptContext): string {
 You are its art director: you choose the picture at the top of each article, which an illustrator then draws.`;
 }
 
-/** When the event starts, as its readers' clock says it. */
-function eventStart(startsAt: Date, edition: Pick<Edition, 'locale' | 'timeZone'>): string {
-  return new Intl.DateTimeFormat(edition.locale, {
-    timeZone: edition.timeZone,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(startsAt);
-}
-
 function articleBrief({ brief, ctx }: ArtRun): string {
   return [
     `Title: ${brief.title}`,
     ...(brief.dek ? [`Summary: ${brief.dek}`] : []),
     `Sport: ${brief.sport}`,
     ...(brief.sections.length > 0 ? [`Its sections: ${brief.sections.join('; ')}`] : []),
-    ...(brief.eventStartsAt ? [`The event it is about starts: ${eventStart(brief.eventStartsAt, ctx.edition)}`] : []),
+    ...(brief.eventStartsAt ? [`The event it is about starts: ${editionEventTime(brief.eventStartsAt, ctx.edition)}`] : []),
   ].join('\n');
 }
 
@@ -285,9 +270,9 @@ ${direction.figures}`,
 ${asList(direction.bans)}`,
         ...(recent.length > 0
           ? [
-              `These concepts are already on the site's latest articles, so make this one different: another scene, another
-moment and another way of framing it.
-${asList(recent)}`,
+              `The concepts below are already on the site's latest articles, so make this one different: another scene,
+another moment and another way of framing it.`,
+              quoteUntrusted('The concepts on the latest articles', asList(recent)),
             ]
           : []),
         `Reply with JSON only:

@@ -53,6 +53,20 @@ export function editionToday(edition: Pick<Edition, 'timeZone'>, now: Date = new
   return todayIn(edition.timeZone, now);
 }
 
+/** When an event starts, as the edition's audience reads it on their clock. */
+export function editionEventTime(startsAt: Date, edition: Pick<Edition, 'locale' | 'timeZone'>): string {
+  return new Intl.DateTimeFormat(edition.locale, {
+    timeZone: edition.timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(startsAt);
+}
+
 // A function, not a const: the current date must be evaluated per run, and
 // every agent needs it — model training data lags reality by a year or more,
 // and a wrong year in a title or watermark reads as instantly stale.
