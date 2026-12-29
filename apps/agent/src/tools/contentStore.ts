@@ -45,6 +45,32 @@ export async function listPosts(platformId: string): Promise<PublishedPostRow[]>
   );
 }
 
+/** A published post with no hero, as the art director reads it. */
+export interface PostWithoutHeroRow {
+  slug: string;
+  edition_id: string;
+  title: string;
+  category: string;
+  dek: string | null;
+  body_md: string;
+  event_starts_at: Date | null;
+}
+
+/**
+ * Up to `limit` of a platform's published posts that have no hero image, the
+ * one whose event is oldest first, then the posts tied to no event, oldest first.
+ */
+export async function postsWithoutHero(platformId: string, limit: number): Promise<PostWithoutHeroRow[]> {
+  return q<PostWithoutHeroRow>(
+    `SELECT slug, edition_id, title, category, frontmatter_json ->> 'dek' dek, body_md, event_starts_at
+     FROM posts
+     WHERE platform_id = $1 AND status = 'published' AND coalesce(frontmatter_json ->> 'heroImage', '') = ''
+     ORDER BY event_starts_at ASC NULLS LAST, posts.pub_date ASC, slug
+     LIMIT $2`,
+    [platformId, limit],
+  );
+}
+
 /** A published body, for the scanner's cross-corpus repetition metrics. */
 export interface PublishedBodyRow {
   slug: string;
