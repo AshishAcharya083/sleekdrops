@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
@@ -23,7 +24,9 @@ process.env.SUPABASE_URL = 'https://project.supabase.example.test/';
 process.env.SUPABASE_PUBLISHABLE_KEY = ' sb_publishable_browser-key ';
 
 const { config } = await import('../config.js');
-const { createApp } = await import('./server.js');
+const { createApp, UNKNOWN_API_ROUTE_ERROR } = await import('./server.js');
+const { fixturePlatform } = await import('../platform/testPlatform.js');
+const { SIGN_IN_REQUIRED_ERROR } = await import('../lib/operatorAccess.js');
 const { injectPanelEnv } = await import('./panelHtml.js');
 type PanelEnv = import('./panelHtml.js').PanelEnv;
 
@@ -43,7 +46,11 @@ const BUILT_INDEX = `<!doctype html>
 
 const adminDist = mkdtempSync(join(tmpdir(), 'admin-dist-'));
 writeFileSync(join(adminDist, 'index.html'), BUILT_INDEX);
-const app = createApp({ adminDist });
+const app = createApp({
+  adminDist,
+  operatorAuth: TEST_OPERATOR_AUTH,
+  loadPlatform: async (id) => fixturePlatform(id),
+});
 
 /** What a browser running the page's inline scripts would find on window.__DEVTEAM_ENV__. */
 function envSeenByBrowser(html: string): unknown {
@@ -72,6 +79,22 @@ test('the panel page carries the environment the panel reads, and is never cache
     // Set before the panel's own script.
     assert.ok(html.indexOf('__DEVTEAM_ENV__') < html.indexOf('/assets/index-abc123.js'));
   }
+});
+
+// A panel tab loaded from an earlier release can call a route a deploy has
+// since renamed or removed; it needs a JSON refusal it can show, not this page.
+test('an API path no route answers is a JSON 404, whatever the method, never the panel page', async () => {
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    const reply = await call(app, 'sleekdrops', '/api/no-such-route', { method });
+    assert.equal(reply.status, 404, method);
+    assert.deepEqual(reply.body, { error: UNKNOWN_API_ROUTE_ERROR }, method);
+  }
+});
+
+test('an API path no route answers still asks a caller with no session to sign in', async () => {
+  const res = await app.fetch(new Request('http://localhost/api/no-such-route', { headers: { 'X-Platform': 'sleekdrops' } }));
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: SIGN_IN_REQUIRED_ERROR });
 });
 
 test('the panel page never carries the server key, the feedback identity secret or the Supabase service-role key', async () => {
