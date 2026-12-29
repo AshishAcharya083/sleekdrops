@@ -7,6 +7,7 @@ import '../lib/testOffline.js';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reachable, scratchDatabase, skip } from '../db/scratchDatabase.js';
+import { captureConsole } from '../lib/captureConsole.js';
 import { call, TEST_OPERATOR_AUTH } from './testClient.js';
 
 const scratch = scratchDatabase('agent_settings_api');
@@ -466,6 +467,31 @@ test('a value of the wrong shape for a pipeline setting is refused, naming the k
     assert.match(refused.body.error, new RegExp(`^${key}`));
     assert.deepEqual(await storedSetting(key), before, `${key} is left as it was`);
     assert.notEqual(await storedSetting('publish_mode'), 'draft', 'a refused save writes nothing');
+  }
+});
+
+test('a refused save logs one line naming the platform and the key, never the submitted value', { skip }, async () => {
+  const refusals: [string, unknown][] = [
+    ['max_revision_rounds', 987654],
+    ['publish_mode', 'sideways-mode'],
+  ];
+  for (const [key, value] of refusals) {
+    const captured = captureConsole(['log']);
+    try {
+      const refused = await saveSettings('sleekdrops', { [key]: value });
+      assert.equal(refused.status, 400);
+    } finally {
+      captured.restore();
+    }
+    const refusalLines = captured.lines.filter((line) => line.includes('settings refused'));
+    assert.equal(refusalLines.length, 1, key);
+    const line = JSON.parse(refusalLines[0]) as Record<string, unknown>;
+    assert.equal(line.level, 'info');
+    assert.equal(line.platform_id, 'sleekdrops');
+    assert.equal(line.setting, key);
+    assert.equal(line.outcome, 'refused');
+    assert.equal(line.status, 400);
+    assert.ok(!refusalLines[0].includes(String(value)), `${key}: the submitted value stays out of the log`);
   }
 });
 
