@@ -1,9 +1,11 @@
 // The admin allow-list against a database of this file's own, set up the way
 // Supabase sets up a project: the Data API's anon and authenticated roles, and
-// default privileges that grant both of them every new table. Every Google
-// account that signs in to the admin, allowed or not, reaches the Data API as
-// authenticated, so no table may give that role more than the publishable
-// key's anon role already has.
+// default privileges that grant both of them every new table. Where the
+// admin sign-up hook (migration 042) is switched on, only a listed Google
+// account gets a Supabase session, but accounts created before it and any
+// project where it is off still reach the Data API as authenticated, so no
+// table may give that role more than the publishable key's anon role already
+// has.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
