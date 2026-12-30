@@ -49,7 +49,11 @@ const VIEW_BOX = /\sviewBox="([^"]+)"/;
 /** A var() call, its fallback holding at most one level of parentheses, such as another var(). */
 const VAR_CALL = /var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/;
 
-/** Site-relative path of a post's share image: '/share/au/<slug>.png'. */
+/**
+ * Site-relative path of a post's share image: '/share/au/<slug>.png'.
+ * Mirrors apps/agent/src/platform/peakodds/shareImage.ts (puntergangShareImage),
+ * whose shareImage.test.ts asserts the same literals as share-image.test.ts.
+ */
 export function shareImageHref(post: Pick<PeakOddsPost, 'editionId' | 'slug'>): string {
   return `/${SHARE_IMAGE_DIR}/${post.editionId}/${post.slug}.png`;
 }

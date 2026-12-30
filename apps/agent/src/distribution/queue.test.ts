@@ -149,6 +149,24 @@ test('the readiness expectation is the live page contract, not the caption', () 
   );
 });
 
+test("PunterGang's readiness expectation is the post page's own share image, not the art's image-store copy", () => {
+  const art = 'https://example.supabase.co/storage/v1/object/public/images/heroes/peakodds/rain-rules.png';
+  const puntergang = article({ platform_id: 'peakodds', slug: 'rain-rules', frontmatter: { title: 'Rain rules', heroImage: art } });
+  const site = { siteUrl: 'https://puntergang.example', edition: 'au' };
+
+  const payload = renderPayload(puntergang, site, 'facebook', 'first_comment');
+  assert.equal(payload.expected.ogImage, 'https://puntergang.example/share/au/rain-rules.png');
+  assert.equal(payload.imageUrl, art, 'the art itself is still what a native upload sends');
+
+  const noArt = renderPayload(article({ ...puntergang, frontmatter: { title: 'Rain rules' } }), site, 'facebook', 'in_body');
+  assert.equal(noArt.expected.ogImage, 'https://puntergang.example/share/au/rain-rules.png', 'the page shares its glyph image');
+  assert.equal(
+    renderPayload(puntergang, { siteUrl: site.siteUrl }, 'facebook', 'in_body').expected.ogImage,
+    null,
+    'with no edition the page cannot be told, so only the title is waited for',
+  );
+});
+
 test('an enqueue explains itself in one line for the session log', () => {
   assert.equal(
     describeEnqueue({ created: 0, alreadyQueued: 0, skipped: 'draft' }),

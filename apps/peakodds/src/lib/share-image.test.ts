@@ -26,6 +26,7 @@ async function siteStyles(): Promise<SiteStyles> {
   return { tokensCss, globalCss };
 }
 
+// The same literals as apps/agent/src/platform/peakodds/shareImage.test.ts, which pins the agent's mirror.
 test('a post\'s share image sits under its edition and slug', () => {
   assert.equal(shareImageHref(POST), '/share/au/harbour-city-v-ridgeway-united.png');
   assert.equal(shareImageHref({ ...POST, editionId: 'global' }), '/share/global/harbour-city-v-ridgeway-united.png');

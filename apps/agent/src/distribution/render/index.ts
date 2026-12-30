@@ -162,7 +162,7 @@ export async function render(
     imageUrl: image.imageUrl,
     imageSource: image.imageSource,
     renderedAt: new Date().toISOString(),
-    expected: expectedOpenGraph(article),
+    expected: expectedOpenGraph(article, target),
   };
 }
 

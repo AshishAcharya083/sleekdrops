@@ -185,6 +185,7 @@ The image model draws it in the house style kept in `src/platform/peakodds/artSt
 `checkGeneratedImage` vets every drawing against the site's bans, a rejected one is redrawn once, and art that still fails leaves the post without art.
 `backfillPostArt(platformId, limit)` in `src/pipeline/postArtBackfill.ts` gives published posts with no picture their art, a few at a time, oldest event first.
 PunterGang's image stage runs the art director for every new article.
+The site build copies each post's art onto PunterGang's own domain, so its social posts wait for the page's own share image (`/share/<edition>/<slug>.png`), not the image store's copy.
 
 **Hero images by hand.** When you want another picture than the image agent's
 pick, three admin surfaces take a dropped image file (JPEG/PNG/WebP,
