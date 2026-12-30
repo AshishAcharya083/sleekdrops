@@ -78,8 +78,8 @@ test('a post whose art cannot be copied is named and left out, and the others ar
     'art for au/missing not copied, so it shows the sport glyph: Image store art download failed (HTTP 404): {"error":"not found"}',
     "art for au/page not copied, so it shows the sport glyph: Image store art download answered 'text/html', not a JPEG, PNG, WebP, AVIF or GIF picture",
     "art for au/vector not copied, so it shows the sport glyph: Image store art download answered 'image/svg+xml', not a JPEG, PNG, WebP, AVIF or GIF picture",
-    `art for au/declared not copied, so it shows the sport glyph: Image store art download is over the ${POST_ART_MAX_BYTES} byte limit`,
-    `art for au/streamed not copied, so it shows the sport glyph: Image store art download is over the ${POST_ART_MAX_BYTES} byte limit`,
+    `art for au/declared not copied, so it shows the sport glyph: Image store art download is over the 5 MB limit`,
+    `art for au/streamed not copied, so it shows the sport glyph: Image store art download is over the 5 MB limit`,
     `art for au/slow not copied, so it shows the sport glyph: Image store did not answer the art download within ${POST_ART_TIMEOUT_MS} ms`,
   ]);
   assert.deepEqual([...copy.written.keys()], ['/art/au/good.png']);

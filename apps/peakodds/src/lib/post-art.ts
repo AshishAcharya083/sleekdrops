@@ -5,6 +5,7 @@
 // copied in POST_ART_MANIFEST_FILE. posts.ts gives a post its art only when
 // the copy succeeded, so a post whose download failed keeps its sport glyph
 // and the build carries on.
+import { errorText, formatBytes, MIB_BYTES } from './format.ts';
 import { httpError, isTimeout, timeoutError } from './http-error.ts';
 import { sportInSentence } from './listing.ts';
 import type { EditionId } from '../data/editions.ts';
@@ -19,7 +20,7 @@ export const POST_ART_MANIFEST_FILE = '.content-cache/post-art.json';
 export const POST_ART_TIMEOUT_MS = 10_000;
 
 /** The largest picture copied; a bigger one is refused rather than slowing every page. */
-export const POST_ART_MAX_BYTES = 5 * 1024 * 1024;
+export const POST_ART_MAX_BYTES = 5 * MIB_BYTES;
 
 /** How many downloads run at once. */
 const POST_ART_CONCURRENCY = 6;
@@ -107,8 +108,7 @@ export async function copyPostArt(posts: readonly ArtSource[], deps: PostArtDeps
         copied.push([key, result.value]);
         return;
       }
-      const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
-      deps.warn(`art for ${key} not copied, so it shows the sport glyph: ${reason}`);
+      deps.warn(`art for ${key} not copied, so it shows the sport glyph: ${errorText(result.reason)}`);
     });
   }
   return Object.fromEntries(copied);
@@ -147,7 +147,7 @@ async function downloadArt(url: string, fetchArt: typeof fetch): Promise<{ bytes
 
 /** The response's body, refused once it passes POST_ART_MAX_BYTES, whatever its Content-Length said. */
 async function cappedBody(response: Response): Promise<Uint8Array> {
-  const tooBig = (): Error => new Error(`${IMAGE_STORE} art download is over the ${POST_ART_MAX_BYTES} byte limit`);
+  const tooBig = (): Error => new Error(`${IMAGE_STORE} art download is over the ${formatBytes(POST_ART_MAX_BYTES)} limit`);
   if (Number(response.headers.get('content-length') ?? 0) > POST_ART_MAX_BYTES) {
     await response.body?.cancel();
     throw tooBig();
