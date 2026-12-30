@@ -26,6 +26,8 @@ export interface PostArtBackfillDeps extends ArtDirectorDeps {
   platformImageModel?: typeof platformImageModel;
   resolvePromptContext?: typeof resolvePromptContext;
   now?: () => Date;
+  /** Where the run's model work is counted; a fresh one unless given, so a caller still has it when the run throws. */
+  tracker?: UsageTracker;
 }
 
 /** What one post came to. */
@@ -65,7 +67,7 @@ export async function backfillPostArt(
 ): Promise<PostArtBackfill> {
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`a backfill draws for 1 post or more, not ${limit}`);
   if (!usesArtDirector(platformId)) throw new Error(`${platformId} has no art direction, so its posts get no drawn art`);
-  const tracker = new UsageTracker();
+  const tracker = deps.tracker ?? new UsageTracker();
   const log = deps.log ?? defaultLog;
   const now = deps.now ?? (() => new Date());
   const startedAt = now();

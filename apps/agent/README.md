@@ -185,6 +185,7 @@ The image model draws it in the house style kept in `src/platform/peakodds/artSt
 `checkGeneratedImage` vets every drawing against the site's bans, a rejected one is redrawn once, and art that still fails leaves the post without art.
 `backfillPostArt(platformId, limit)` in `src/pipeline/postArtBackfill.ts` gives published posts with no picture their art, a few at a time, oldest event first.
 PunterGang's image stage runs the art director for every new article.
+The post art backfill tick (`src/pipeline/postArtBackfillTick.ts`) runs every 10 minutes for each active site that gets drawn art: at most every 30 minutes across every agent copy, under a lease in `post_art_backfill_leases`, it draws for 3 posts and dispatches the site's rebuild when it stored any. A paused site is passed over, and the Claude usage hold hands the run back for the first tick after it.
 The site build copies each post's art onto PunterGang's own domain, so its social posts wait for the page's own share image (`/share/<edition>/<slug>.png`), not the image store's copy.
 
 **Hero images by hand.** When you want another picture than the image agent's
@@ -659,6 +660,9 @@ What the log says:
   stage to completion.
 - **Publishing**: gated on your approval by default (`publish_mode=approval`);
   flip to `auto` for the approver to decide or `draft` to park the post unpublished.
+- **Post art backfill**: on a site that gets drawn art (PunterGang), published
+  posts without a picture get their art 3 at a time, at most every 30 minutes,
+  and the site rebuilds when any was stored. See [PunterGang art](#puntergang-art).
 
 ## Publish targets: one per platform
 
