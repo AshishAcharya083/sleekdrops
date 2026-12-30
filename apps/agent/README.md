@@ -845,8 +845,11 @@ reading of `publish_mode` that keeps the rebuild dispatch from firing.
   a promotion cannot be created from here.
 - **Readiness gate.** An item is handed to a provider only once
   `<site>/blog/<slug>` - on the channel's own platform's site URL - returns
-  200 and serves the `og:title` and `og:image`
-  the post was rendered against. The site is a static build: for about 90
+  200 and serves the `og:title` and `og:image` of its article as it stands
+  at the check, so a hero or title changed while the item waited for its slot
+  is matched once the site serves it, and an older build keeps the gate shut.
+  An item whose article is gone is checked against the values it was queued
+  with. The site is a static build: for about 90
   seconds after publish that URL is a 404 or the previous piece, and the link
   preview a network fetches first is the one it caches. The gate re-checks
   every 15s and gives up after 10 minutes, which fails the item rather than

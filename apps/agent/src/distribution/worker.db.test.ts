@@ -231,6 +231,52 @@ test('a page serving the wrong article is not ready either', { skip }, async () 
   assert.match((await getItem(item.id))!.lastError!, /og:title is still "Something else entirely/);
 });
 
+/** The page a rebuild serves once the article has a new hero. */
+const NEW_HERO = 'https://example.supabase.co/storage/v1/object/public/images/heroes/quiet-v2.png';
+const pageWithHero = (hero: string) => ({
+  status: 200,
+  body: `<meta property="og:title" content="${TITLE} | SleekDrops" />
+         <meta property="og:image" content="${hero}" />`,
+});
+
+/** What the operator does in the panel while an item waits for its slot. */
+async function replaceHero(articleId: string, hero: string): Promise<void> {
+  await q(
+    `UPDATE articles SET frontmatter = jsonb_set(frontmatter, '{heroImage}', to_jsonb($2::text)) WHERE id = $1`,
+    [articleId, hero],
+  );
+}
+
+test('an item whose hero changed after it was queued posts once the site serves the new hero', { skip }, async () => {
+  const provider = stub(async () => ({ remotePostId: 'remote-new-hero' }));
+  const item = await queued(provider.name);
+  await replaceHero(item.articleId!, NEW_HERO);
+
+  assert.equal(await processItem(item, { fetchPage: async () => pageWithHero(NEW_HERO) }), 'posted');
+  assert.equal((await getItem(item.id))!.remotePostId, 'remote-new-hero');
+});
+
+test('an item whose hero changed waits while the site still serves the old hero', { skip }, async () => {
+  const provider = stub(async () => ({ remotePostId: 'never' }));
+  const item = await queued(provider.name);
+  await replaceHero(item.articleId!, NEW_HERO);
+
+  assert.equal(await processItem(item, { fetchPage: async () => livePage }), 'waiting');
+  const held = (await getItem(item.id))!;
+  assert.equal(held.status, 'pending');
+  assert.ok(held.lastError!.includes(`og:image is still ${HERO}`), held.lastError!);
+});
+
+test('an item whose article was deleted is still checked against what it was queued with', { skip }, async () => {
+  const provider = stub(async () => ({ remotePostId: 'remote-orphan' }));
+  const item = await queued(provider.name);
+  await q('DELETE FROM articles WHERE id = $1', [item.articleId]);
+
+  assert.equal(await processItem(item, { fetchPage: async () => pageWithHero(NEW_HERO) }), 'waiting');
+  const second = await reclaim(item, provider.name);
+  assert.equal(await processItem(second, { fetchPage: async () => livePage }), 'posted');
+});
+
 // ── The retry policy ───────────────────────────────────────────────────────
 
 test('a failed post backs off exponentially and then gives up', { skip }, async () => {

@@ -28,6 +28,8 @@ import {
   articleUrl,
   channelPostTimes,
   claimNextItem,
+  distributableArticle,
+  expectedOpenGraph,
   holdItem,
   markFailed,
   markPosted,
@@ -222,10 +224,14 @@ async function publishItem(item: DistributionItem, deps: DistributionDeps, span:
     }
   }
 
+  // Checked against the article as it stands now, not the values saved when
+  // the item was queued: an item can wait days for its slot, and a hero or
+  // title changed in that time would otherwise hold the gate shut for good.
   const readinessStartedAt = await startReadinessClock(item.id);
+  const article = await distributableArticle(item);
   const readiness = await checkReadiness(
     articleUrl(target, item.slug),
-    item.payload.expected,
+    article ? expectedOpenGraph(article, target) : item.payload.expected,
     deps.fetchPage ?? fetchPage,
   );
   if (!readiness.ready) {

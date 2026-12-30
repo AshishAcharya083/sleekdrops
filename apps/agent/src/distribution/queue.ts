@@ -148,6 +148,27 @@ export function expectedOpenGraph(
 }
 
 /**
+ * The article a queued item points at, as it stands now, in the shape the
+ * renderer and the readiness gate read. Only an article on the item's channel's
+ * own platform counts, the pairing `claimNextItem` requires. Null for an item
+ * with no article, or one whose article has since been deleted.
+ */
+export async function distributableArticle(
+  item: Pick<DistributionItem, 'articleId' | 'channelConnectionId'>,
+): Promise<DistributableArticle | null> {
+  if (!item.articleId) return null;
+  const [row] = await q<DistributableArticle>(
+    `SELECT article.id, article.platform_id, article.slug, article.title, article.frontmatter,
+            article.hero_image_url, article.hero_image_source, article.keyword_plan
+       FROM articles article
+       JOIN channel_connections channel ON channel.platform_id = article.platform_id
+      WHERE article.id = $1 AND channel.id = $2`,
+    [item.articleId, item.channelConnectionId],
+  );
+  return row ?? null;
+}
+
+/**
  * The hero, and whether this account may upload it.
  *
  * Only an image we generated may be uploaded natively: a native upload grants
