@@ -38,6 +38,7 @@ const failure = (message: string): Error => Object.assign(new Error(message), { 
 interface Run {
   lines: LoggedLine[];
   heroWrites: string[];
+  attempts: string[];
   outcome: Awaited<ReturnType<typeof backfillPostArt>>;
 }
 
@@ -45,6 +46,7 @@ interface Run {
 async function run(over: PostArtBackfillDeps, posts: PostWithoutHeroRow[] = [post('first'), post('second')]): Promise<Run> {
   const { log, lines } = recordingLogger();
   const heroWrites: string[] = [];
+  const attempts: string[] = [];
   let clock = Date.parse('2026-12-29T00:00:00Z');
   const outcome = await withModelStub(
     async (call: StubbedCall) => JSON.stringify(call.images ? ACCEPT : CONCEPT),
@@ -63,10 +65,13 @@ async function run(over: PostArtBackfillDeps, posts: PostWithoutHeroRow[] = [pos
         setPostHero: async (_platformId, slug) => {
           heroWrites.push(slug);
         },
+        recordPostArtAttempt: async (_platformId, slug) => {
+          attempts.push(slug);
+        },
         ...over,
       }),
   );
-  return { lines, heroWrites, outcome };
+  return { lines, heroWrites, attempts, outcome };
 }
 
 const backfillLines = (lines: LoggedLine[]): LoggedLine[] => lines.filter(({ fields }) => fields.operation === 'post_art_backfill');
@@ -120,7 +125,7 @@ test('a failed read of the posts without art is logged with its class and stack,
 
 test('a failed context lookup leaves that post without art and the next post is still drawn', async () => {
   let lookups = 0;
-  const { lines, heroWrites, outcome } = await run({
+  const { lines, heroWrites, attempts, outcome } = await run({
     resolvePromptContext: async () => {
       if ((lookups += 1) === 1) throw failure('no such edition');
       return promptContextFromSeed(peakoddsSeed, 'au');
@@ -132,6 +137,7 @@ test('a failed context lookup leaves that post without art and the next post is 
     ['second', true],
   ]);
   assert.deepEqual(heroWrites, ['second']);
+  assert.deepEqual(attempts, ['first'], 'only the post left without art has its try recorded');
   const [failed, finished] = backfillLines(lines);
   assert.equal(failed.level, 'error');
   assert.equal(failed.fields.outcome, 'failed');

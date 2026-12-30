@@ -57,17 +57,35 @@ export interface PostWithoutHeroRow {
 }
 
 /**
- * Up to `limit` of a platform's published posts that have no hero image, the
- * one whose event is oldest first, then the posts tied to no event, oldest first.
+ * Up to `limit` of a platform's published posts that have no hero image: the
+ * posts never tried first, then those whose last failed try is longest ago,
+ * each group the one whose event is oldest first, then the posts tied to no
+ * event, oldest first. A post tried less than `retryAfterHours` ago is left
+ * out, so one that keeps failing never holds up the rest.
  */
-export async function postsWithoutHero(platformId: string, limit: number): Promise<PostWithoutHeroRow[]> {
+export async function postsWithoutHero(
+  platformId: string,
+  limit: number,
+  retryAfterHours: number,
+): Promise<PostWithoutHeroRow[]> {
   return q<PostWithoutHeroRow>(
-    `SELECT slug, edition_id, title, category, frontmatter_json ->> 'dek' dek, body_md, event_starts_at
-     FROM posts
-     WHERE platform_id = $1 AND status = 'published' AND coalesce(frontmatter_json ->> 'heroImage', '') = ''
-     ORDER BY event_starts_at ASC NULLS LAST, posts.pub_date ASC, slug
+    `SELECT p.slug, p.edition_id, p.title, p.category, p.frontmatter_json ->> 'dek' dek, p.body_md, p.event_starts_at
+     FROM posts p
+     LEFT JOIN post_art_attempts a ON a.platform_id = p.platform_id AND a.slug = p.slug
+     WHERE p.platform_id = $1 AND p.status = 'published' AND coalesce(p.frontmatter_json ->> 'heroImage', '') = ''
+       AND (a.last_tried_at IS NULL OR a.last_tried_at <= now() - make_interval(hours => $3))
+     ORDER BY a.last_tried_at ASC NULLS FIRST, p.event_starts_at ASC NULLS LAST, p.pub_date ASC, p.slug
      LIMIT $2`,
-    [platformId, limit],
+    [platformId, limit, retryAfterHours],
+  );
+}
+
+/** Note that drawing a post's art was tried just now and left it without a picture. */
+export async function recordPostArtAttempt(platformId: string, slug: string): Promise<void> {
+  await q(
+    `INSERT INTO post_art_attempts (platform_id, slug) VALUES ($1, $2)
+     ON CONFLICT (platform_id, slug) DO UPDATE SET last_tried_at = now()`,
+    [platformId, slug],
   );
 }
 
