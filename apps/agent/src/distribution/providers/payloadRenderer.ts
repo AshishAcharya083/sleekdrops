@@ -3,11 +3,10 @@
 //
 // A port rather than a direct call so an adapter's flow can be driven without a
 // copy model, an image model or a bucket.
-import { q } from '../../db/pool.js';
 import { siteTargetFor } from '../../platform/publishTarget.js';
-import { storeRenderedPayload } from '../queue.js';
+import { distributableArticle, storeRenderedPayload } from '../queue.js';
 import { render, renderForItem, type RenderDeps } from '../render/index.js';
-import type { DistributableArticle, DistributionItem, LinkPlacement, RenderedPayload } from '../types.js';
+import type { DistributionItem, LinkPlacement, RenderedPayload } from '../types.js';
 
 /**
  * The payload an item ships, and the re-composition an adapter needs when the
@@ -24,17 +23,6 @@ export interface PayloadRenderer {
    * no article left to render from.
    */
   forPlacement(item: DistributionItem, placement: LinkPlacement): Promise<RenderedPayload | null>;
-}
-
-/** The article a queued item points at, in the shape the renderer reads. */
-async function distributableArticle(item: DistributionItem): Promise<DistributableArticle | null> {
-  if (!item.articleId) return null;
-  const [row] = await q<DistributableArticle>(
-    `SELECT id, platform_id, slug, title, frontmatter, hero_image_url, hero_image_source, keyword_plan
-       FROM articles WHERE id = $1`,
-    [item.articleId],
-  );
-  return row ?? null;
 }
 
 /**
