@@ -430,7 +430,12 @@ test("the worker posts a PeakOdds item as PeakOdds' Page, checked against PeakOd
     resolveProvider: () => stub,
     fetchPage: async (url) => {
       fetched.push(url);
-      return { status: 200, body: '<meta property="og:title" content="Grand final preview | PeakOdds">' };
+      return {
+        status: 200,
+        body:
+          '<meta property="og:title" content="Grand final preview | PeakOdds">' +
+          `<meta property="og:image" content="${PEAKODDS_ENV.PEAKODDS_SITE_URL}/share/au/${piece.slug}.png">`,
+      };
     },
   });
 
