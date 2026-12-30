@@ -6,8 +6,9 @@
 // editions' posts; a post's own page is built only in its edition
 // (getEditionPosts).
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { isEditionId, type EditionId } from '../data/editions.ts';
+import { parsePostArtManifest, POST_ART_MANIFEST_FILE, postArtAlt, postArtKey, type PostArt, type PostArtManifest } from './post-art.ts';
 import { isPostType, type PeakOddsPostType } from './post-types.ts';
 
 export type { PeakOddsPostType };
@@ -49,6 +50,10 @@ export interface PeakOddsPost {
   readonly oddsAsAt: Date | null;
   /** Raw markdown, with the edition footer already appended by the agent. */
   readonly body: string;
+  /** Frontmatter heroImage: where the agent stored the post's AI art, or null when it has none. Pages draw `art` instead. */
+  readonly heroImage: string | null;
+  /** The post's art as copied onto the site; null when it has none or the copy failed, and its pages draw the sport glyph. */
+  readonly art: PostArt | null;
 }
 
 /** The `posts` columns a PeakOddsPost is built from, in Supabase Data API `select` form. */
@@ -73,7 +78,11 @@ export async function getPost(editionId: EditionId, slug: string): Promise<PeakO
   return posts.find((post) => post.slug === slug);
 }
 
-/** Every cached post, in listing order. Fails when the cache is missing or any row is malformed. */
+/**
+ * Every cached post, in listing order, with the art fetch-content.mjs copied
+ * beside the cache. Fails when the cache is missing or any row is malformed;
+ * no art manifest means no post has art.
+ */
 export async function loadPosts(cacheFile: string = resolve(CONTENT_CACHE_FILE)): Promise<PeakOddsPost[]> {
   let text: string;
   try {
@@ -84,18 +93,23 @@ export async function loadPosts(cacheFile: string = resolve(CONTENT_CACHE_FILE))
       { cause: error },
     );
   }
-  return parsePostRows(JSON.parse(text));
+  const manifestFile = resolve(dirname(cacheFile), basename(POST_ART_MANIFEST_FILE));
+  const manifest = await readFile(manifestFile, 'utf8').then(
+    (manifestText) => parsePostArtManifest(JSON.parse(manifestText)),
+    () => ({}),
+  );
+  return parsePostRows(JSON.parse(text), manifest);
 }
 
 /**
- * Supabase `posts` rows as typed posts, newest pubDate first, then slug. Throws
- * on the first malformed row, naming its slug: a post with no edition or an
- * unknown one has nowhere on the site to go, and guessing one would show it
- * to the wrong audience.
+ * Supabase `posts` rows as typed posts, newest pubDate first, then slug, each
+ * given the art `manifest` holds for it. Throws on the first malformed row,
+ * naming its slug: a post with no edition or an unknown one has nowhere on the
+ * site to go, and guessing one would show it to the wrong audience.
  */
-export function parsePostRows(rows: unknown): PeakOddsPost[] {
+export function parsePostRows(rows: unknown, manifest: PostArtManifest = {}): PeakOddsPost[] {
   if (!Array.isArray(rows)) throw new Error('PeakOdds posts must be a JSON array of rows');
-  return rows.map(parsePostRow).sort(byListingOrder);
+  return rows.map((row, index) => parsePostRow(row, index, manifest)).sort(byListingOrder);
 }
 
 function byListingOrder(a: PeakOddsPost, b: PeakOddsPost): number {
@@ -103,7 +117,7 @@ function byListingOrder(a: PeakOddsPost, b: PeakOddsPost): number {
   return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
 }
 
-function parsePostRow(row: unknown, index: number): PeakOddsPost {
+function parsePostRow(row: unknown, index: number, manifest: PostArtManifest): PeakOddsPost {
   if (!isRecord(row)) throw new Error(`PeakOdds post row ${index} is not an object`);
   const slug = row.slug;
   if (typeof slug !== 'string' || slug === '') throw new Error(`PeakOdds post row ${index} has no slug`);
@@ -121,11 +135,14 @@ function parsePostRow(row: unknown, index: number): PeakOddsPost {
   if (!isPostType(postType)) throw new Error(`PeakOdds post '${slug}' has an unknown post_type '${postType}'`);
 
   const frontmatter = field.frontmatter();
+  const sport = field.string('category');
+  const artKey = postArtKey({ editionId, slug });
+  const copiedArt = Object.hasOwn(manifest, artKey) ? manifest[artKey] : undefined;
   return {
     slug,
     title: field.string('title'),
     description: optionalString(frontmatter.dek) ?? '',
-    sport: field.string('category'),
+    sport,
     postType,
     editionId,
     tags: Array.isArray(frontmatter.tags) ? frontmatter.tags.filter((tag): tag is string => typeof tag === 'string') : [],
@@ -135,6 +152,8 @@ function parsePostRow(row: unknown, index: number): PeakOddsPost {
     eventStartsAt: field.optionalInstant('event_starts_at'),
     oddsAsAt: field.optionalInstant('odds_as_at'),
     body: field.string('body_md'),
+    heroImage: optionalString(frontmatter.heroImage)?.trim() || null,
+    art: copiedArt ? { ...copiedArt, alt: postArtAlt(optionalString(frontmatter.heroAlt) ?? '', sport) } : null,
   };
 }
 

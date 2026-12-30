@@ -12,3 +12,13 @@ export async function httpError(service: string, operation: string, response: Re
   const status = `${service} ${operation} failed (HTTP ${response.status})`;
   return new Error(excerpt ? `${status}: ${excerpt}` : status);
 }
+
+/** Whether `error` is the rejection of a request whose AbortSignal.timeout ran out. */
+export function isTimeout(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError';
+}
+
+/** The error for a request to `service` that ran out of its `limitMs`, naming both. */
+export function timeoutError(service: string, operation: string, limitMs: number, cause: unknown): Error {
+  return new Error(`${service} did not answer the ${operation} within ${limitMs} ms`, { cause });
+}

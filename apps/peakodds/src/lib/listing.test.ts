@@ -40,6 +40,8 @@ function post(slug: string, fields: Partial<PeakOddsPost> = {}): PeakOddsPost {
     eventStartsAt: null,
     oddsAsAt: null,
     body: '',
+    heroImage: null,
+    art: null,
     ...fields,
   };
 }

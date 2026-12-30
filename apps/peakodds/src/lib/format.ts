@@ -1,5 +1,5 @@
 // The site's one display-date formatter ([repo.date-format]), its one
-// plural helper ([code.plurals]), the short form of a source's address and
+// plural helper ([code.plurals]), its byte size and caught-error text, the short form of a source's address and
 // the money and percent formatters every calculator figure is written with.
 // Every date is shown in the edition's locale and time zone, and every time
 // names its zone: no relative times, no countdowns.
@@ -225,6 +225,23 @@ export function formatPercent(value: number, options: { readonly fixedDecimals?:
 export function formatCount(value: number): string {
   if (!Number.isInteger(value)) throw new RangeError(`${value} is not a whole number`);
   return COUNT_FORMATTER.format(value);
+}
+
+export const KIB_BYTES = 1024;
+export const MIB_BYTES = 1024 * KIB_BYTES;
+
+/** A size as a limit reads in a message: '5 MB', '1.5 MB', '200 KB', '512 bytes'. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isInteger(bytes) || bytes < 0) throw new RangeError(`${bytes} is not a byte count`);
+  if (bytes >= MIB_BYTES) return `${Number((bytes / MIB_BYTES).toFixed(1))} MB`;
+  if (bytes >= KIB_BYTES) return `${Math.round(bytes / KIB_BYTES)} KB`;
+  return plural(bytes, 'byte');
+}
+
+/** A caught value as text: the Error's message, else the value itself, never empty. */
+export function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.trim() === '' ? 'an error with no message' : text;
 }
 
 const COUNT_FORMATTER = new Intl.NumberFormat('en', { maximumFractionDigits: 0 });

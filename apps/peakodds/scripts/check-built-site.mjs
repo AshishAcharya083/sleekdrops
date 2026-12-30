@@ -5,7 +5,8 @@
 // links, when a page in
 // the sitemap has no lastmod or lacks what search and link previews read: its
 // language, title, description, canonical URL, share tags and image, JSON-LD
-// and hreflang links, and when any page prints a graphic block as raw JSON
+// and hreflang links, when a post page's og:image is not its own share image
+// on the site's origin, and when any page prints a graphic block as raw JSON
 // instead of drawing it. The checks live in src/lib/built-site-check.ts; this
 // script reads the finished build for them.
 // Run by the build script after astro build and render-share-images.mjs.
@@ -16,7 +17,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { calculatorBuildProblems, productionOriginProblems, rawGraphicProblems, searchPageProblems, sitemapEntries, sitemapLocs } from '../src/lib/built-site-check.ts';
+import {
+  calculatorBuildProblems,
+  postShareImageProblems,
+  productionOriginProblems,
+  rawGraphicProblems,
+  searchPageProblems,
+  sitemapEntries,
+  sitemapLocs,
+} from '../src/lib/built-site-check.ts';
 import { plural } from '../src/lib/format.ts';
 import { isIndexable } from '../src/lib/site-env.ts';
 
@@ -57,6 +66,10 @@ try {
   console.log(
     `[check-built-site] ${plural(sitemap.size, 'sitemap page')} checked: each has a lastmod, its edition's language, title, description, canonical URL, share tags and image, JSON-LD and hreflang links`,
   );
+
+  const shareImageProblems = postShareImageProblems(site, origin);
+  if (shareImageProblems.length > 0) throw new Error(`Some post pages share an image that is not their own on ${origin.origin}:\n  - ${shareImageProblems.join('\n  - ')}`);
+  console.log(`[check-built-site] every post page shares its own share image on ${origin.origin}`);
 
   const graphicProblems = rawGraphicProblems(site);
   if (graphicProblems.length > 0) throw new Error(`Some pages print a graphic block as raw text:\n  - ${graphicProblems.join('\n  - ')}`);

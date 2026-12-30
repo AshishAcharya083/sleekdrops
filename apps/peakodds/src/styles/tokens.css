@@ -40,6 +40,7 @@
   --color-lilac: #d9ccff;
   --color-rule: rgb(27 21 48 / 0.25);
   --color-halftone: rgb(27 21 48 / 0.17);
+  --color-halftone-strong: rgb(27 21 48 / 0.34); /* the dots fading up over a post's art */
   --color-ink-faint: rgb(27 21 48 / 0.4);
   --color-cream-faint: rgb(255 241 201 / 0.35); /* dashed rules on an ink panel */
   /* Ball glyphs in the post artwork */
@@ -84,6 +85,8 @@
   --text-label-xs: 0.625rem; /* 10, a results bar label on phones */
   --text-label-sm: 0.6875rem; /* 11, as-at stamps and tags */
   --text-label: 0.75rem; /* 12 */
+  --text-art-label: 0.59375rem; /* 9.5, the AI illustration pill on a ticket stub */
+  --text-art-label-compact: 0.5625rem; /* 9, the same pill on a compact stub */
   --text-label-lg: 0.8125rem; /* 13, the pick badge */
   --text-body: 1rem; /* 16 */
   --text-body-lg: 1.125rem; /* 18 */
@@ -148,6 +151,10 @@
   --space-strip-block: 9px; /* the 18+ strip owns this, so gutters cannot reset it */
   --space-strip-link: 6px; /* clears a strip link's focus ring from the words beside it */
   --space-age-badge: 7px;
+  --space-art-label-inline: 5px; /* the AI illustration pill on a ticket stub */
+  --space-art-banner-label-block: 3px; /* the pill on a head's art banner on phones */
+  --space-art-banner-label-inline: 9px; /* the pill on a head's art banner */
+  --space-art-banner-label-inline-sm: 7px;
   --size-age-badge: 60px; /* the 18+ badge */
   --space-segment-inset: 3px; /* edition switcher track around its segments */
   --space-segment-gap: 7px; /* current-edition dot to its label */
@@ -193,6 +200,7 @@
   --perforation: var(--border-ink) dashed var(--color-ink);
   /* Textures, from token colours */
   --texture-halftone: radial-gradient(var(--color-halftone) 1.2px, transparent 1.7px) 0 0 / 11px 11px;
+  --texture-halftone-fine: radial-gradient(var(--color-halftone-strong) 1.2px, transparent 1.8px) 0 0 / 7px 7px; /* over a post's art */
   --texture-sunburst: repeating-conic-gradient(from 0deg at 50% 50%, var(--color-yolk) 0 10deg, var(--color-yolk-2) 10deg 20deg);
   --texture-chance: repeating-linear-gradient(-45deg, var(--color-flare) 0 6px, var(--color-flare-2) 6px 12px);
   /* Stickers */

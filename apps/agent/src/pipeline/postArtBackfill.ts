@@ -2,30 +2,38 @@
 // time, the post whose event is oldest first, each picture checked like an
 // article's and written into that post's frontmatter as its hero.
 //
-// A post the art director cannot draw for keeps no art and is tried again on
-// a later run. The Claude usage hold is passed on: the posts not yet drawn
-// wait for the next run.
+// A post the art director cannot draw for keeps no art, and the try is
+// recorded: the posts never tried go first, and a failed one is tried again
+// only POST_ART_RETRY_AFTER_HOURS later, so it never holds up the rest. The
+// Claude usage hold is passed on: the posts not yet drawn wait for the next
+// run.
 import { drawPostArt, usesArtDirector, type ArtBrief, type ArtDirectorDeps } from '../agents/artDirector.js';
 import { resolvePromptContext, type PromptContext } from '../agents/context.js';
 import { errorLogFields } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { markdownBlocks } from '../lib/markdownText.js';
 import { platformImageModel, UsageTracker } from '../llm/index.js';
-import { postsWithoutHero, setPostHero, type PostWithoutHeroRow } from '../tools/contentStore.js';
+import { postsWithoutHero, recordPostArtAttempt, setPostHero, type PostWithoutHeroRow } from '../tools/contentStore.js';
 import { storageConfigured } from '../tools/storage.js';
 import { modelFor, STAGE_AGENT } from './runner.js';
 
 const defaultLog = createLogger('post-art-backfill');
+
+/** How long a post whose art failed waits before it is tried again. */
+export const POST_ART_RETRY_AFTER_HOURS = 24;
 
 /** The outside world the backfill reaches, each defaulting to the real call. */
 export interface PostArtBackfillDeps extends ArtDirectorDeps {
   storageConfigured?: () => boolean;
   postsWithoutHero?: typeof postsWithoutHero;
   setPostHero?: typeof setPostHero;
+  recordPostArtAttempt?: typeof recordPostArtAttempt;
   modelFor?: typeof modelFor;
   platformImageModel?: typeof platformImageModel;
   resolvePromptContext?: typeof resolvePromptContext;
   now?: () => Date;
+  /** Where the run's model work is counted; a fresh one unless given, so a caller still has it when the run throws. */
+  tracker?: UsageTracker;
 }
 
 /** What one post came to. */
@@ -65,7 +73,7 @@ export async function backfillPostArt(
 ): Promise<PostArtBackfill> {
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`a backfill draws for 1 post or more, not ${limit}`);
   if (!usesArtDirector(platformId)) throw new Error(`${platformId} has no art direction, so its posts get no drawn art`);
-  const tracker = new UsageTracker();
+  const tracker = deps.tracker ?? new UsageTracker();
   const log = deps.log ?? defaultLog;
   const now = deps.now ?? (() => new Date());
   const startedAt = now();
@@ -81,7 +89,7 @@ export async function backfillPostArt(
 
   let posts: PostWithoutHeroRow[];
   try {
-    posts = await (deps.postsWithoutHero ?? postsWithoutHero)(platformId, limit);
+    posts = await (deps.postsWithoutHero ?? postsWithoutHero)(platformId, limit, POST_ART_RETRY_AFTER_HOURS);
   } catch (err) {
     log.error('post art backfill could not read the posts without art', {
       operation: 'post_art_backfill',
@@ -113,8 +121,23 @@ export async function backfillPostArt(
   return { posts: done, tracker };
 }
 
-/** One post's art. A failed context lookup or hero write leaves the post without art, to be tried on a later run. */
+/** One post's art. A post left without art has the try recorded, so it waits its turn behind the posts not yet tried. */
 async function backfillPost(
+  platformId: string,
+  post: PostWithoutHeroRow,
+  model: string,
+  imageModel: Awaited<ReturnType<typeof platformImageModel>>,
+  tracker: UsageTracker,
+  deps: PostArtBackfillDeps,
+  log: Logger,
+): Promise<BackfilledPost> {
+  const drawn = await drawForPost(platformId, post, model, imageModel, tracker, deps, log);
+  if (drawn.heroImage === null) await (deps.recordPostArtAttempt ?? recordPostArtAttempt)(platformId, post.slug);
+  return drawn;
+}
+
+/** A failed context lookup or hero write leaves the post without art, like a drawing that failed. */
+async function drawForPost(
   platformId: string,
   post: PostWithoutHeroRow,
   model: string,

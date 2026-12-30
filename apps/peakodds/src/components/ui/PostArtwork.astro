@@ -1,22 +1,53 @@
 ---
-// A post's generated ball-glyph artwork on its sport's fill, purely
-// decorative. The wide shape falls back to the card shape on phones, where
-// 21:8 would be a sliver. Inside a [data-expired] scope it turns warm grey
-// and stays still.
-import { postArtwork, type ArtworkShape } from '@lib/artwork';
+// A post's picture, wherever one is drawn: its AI art when the build copied
+// it, cropped to cover and labelled 'AI illustration', otherwise the sport's
+// generated ball glyph on its fill, purely decorative and unlabelled. 'card'
+// is 5:3; 'wide' is 21:8 for the top of a post, falling back to 5:3 on
+// phones, where 21:8 would be a sliver; 'stub' fills a ticket stub edge to
+// edge, framed by the card around it. Inside a [data-expired] scope the
+// picture turns grey and stays still. A parent sizes the stub's glyph and
+// label through --art-glyph-size and the --art-label-* properties.
+import { postArtwork, sportGlyph } from '@lib/artwork';
 import { sportFill } from '@lib/listing';
+import { AI_ILLUSTRATION } from '@lib/post-art';
 import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
-  post: Pick<PeakOddsPost, 'sport' | 'title' | 'slug'>;
-  shape?: ArtworkShape;
+  post: Pick<PeakOddsPost, 'sport' | 'title' | 'slug' | 'art'>;
+  shape?: 'card' | 'wide' | 'stub';
 }
 
 const { post, shape = 'card' } = Astro.props;
-const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post, 'card') : postArtwork(post, 'card');
+const { art } = post;
+const fill = `--sport-fill: ${sportFill(post.sport)}`;
+// The wide shape only heads a post's page, where it is the first picture read.
+const leadsPage = shape === 'wide';
+const glyphArtwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post, 'card') : postArtwork(post, 'card');
 ---
 
-<figure class="art" data-shape={shape} style={`--sport-fill: ${sportFill(post.sport)}`} aria-hidden="true" set:html={artwork} />
+{
+  art ? (
+    <figure class="art" data-shape={shape} data-art style={fill}>
+      <img
+        class="art-picture"
+        src={art.href}
+        alt={art.alt}
+        width={art.width}
+        height={art.height}
+        loading={leadsPage ? 'eager' : 'lazy'}
+        fetchpriority={leadsPage ? 'high' : undefined}
+        decoding="async"
+      />
+      <span class="ai-label" aria-hidden="true">
+        {AI_ILLUSTRATION}
+      </span>
+    </figure>
+  ) : shape === 'stub' ? (
+    <span class="art-glyph" aria-hidden="true" set:html={sportGlyph(post.sport)} />
+  ) : (
+    <figure class="art" data-shape={shape} style={fill} aria-hidden="true" set:html={glyphArtwork} />
+  )
+}
 
 <style>
   .art {
@@ -47,6 +78,83 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
     display: none;
   }
 
+  /* The card around a stub draws its border, notches and perforation. */
+  .art[data-shape='stub'] {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .art-picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .art[data-shape='stub'] .art-picture {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Ink dots fading up from the foot, as on the poster art itself. */
+  .art[data-art]:not([data-shape='stub'])::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--texture-halftone-fine);
+    mask-image: linear-gradient(to top, var(--color-ink), transparent 45%);
+  }
+
+  .ai-label {
+    position: absolute;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-0-5) var(--space-art-label-inline);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font: 800 var(--text-art-label) / 1.15 var(--font-body);
+    letter-spacing: 0;
+    text-align: center;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .art[data-shape='stub'] .ai-label {
+    top: var(--art-label-top, var(--space-2));
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 12px);
+    padding-inline: var(--art-label-inline, var(--space-art-label-inline));
+    font-size: var(--art-label-size, var(--text-art-label));
+    transform: translateX(-50%);
+  }
+
+  .art:is([data-shape='wide'], [data-shape='card']) .ai-label {
+    top: var(--space-3-5);
+    right: var(--space-3-5);
+    padding: var(--space-1) var(--space-art-banner-label-inline);
+    font-size: var(--text-label);
+    box-shadow: var(--shadow-hard-xs);
+  }
+
+  .art-glyph {
+    display: block;
+    width: var(--art-glyph-size, 40px);
+    height: var(--art-glyph-size, 40px);
+  }
+
+  .art-glyph :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+
   @media (max-width: 640px) {
     .art[data-shape='wide'] {
       aspect-ratio: 5 / 3;
@@ -61,6 +169,13 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
     .art[data-shape='wide'] :global(svg[data-art-shape='card']) {
       display: block;
     }
+
+    .art:is([data-shape='wide'], [data-shape='card']) .ai-label {
+      top: var(--space-2-5);
+      right: var(--space-2-5);
+      padding: var(--space-art-banner-label-block) var(--space-art-banner-label-inline-sm);
+      font-size: var(--text-label-sm);
+    }
   }
 
   /* Over the background, not --sport-fill: the inline fill outranks any rule. */
@@ -68,20 +183,39 @@ const artwork = shape === 'wide' ? postArtwork(post, 'wide') + postArtwork(post,
     background: var(--texture-halftone), var(--color-grey);
   }
 
+  /* Expired art fades to grey over grey-2; its label stays paper. */
+  :global([data-expired]) .art[data-art] {
+    background: var(--texture-halftone), var(--color-grey-2);
+  }
+
+  :global([data-expired]) .art-picture {
+    filter: grayscale(1);
+    opacity: 0.5;
+  }
+
+  :global([data-expired]) .art-glyph {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+
+  /* Only the glyph moves; art never does. */
   @media (prefers-reduced-motion: no-preference) {
     /* Wiggles the inner group: on .art-glyph, fill-box would move its rotate(tilt cx cy) attribute. */
-    .art :global(.art-wiggle) {
+    .art :global(.art-wiggle),
+    .art-glyph :global(.art-wiggle) {
       transform-box: fill-box;
       transform-origin: center;
     }
 
     /* The glyph wiggles once when its card, or the art itself, is hovered. */
     :global(:is(article, a):hover) > .art :global(.art-wiggle),
+    :global(:is(article, a):hover) .art-glyph :global(.art-wiggle),
     .art:hover :global(.art-wiggle) {
       animation: art-wiggle var(--motion-wiggle) ease;
     }
 
-    :global([data-expired]) .art :global(.art-wiggle) {
+    :global([data-expired]) .art :global(.art-wiggle),
+    :global([data-expired]) .art-glyph :global(.art-wiggle) {
       animation: none;
     }
 

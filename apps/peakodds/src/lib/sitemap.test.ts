@@ -20,6 +20,8 @@ function post(overrides: Partial<PeakOddsPost> & Pick<PeakOddsPost, 'slug' | 'pu
     eventStartsAt: null,
     oddsAsAt: null,
     body: '',
+    heroImage: null,
+    art: null,
     ...overrides,
   };
 }

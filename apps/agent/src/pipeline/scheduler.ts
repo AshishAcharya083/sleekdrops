@@ -28,6 +28,7 @@ import { DEAL_REBUILD_INTERVAL_MINUTES, dealRebuildTick } from './dealRebuild.js
 import { DEAL_SCOUT_INTERVAL_MINUTES, dealScoutTick } from './dealScout.js';
 import { explainerRotationOn } from './explainerRotation.js';
 import { activePlatforms, WORKER_ENABLED_SETTING } from './platforms.js';
+import { POST_ART_BACKFILL_INTERVAL_MINUTES, postArtBackfillTick } from './postArtBackfillTick.js';
 import { requeueInPlace } from './retry.js';
 import { modelFor } from './runner.js';
 import { enqueueScoutRun, hasPendingScoutRuns, recoverStaleScoutRuns } from './scout.js';
@@ -283,8 +284,8 @@ export async function schedulerTick(deps: SchedulerDeps = {}): Promise<void> {
 }
 
 /**
- * Run a scheduler tick every minute, and the deal rebuild check on its own
- * cadence. Returns the function that stops both.
+ * Run a scheduler tick every minute, and the deal loops and the post art
+ * backfill on their own cadences. Returns the function that stops them all.
  */
 export function startScheduler(): () => void {
   const stopScheduler = startTicker('scheduler', TICK_INTERVAL_MS, () => schedulerTick());
@@ -295,16 +296,21 @@ export function startScheduler(): () => void {
   const stopDealScout = startTicker('deal-scout', dealScoutIntervalMs, () => dealScoutTick());
   const dealPriceCheckIntervalMs = DEAL_PRICE_CHECK_INTERVAL_MINUTES * MINUTE_MS;
   const stopDealPriceChecks = startTicker('deal-price-checks', dealPriceCheckIntervalMs, () => dealPriceCheckTick());
+  // The backfill asks for its own rebuild when it stored any art.
+  const postArtBackfillIntervalMs = POST_ART_BACKFILL_INTERVAL_MINUTES * MINUTE_MS;
+  const stopPostArtBackfill = startTicker('post-art-backfill', postArtBackfillIntervalMs, () => postArtBackfillTick());
   defaultLog.info('scheduler started', {
     interval_ms: TICK_INTERVAL_MS,
     deal_rebuild_interval_ms: dealRebuildIntervalMs,
     deal_scout_interval_ms: dealScoutIntervalMs,
     deal_price_check_interval_ms: dealPriceCheckIntervalMs,
+    post_art_backfill_interval_ms: postArtBackfillIntervalMs,
   });
   return () => {
     stopScheduler();
     stopDealRebuild();
     stopDealScout();
     stopDealPriceChecks();
+    stopPostArtBackfill();
   };
 }

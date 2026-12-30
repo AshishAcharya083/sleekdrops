@@ -2,3 +2,5 @@
 # before every build; never commit.
 .content-cache/
 functions/_data/
+# Written by scripts/fetch-content.mjs: each post's art, copied from the image store.
+public/art/

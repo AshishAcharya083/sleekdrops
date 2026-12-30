@@ -47,6 +47,8 @@ function post(editionId: PeakOddsPost['editionId'], sport: string, title: string
     eventStartsAt: null,
     oddsAsAt: null,
     body: '',
+    heroImage: null,
+    art: null,
   };
 }
 

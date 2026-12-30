@@ -62,6 +62,7 @@ const canonicalUrl = postCanonicalUrl(post, Astro.site);
           backdrop="none"
           titleScale="round"
           artwork={sportMastheadArtwork(post.sport)}
+          post={post}
           eyebrow={[typeLabel, editionLabel(edition.id)]}
           title={post.title}
           lede={post.description || undefined}

@@ -42,6 +42,9 @@ export const DEAL_WATCH_LEASE_SECONDS = 600;
 /** How long a platform's deal scout run holds its claim between two renewals. */
 export const DEAL_SCOUT_LEASE_SECONDS = 300;
 
+/** How long a platform's post art backfill run holds its claim between two renewals. */
+export const POST_ART_BACKFILL_LEASE_SECONDS = 300;
+
 /**
  * Whether the lease on the row aliased `alias` has lapsed, or was never taken,
  * on the database clock: the row may be claimed. For a table that leases its
@@ -219,4 +222,80 @@ export function startLeaseHeartbeat(
   }, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+/**
+ * The tables that lease a background run per platform: one row per platform
+ * with claimed_by, lease_expires_at and last_started_at, so one agent copy at
+ * a time runs it and its runs are spaced across every copy.
+ */
+export const PLATFORM_RUN_LEASE_TABLES = ['deal_scout_leases', 'post_art_backfill_leases'] as const;
+export type PlatformRunLeaseTable = (typeof PLATFORM_RUN_LEASE_TABLES)[number];
+
+export function isPlatformRunLeaseTable(value: unknown): value is PlatformRunLeaseTable {
+  return PLATFORM_RUN_LEASE_TABLES.some((table) => table === value);
+}
+
+/** Claim, renew and let go of one platform's run in a PLATFORM_RUN_LEASE_TABLES table. */
+export interface PlatformRunLease {
+  /**
+   * Claim the platform's run for `claimedBy` under a lease of `leaseSeconds`,
+   * unless another copy holds it or a run started less than `everyMinutes`
+   * ago. True when claimed.
+   */
+  claim(platformId: string, claimedBy: string, opts: { leaseSeconds: number; everyMinutes: number }): Promise<boolean>;
+  /** Push the lease forward; false once `claimedBy` no longer holds it. */
+  renew(platformId: string, claimedBy: string, leaseSeconds: number): Promise<boolean>;
+  /** Let go of the run, when `claimedBy` still holds it. */
+  release(platformId: string, claimedBy: string): Promise<void>;
+  /**
+   * Let go of the run unspent, as for the Claude usage hold, when `claimedBy`
+   * still holds it: the run is not counted, so the next may start at once.
+   */
+  handBack(platformId: string, claimedBy: string, everyMinutes: number): Promise<void>;
+}
+
+/** The lease helpers of one PLATFORM_RUN_LEASE_TABLES table. */
+export function platformRunLease(table: PlatformRunLeaseTable): PlatformRunLease {
+  if (!isPlatformRunLeaseTable(table)) throw new Error(`${String(table)} is not a platform run lease table`);
+  return {
+    async claim(platformId, claimedBy, opts) {
+      const rows = await q(
+        `INSERT INTO ${table} (platform_id, claimed_by, lease_expires_at, last_started_at)
+         VALUES ($1, $2, now() + make_interval(secs => $3), now())
+         ON CONFLICT (platform_id) DO UPDATE
+           SET claimed_by = EXCLUDED.claimed_by, lease_expires_at = EXCLUDED.lease_expires_at,
+               last_started_at = EXCLUDED.last_started_at
+         WHERE ${leaseLapsedSql(table)}
+           AND ${table}.last_started_at <= now() - make_interval(mins => $4)
+         RETURNING platform_id`,
+        [platformId, claimedBy, opts.leaseSeconds, opts.everyMinutes],
+      );
+      return rows.length > 0;
+    },
+    async renew(platformId, claimedBy, leaseSeconds) {
+      const rows = await q(
+        `UPDATE ${table} SET lease_expires_at = now() + make_interval(secs => $3)
+          WHERE platform_id = $1 AND claimed_by = $2
+          RETURNING platform_id`,
+        [platformId, claimedBy, leaseSeconds],
+      );
+      return rows.length > 0;
+    },
+    async release(platformId, claimedBy) {
+      await q(
+        `UPDATE ${table} SET claimed_by = NULL, lease_expires_at = NULL
+          WHERE platform_id = $1 AND claimed_by = $2`,
+        [platformId, claimedBy],
+      );
+    },
+    async handBack(platformId, claimedBy, everyMinutes) {
+      await q(
+        `UPDATE ${table}
+            SET claimed_by = NULL, lease_expires_at = NULL, last_started_at = now() - make_interval(mins => $3)
+          WHERE platform_id = $1 AND claimed_by = $2`,
+        [platformId, claimedBy, everyMinutes],
+      );
+    },
+  };
 }

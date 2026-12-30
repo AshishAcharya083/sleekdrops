@@ -807,68 +807,6 @@ export async function publishDeal(
 }
 
 // ---------------------------------------------------------------------------
-// Scout lease
-
-/**
- * Claim the platform's deal scout for `claimedBy` under a lease of
- * `leaseSeconds`, unless another copy holds it or a run started less than
- * `everyMinutes` ago. True when claimed.
- */
-export async function claimDealScout(
-  platformId: string,
-  claimedBy: string,
-  opts: { leaseSeconds: number; everyMinutes: number },
-): Promise<boolean> {
-  const rows = await q(
-    `INSERT INTO deal_scout_leases (platform_id, claimed_by, lease_expires_at, last_started_at)
-     VALUES ($1, $2, now() + make_interval(secs => $3), now())
-     ON CONFLICT (platform_id) DO UPDATE
-       SET claimed_by = EXCLUDED.claimed_by, lease_expires_at = EXCLUDED.lease_expires_at,
-           last_started_at = EXCLUDED.last_started_at
-     WHERE ${leaseLapsedSql('deal_scout_leases')}
-       AND deal_scout_leases.last_started_at <= now() - make_interval(mins => $4)
-     RETURNING platform_id`,
-    [platformId, claimedBy, opts.leaseSeconds, opts.everyMinutes],
-  );
-  if (rows.length > 0) log.info('deal scout claimed', { platform_id: platformId, claimed_by: claimedBy });
-  return rows.length > 0;
-}
-
-/** Push the deal scout's lease forward; false once `claimedBy` no longer holds it. */
-export async function renewDealScout(platformId: string, claimedBy: string, leaseSeconds: number): Promise<boolean> {
-  const rows = await q(
-    `UPDATE deal_scout_leases SET lease_expires_at = now() + make_interval(secs => $3)
-      WHERE platform_id = $1 AND claimed_by = $2
-      RETURNING platform_id`,
-    [platformId, claimedBy, leaseSeconds],
-  );
-  return rows.length > 0;
-}
-
-/** Let go of the platform's deal scout, when `claimedBy` still holds it. */
-export async function releaseDealScout(platformId: string, claimedBy: string): Promise<void> {
-  await q(
-    `UPDATE deal_scout_leases SET claimed_by = NULL, lease_expires_at = NULL
-      WHERE platform_id = $1 AND claimed_by = $2`,
-    [platformId, claimedBy],
-  );
-}
-
-/**
- * Let go of the platform's deal scout unspent, as for the Claude usage hold,
- * when `claimedBy` still holds it: the run is not counted, so the next one may
- * start at once rather than `everyMinutes` after this one did.
- */
-export async function handBackDealScout(platformId: string, claimedBy: string, everyMinutes: number): Promise<void> {
-  await q(
-    `UPDATE deal_scout_leases
-        SET claimed_by = NULL, lease_expires_at = NULL, last_started_at = now() - make_interval(mins => $3)
-      WHERE platform_id = $1 AND claimed_by = $2`,
-    [platformId, claimedBy, everyMinutes],
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Retailer reads
 
 /**

@@ -149,3 +149,35 @@ test('the Claude usage hold stops the backfill, keeping the art already drawn', 
   assert.equal((await frontmatterOf('peakodds', 'mid-event')).heroImage, undefined);
   assert.equal(uploaded.length, 1);
 });
+
+test('posts whose art keeps failing wait a day behind the rest, so the next runs reach the posts after them', { skip }, async () => {
+  const turnedDown = { accept: false, reason: 'The scoreboard shows letters.' };
+  const slugsOf = (run: Awaited<ReturnType<typeof backfillPostArt>>) =>
+    run.posts.map(({ slug, heroImage }) => [slug, heroImage !== null]);
+
+  const failing = await withModelStub(model((call) => (call.images ? turnedDown : undefined)), () =>
+    backfillPostArt('peakodds', 2, deps),
+  );
+  assert.deepEqual(slugsOf(failing), [
+    ['early-event', false],
+    ['mid-event', false],
+  ]);
+
+  const next = await withModelStub(model(), () => backfillPostArt('peakodds', 2, deps));
+  assert.deepEqual(slugsOf(next), [
+    ['late-event', true],
+    ['no-event', true],
+  ]);
+
+  calls = [];
+  const cooling = await withModelStub(model(), () => backfillPostArt('peakodds', 2, deps));
+  assert.deepEqual(cooling.posts, [], 'the failed posts are not tried again within the day');
+  assert.equal(calls.length, 0);
+
+  await q(`UPDATE post_art_attempts SET last_tried_at = now() - interval '25 hours' WHERE platform_id = 'peakodds'`);
+  const retried = await withModelStub(model(), () => backfillPostArt('peakodds', 2, deps));
+  assert.deepEqual(slugsOf(retried), [
+    ['early-event', true],
+    ['mid-event', true],
+  ]);
+});

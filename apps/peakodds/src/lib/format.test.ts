@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   addCalendarDays,
   calendarDay,
+  errorText,
   formatAsAt,
+  formatBytes,
   formatCount,
   formatDayHeading,
   formatDayRange,
@@ -220,4 +222,18 @@ test('a whole number is grouped in thousands', () => {
   assert.equal(formatCount(1_000_000), '1,000,000');
   assert.equal(formatCount(15), '15');
   assert.throws(() => formatCount(2.5), RangeError);
+});
+
+test('a byte size reads in the largest whole unit, to one place in megabytes', () => {
+  assert.equal(formatBytes(5 * 1024 * 1024), '5 MB');
+  assert.equal(formatBytes(1.5 * 1024 * 1024), '1.5 MB');
+  assert.equal(formatBytes(200 * 1024), '200 KB');
+  assert.equal(formatBytes(1), '1 byte');
+  assert.throws(() => formatBytes(-1), RangeError);
+});
+
+test('a caught value reads as its message, or itself, and never as nothing', () => {
+  assert.equal(errorText(new Error('the store refused')), 'the store refused');
+  assert.equal(errorText('a thrown string'), 'a thrown string');
+  assert.equal(errorText(new Error('')), 'an error with no message');
 });

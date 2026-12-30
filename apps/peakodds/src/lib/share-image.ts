@@ -1,7 +1,9 @@
-// The share images Open Graph and X cards show, each a 1200 x 630 SVG that
-// scripts/render-share-images.mjs turns into a PNG. A post's is its 'wide'
-// artwork from postArtwork on the sport's fill and the halftone; like the
-// artwork, it holds no text, logo or photo. Every other page shows the site's:
+// The share images Open Graph and X cards show, each a 1200 x 630 PNG that
+// scripts/render-share-images.mjs writes. A post with AI art shares that art,
+// cropped to cover the image from its middle with nothing drawn over it, and
+// its alt text names it an AI illustration. A post without art shares an SVG
+// of its 'wide' artwork from postArtwork on the sport's fill and the halftone;
+// like the artwork, it holds no text, logo or photo. Every other page shows the site's:
 // the logo mark on cream and the halftone. The SVGs are painted from the same
 // tokens.css values and global.css art-* rules the page uses, resolved to
 // plain colours because an image renderer has no page stylesheet to inherit
@@ -12,6 +14,9 @@ import { sportFill, sportInSentence } from './listing.ts';
 import type { PeakOddsPost } from './posts.ts';
 
 export const SHARE_IMAGE_SIZE = { width: 1200, height: 630 } as const;
+
+/** How a post's art fills its share image, as sharp's resize takes it: covering the whole image, cropped from the middle. */
+export const ART_SHARE_IMAGE_FIT = { ...SHARE_IMAGE_SIZE, fit: 'cover', position: 'centre' } as const;
 
 /** The folder under the built site the images are written to. */
 export const SHARE_IMAGE_DIR = 'share';
@@ -44,18 +49,22 @@ const VIEW_BOX = /\sviewBox="([^"]+)"/;
 /** A var() call, its fallback holding at most one level of parentheses, such as another var(). */
 const VAR_CALL = /var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/;
 
-/** Site-relative path of a post's share image: '/share/au/<slug>.png'. */
+/**
+ * Site-relative path of a post's share image: '/share/au/<slug>.png'.
+ * Mirrors apps/agent/src/platform/peakodds/shareImage.ts (puntergangShareImage),
+ * whose shareImage.test.ts asserts the same literals as share-image.test.ts.
+ */
 export function shareImageHref(post: Pick<PeakOddsPost, 'editionId' | 'slug'>): string {
   return `/${SHARE_IMAGE_DIR}/${post.editionId}/${post.slug}.png`;
 }
 
-/** The share image's alt text: what it shows, since it carries no words. */
-export function shareImageAlt(post: Pick<PeakOddsPost, 'sport'>): string {
-  return `A flat ${sportInSentence(post.sport)} illustration on a paper disc, on a dotted background`;
+/** The share image's alt text: what it shows, since it carries no words. A post's art is named an AI illustration. */
+export function shareImageAlt(post: Pick<PeakOddsPost, 'sport' | 'art'>): string {
+  return post.art?.alt ?? `A flat ${sportInSentence(post.sport)} illustration on a paper disc, on a dotted background`;
 }
 
 /** A post's own share image. */
-export function postShareImage(post: Pick<PeakOddsPost, 'editionId' | 'slug' | 'sport'>): ShareImage {
+export function postShareImage(post: Pick<PeakOddsPost, 'editionId' | 'slug' | 'sport' | 'art'>): ShareImage {
   return { href: shareImageHref(post), alt: shareImageAlt(post) };
 }
 
@@ -66,7 +75,7 @@ export interface SiteStyles {
   readonly globalCss: string;
 }
 
-/** The post's share image as a standalone SVG naming only plain colours. Deterministic for the same input. */
+/** The share image of a post without art, as a standalone SVG naming only plain colours. Deterministic for the same input. */
 export function shareImageSvg(post: Pick<PeakOddsPost, 'sport' | 'slug'>, styles: SiteStyles): string {
   const stylesheet = resolveCustomProperties(
     `.share-fill{fill:${sportFill(post.sport)}}.share-dot{fill:var(--color-halftone)}${artworkRules(styles.globalCss)}`,

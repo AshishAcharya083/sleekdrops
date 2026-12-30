@@ -54,7 +54,7 @@ import { APPROVER_AGENT } from '../agents/approver.js';
 import { type PromptContext, resolvePromptContext } from '../agents/context.js';
 import { DEAL_SCOUT_AGENT } from '../agents/dealScout.js';
 import { runEditor } from '../agents/editor.js';
-import { drawsOwnArtwork, runImageAgent } from '../agents/imageAgent.js';
+import { runImageAgent } from '../agents/imageAgent.js';
 import { runKeywordStrategist } from '../agents/keywordStrategist.js';
 import { runOutliner } from '../agents/outliner.js';
 import { runPublisher } from '../agents/publisher.js';
@@ -128,9 +128,9 @@ export const NO_LLM_AGENTS = new Set(['assembler', 'publisher']);
 /** Whether an article has its hero already: the operator's, or one an earlier pass stored. The image stage keeps it. */
 const hasHero = (article: ArticleRow): boolean => Boolean(article.hero_image_url || storedHeroImage(article.frontmatter));
 
-/** Whether this run needs a model. The image stage asks none about an article that has its hero, or on a site that draws its own artwork. */
+/** Whether this run needs a model. The image stage asks none about an article that has its hero. */
 function needsModel(article: ArticleRow, stage: Exclude<Stage, 'done'>): boolean {
-  if (stage === 'image' && (hasHero(article) || drawsOwnArtwork(article.platform_id))) return false;
+  if (stage === 'image' && hasHero(article)) return false;
   return !NO_LLM_AGENTS.has(STAGE_AGENT[stage]);
 }
 

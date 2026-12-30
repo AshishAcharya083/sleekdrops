@@ -6,10 +6,13 @@
 // sport's ball on a tilted paper disc that shrinks on tablets and is hidden on
 // phones, so nothing reaches past the gutter. The slim size, the edition
 // home's, keeps its facts at the right of the title and can end the title on a
-// highlight.
+// highlight. On a post with AI art there is no disc or side art: the text
+// keeps its measure and the art runs as a wide banner under it.
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import PostArtwork from '@components/ui/PostArtwork.astro';
 import { sportGlyph } from '@lib/artwork';
 import { sportFill } from '@lib/listing';
+import type { PeakOddsPost } from '@lib/posts';
 
 interface Props {
   /** The page's h1. */
@@ -31,9 +34,11 @@ interface Props {
   artwork?: string;
   /** The words the title ends with, drawn on a tilted flare box that slaps in where motion is allowed. */
   highlight?: string;
+  /** The post this masthead heads: its art, when it has some, runs as a wide banner under the text in place of the disc and side art. */
+  post?: Pick<PeakOddsPost, 'sport' | 'title' | 'slug' | 'art'>;
 }
 
-const { title, eyebrow, eyebrowLabel, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork, highlight } =
+const { title, eyebrow, eyebrowLabel, lede, size = 'inner', backdrop = 'plain', sport, titleScale = 'hub', artwork, highlight, post } =
   Astro.props;
 if (highlight !== undefined && !title.endsWith(highlight)) {
   throw new Error(`The masthead highlight '${highlight}' is not the end of its title '${title}'`);
@@ -42,8 +47,10 @@ const titleLead = highlight === undefined ? title : title.slice(0, title.length 
 const hasAside = Astro.slots.has('aside');
 const hasFacts = Astro.slots.has('facts');
 const hasLedeSlot = Astro.slots.has('lede');
-const showDisc = !hasAside && sport !== undefined;
-const showArtwork = !hasAside && !showDisc && artwork !== undefined;
+const artPost = post?.art ? post : undefined;
+const hasArt = artPost !== undefined;
+const showDisc = !hasAside && !hasArt && sport !== undefined;
+const showArtwork = !hasAside && !hasArt && !showDisc && artwork !== undefined;
 ---
 
 <section
@@ -53,7 +60,7 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
   data-title-scale={titleScale}
   style={sport ? `--masthead-fill: ${sportFill(sport)}` : undefined}
 >
-  <div class="wrap masthead-grid">
+  <div class="wrap masthead-grid" data-has-art={hasArt ? '' : undefined}>
     <div class="masthead-text">
       <slot name="crumbs" />
       {eyebrow && eyebrow.length > 0 && <Eyebrow parts={eyebrow} look="pills" label={eyebrowLabel} />}
@@ -87,6 +94,13 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
     }
     {showDisc && <figure class="masthead-disc" aria-hidden="true" set:html={sportGlyph(sport)} />}
     {showArtwork && <figure class="masthead-art" aria-hidden="true" set:html={artwork} />}
+    {
+      artPost && (
+        <div class="masthead-banner">
+          <PostArtwork post={artPost} shape="wide" />
+        </div>
+      )
+    }
   </div>
 </section>
 
@@ -121,6 +135,21 @@ const showArtwork = !hasAside && !showDisc && artwork !== undefined;
 
   .masthead-text {
     min-width: 0;
+  }
+
+  .masthead-grid[data-has-art] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The title keeps the measure it has beside a disc. */
+  .masthead-grid[data-has-art] > .masthead-text {
+    max-width: 820px;
+  }
+
+  .masthead-banner {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-top: var(--space-4);
   }
 
   /* Words never break: the clamp floors are sized so the longest sport name fits a phone. */

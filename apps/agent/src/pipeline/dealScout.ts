@@ -31,21 +31,17 @@ import {
 } from '../content/dealChecks.js';
 import { hourIn, slugify, todayIn } from '../content/contract.js';
 import {
-  claimDealScout,
   DealGoSlugTakenError,
   type DealRow,
   dealsSettings,
   type EarlierDeal,
   earlierDealsOn,
-  handBackDealScout,
   newLiveDealsToday,
   pagesScoutedWithin,
   publishDeal,
   priceChecksFor,
   recordPageScouted,
   recordPriceCheck,
-  releaseDealScout,
-  renewDealScout,
   watchProductPage,
 } from '../db/deals.js';
 import { lockAdvisoryXact, withTransaction } from '../db/pool.js';
@@ -64,7 +60,7 @@ import { type Edition, offersDeals, type Platform } from '../platform/types.js';
 import { type RetailerPageReader, retailerPages } from '../tools/retailerPages.js';
 import type { OfferPage } from '../tools/webpage.js';
 import { webSearch, type SearchHit } from '../tools/webSearch.js';
-import { DEAL_SCOUT_LEASE_SECONDS, startLeaseHeartbeat } from './lease.js';
+import { DEAL_SCOUT_LEASE_SECONDS, platformRunLease, startLeaseHeartbeat } from './lease.js';
 import { modelFor } from './runner.js';
 import { claimIdentity } from './worker.js';
 
@@ -91,6 +87,8 @@ const MAX_PAGES_PER_RUN = 12;
 export const RESCOUT_AFTER_HOURS = 24;
 
 const defaultLog = createLogger('deal-scout');
+
+const scoutLease = platformRunLease('deal_scout_leases');
 
 const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 
@@ -156,11 +154,12 @@ export async function scoutDeals(platform: Platform, deps: DealScoutDeps = {}): 
   if (await (deps.heldForUsage ?? waitsForUsageHold)(platform.id, model)) return 'held';
 
   const claimedBy = (deps.claimedBy ?? claimIdentity)();
-  const claimed = await claimDealScout(platform.id, claimedBy, {
+  const claimed = await scoutLease.claim(platform.id, claimedBy, {
     leaseSeconds: DEAL_SCOUT_LEASE_SECONDS,
     everyMinutes: DEAL_SCOUT_EVERY_MINUTES,
   });
   if (!claimed) return 'busy';
+  (deps.log ?? defaultLog).info('deal scout claimed', { platform_id: platform.id, claimed_by: claimedBy });
   const run = new ScoutRun(platform, home, sources, settings.dailyTarget, model, claimedBy, deps);
   return run.go();
 }
@@ -196,7 +195,7 @@ class ScoutRun {
 
   async go(): Promise<DealScoutOutcome> {
     const stopHeartbeat = startLeaseHeartbeat(
-      () => renewDealScout(this.platform.id, this.claimedBy, DEAL_SCOUT_LEASE_SECONDS),
+      () => scoutLease.renew(this.platform.id, this.claimedBy, DEAL_SCOUT_LEASE_SECONDS),
       this.fields,
       {
         onLost: () => {
@@ -211,11 +210,11 @@ class ScoutRun {
     let released = false;
     const release = async (): Promise<void> => {
       released = true;
-      await releaseDealScout(this.platform.id, this.claimedBy);
+      await scoutLease.release(this.platform.id, this.claimedBy);
     };
     const handBack = async (): Promise<void> => {
       released = true;
-      await handBackDealScout(this.platform.id, this.claimedBy, DEAL_SCOUT_EVERY_MINUTES);
+      await scoutLease.handBack(this.platform.id, this.claimedBy, DEAL_SCOUT_EVERY_MINUTES);
     };
     try {
       const search = this.deps.search ?? ((query: string, maxResults: number) => webSearch(query, maxResults));

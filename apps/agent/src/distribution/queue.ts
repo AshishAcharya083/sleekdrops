@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { getSetting, q } from '../db/pool.js';
 import { createLogger } from '../lib/log.js';
 import { siteTargetFor, type ResolvedPublishTarget } from '../platform/publishTarget.js';
+import { pageShareImage, sharesOwnImage } from '../platform/shareImages.js';
 import { activeConnections } from './channels.js';
 import { channelSpec } from './render/channels.js';
 import { nextPostingSlot, type PostingWindow } from './schedule.js';
@@ -126,14 +127,22 @@ export function taggedUrl(
 /**
  * What a network's own page must be serving before we point an audience at
  * it. The og:title the site renders carries the site name; the gate compares
- * on the article's own title, which is the part a rebuild changes.
+ * on the article's own title, which is the part a rebuild changes. The
+ * og:image is the hero, except on a site whose post pages share a picture of
+ * their own (platform/shareImages.ts), where it is that picture's address.
  */
-export function expectedOpenGraph(article: DistributableArticle): {
+export function expectedOpenGraph(
+  article: DistributableArticle,
+  target: SiteTarget,
+): {
   ogTitle: string;
   ogImage: string | null;
 } {
   const frontmatter = article.frontmatter ?? {};
   const title = typeof frontmatter.title === 'string' ? frontmatter.title : article.title;
+  if (sharesOwnImage(article.platform_id)) {
+    return { ogTitle: title, ogImage: article.slug ? pageShareImage(article.platform_id, target, article.slug) : null };
+  }
   const heroImage = typeof frontmatter.heroImage === 'string' ? frontmatter.heroImage : null;
   return { ogTitle: title, ogImage: heroImage };
 }
@@ -188,7 +197,7 @@ export function renderPayload(
     placement,
     commentText: channelSpec(provider).supportsFirstComment ? url : null,
     ...uploadableImage(article),
-    expected: expectedOpenGraph(article),
+    expected: expectedOpenGraph(article, target),
   };
 }
 

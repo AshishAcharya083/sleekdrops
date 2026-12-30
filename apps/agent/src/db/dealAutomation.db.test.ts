@@ -16,6 +16,9 @@ const { migrate } = await import('./migrate.js');
 const { seedPlatforms } = await import('../platform/profiles.js');
 const { asAnon, ensureDataApiRoles, insertDeal } = await import('./testFixtures.js');
 const deals = await import('./deals.js');
+const { platformRunLease } = await import('../pipeline/lease.js');
+
+const scoutLease = platformRunLease('deal_scout_leases');
 
 const SLEEKDROPS = 'sleekdrops';
 const SYDNEY = 'Australia/Sydney';
@@ -252,15 +255,15 @@ test("the site's publishable key cannot read or write the pages the scout looked
 
 test('one copy scouts a platform at a time, and a new run waits its interval after the last started', { skip }, async () => {
   const opts = { leaseSeconds: 300, everyMinutes: 30 };
-  assert.equal(await deals.claimDealScout(SLEEKDROPS, 'copy-a', opts), true);
-  assert.equal(await deals.claimDealScout(SLEEKDROPS, 'copy-b', opts), false);
-  assert.equal(await deals.renewDealScout(SLEEKDROPS, 'copy-b', 300), false);
-  assert.equal(await deals.renewDealScout(SLEEKDROPS, 'copy-a', 300), true);
+  assert.equal(await scoutLease.claim(SLEEKDROPS, 'copy-a', opts), true);
+  assert.equal(await scoutLease.claim(SLEEKDROPS, 'copy-b', opts), false);
+  assert.equal(await scoutLease.renew(SLEEKDROPS, 'copy-b', 300), false);
+  assert.equal(await scoutLease.renew(SLEEKDROPS, 'copy-a', 300), true);
 
-  await deals.releaseDealScout(SLEEKDROPS, 'copy-a');
-  assert.equal(await deals.claimDealScout(SLEEKDROPS, 'copy-b', opts), false, 'the last run started under 30 minutes ago');
+  await scoutLease.release(SLEEKDROPS, 'copy-a');
+  assert.equal(await scoutLease.claim(SLEEKDROPS, 'copy-b', opts), false, 'the last run started under 30 minutes ago');
   await q(`UPDATE deal_scout_leases SET last_started_at = now() - interval '31 minutes' WHERE platform_id = $1`, [SLEEKDROPS]);
-  assert.equal(await deals.claimDealScout(SLEEKDROPS, 'copy-b', opts), true);
+  assert.equal(await scoutLease.claim(SLEEKDROPS, 'copy-b', opts), true);
 
   // A copy that died holding the lease loses it once the lease lapses.
   await q(
@@ -268,8 +271,8 @@ test('one copy scouts a platform at a time, and a new run waits its interval aft
       WHERE platform_id = $1`,
     [SLEEKDROPS],
   );
-  assert.equal(await deals.claimDealScout(SLEEKDROPS, 'copy-c', opts), true);
-  assert.equal(await deals.renewDealScout(SLEEKDROPS, 'copy-b', 300), false);
+  assert.equal(await scoutLease.claim(SLEEKDROPS, 'copy-c', opts), true);
+  assert.equal(await scoutLease.renew(SLEEKDROPS, 'copy-b', 300), false);
 });
 
 test('a retailer is read at most once per interval across copies, and says how long to wait', { skip }, async () => {
