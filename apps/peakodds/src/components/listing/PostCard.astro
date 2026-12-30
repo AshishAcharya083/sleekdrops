@@ -2,7 +2,10 @@
 // Every listed post as a ticket stub: a sport-fill stub with the ball and the
 // start time and day (or a Guide or Article tag), a dashed perforation with
 // notches, then the eyebrow, the title linking the whole card and when it
-// starts or was published. A preview with a start is an expiry scope: once
+// starts or was published. A post with AI art fills its stub with it edge to
+// edge, the time, day, tag and stamp on paper pills over it; the art's alt
+// text is the one thing read from the stub, since the body says the rest. A
+// preview with a start is an expiry scope: once
 // its event starts, even on a page built before, it turns warm grey, its stub
 // shows a decorative Expired stamp and its title link gains a hidden
 // ', expired', so the state is read out once. A post from the other edition
@@ -10,9 +13,9 @@
 // eyebrow; its times still read in the listing edition's zone.
 import ExpiredTag from '@components/ui/ExpiredTag.astro';
 import Eyebrow from '@components/listing/Eyebrow.astro';
+import PostArtwork from '@components/ui/PostArtwork.astro';
 import { editionLabel } from '@data/edition-labels';
 import { editionHref, type Edition } from '@data/editions';
-import { sportGlyph } from '@lib/artwork';
 import { formatKickOff, formatPubDate } from '@lib/format';
 import { sportFill, startWords, ticketStubTime } from '@lib/listing';
 import type { PeakOddsPost } from '@lib/posts';
@@ -36,6 +39,7 @@ const eyebrow = isPreview ? [post.sport, ...(round ? [round] : [])] : [readingTa
 const words = startWords(post.sport);
 const stub = startsAt ? ticketStubTime(startsAt, edition) : null;
 const fromOtherEdition = post.editionId !== edition.id;
+const hasArt = post.art !== null;
 ---
 
 <article
@@ -45,21 +49,25 @@ const fromOtherEdition = post.editionId !== edition.id;
   data-expired={isExpired ? '' : undefined}
   style={`--sport-fill: ${sportFill(post.sport)}`}
 >
-  <div class="post-card-stub" aria-hidden="true">
-    <span class="post-card-glyph" set:html={sportGlyph(post.sport)} />
+  <div class="post-card-stub" data-artwork={hasArt ? '' : undefined} aria-hidden={hasArt ? undefined : 'true'}>
+    <PostArtwork post={post} shape="stub" />
     {
       stub ? (
-        <>
+        <span class="post-card-stub-time" aria-hidden="true">
           <b class="post-card-time">{stub.time}</b>
           <small class="post-card-day">{stub.day}</small>
-        </>
+        </span>
       ) : (
-        !isPreview && <small class="post-card-tag">{readingTag}</small>
+        !isPreview && (
+          <small class="post-card-tag" aria-hidden="true">
+            {readingTag}
+          </small>
+        )
       )
     }
     {
       startsAt && (
-        <span class="post-card-stamp">
+        <span class="post-card-stamp" aria-hidden="true">
           <ExpiredTag expired={isExpired} look="stamp" />
         </span>
       )
@@ -127,6 +135,7 @@ const fromOtherEdition = post.editionId !== edition.id;
     border: var(--border-ink) solid var(--color-ink);
     border-radius: 50%;
     background: var(--notch-bg);
+    z-index: 2;
   }
 
   .post-card::before {
@@ -154,15 +163,57 @@ const fromOtherEdition = post.editionId !== edition.id;
     text-align: center;
   }
 
-  .post-card-glyph {
-    display: block;
-    width: 40px;
-    height: 40px;
+  /* The time over the day; a paper pill only over art. */
+  .post-card-stub-time {
+    display: contents;
   }
 
-  .post-card-glyph :global(svg) {
-    width: 100%;
-    height: 100%;
+  .post-card-stub[data-artwork] {
+    --expired-tag-fill: var(--color-paper);
+    position: relative;
+    overflow: hidden;
+    padding: 0 var(--space-1-5) var(--space-3);
+    background: var(--sport-fill, var(--sport-other));
+  }
+
+  /* Ink dots fading up from the foot of the art, under the pills. */
+  .post-card-stub[data-artwork]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--texture-halftone-fine);
+    mask-image: linear-gradient(to top, var(--color-ink), transparent 55%);
+  }
+
+  .post-card-stub[data-artwork] > :is(.post-card-stub-time, .post-card-tag, .post-card-stamp) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* The pills sit at the foot of the art, clear of its label. */
+  .post-card-stub[data-artwork] > :is(.post-card-stub-time, .post-card-tag) {
+    margin-top: auto;
+  }
+
+  .post-card-stub[data-artwork] .post-card-stub-time {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 5px var(--space-2);
+    border: var(--border-tag) solid var(--color-ink);
+    border-radius: var(--radius-tag);
+    background: var(--color-paper);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .post-card-stub[data-artwork] .post-card-tag {
+    box-shadow: var(--shadow-sm);
+  }
+
+  .post-card-stub[data-artwork] .post-card-stamp {
+    margin-top: var(--space-0-5);
   }
 
   .post-card-time {
@@ -304,11 +355,6 @@ const fromOtherEdition = post.editionId !== edition.id;
     background: var(--texture-halftone), var(--color-grey-2);
   }
 
-  .post-card[data-expired] .post-card-glyph {
-    filter: grayscale(1);
-    opacity: 0.6;
-  }
-
   .post-card[data-expired] .post-card-title,
   .post-card[data-expired] .post-card-when,
   .post-card[data-expired] .post-card-when time {
@@ -324,6 +370,15 @@ const fromOtherEdition = post.editionId !== edition.id;
     --post-card-notch: 20px;
     --post-card-radius: var(--radius-chip);
     --post-card-shadow: var(--shadow-offset-sm);
+    --art-glyph-size: 28px;
+    --art-label-top: var(--space-1-5);
+    --art-label-inline: var(--space-1);
+    --art-label-size: var(--text-art-label-compact);
+  }
+
+  /* A default card with art stands tall enough to show it. */
+  .post-card[data-size='default']:has(.post-card-stub[data-artwork]) {
+    min-height: 208px;
   }
 
   .post-card[data-size='compact'] .post-card-stub {
@@ -331,9 +386,12 @@ const fromOtherEdition = post.editionId !== edition.id;
     padding: var(--space-2-5) var(--space-1);
   }
 
-  .post-card[data-size='compact'] .post-card-glyph {
-    width: 28px;
-    height: 28px;
+  .post-card[data-size='compact'] .post-card-stub[data-artwork] {
+    padding: 0 var(--space-1-5) var(--space-2);
+  }
+
+  .post-card[data-size='compact'] .post-card-stub[data-artwork] .post-card-stub-time {
+    padding: var(--space-1) 5px;
   }
 
   .post-card[data-size='compact'] .post-card-time {
@@ -373,9 +431,12 @@ const fromOtherEdition = post.editionId !== edition.id;
       --post-card-stub: 84px;
     }
 
-    .post-card[data-size='default'] .post-card-glyph {
-      width: 34px;
-      height: 34px;
+    .post-card[data-size='default'] {
+      --art-glyph-size: 34px;
+    }
+
+    .post-card[data-size='default'] .post-card-stub[data-artwork] .post-card-stub-time {
+      padding: 5px var(--space-1-5);
     }
 
     .post-card[data-size='default'] .post-card-time {
@@ -406,25 +467,6 @@ const fromOtherEdition = post.editionId !== edition.id;
 
     .post-card[data-size='compact']:not([data-expired]):hover {
       box-shadow: 7px 7px 0 var(--color-ink);
-    }
-
-    .post-card:not([data-expired]):hover .post-card-glyph :global(.art-wiggle) {
-      transform-box: fill-box;
-      transform-origin: center;
-      animation: post-card-wiggle var(--motion-wiggle) ease;
-    }
-
-    @keyframes post-card-wiggle {
-      0%,
-      100% {
-        rotate: 0deg;
-      }
-      30% {
-        rotate: -12deg;
-      }
-      65% {
-        rotate: 9deg;
-      }
     }
   }
 </style>

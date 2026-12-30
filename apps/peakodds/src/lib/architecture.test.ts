@@ -17,7 +17,8 @@
 // ([peakodds.function-telemetry]). It keeps a post's sources to one parser,
 // one list and one citation linker ([peakodds.post-sources]), and the
 // inner-page masthead and the ticket-stub post card in their one component
-// each ([peakodds.listing-blocks]). And it keeps competitor names, promises
+// each ([peakodds.listing-blocks]), and every post's picture in PostArtwork
+// ([peakodds.post-picture]). And it keeps competitor names, promises
 // and bonus or promotion wording out of the calculator copy
 // ([peakodds.calculator-copy]).
 import { test } from 'node:test';
@@ -840,6 +841,78 @@ test('offer markup outside components/offers is caught however it is written', (
   );
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/components/offers/OfferBoard.astro'), "import { offersFor } from '@lib/offers';"), []);
   assert.deepEqual(offerCardBreaches(join(APP_ROOT, 'src/lib/offers.ts'), 'export function offersFor() {}'), []);
+});
+
+// PostArtwork draws a post's picture wherever one appears; the share image is
+// drawn from the same artwork in share-image.ts, and artwork.ts defines it.
+const POST_PICTURE_OWNER = 'src/components/ui/PostArtwork.astro';
+const POST_ARTWORK_CALLERS = new Set([POST_PICTURE_OWNER, 'src/lib/share-image.ts', 'src/lib/artwork.ts']);
+const POST_ARTWORK_CALL = /\bpostArtwork\s*\(/;
+// A post's picture drawn from its own fields: its copied art, its image-store
+// heroImage, or its sport's glyph.
+const POST_PICTURE_MARKUP = /\bart\??\.href\b|\bheroImage\b|\bsportGlyph\s*\(\s*post\b/;
+
+/**
+ * The [peakodds.post-picture] breaches in `source`, a file at `file`: a call
+ * of postArtwork outside PostArtwork.astro and share-image.ts, and a component
+ * or page other than PostArtwork.astro drawing a post's art, heroImage or
+ * glyph itself.
+ */
+function postPictureBreaches(file: string, source: string): string[] {
+  const path = relative(APP_ROOT, file).split(sep).join('/');
+  if (path.endsWith('.test.ts')) return [];
+  const isComponent = extname(path) === '.astro';
+  return source.split('\n').flatMap((line, index) => {
+    const at = `${path}:${index + 1}`;
+    return [
+      ...(!POST_ARTWORK_CALLERS.has(path) && POST_ARTWORK_CALL.test(line)
+        ? [`[peakodds.post-picture] ${at} calls postArtwork - draw a post's picture with ${POST_PICTURE_OWNER}`]
+        : []),
+      ...(isComponent && path !== POST_PICTURE_OWNER && POST_PICTURE_MARKUP.test(line)
+        ? [`[peakodds.post-picture] ${at} draws a post's picture itself - render ${POST_PICTURE_OWNER}`]
+        : []),
+    ];
+  });
+}
+
+test("every post's picture is drawn by PostArtwork.astro", async () => {
+  const files = (await sourceFiles(join(APP_ROOT, 'src'))).filter((file) => file !== THIS_FILE);
+  assert.ok(
+    files.some((file) => relative(APP_ROOT, file).split(sep).join('/') === POST_PICTURE_OWNER),
+    'PostArtwork.astro is walked',
+  );
+  const breaches = (await Promise.all(files.map(async (file) => postPictureBreaches(file, await readFile(file, 'utf8'))))).flat();
+  assert.deepEqual(breaches, []);
+});
+
+test("a post's picture drawn outside PostArtwork.astro is caught however it is written", () => {
+  const card = join(APP_ROOT, 'src/components/listing/PostCard.astro');
+  assert.deepEqual(
+    postPictureBreaches(
+      card,
+      [
+        '<img src={post.art.href} alt={post.art.alt} />',
+        '<img src={post.heroImage} alt="" />',
+        '<span set:html={sportGlyph(post.sport)} />',
+        "<figure set:html={postArtwork(post, 'card')} />",
+        '{post.art?.href && <link rel="preload" href={post.art?.href} />}',
+        '<PostArtwork post={post} shape="stub" />',
+        '<figure set:html={sportGlyph(sport)} />',
+      ].join('\n'),
+    ),
+    [
+      "[peakodds.post-picture] src/components/listing/PostCard.astro:1 draws a post's picture itself - render src/components/ui/PostArtwork.astro",
+      "[peakodds.post-picture] src/components/listing/PostCard.astro:2 draws a post's picture itself - render src/components/ui/PostArtwork.astro",
+      "[peakodds.post-picture] src/components/listing/PostCard.astro:3 draws a post's picture itself - render src/components/ui/PostArtwork.astro",
+      "[peakodds.post-picture] src/components/listing/PostCard.astro:4 calls postArtwork - draw a post's picture with src/components/ui/PostArtwork.astro",
+      "[peakodds.post-picture] src/components/listing/PostCard.astro:5 draws a post's picture itself - render src/components/ui/PostArtwork.astro",
+    ],
+  );
+  assert.deepEqual(postPictureBreaches(join(APP_ROOT, 'src/lib/preview.ts'), 'const svg = postArtwork(post);'), [
+    "[peakodds.post-picture] src/lib/preview.ts:1 calls postArtwork - draw a post's picture with src/components/ui/PostArtwork.astro",
+  ]);
+  assert.deepEqual(postPictureBreaches(join(APP_ROOT, POST_PICTURE_OWNER), '<img src={art.href} />\n{postArtwork(post)}'), []);
+  assert.deepEqual(postPictureBreaches(join(APP_ROOT, 'src/lib/share-image.ts'), "postArtwork(post, 'wide')"), []);
 });
 
 const LISTING_BLOCK_OWNERS: Readonly<Record<string, string>> = {
