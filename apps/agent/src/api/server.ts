@@ -137,6 +137,7 @@ import { isPublishMode, PUBLISH_MODES, PUBLISH_MODE_SETTING, publishModeOf } fro
 import { WORKER_ENABLED_SETTING, workerEnabledSchema } from '../pipeline/platforms.js';
 import { MAX_REVISION_ROUNDS_SETTING, maxRevisionRounds, maxRevisionRoundsSchema } from '../pipeline/revisionRounds.js';
 import { MODELS_SETTING, modelsSchema } from '../pipeline/runner.js';
+import { requestSiteRebuild, type SiteRebuild } from '../pipeline/siteRebuild.js';
 import {
   dailyAutoTopicEnabledEvent,
   SCOUT_INTERVAL_HOURS_SETTING,
@@ -185,7 +186,6 @@ import {
 } from '../pipeline/types.js';
 import { deletePost, getPostHero, listPosts, setPostHero } from '../tools/contentStore.js';
 import { storageConfigured } from '../tools/storage.js';
-import { dispatchContentUpdated } from '../tools/github.js';
 import {
   MAX_HERO_IMAGE_BYTES,
   readHeroImageUpload,
@@ -213,7 +213,7 @@ import {
 } from './scope.js';
 import { KIB_BYTES, MIB_BYTES } from '../lib/byteUnits.js';
 import { routeSpanMiddleware, TRACE_HEADER, traceMiddleware } from './trace.js';
-import { configuredSiteUrl, publishTargetFor, siteLinks } from '../platform/publishTarget.js';
+import { configuredSiteUrl, siteLinks } from '../platform/publishTarget.js';
 
 const log = createLogger('api');
 
@@ -563,29 +563,20 @@ async function syncArticleHero(
 }
 
 /**
- * Ask GitHub to rebuild the site. The content write has already happened by the time
- * this runs, so a failed dispatch is reported rather than thrown - the operator
- * needs to know the change is saved but not yet live.
+ * The site rebuild a hero write asked for, in the reply shape the hero routes
+ * have always used.
  */
 async function requestRebuild(platformId: string): Promise<{
   body: { dispatched: boolean; dispatchError: string | null };
   logged: { dispatched: boolean };
 }> {
-  try {
-    await dispatchContentUpdated(await publishTargetFor(platformId));
-    return { body: { dispatched: true, dispatchError: null }, logged: { dispatched: true } };
-  } catch (err) {
-    return {
-      body: { dispatched: false, dispatchError: err instanceof Error ? err.message : String(err) },
-      logged: { dispatched: false },
-    };
-  }
+  const { dispatched, dispatch_error } = await requestSiteRebuild(platformId);
+  return { body: { dispatched, dispatchError: dispatch_error }, logged: { dispatched } };
 }
 
 /** The site rebuild a write asked for, as its reply reports it. */
-async function rebuildReply(platformId: string): Promise<{ dispatched: boolean; dispatch_error: string | null }> {
-  const { body } = await requestRebuild(platformId);
-  return { dispatched: body.dispatched, dispatch_error: body.dispatchError };
+async function rebuildReply(platformId: string): Promise<SiteRebuild> {
+  return requestSiteRebuild(platformId);
 }
 
 /**
@@ -1550,15 +1541,8 @@ export function createApp(options: AppOptions = {}): Hono<ApiEnv> {
     );
     // Rebuild so the site actually drops the page; deletion already succeeded,
     // so a dispatch failure is reported, not thrown.
-    let dispatched = false;
-    let dispatchError: string | null = null;
-    try {
-      await dispatchContentUpdated(await publishTargetFor(c.get('platform').id));
-      dispatched = true;
-    } catch (err) {
-      dispatchError = err instanceof Error ? err.message : String(err);
-    }
-    return c.json({ ok: true, removedLinks: result.removedLinks, dispatched, dispatchError });
+    const { dispatched, dispatch_error } = await requestSiteRebuild(platformId);
+    return c.json({ ok: true, removedLinks: result.removedLinks, dispatched, dispatchError: dispatch_error });
   });
 
   // ── Betting links (a betting site's hand-managed /go/ destinations) ──────

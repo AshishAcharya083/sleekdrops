@@ -11,10 +11,9 @@ import { errorLogFields } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { AGENT_EVENTS, type AgentEvent, type DealRebuildReason, trackAgentEvent } from '../lib/productEvents.js';
 import { HOUR_MS, MINUTE_MS } from '../lib/timeUnits.js';
-import { publishTargetFor } from '../platform/publishTarget.js';
 import { listPlatforms } from '../platform/registry.js';
 import { offersDeals, type Platform } from '../platform/types.js';
-import { dispatchContentUpdated } from '../tools/github.js';
+import { dispatchSiteRebuild } from './siteRebuild.js';
 
 export const DEAL_REBUILD_INTERVAL_MINUTES = 10;
 
@@ -72,10 +71,6 @@ const defaultLog = createLogger('deal-rebuild');
 
 const sendEvent = (event: AgentEvent): void => void trackAgentEvent(event);
 
-async function dispatchRebuild(platformId: string): Promise<void> {
-  await dispatchContentUpdated(await publishTargetFor(platformId));
-}
-
 /**
  * One pass over every platform that offers deals, side by side. Never
  * rejects: each platform's failure is one error line, and the next tick tries
@@ -107,7 +102,7 @@ export async function dealRebuildTick(deps: DealRebuildDeps = {}): Promise<void>
 export async function rebuildForDeals(platform: Platform, deps: DealRebuildDeps = {}): Promise<DealRebuildOutcome> {
   const log = deps.log ?? defaultLog;
   const now = deps.now ?? (() => new Date());
-  const dispatch = deps.dispatch ?? dispatchRebuild;
+  const dispatch = deps.dispatch ?? dispatchSiteRebuild;
 
   const checked = await withTransaction(async (client): Promise<CheckedRebuild> => {
     await lockAdvisoryXact(client, 'deal-rebuild', platform.id);

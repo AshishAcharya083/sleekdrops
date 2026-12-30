@@ -11,16 +11,16 @@ import { usesArtDirector } from '../agents/artDirector.js';
 import { insertFinishedSession } from '../db/sessions.js';
 import { errorLogFields, errorText } from '../lib/errorText.js';
 import { createLogger, type Logger } from '../lib/log.js';
+import { plural } from '../lib/plural.js';
 import { handBackForUsageHold, isClaudeUsageHold } from '../llm/claudeUsage.js';
 import { UsageTracker, waitsForUsageHold } from '../llm/index.js';
-import { publishTargetFor } from '../platform/publishTarget.js';
 import type { Platform } from '../platform/types.js';
 import { setPostHero } from '../tools/contentStore.js';
-import { dispatchContentUpdated } from '../tools/github.js';
 import { LeaseLostError, platformRunLease, POST_ART_BACKFILL_LEASE_SECONDS, startLeaseHeartbeat } from './lease.js';
 import { forEachActivePlatform } from './platforms.js';
 import { backfillPostArt, type PostArtBackfillDeps } from './postArtBackfill.js';
 import { modelFor, STAGE_AGENT } from './runner.js';
+import { requestSiteRebuild, type SiteRebuild } from './siteRebuild.js';
 import { claimIdentity } from './worker.js';
 
 /** How often the tick looks at every site that gets drawn art. */
@@ -50,7 +50,7 @@ export interface PostArtBackfillRun {
   /** How many posts were given their art. */
   stored: number;
   /** Whether the site's rebuild was dispatched: null when none was owed. */
-  rebuild: { dispatched: boolean; dispatch_error: string | null } | null;
+  rebuild: SiteRebuild | null;
 }
 
 export interface PostArtBackfillTickDeps {
@@ -68,10 +68,6 @@ export interface PostArtBackfillTickDeps {
   /** Starts the platform's site rebuild; rejects when it could not be started. */
   dispatch?: (platformId: string) => Promise<void>;
   claimedBy?: () => string;
-}
-
-async function dispatchRebuild(platformId: string): Promise<void> {
-  await dispatchContentUpdated(await publishTargetFor(platformId));
 }
 
 /** One pass over every active platform that gets drawn art. Never rejects: each failure is one error line. */
@@ -161,25 +157,22 @@ export async function backfillPlatformArt(
     await recordSession(platform.id, model, tracker, { tried, stored, error, elapsedMs: now().getTime() - startedAt }, log);
   }
 
-  const rebuild = stored > 0 ? await requestRebuild(platform.id, stored, deps, log) : null;
+  const rebuild = stored > 0 ? await rebuildForArt(platform.id, stored, deps.dispatch, log) : null;
   return { outcome, stored, rebuild };
 }
 
 /** Start the site's rebuild for the art just stored. A failed dispatch is one error line, never a failed run: the art is stored either way. */
-async function requestRebuild(
+async function rebuildForArt(
   platformId: string,
   stored: number,
-  deps: PostArtBackfillTickDeps,
+  dispatch: PostArtBackfillTickDeps['dispatch'],
   log: Logger,
-): Promise<NonNullable<PostArtBackfillRun['rebuild']>> {
-  try {
-    await (deps.dispatch ?? dispatchRebuild)(platformId);
-  } catch (err) {
-    log.error('post art rebuild dispatch failed', { platform_id: platformId, posts_stored: stored, ...errorLogFields(err) });
-    return { dispatched: false, dispatch_error: errorText(err) };
-  }
-  log.info('post art rebuild dispatched', { platform_id: platformId, posts_stored: stored });
-  return { dispatched: true, dispatch_error: null };
+): Promise<SiteRebuild> {
+  const rebuild = await requestSiteRebuild(platformId, dispatch);
+  const fields = { platform_id: platformId, posts_stored: stored };
+  if (rebuild.dispatched) log.info('post art rebuild dispatched', fields);
+  else log.error('post art rebuild dispatch failed', { ...fields, ...errorLogFields(rebuild.dispatch_error) });
+  return rebuild;
 }
 
 /**
@@ -197,7 +190,6 @@ async function recordSession(
   if (tracker.llmCalls === 0) return;
   const held = isClaudeUsageHold(run.error);
   const failed = run.error !== null && !held;
-  const posts = (n: number): string => `${n} ${n === 1 ? 'post' : 'posts'}`;
   await insertFinishedSession({
     platform_id: platformId,
     article_id: null,
@@ -205,8 +197,8 @@ async function recordSession(
     model,
     status: failed ? 'failed' : 'done',
     summary: held
-      ? `post art backfill: drew art for ${posts(run.stored)} without a picture, then waited for the Claude usage hold`
-      : `post art backfill: drew art for ${run.stored} of ${posts(run.tried)} without a picture`,
+      ? `post art backfill: drew art for ${plural(run.stored, 'post')} without a picture, then waited for the Claude usage hold`
+      : `post art backfill: drew art for ${run.stored} of ${plural(run.tried, 'post')} without a picture`,
     error: failed ? errorText(run.error) : null,
     kind: 'pipeline',
     attempt: 1,
