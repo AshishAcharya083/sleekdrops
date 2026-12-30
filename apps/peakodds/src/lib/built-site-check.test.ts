@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { editionHref } from '../data/editions.ts';
 import {
   calculatorBuildProblems,
+  postShareImageProblems,
   productionOriginProblems,
   rawGraphicProblems,
   searchPageProblems,
@@ -373,6 +374,51 @@ test('a page printing a known graphic block as raw text is named, however its ma
     '/au/highlighted shows a raw steps graphic block instead of drawing it',
     '/global/paragraph shows a raw stat-tiles graphic block instead of drawing it',
     '/au/paragraph-entities shows a raw key-takeaways graphic block instead of drawing it',
+  ]);
+});
+
+/** Built pages with these og:type and og:image tags, and the share images the build holds. */
+function shareImageSite(pages: Readonly<Record<string, readonly [type: string, image: string | null]>>, files: readonly string[]): BuiltSite {
+  return {
+    page: (path) => {
+      if (!Object.hasOwn(pages, path)) return null;
+      const [type, image] = pages[path];
+      const imageTag = image === null ? '' : `<meta property="og:image" content="${image}">`;
+      return `<html><head><meta property="og:type" content="${type}">${imageTag}</head><body></body></html>`;
+    },
+    sitemap: new Map(),
+    hasFile: (path) => files.includes(path),
+    pagePaths: Object.keys(pages),
+  };
+}
+
+test("every post page shares its own share image on the site's origin, and other pages are left to the search check", () => {
+  const site = shareImageSite(
+    {
+      '/au/a-post': ['article', 'https://site.test/share/au/a-post.png'],
+      '/global/a-post': ['article', 'https://site.test/share/global/a-post.png'],
+      '/au': ['website', 'https://site.test/share/puntergang.png'],
+    },
+    ['/share/au/a-post.png', '/share/global/a-post.png'],
+  );
+  assert.deepEqual(postShareImageProblems(site, ORIGIN), []);
+});
+
+test("a post page sharing the image store's art, another page's image, none, or one the build lacks is named", () => {
+  const site = shareImageSite(
+    {
+      '/au/store': ['article', 'https://store.example/storage/v1/object/public/images/peakodds/store.png'],
+      '/au/borrowed': ['article', 'https://site.test/share/au/other-post.png'],
+      '/au/bare': ['article', null],
+      '/global/unrendered': ['article', 'https://site.test/share/global/unrendered.png'],
+    },
+    ['/share/au/other-post.png'],
+  );
+  assert.deepEqual(postShareImageProblems(site, ORIGIN), [
+    "/au/store has og:image 'https://store.example/storage/v1/object/public/images/peakodds/store.png', expected its own share image https://site.test/share/au/store.png",
+    "/au/borrowed has og:image 'https://site.test/share/au/other-post.png', expected its own share image https://site.test/share/au/borrowed.png",
+    "/au/bare has og:image 'none', expected its own share image https://site.test/share/au/bare.png",
+    '/global/unrendered has og:image /share/global/unrendered.png, which the build does not hold',
   ]);
 });
 

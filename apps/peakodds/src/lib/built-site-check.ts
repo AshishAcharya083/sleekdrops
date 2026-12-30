@@ -8,8 +8,10 @@
 // description and canonical URL, Open Graph and X card tags with a share image
 // the build holds, valid JSON-LD with its breadcrumbs (or, on an edition home,
 // its WebSite and Organization), and hreflang links to its copy on every
-// edition that has one. For every built page: no graphic block printed as raw
-// JSON text instead of drawn. For a production build: an origin off pages.dev.
+// edition that has one. For every built post page: an og:image that is its own
+// share image on the site's origin, never the image store its art came from.
+// For every built page: no graphic block printed as raw JSON text instead of
+// drawn. For a production build: an origin off pages.dev.
 // scripts/check-built-site.mjs reads the build into a BuiltSite and fails the
 // build on any problem these return.
 import { MAIN_CALCULATOR_SLUG } from '../data/calculators.ts';
@@ -27,6 +29,7 @@ import { isGraphicType } from './graphic-spec.ts';
 import { editionAlternates, openGraphLocale } from './page-head.ts';
 import { isRecord } from './posts.ts';
 import { robotsMeta } from './robots.ts';
+import { shareImageHref } from './share-image.ts';
 
 export interface BuiltSite {
   /** The built HTML at a site path such as '/au/multi-calculator', or null when nothing was built there. */
@@ -123,6 +126,25 @@ export function searchPageProblems(site: BuiltSite, origin: URL): string[] {
       ...(lastmod !== null && W3C_DATE.test(lastmod) ? [] : [`${path} is in the sitemap with lastmod '${lastmod ?? 'none'}'`]),
       ...(html === null ? [`${path} is in the sitemap but was not built`] : builtSearchProblems(site, origin, path, edition, html)),
     ];
+  });
+}
+
+/**
+ * Each built post page (og:type article) whose og:image is not its own share
+ * image, /share/<edition>/<slug>.png on the site's origin, or is one the build
+ * does not hold. A social network reads that image from the site, so one on
+ * another host would show readers a picture the site never vetted.
+ */
+export function postShareImageProblems(site: BuiltSite, origin: URL): string[] {
+  return site.pagePaths.flatMap((path) => {
+    const html = site.page(path);
+    const [, editionId = '', slug = '', ...rest] = path.split('/');
+    if (html === null || metaContent(html, 'property', 'og:type') !== 'article') return [];
+    if (!isEditionId(editionId) || slug === '' || rest.length > 0) return [`${path} is a post page under no edition`];
+    const expected = new URL(shareImageHref({ editionId, slug }), origin).href;
+    const ogImage = metaContent(html, 'property', 'og:image');
+    if (ogImage !== expected) return [`${path} has og:image '${ogImage ?? 'none'}', expected its own share image ${expected}`];
+    return site.hasFile(new URL(expected).pathname) ? [] : [`${path} has og:image ${new URL(expected).pathname}, which the build does not hold`];
   });
 }
 
