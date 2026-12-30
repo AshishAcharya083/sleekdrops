@@ -1,8 +1,9 @@
 // Writes each post's share image, the PNG its Open Graph and X card tags name,
 // to dist/share/<edition>/<slug>.png, and the site's share image every other
-// page names to SITE_SHARE_IMAGE's path. The images themselves are drawn by
+// page names to SITE_SHARE_IMAGE's path. A post with art shares its copy under
+// dist/art, cropped to ART_SHARE_IMAGE_FIT; the other images are drawn by
 // src/lib/share-image.ts, from the post's wide artwork and from the logo mark
-// in public/brand; this script renders them.
+// in public/brand. This script renders them.
 // Run by the build script after astro build, before check-built-site.mjs.
 
 import { mkdir, readFile, rm } from 'node:fs/promises';
@@ -12,7 +13,14 @@ import sharp from 'sharp';
 import { plural } from '../src/lib/format.ts';
 import { CONTENT_CACHE_FILE, loadPosts } from '../src/lib/posts.ts';
 import { SITE_LOGO_PATH } from '../src/data/site.ts';
-import { SHARE_IMAGE_DIR, SITE_SHARE_IMAGE, shareImageHref, shareImageSvg, siteShareImageSvg } from '../src/lib/share-image.ts';
+import {
+  ART_SHARE_IMAGE_FIT,
+  SHARE_IMAGE_DIR,
+  SITE_SHARE_IMAGE,
+  shareImageHref,
+  shareImageSvg,
+  siteShareImageSvg,
+} from '../src/lib/share-image.ts';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = resolve(APP_ROOT, 'dist');
@@ -37,9 +45,15 @@ try {
       throw new Error(`Post '${post.slug}' has a slug that would write its share image outside dist/${SHARE_IMAGE_DIR}`);
     }
     await mkdir(dirname(target), { recursive: true });
-    await sharp(Buffer.from(shareImageSvg(post, { tokensCss, globalCss }))).png().toFile(target);
+    const image = post.art
+      ? sharp(resolve(DIST, `.${post.art.href}`)).resize(ART_SHARE_IMAGE_FIT)
+      : sharp(Buffer.from(shareImageSvg(post, { tokensCss, globalCss })));
+    await image.png().toFile(target);
   }
-  console.log(`[render-share-images] wrote the site's share image and ${plural(posts.length, 'post share image')} to dist/${SHARE_IMAGE_DIR}`);
+  const withArt = posts.filter((post) => post.art !== null).length;
+  console.log(
+    `[render-share-images] wrote the site's share image and ${plural(posts.length, 'post share image')} (${withArt} from the post's art) to dist/${SHARE_IMAGE_DIR}`,
+  );
 } catch (error) {
   console.error(`\n[render-share-images] ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);

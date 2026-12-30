@@ -1,8 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
 import { postArtwork } from './artwork.ts';
-import { SITE_SHARE_IMAGE, SHARE_IMAGE_SIZE, shareImageAlt, shareImageHref, shareImageSvg, siteShareImageSvg, type SiteStyles } from './share-image.ts';
+import {
+  ART_SHARE_IMAGE_FIT,
+  postShareImage,
+  SITE_SHARE_IMAGE,
+  SHARE_IMAGE_SIZE,
+  shareImageAlt,
+  shareImageHref,
+  shareImageSvg,
+  siteShareImageSvg,
+  type SiteStyles,
+} from './share-image.ts';
 
 const POST = { sport: 'Football', slug: 'harbour-city-v-ridgeway-united', editionId: 'au' } as const;
 const STYLES_DIR = new URL('../styles/', import.meta.url);
@@ -46,8 +57,37 @@ test('a share image that names a colour tokens.css does not define fails, naming
 });
 
 test('the share image\'s alt text names the sport as it reads mid-sentence', () => {
-  assert.equal(shareImageAlt({ sport: 'Rugby Union' }), 'A flat rugby union illustration on a paper disc, on a dotted background');
-  assert.equal(shareImageAlt({ sport: 'AFL' }), 'A flat AFL illustration on a paper disc, on a dotted background');
+  assert.equal(shareImageAlt({ sport: 'Rugby Union', art: null }), 'A flat rugby union illustration on a paper disc, on a dotted background');
+  assert.equal(shareImageAlt({ sport: 'AFL', art: null }), 'A flat AFL illustration on a paper disc, on a dotted background');
+});
+
+const ART = { href: '/art/au/harbour-city-v-ridgeway-united.png', width: 1600, height: 960, alt: 'AI illustration: a lime-kit striker' };
+
+test("a post with art shares it at the same path, with alt text naming it an AI illustration", () => {
+  assert.deepEqual(postShareImage({ ...POST, art: ART }), {
+    href: '/share/au/harbour-city-v-ridgeway-united.png',
+    alt: 'AI illustration: a lime-kit striker',
+  });
+  assert.equal(postShareImage({ ...POST, art: null }).alt, 'A flat football illustration on a paper disc, on a dotted background');
+});
+
+test('art covers the whole share image, cropped from its middle', async () => {
+  // A wide picture: an ink band either side of a paper middle 1200 wide.
+  const band = { width: 400, height: 630, channels: 3, background: { r: 0, g: 0, b: 0 } } as const;
+  const picture = await sharp({ create: { width: 2000, height: 630, channels: 3, background: { r: 255, g: 255, b: 255 } } })
+    .composite([
+      { input: { create: band }, left: 0, top: 0 },
+      { input: { create: band }, left: 1600, top: 0 },
+    ])
+    .png()
+    .toBuffer();
+
+  const { data, info } = await sharp(picture).resize(ART_SHARE_IMAGE_FIT).raw().toBuffer({ resolveWithObject: true });
+
+  assert.deepEqual({ width: info.width, height: info.height }, SHARE_IMAGE_SIZE);
+  const pixel = (x: number, y: number) => data[(y * info.width + x) * info.channels];
+  assert.equal(pixel(0, 315), 255, 'the left band is cropped away');
+  assert.equal(pixel(1199, 315), 255, 'the right band is cropped away');
 });
 
 const LOGO = new URL('../../public/brand/puntergang-logo.svg', import.meta.url);
