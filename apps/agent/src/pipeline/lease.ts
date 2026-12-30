@@ -229,7 +229,7 @@ export function startLeaseHeartbeat(
  * with claimed_by, lease_expires_at and last_started_at, so one agent copy at
  * a time runs it and its runs are spaced across every copy.
  */
-export const PLATFORM_RUN_LEASE_TABLES = ['post_art_backfill_leases'] as const;
+export const PLATFORM_RUN_LEASE_TABLES = ['deal_scout_leases', 'post_art_backfill_leases'] as const;
 export type PlatformRunLeaseTable = (typeof PLATFORM_RUN_LEASE_TABLES)[number];
 
 export function isPlatformRunLeaseTable(value: unknown): value is PlatformRunLeaseTable {

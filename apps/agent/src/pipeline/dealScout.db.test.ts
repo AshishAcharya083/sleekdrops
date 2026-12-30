@@ -27,6 +27,7 @@ const { ClaudeUsageHoldError, USAGE_HOLD_MESSAGE } = await import('../llm/claude
 const { fakeOffer: offer, fakeRead, fakeRetailerPages } = await import('../tools/retailerPagesFake.js');
 const { brandMark, DEAL_SCOUT_EVERY_MINUTES, dealScoutTick, dealSlug, scoutDeals } = await import('./dealScout.js');
 const { checkDealPrices } = await import('./dealPriceChecks.js');
+const { platformRunLease } = await import('./lease.js');
 
 import type { DealDraft } from '../agents/dealScout.js';
 import type { AgentEvent } from '../lib/productEvents.js';
@@ -37,6 +38,7 @@ import type { SearchHit } from '../tools/webSearch.js';
 import type { DealScoutDeps } from './dealScout.js';
 
 const SITE = SLEEKDROPS_PLATFORM_ID;
+const scoutLease = platformRunLease('deal_scout_leases');
 const SYDNEY = 'Australia/Sydney';
 /** 11:00 today in Sydney: inside the scout's day, whatever the time the tests run. */
 const ELEVEN_AM = new Date(dayStartsAt(todayIn(SYDNEY, new Date()), SYDNEY).getTime() + 11 * HOUR_MS);
@@ -305,7 +307,7 @@ test('the scout does not run while deals are off, at night, once the target is m
   assert.equal(await scoutDeals(platform, deps), 'target_met');
 
   await setSetting(SITE, deals.DEALS_SETTING, { enabled: true, daily_target: 5 });
-  assert.equal(await deals.claimDealScout(SITE, 'other-copy', { leaseSeconds: 300, everyMinutes: 30 }), true);
+  assert.equal(await scoutLease.claim(SITE, 'other-copy', { leaseSeconds: 300, everyMinutes: 30 }), true);
   assert.equal(await scoutDeals(platform, deps), 'busy');
   assert.deepEqual(reads, []);
 });
@@ -322,7 +324,7 @@ test('the scout waits out the Claude usage hold, and hands back a run the hold s
   assert.deepEqual(await q(`SELECT claimed_by FROM deal_scout_leases WHERE platform_id = $1`, [SITE]), [{ claimed_by: null }]);
   assert.deepEqual(await liveDeals(), []);
   const next = { leaseSeconds: 300, everyMinutes: DEAL_SCOUT_EVERY_MINUTES };
-  assert.equal(await deals.claimDealScout(SITE, 'next-copy', next), true, 'the stopped run is not counted');
+  assert.equal(await scoutLease.claim(SITE, 'next-copy', next), true, 'the stopped run is not counted');
 });
 
 test('the tick scouts every deals platform and never rejects', { skip }, async () => {
