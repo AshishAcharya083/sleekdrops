@@ -24,6 +24,8 @@ function preview(overrides: Partial<PeakOddsPost> = {}): PeakOddsPost {
       '| --- | --- | --- | --- |',
       '| Match result | Harbour City | 2.10 | 2026-11-18 22:40 AEDT |',
     ].join('\n'),
+    heroImage: null,
+    art: null,
     ...overrides,
   };
 }

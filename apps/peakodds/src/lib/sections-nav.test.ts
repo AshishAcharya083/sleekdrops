@@ -23,6 +23,8 @@ function post(editionId: EditionId, slug: string, fields: Partial<PeakOddsPost> 
     eventStartsAt: new Date('2026-11-20T09:00:00Z'),
     oddsAsAt: null,
     body: '',
+    heroImage: null,
+    art: null,
     ...fields,
   };
 }

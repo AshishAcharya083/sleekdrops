@@ -5,7 +5,7 @@
 // The publishable key is public by design: row-level security lets it read
 // published posts and affiliate links and nothing else, so the build needs no
 // secret.
-import { httpError } from './http-error.ts';
+import { httpError, isTimeout, timeoutError } from './http-error.ts';
 
 /** How long one page request may take before the build gives up on Supabase. */
 export const FETCH_TIMEOUT_MS = 30_000;
@@ -102,9 +102,7 @@ async function reachSupabase<T>(table: string, step: () => Promise<T>): Promise<
   try {
     return await step();
   } catch (error) {
-    if (error instanceof Error && error.name === 'TimeoutError') {
-      throw new Error(`Supabase did not answer the ${table} query within ${FETCH_TIMEOUT_MS} ms`, { cause: error });
-    }
+    if (isTimeout(error)) throw timeoutError('Supabase', `${table} query`, FETCH_TIMEOUT_MS, error);
     throw new Error(`Supabase is unreachable reading ${table}: ${String(error)}`, { cause: error });
   }
 }

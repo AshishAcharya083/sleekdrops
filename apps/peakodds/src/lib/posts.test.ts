@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { POST_ART_MANIFEST_FILE } from './post-art.ts';
 import { CONTENT_CACHE_FILE, getEditionPosts, getPost, loadPosts, parsePostRows } from './posts.ts';
 
 /** A published `posts` row as the Supabase Data API returns it. */
@@ -39,7 +40,54 @@ test('a row becomes a typed post with its dek, tags, sport and event times', () 
     eventStartsAt: new Date('2026-07-18T09:35:00Z'),
     oddsAsAt: new Date('2026-07-16T01:00:00Z'),
     body: '## The picks\n\nGambling Help Online: 1800 858 858',
+    heroImage: null,
+    art: null,
   });
+});
+
+const ART_ROW = row({
+  frontmatter_json: {
+    title: 'Swans v Giants preview',
+    heroImage: 'https://store.example/images/peakodds/swans.png',
+    heroAlt: 'AI illustration: a red-and-white figure leaping for a mark',
+  },
+});
+const COPIED = { href: '/art/au/swans-v-giants-preview.png', width: 1600, height: 960 };
+
+test('a post has art only when the build copied its heroImage, labelled once as an AI illustration', () => {
+  const [copied] = parsePostRows([ART_ROW], { 'au/swans-v-giants-preview': COPIED });
+  assert.equal(copied.heroImage, 'https://store.example/images/peakodds/swans.png');
+  assert.deepEqual(copied.art, { ...COPIED, alt: 'AI illustration: a red-and-white figure leaping for a mark' });
+
+  const [notCopied] = parsePostRows([ART_ROW]);
+  assert.equal(notCopied.heroImage, 'https://store.example/images/peakodds/swans.png');
+  assert.equal(notCopied.art, null);
+
+  const [otherEdition] = parsePostRows([ART_ROW], { 'global/swans-v-giants-preview': COPIED });
+  assert.equal(otherEdition.art, null);
+});
+
+test('art with no heroAlt is described by its sport', () => {
+  const [post] = parsePostRows(
+    [row({ frontmatter_json: { title: 'Swans v Giants preview', heroImage: 'https://store.example/a.png' } })],
+    { 'au/swans-v-giants-preview': COPIED },
+  );
+  assert.equal(post.art?.alt, 'AI illustration of AFL');
+});
+
+test('posts read the art manifest beside the content cache, and have no art without one', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'peakodds-art-'));
+  try {
+    await mkdir(join(root, '.content-cache'));
+    const cacheFile = join(root, CONTENT_CACHE_FILE);
+    await writeFile(cacheFile, JSON.stringify([ART_ROW]));
+    assert.equal((await loadPosts(cacheFile))[0].art, null);
+
+    await writeFile(join(root, POST_ART_MANIFEST_FILE), JSON.stringify({ 'au/swans-v-giants-preview': COPIED }));
+    assert.equal((await loadPosts(cacheFile))[0].art?.href, COPIED.href);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('a post with no dek, tags or event has empty defaults rather than missing fields', () => {
