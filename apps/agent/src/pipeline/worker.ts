@@ -21,7 +21,6 @@
 // stage, a publish - as usual. The stages it passes over stay queued exactly
 // as they are, and the first poll after the hold ends claims them again.
 import { randomUUID } from 'node:crypto';
-import { drawsOwnArtwork } from '../agents/imageAgent.js';
 import { config } from '../config.js';
 import { errorLogFields } from '../lib/errorText.js';
 import { createLogger } from '../lib/log.js';
@@ -145,9 +144,7 @@ export async function stagesOnClaudeHold(
     if (!(await claudeUsageApplies(platformId))) continue;
     const models = await agentModels(platformId, PROMPT_STAGES.map(modelAgent));
     const onClaude: HeldStage[] = PROMPT_STAGES.filter(
-      (stage) =>
-        !(stage === 'image' && drawsOwnArtwork(platformId)) &&
-        engineOf(models.get(modelAgent(stage)) ?? '') === 'claude',
+      (stage) => engineOf(models.get(modelAgent(stage)) ?? '') === 'claude',
     ).map((stage) => ({ platformId, stage }));
     if (onClaude.length === 0) continue;
     const open = await claudeMayStart(platformId, { ...options, needed: () => stagesQueued(onClaude) });

@@ -108,7 +108,7 @@ test('an article keeps the hero it has, and only one without needs the image age
   assert.deepEqual(await outcomeOf({ stage: 'edit', hero_image_url: HERO }), ['edit', 'failed', 'editor is set to run on claude-opus-5']);
 });
 
-test('the image stage needs no sign-in on a site that draws its own artwork', { skip }, async () => {
+test("PunterGang's image stage draws its art on the image agent's model, so it needs the sign-in too", { skip }, async () => {
   await saveLlmSettings('peakodds', { prose_engine: 'claude', claude_auth: 'api_key' });
   clearSettingsCaches();
   const queued = await insertArticle({ platform_id: 'peakodds', category: 'AFL', stage: 'image', status: 'queued' });
@@ -116,7 +116,7 @@ test('the image stage needs no sign-in on a site that draws its own artwork', { 
   await runStage(queued);
 
   const [ran] = await q<ArticleRow>('SELECT * FROM articles WHERE id = $1', [queued.id]);
-  assert.deepEqual([ran.stage, ran.status, ran.error], ['publish', 'waiting_approval', null]);
+  assert.deepEqual([ran.stage, ran.status, ran.error?.split('.')[0]], ['image', 'failed', 'image_agent is set to run on claude-opus-5']);
 });
 
 test('an override is held to the engine its model id names, not the toggle', { skip }, async () => {

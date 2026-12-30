@@ -28,7 +28,6 @@ import { excerpt } from '../lib/excerpt.js';
 import { hostLabel } from '../lib/hostLabel.js';
 import { createLogger, type Logger } from '../lib/log.js';
 import { plural } from '../lib/plural.js';
-import { PEAKODDS_PLATFORM_ID } from '../platform/peakodds/index.js';
 import { productSearchTerm } from '../tools/amazon.js';
 import { listPosts, type PublishedPostRow } from '../tools/contentStore.js';
 import { pipelineHeroObjectName } from '../tools/heroImages.js';
@@ -81,16 +80,6 @@ export interface ImageAgentDeps extends WebPhotoDeps {
   generateImage?: ImageGenerator;
   log?: Logger;
 }
-
-/**
- * Sites whose pages draw their own artwork and never show a hero. A photo
- * stored for one would fail its social posts: each waits for the page to serve
- * the hero as its share image, and gives up (distribution/readiness.ts).
- */
-const OWN_ARTWORK_SITES: ReadonlySet<string> = new Set([PEAKODDS_PLATFORM_ID]);
-
-/** Whether the image stage has nothing to do for a site, and so no model to ask. */
-export const drawsOwnArtwork = (platformId: string): boolean => OWN_ARTWORK_SITES.has(platformId);
 
 const ROUNDS = 2;
 const SEARCHES_PER_ROUND = 3;
@@ -355,9 +344,6 @@ export async function runImageAgent(
   deps: ImageAgentDeps = {},
 ): Promise<ImageResult> {
   const log = deps.log ?? defaultLog;
-  if (drawsOwnArtwork(ctx.platform.id)) {
-    return noHero(`skipped — ${ctx.platform.name} draws its own artwork for every article`);
-  }
   if (!(deps.storageConfigured ?? storageConfigured)()) {
     return noHero(
       'skipped — Supabase Storage not configured (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY); cover fill will render instead',

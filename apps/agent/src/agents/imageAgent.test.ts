@@ -257,18 +257,22 @@ test('a photo with no description of its own is described by the headline', asyn
   assert.equal(result.heroAlt, 'Best Stubby Holders in Australia');
 });
 
-test('a site that draws its own artwork is left alone', async () => {
-  const world = fakeWorld();
-  const { result, calls } = await runWith([], world, { ctx: promptContextFromSeed(peakoddsSeed, 'au') });
-
-  assert.deepEqual(result, {
-    heroImage: null,
-    heroAlt: null,
-    source: null,
-    summary: `skipped — ${peakoddsSeed.platform.name} draws its own artwork for every article`,
-    webSearch: null,
+test("PunterGang's image stage draws the post's art rather than searching the web for a photo", async () => {
+  const drawing = await picture(30);
+  const world = fakeWorld({ generateImage: async () => ({ data: drawing, mimeType: 'image/jpeg' }) });
+  const concept = { concept: 'A batter under floodlights as the rain comes in.', alt: 'A cricketer in the rain' };
+  const { result, calls } = await runWith([concept, { accept: true, reason: 'No faces, no text.' }], world, {
+    ctx: promptContextFromSeed(peakoddsSeed, 'au'),
   });
-  assert.deepEqual([calls.length, world.searched.length, world.uploaded.length], [0, 0, 0]);
+
+  assert.equal(result.source, 'generated');
+  assert.equal(result.heroAlt, 'AI illustration: A cricketer in the rain');
+  assert.equal(result.webSearch, null);
+  assert.equal(calls.length, 2, 'one concept and one check');
+  assert.deepEqual(world.searched, []);
+  assert.equal(world.uploaded.length, 1);
+  assert.match(world.uploaded[0].name, /^heroes\/peakodds\//);
+  assert.equal(result.heroImage, `https://storage.example/${world.uploaded[0].name}`);
 });
 
 test('with nowhere to store a photo none is looked for', async () => {
